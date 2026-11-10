@@ -7,14 +7,14 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). The plan is written and is with the manager for approval (`POLICY.md`, "Manager delegation"). Nothing is built before the manager approves it.
+**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). Active since 10 Nov 2026, milestones 1 to 4 (`POLICY.md`, "Manager": the worker runs the goal end to end). Milestone 5 is not part of this run.
 
 | | |
 |---|---|
 | **GOAL** | The page recognises the same notice in other words, answers "what did we do about X?", and the memory can move to a new Mac |
-| **REAL BLOCKER** | The manager's approval of the plan in Issue #20 |
+| **REAL BLOCKER** | None |
 | **MINIMUM USEFUL ACTION** | Milestone 1: ten pairs of public sample notices, and the measured miss rate of today's exact memory |
-| **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers; evidence in Issue #20; servers deleted. Milestone 5 (a knowledge base) stops before a new IAM role: that is Amit's own word |
+| **STOP CONDITION** | Milestones 1 to 4 are merged; one `lab/e2e.sh` run on fresh lab servers; evidence in Issue #20; servers deleted. Then stop and send the manager one note. Milestone 5 (a knowledge base) needs a new IAM role: that is Amit's own word |
 
 ## Plan
 
@@ -24,11 +24,11 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 | 2 | Notice-level memory, with no AI | next |
 | 3 | Same advice, other words (the AI agent compares; "not sure" goes to a person) | next |
 | 4 | Ask the memory, and move it (search, export, import) | next |
-| 5 | Knowledge base: GO or NO-GO, with numbers | next; a spike needs Amit's yes to a new IAM role |
+| 5 | Knowledge base: GO or NO-GO, with numbers | not in this run; a spike needs Amit's yes to a new IAM role |
 
 ## Roadmap: the next ten goals
 
-Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five milestones. For each goal the worker does the research and discovery, writes the plan in the Issue, and **the manager approves the plan before the build starts**. Each plan names its lab scope, its cost estimate and the stop gates it touches. The phases are from `INTENT.md`; the items are from `docs/FUTURE.md`. Authority and stop gates: `POLICY.md`.
+Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five milestones. For each goal the worker does the research and discovery, writes the plan in the Issue, and runs the goal end to end (`POLICY.md`, "Manager"; KISS, Amit, 10 Nov 2026). **The manager picks the next goal. Goals 7 to 13 are parked until Amit picks them** (label `parked`). Each plan names its lab scope, its cost estimate and the stop gates it touches. The phases are from `INTENT.md`; the items are from `docs/FUTURE.md`. Authority and stop gates: `POLICY.md`.
 
 | Goal | Issue | Phase | What | State |
 |---|---|---|---|---|
@@ -36,17 +36,17 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
 | 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
 | 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | done |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | next: the plan is with the manager |
-| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; goes to the manager when Goal 5 is near its end |
-| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | next: outline |
-| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | next: outline |
-| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | next: outline |
-| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | next: outline |
-| 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | next: outline |
-| 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | next: outline |
-| 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | next: outline |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | active: milestones 1 to 4 |
+| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; starts when the manager picks it |
+| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | parked: outline |
+| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | parked: outline |
+| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | parked: outline |
+| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | parked: outline |
+| 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | parked: outline |
+| 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | parked: outline |
+| 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | parked: outline |
 
-States: **next**, **active**, **done**. Stop gates that only Amit can open are named in each Issue; the ones seen so far: a new IAM role (Goals 5, 7, 8, 12, 13), an account-wide service (Goals 9, 12), anything of other projects (Goals 9, 10), a change to "Approve means apply" (Goal 11), sign-in secrets and public output (Goals 8, 13).
+States: **next**, **active**, **done**, **parked**. Stop gates that only Amit can open are named in each Issue; the ones seen so far: a new IAM role (Goals 5, 7, 8, 12, 13), an account-wide service (Goals 9, 12), anything of other projects (Goals 9, 10), a change to "Approve means apply" (Goal 11), sign-in secrets and public output (Goals 8, 13).
 
 ## Questions for Amit
 

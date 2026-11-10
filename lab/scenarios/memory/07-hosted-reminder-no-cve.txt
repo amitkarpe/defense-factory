@@ -1,0 +1,9 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Reminder: Confluence access control advisory
+
+Hello,
+
+a short reminder about the critical Confluence advisory from Atlassian on
+broken access control in Confluence Data Center and Server. We sent it to
+your team before. Please confirm what you did about it.

@@ -4,7 +4,8 @@
 import type { AdvisoryItem } from "./advisory.ts";
 import type { LedgerEntry, Proof } from "./ledger.ts";
 import type { MatchResult } from "./match.ts";
-import { splitEntry } from "./register.ts";
+import { versionsOf, type Installed } from "./lab.ts";
+import { askRegister, registerRows, splitEntry, type Register, type RegisterRow } from "./register.ts";
 
 /** The four outcomes of Goal 4, plus two that need nothing: already safe, and handled before. */
 export type Outcome = "fix" | "hosted" | "not-ours" | "person" | "safe" | "handled";
@@ -27,6 +28,28 @@ export interface NoticeRow {
 /** The answer for one dropped file. */
 export interface NoticeAnswer { file: string; rows: NoticeRow[] }
 
+/**
+ * Sorts the rows that the scanner is silent about ("name (CVE-…)").
+ * - In the product register: what the register says (hosted, or ours to patch by hand).
+ * - Installed on a server, under this name or another one: already safe (an old version was caught before this step).
+ * - Not in the register and not installed on any server: not ours. This needs an answer from every online
+ *   server. With no server online, or a server that did not answer, nothing is called "not ours": a person checks.
+ * `canBePackage` says if a name could be a package on a server at all ("microsoft-windows-tcp/ip" cannot).
+ */
+export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean):
+  { safe: string[]; unchecked: string[]; register: RegisterRow[] } {
+  const allAnswered = servers.length > 0 && servers.every((s) => now.has(s));
+  const safe: string[] = [], unchecked: string[] = [], rest: string[] = [];
+  for (const entry of notHere) {
+    const { name } = splitEntry(entry);
+    if (askRegister(name, register).outcome !== "not-ours") rest.push(entry);
+    else if ([...now.values()].some((s) => versionsOf(s, name).length > 0)) safe.push(entry);
+    else if (canBePackage(name) && !allAnswered) unchecked.push(entry);
+    else rest.push(entry);
+  }
+  return { safe, unchecked, register: registerRows(rest, register) };
+}
+
 const ORDER: Outcome[] = ["fix", "person", "hosted", "not-ours", "handled", "safe"];
 const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`);
 
@@ -44,6 +67,7 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
   if (before) return { outcome: "handled", name: before.pkg, appliesTo: `${before.servers.length} server${before.servers.length === 1 ? "" : "s"}: ${list(before.servers)}.`, entryId: before.entryId };
   const reg = match.register?.find((r) => r.cves.includes(item.cve) && r.names.includes(name)) ?? match.register?.find((r) => r.cves.includes(item.cve));
   if (reg) return { outcome: reg.outcome, name: reg.product ?? reg.name, appliesTo: reg.reason };
+  if (match.unchecked?.some((s) => splitEntry(s).cve === item.cve)) return { outcome: "person", name, appliesTo: "It could not be checked: no lab server answered. A person checks." };
   const safe = match.safe?.some((s) => splitEntry(s).cve === item.cve);
   if (safe) return { outcome: "safe", name, appliesTo: "It is installed, and the version is already safe." };
   if (match.notHere.some((n) => splitEntry(n).cve === item.cve)) return { outcome: "safe", name, appliesTo: "No server has an open finding for it." };

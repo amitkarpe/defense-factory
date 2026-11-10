@@ -1,0 +1,11 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: OpenSSL advisory - X.509 name constraint buffer overrun
+
+Hello,
+
+please check your servers for CVE-2022-3602 in OpenSSL. A buffer overrun can be
+triggered when a certificate is checked. It affects OpenSSL 3.0.0 to 3.0.6 and
+is fixed in OpenSSL 3.0.7. Rating: high.
+
+This is a different problem from the OpenSSL items in the agency advisory.

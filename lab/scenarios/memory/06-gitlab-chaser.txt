@@ -1,0 +1,9 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: RE: GitLab critical security release - is this done?
+
+Hi,
+
+we are following up on the GitLab account takeover problem (CVE-2023-7028).
+The fixed GitLab versions are 16.7.2, 16.6.4 and 16.5.6. Our records show no
+reply from your side. Has the self-managed GitLab instance been upgraded?

@@ -6,10 +6,10 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
-import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, versionsOf, type Installed } from "../app/src/core/lab.ts";
+import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { handledBefore } from "../app/src/core/memory.ts";
-import { answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
-import { askRegister, parseRegister, registerRows, splitEntry, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
+import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL } from "../app/src/core/notice.ts";
+import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
@@ -122,10 +122,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // Every row that is left gets an answer: installed and safe, or what the product register says.
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
-    // Installed under its own name, or under another package name that provides it ("curl" is curl-minimal here).
-    const installed = (pkg: string) => [...now.values()].some((s) => versionsOf(s, pkg).length > 0);
-    const safe = match.notHere.filter((n) => installed(splitEntry(n).name));
-    match = { ...match, notHere: [], safe, register: registerRows(match.notHere.filter((n) => !safe.includes(n)), register) };
+    // "Not ours" needs an answer from every online server. With none online, a person checks.
+    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
   }
   const answers = answersFor(perFile, match);
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
@@ -133,7 +131,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   for (const [id, m] of matches) if (Date.now() - m.at > 6 * 3600_000) matches.delete(id);
   const affected = new Set(match.groups.flatMap((g) => g.servers.map((s) => s.name))).size;
   // "Already handled" only when nothing is left for a person: no open fix, and no product that we patch by hand.
-  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length && !match.register?.some((r) => r.outcome === "person");
+  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const outcomes = showOutcomes(answers);

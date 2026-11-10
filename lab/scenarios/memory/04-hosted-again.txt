@@ -1,0 +1,12 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: [Security desk] Confluence: critical access control problem
+
+For your information. The security desk received this from a second source.
+
+Product: Atlassian Confluence (Data Center and Server).
+Reference: CVE-2023-22515. An outside attacker can create an administrator account.
+Fixed releases: 8.3.3, 8.4.3, 8.5.2 and later. Rating: critical.
+Sites hosted by Atlassian (Cloud) are not affected.
+
+Please tell us what applies to your team.
