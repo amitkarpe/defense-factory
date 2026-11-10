@@ -1,8 +1,8 @@
 # Initialization
 
-Status: NOT_INITIALIZED
+Status: INITIALIZED
 
-Bootstrap in progress: `intent/0001-project-bootstrap/intent.md` is READY_FOR_REVIEW and waits for Amit's acceptance. Repository contracts are updated after acceptance.
+First intent: `intent/0001-project-bootstrap/intent.md` (ACCEPTED, 10 Nov 2026).
 
 Use this file only for first-time repository setup or when Amit explicitly asks to reinitialize the project.
 

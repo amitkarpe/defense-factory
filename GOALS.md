@@ -6,12 +6,12 @@ The accepted intent, `SPEC.md` and Amit's approval define authority; this file o
 
 ## Goal 1 — Phase 1: EC2 advisory to proof
 
-Status: DRAFT (waits for acceptance of `intent/0001-project-bootstrap/intent.md`)
+Status: READY (intent accepted 10 Nov 2026; build starts on Amit's OK)
 
 | | |
 |---|---|
 | **GOAL** | One calm page: drop an advisory, see affected EC2 servers, Approve once, see the fix checked and a proof page |
-| **REAL BLOCKER** | Intent not yet accepted. After that: no lab servers exist to patch |
+| **REAL BLOCKER** | Amit's OK to start the build. After that: no lab servers exist to patch |
 | **MINIMUM USEFUL ACTION** | Build the page on sample data first; then two or three throwaway lab servers |
 | **STOP CONDITION** | Amit completes the loop alone in about five minutes, twice in a row |
 

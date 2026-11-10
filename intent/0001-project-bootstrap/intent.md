@@ -1,10 +1,10 @@
 # Intent: Defense Factory bootstrap
 
-Status: READY_FOR_REVIEW
+Status: ACCEPTED
 Owner: Amit Karpe
 Owning issue/PR: the INIT pull request for branch `init/0001-project-bootstrap`
-Acceptance evidence: pending
-Accepted intent revision: pending
+Acceptance evidence: Amit accepted the restated intent in the owning Claude Code conversation on 10 Nov 2026 ("Yes, I accept"); recorded in pull request #1
+Accepted intent revision: 7179e84e12dcafac6042f05fadf8b09bec8fe30f
 
 ## Originator words
 
@@ -54,7 +54,7 @@ End purpose: a working lab demo that shows the Ops department a better way. Work
 
 | Phase | Target | Status |
 |---|---|---|
-| 1 | **EC2 servers only**: vulnerability advisory → affected servers → patch → Approve once → re-check → evidence | Build now, after acceptance |
+| 1 | **EC2 servers only**: vulnerability advisory → affected servers → patch → Approve once → re-check → evidence | Build starts on Amit's OK |
 | 2 | Vendor patch notices; memory of "already handled" (including hosted products that need a record but no action) | Later |
 | 3 | Operations track: routine patching first (monthly image refresh, weekly Patch Manager), then compliance and config rules, then cost and hygiene | Later |
 | 4 | Earned automation: well-proven, low-risk fix types run without Approve, promoted by Amit type by type | Later |

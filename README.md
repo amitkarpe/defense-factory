@@ -1,6 +1,12 @@
-# <Project Name>
+# Defense Factory
 
-One sentence explaining the problem this repository solves.
+One calm page for cloud security work: drop a security advisory, see the affected servers, approve once, and get proof that the fix ran and was checked.
+
+```
+drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> proof page
+```
+
+Phase 1 covers EC2 servers in a personal lab. See `intent/0001-project-bootstrap/intent.md` and `GOALS.md`.
 
 ## Start Here
 
