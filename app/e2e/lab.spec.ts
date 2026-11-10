@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { dropUntilScannerReady } from "./helpers.ts";
+import { dropUntilScannerReady, savePdf } from "./helpers.ts";
 
 // The whole loop on real lab servers. It changes packages on them, so it runs only when asked:
 //   DF_E2E_LAB=1 npx playwright test e2e/lab.spec.ts
@@ -54,6 +54,23 @@ test("lab: drop, approve, real fix, re-check, proof, audit", async ({ page }) =>
   await expect(page.getByText("AWS Systems Manager, fixed command")).toBeVisible();
   if (process.env.DF_E2E_AGENT) await expect(page.getByText(/^🤖 /)).toBeVisible(); // the agent's two-sentence summary
   await page.screenshot({ path: `${shots}/5-proof.png`, fullPage: true });
+  await page.getByRole("button", { name: "← Back" }).click();
+
+  // 4b. The reply for the team that sent the notice: what was done, with the proof one click away.
+  // DF_E2E_REPLY_CLOSED=1 also expects that every row of the notice is closed (true when all its fixes were approved).
+  await page.getByTestId("reply-links").getByRole("button").first().click();
+  await expect(page.getByRole("heading", { name: "Reply to a security notice" })).toBeVisible();
+  const fixed = page.getByTestId("reply-fix").filter({ hasText: "Fixed on 2 servers" });
+  await expect(fixed.first()).toContainText("the version was read back");
+  if (process.env.DF_E2E_REPLY_CLOSED) {
+    await expect(fixed).toHaveCount(expected.length);
+    await expect(page.getByTestId("reply-status")).toContainText("Closed");
+  }
+  await page.screenshot({ path: `${shots}/5b-reply.png`, fullPage: true });
+  await savePdf(page, `${shots}/reply-fix.pdf`);
+  await fixed.first().getByRole("button", { name: "Open proof" }).click();
+  await expect(page.getByRole("heading", { name: "Proof of fix" })).toBeVisible();
+  await page.getByRole("button", { name: "← Back" }).click();
   await page.getByRole("button", { name: "← Back" }).click();
 
   await page.reload(); // the log must survive a reload: it is on disk, not in the page

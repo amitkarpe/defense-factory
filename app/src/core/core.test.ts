@@ -8,6 +8,8 @@ import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 import { handledBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
+import { answersFor, replyFor, showOutcomes } from "./notice.ts";
+import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -243,4 +245,85 @@ test("product register: hosted and not-ours rows give no fix group, no target, a
   let calls = 0;
   const results = await runPlan(plan, { mode: "LAB", async apply() { calls++; return "applied"; }, async check() { calls++; return "fixed"; } });
   assert.deepEqual([results.length, calls], [0, 0]);
+});
+
+const scenario = (name: string) => new URL(`../../../lab/scenarios/${name}`, import.meta.url);
+const bytes = (b: Buffer) => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength) as ArrayBuffer;
+
+test("Excel: the sample sheet reads like a CSV; the same CVE in two files is one row", async () => {
+  const csv = await xlsxToCsv(bytes(readFileSync(scenario("vulnerability-sheet.xlsx"))));
+  const sheet = parseAdvisory(csv, "vulnerability-sheet.xlsx");
+  assert.deepEqual(sheet.problems, []);
+  assert.deepEqual(sheet.items.map((i) => `${i.cve} ${i.pkg} ${i.fixedVersion} ${i.severity}`), [
+    "CVE-2025-15467 openssl 3.2.2-1.amzn2023.0.4 high", "CVE-2026-92392 curl 8.21.0-5.amzn2023.0.3 high", "CVE-2025-32462 sudo 1.9.15-1.p5.amzn2023.0.2 high",
+    "CVE-2023-22515 confluence 8.5.2 critical", "CVE-2023-20198 cisco-ios-xe 17.9.4a critical"]);
+  const table = parseAdvisory(readFileSync(scenario("lab-advisory.csv"), "utf8"), "lab-advisory.csv");
+  const both = mergeAdvisories([table, sheet]);
+  assert.equal(both.items.length, table.items.length + 2); // three rows are in both files: counted once
+  assert.equal(both.items.filter((i) => i.cve === "CVE-2025-15467").length, 1);
+});
+
+test("Excel: a malformed, cut, renamed or oversized file is refused with a plain sentence; nothing in it runs", async () => {
+  const good = readFileSync(scenario("vulnerability-sheet.xlsx"));
+  const refused = async (data: Buffer, why: RegExp) => assert.rejects(() => xlsxToCsv(bytes(data)), why);
+  await refused(Buffer.from("cve,package\nCVE-2025-15467,openssl\n"), /not a readable Excel file/); // a CSV named .xlsx
+  await refused(good.subarray(0, 400), /not a readable Excel file/);                                  // cut off
+  await refused(Buffer.concat([good.subarray(0, 4), Buffer.alloc(600, 7)]), /not a readable Excel file/); // zip start, then junk
+  await refused(Buffer.alloc(0), /not a readable Excel file/);
+  await refused(Buffer.alloc(MAX_XLSX_BYTES + 1), /larger than 1 MB/);
+  // A zip whose table of contents declares a huge unpacked size is refused before anything is unpacked.
+  const bomb = Buffer.from(good);
+  const dir = bomb.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  bomb.writeUInt32LE(0x7fffffff, dir + 24);
+  assert.equal(declaredSize(bytes(bomb))! > 20 * 1024 * 1024, true);
+  await refused(bomb, /unpacks to more than 20 MB/);
+  // A formula cell is never worked out: the reader takes the saved value only. A cell that starts with "=" stays text and fails the row checks.
+  assert.deepEqual(parseAdvisory("cve,package,fixed_version\n=1+1,=cmd|' /C calc'!A0,1.0\n", "x.xlsx").items, []);
+});
+
+test("every notice gets an answer: one line per product and outcome, per file; the log line counts them", () => {
+  const register = parseRegister(readFileSync(scenario("product-register.json"), "utf8"));
+  const row = (pkg: string, cve: string, source: string) => ({ cve, pkg, fixedVersion: "1.0", severity: "high" as const, title: "", source });
+  const sheet = [row("openssl", "CVE-2025-15467", "sheet.xlsx"), row("confluence", "CVE-2023-22515", "sheet.xlsx"), row("cisco-ios-xe", "CVE-2023-20198", "sheet.xlsx")];
+  const mail = [row("gitlab", "CVE-2023-7028", "mail.txt"), row("openssl", "CVE-2025-15467", "mail.txt"), row("bash", "CVE-2014-6271", "mail.txt")];
+  const findings: Finding[] = [{ server: "lab-a", cve: "CVE-2025-15467", severity: "high", packages: [{ name: "openssl", installed: "1:3.2.2-1.amzn2023.0.2", fixed: "1:3.2.2-1.amzn2023.0.4" }] }];
+  let match = matchFindings(mergeAdvisories([{ items: sheet, problems: [] }, { items: mail, problems: [] }]).items, findings);
+  // bash is installed and safe (the bridge asked the server); the rest of the silent rows go to the register.
+  const safe = match.notHere.filter((n) => n.startsWith("bash "));
+  match = { ...match, notHere: [], safe, register: registerRows(match.notHere.filter((n) => !safe.includes(n)), register) };
+  const answers = answersFor([{ file: "sheet.xlsx", items: sheet }, { file: "mail.txt", items: mail }], match);
+  assert.deepEqual(answers.map((a) => a.rows.map((r) => `${r.outcome}:${r.name}`)), [
+    ["fix:openssl", "hosted:Confluence", "not-ours:cisco-ios-xe"], ["fix:openssl", "person:GitLab", "safe:bash"]]);
+  assert.equal(showOutcomes(answers), "Fix: 1 · Needs a person: 1 · Hosted, no action: 1 · Not ours: 1 · Already safe: 1");
+});
+
+test("the reply page: open until a person confirms or the fix is proven; each line names what was done", async () => {
+  const answers = [{ file: "mail.txt", rows: [
+    { outcome: "fix" as const, name: "openssl", cves: ["CVE-2025-15467"], appliesTo: "1 server: lab-a." },
+    { outcome: "hosted" as const, name: "Confluence", cves: ["CVE-2023-22515"], appliesTo: "Hosted." },
+    { outcome: "not-ours" as const, name: "cisco-ios-xe", cves: ["CVE-2023-20198"], appliesTo: "Not in the register." },
+    { outcome: "person" as const, name: "GitLab", cves: ["CVE-2023-7028"], appliesTo: "We run it." }] }];
+  const base = { mode: "LAB" as const, who: "TEST approval by agent", approval: "TEST" as const };
+  const drop: LedgerEntry = { ...base, id: "d1", at: "2026-11-10T01:00:00Z", kind: "drop", what: "mail.txt", outcome: "", answers };
+  assert.equal(replyFor([drop], "d1", "other.txt"), null);
+  const first = replyFor([drop], "d1", "mail.txt")!;
+  assert.deepEqual(first.lines.map((l) => l.closed), [false, false, false, false]);
+  assert.match(first.lines[0].done, /Waiting for approval/);
+  assert.match(first.lines[1].done, /Waiting for a person to confirm/);
+
+  const plan = await makePlan(["mail.txt"], []);
+  const proof = { plan, finishedAt: "2026-11-10T01:05:00Z", openItems: [], scanner: { state: "agrees" as const, at: "", note: "" },
+    results: [{ server: "lab-a", pkg: "openssl", fixedVersion: "3.2.2", cves: ["CVE-2025-15467"], status: "fixed" as const, checks: 1, note: "" }] };
+  const later: LedgerEntry[] = [
+    { ...base, id: "a1", at: "2026-11-10T01:02:00Z", kind: "approved", what: "", outcome: "", notice: "d1", proof },
+    { ...base, id: "h1", at: "2026-11-10T01:03:00Z", kind: "hosted", what: "", outcome: "", notice: "d1" },
+    { ...base, id: "x9", at: "2026-11-10T01:04:00Z", kind: "not-ours", what: "", outcome: "", notice: "another-drop" }, // not this notice
+    drop];
+  const reply = replyFor(later, "d1", "mail.txt")!;
+  assert.deepEqual(reply.lines.map((l) => [l.outcome, l.closed]), [["fix", true], ["hosted", true], ["not-ours", false], ["person", false]]);
+  assert.match(reply.lines[0].done, /Fixed on 1 server \(lab-a\), and the version was read back\. The scanner agrees\./);
+  assert.equal(reply.lines[0].proof, proof);
+  assert.equal(reply.lines[1].at, "2026-11-10T01:03:00Z");
+  assert.equal(reply.closed, false); // a person still has GitLab, and "not ours" is not confirmed
+  assert.equal(reply.approval, "TEST");
 });

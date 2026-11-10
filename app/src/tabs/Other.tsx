@@ -31,9 +31,10 @@ export function Operations() {
   );
 }
 
-const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled" };
+const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
+  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed" };
 
-function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
+export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
   return (
     <>
@@ -43,7 +44,7 @@ function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   );
 }
 
-export function Audit({ entries, onOpenProof, onClear, canClear }: { entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onClear: () => void; canClear: boolean }) {
+export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear }: { entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex flex-col gap-5">
@@ -67,6 +68,7 @@ export function Audit({ entries, onOpenProof, onClear, canClear }: { entries: Le
                 <span className="text-sm text-muted">{e.who}</span>
                 <OriginPill mode={e.mode} approval={e.approval} />
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
+                {e.answers?.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(e.id, a.file)}>📨 Reply: {a.file}</Button>)}
               </div>
             </Card>
           </li>

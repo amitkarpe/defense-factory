@@ -6,6 +6,7 @@ import { labBackend, labHealth, labLedger, labServers, sampleBackend, useProofUp
 import { SAMPLE_SERVERS } from "./data/sample.ts";
 import { Security } from "./tabs/Security.tsx";
 import { Audit, Operations, ProofPage } from "./tabs/Other.tsx";
+import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 
 export function App() {
@@ -13,6 +14,7 @@ export function App() {
   const [sampleEntries, setSampleEntries] = useState<LedgerEntry[]>(() => readLedger(localStorage));
   const [labEntries, setLabEntries] = useState<LedgerEntry[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
+  const [reply, setReply] = useState<{ dropId: string; file: string } | null>(null);
   // The lab is used when the local bridge answers. Without it the page runs on sample data.
   const [health, setHealth] = useState<LabHealth | null>(null);
   const [useLab, setUseLab] = useState(false);
@@ -33,6 +35,9 @@ export function App() {
     void labServers().then(setServers, () => setServers([]));
   }, [lab]);
 
+  // The reply page reads the log, so the log is read again first.
+  const openReply = useCallback((dropId: string, file: string) => { refresh(); setReply({ dropId, file }); }, [refresh]);
+
   const backend = useMemo(() => (lab ? labBackend() : sampleBackend(SAMPLE_SERVERS, mockProvider, localStorage)), [lab]);
   useProofUpdates(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
   const entries = useMemo(() => [...labEntries, ...sampleEntries].sort((a, b) => b.at.localeCompare(a.at)), [labEntries, sampleEntries]);
@@ -50,8 +55,9 @@ export function App() {
       </header>
 
       {proof && <ProofPage proof={proof} onBack={() => setProof(null)} />}
-      {/* The tabs stay mounted behind the proof page, so the Security step is not lost. */}
-      <div className={proof ? "hidden" : undefined}>
+      {reply && !proof && <ReplyPage entries={entries} dropId={reply.dropId} file={reply.file} onBack={() => setReply(null)} onOpenProof={setProof} />}
+      {/* The tabs stay mounted behind the proof page and the reply page, so the Security step is not lost. */}
+      <div className={proof || reply ? "hidden" : undefined}>
         <Tabs value={tab} onValueChange={(t) => { setTab(t); if (t === "audit") refresh(); }} className="flex flex-col gap-6">
           <TabList>
             <Tab value="security">🔒 Security</Tab>
@@ -61,11 +67,11 @@ export function App() {
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
             <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined}
-              onLedger={refresh} onOpenProof={setProof} onGoAudit={() => { setTab("audit"); refresh(); }} />
+              onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations /></TabPanel>
           <TabPanel value="audit">
-            <Audit entries={entries} onOpenProof={setProof} canClear={sampleEntries.length > 0}
+            <Audit entries={entries} onOpenProof={setProof} onOpenReply={openReply} canClear={sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); refresh(); }} />
           </TabPanel>
         </Tabs>

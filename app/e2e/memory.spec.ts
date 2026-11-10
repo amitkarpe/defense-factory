@@ -43,6 +43,16 @@ test("lab: the same advisory again is shown as handled, with date and proof, and
   await expect(page.getByRole("heading", { name: "Proof of fix" })).toBeVisible();
   await page.getByRole("button", { name: "← Back" }).click();
 
+  // The reply for the same notice sent again: handled before, closed, with the earlier proof.
+  if (process.env.DF_E2E_ALL_HANDLED) {
+    await page.getByTestId("reply-links").getByRole("button").first().click();
+    await expect(page.getByTestId("reply-status")).toContainText("Closed");
+    await expect(page.getByTestId("reply-handled")).toHaveCount(expected.length);
+    await expect(page.getByTestId("reply-handled").first()).toContainText("Fixed before, by an earlier approved fix");
+    await page.screenshot({ path: `${shots}/8b-reply-handled.png`, fullPage: true });
+    await page.getByRole("button", { name: "← Back" }).click();
+  }
+
   // One task, one "already handled" record.
   expect(await count("✅ Approved")).toBe(approvedBefore);
   if (process.env.DF_E2E_ALL_HANDLED) expect(await count("♻️ Already handled")).toBe(handledBefore + 1);

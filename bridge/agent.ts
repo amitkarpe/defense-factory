@@ -66,13 +66,16 @@ const short = (value: unknown, max: number) => clean(String(value ?? "")).slice(
 /** A product name from a notice as one word: "Cisco IOS XE" becomes "cisco-ios-xe". Linux package names stay as they are. */
 const packageName = (value: unknown) => short(value, 100).toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9@._+/-]/g, "").replace(/^[^a-z0-9@]+/, "") || "unknown";
 
+/** The first version number in the agent's answer: "8.3.3, 8.4.3 and 8.5.2" gives "8.3.3". "0" when there is none; the scanner decides anyway. */
+const firstVersion = (value: unknown) => /[0-9][A-Za-z0-9.+:~_-]{0,59}/.exec(short(value, 120))?.[0].replace(/[.,:;-]+$/, "") || "0";
+
 /** Reads a free-text notice. Rows that name a CVE not present in the text are dropped: the agent may not invent. */
 export async function extract(text: string, use: AgentUse): Promise<{ summary: string; rows: AgentRow[]; dropped: number }> {
   const answer = await ask("EXTRACT", text.slice(0, 20_000), use);
   const seen = text.toUpperCase();
   const all = Array.isArray(answer.rows) ? (answer.rows as Record<string, unknown>[]).slice(0, 200) : [];
   const rows = all.filter((r) => r && typeof r === "object" && /^CVE-\d{4}-\d{4,7}$/.test(String(r.cve)) && seen.includes(String(r.cve)))
-    .map((r) => ({ cve: String(r.cve), package: packageName(r.package), fixed_version: short(r.fixed_version, 60) || "0",
+    .map((r) => ({ cve: String(r.cve), package: packageName(r.package), fixed_version: firstVersion(r.fixed_version),
       severity: short(r.severity, 10).toLowerCase(), title: short(r.title, 120) }));
   return { summary: short(answer.summary, 300), rows, dropped: all.length - rows.length };
 }

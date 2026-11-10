@@ -7,6 +7,7 @@ import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Serv
 import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type TargetResult } from "./core/run.ts";
 import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+import type { NoticeAnswer } from "./core/notice.ts";
 
 export interface FileInput { name: string; text: string }
 export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
@@ -14,6 +15,11 @@ export interface DropAnswer {
   files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
   /** What the AI agent read from free-text files. Absent on sample data. */
   notes?: AgentNote[];
+  /** The log line of this drop, and the answer for each dropped file. Lab only. */
+  dropId?: string;
+  answers?: NoticeAnswer[];
+  /** True when the bridge found a product register. */
+  register?: boolean;
 }
 
 export interface Backend {
@@ -27,6 +33,8 @@ export interface Backend {
   rollBack?(proof: Proof): Promise<void>;
   /** The proof behind a log line, for "handled before". Lab only. */
   proofById?(entryId: string): Promise<Proof | null>;
+  /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
+  confirm?(answer: DropAnswer, outcome: "hosted" | "not-ours"): Promise<void>;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -78,7 +86,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return data as T;
 }
 
-export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string }
+export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string; commandsSent?: number }
 export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/health").then((h) => (h.ok ? h : null), () => null);
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
 export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
@@ -120,6 +128,7 @@ export function labBackend(): Backend {
     // Read from the log on disk, so it also works after a reload of the page or a restart of the bridge.
     latest: (proof) => labLedger().then((entries) => entryOf(entries, proof)?.proof ?? null),
     proofById: (entryId) => labLedger().then((entries) => entries.find((e) => e.id === entryId)?.proof ?? null),
+    async confirm(answer, outcome) { await call("/api/answers", { matchId: answer.matchId, outcome }); },
     async rollBack(proof) {
       const entry = entryOf(await labLedger(), proof);
       if (!entry) throw new Error("This fix is not in the log. Nothing was rolled back.");

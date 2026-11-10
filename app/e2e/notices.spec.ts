@@ -34,10 +34,10 @@ test("lab: a text notice, a PDF notice and a notice for other products give the 
   // 2. A notice about other products, pasted as text: CVE numbers are found, no server here is affected, nothing to approve.
   await page.locator("#notice-text").fill(readFileSync(`${dir}/other-products-notice.txt`, "utf8"));
   await page.getByRole("button", { name: "Read this notice" }).click();
-  await expect(page.getByRole("heading", { name: "Nothing to fix automatically" })).toBeVisible({ timeout: 120_000 });
+  await expect(page.getByTestId("review")).toHaveText("🚫 Not ours. No action needed", { timeout: 120_000 });
   for (const cve of ["CVE-2023-20198", "CVE-2023-4966", "CVE-2024-38063"]) await expect(items).toContainText(cve);
   await expect(page.getByRole("button", { name: /^Approve fix/ })).toHaveCount(0);
-  await expect(page.getByText("3 items with no open finding in the lab")).toBeVisible();
+  for (const cve of ["CVE-2023-20198", "CVE-2023-4966", "CVE-2024-38063"]) await expect(page.getByTestId("not-ours")).toContainText(cve);
   await page.screenshot({ path: `${shots}/n2-other-products-notice.png`, fullPage: true });
   await page.getByRole("button", { name: "Other files" }).click();
 

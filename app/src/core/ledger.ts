@@ -2,9 +2,13 @@
 // Sample runs stay in this browser. Lab runs are kept on disk by the bridge (bridge/ledger.ts).
 
 import type { Change, Mode, Plan, TargetResult } from "./run.ts";
+import type { NoticeAnswer } from "./notice.ts";
 
-/** "handled": the dropped advisory was handled before; no new task was started. */
-export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled";
+/**
+ * "handled": the dropped advisory was handled before; no new task was started.
+ * "hosted" and "not-ours": a person confirmed that a notice needs no action. Only this line is written; nothing is sent anywhere.
+ */
+export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -84,6 +88,10 @@ export interface LedgerEntry {
   approval?: Approval;
   /** What the AI agent used for this line, when it was used. Example: "AI agent: 1 call, 900 tokens in, 120 out". */
   agent?: string;
+  /** On the line of a drop: the answer for each dropped file. */
+  answers?: NoticeAnswer[];
+  /** On a decision: the id of the drop line it belongs to. */
+  notice?: string;
 }
 
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }

@@ -83,13 +83,21 @@ export function askRegister(nameInNotice: string, register: Register): RegisterA
 /** One line of the answer for the rows the scanner is silent about. It names no server, so nothing can be sent for it. */
 export interface RegisterRow {
   outcome: RegisterOutcome;
-  /** The product or package name as the notice gave it. */
+  /** The product or package name as the notice gave it (the first one, when several rows name one product). */
   name: string;
+  /** Every name the notice used for this line. */
+  names: string[];
   cves: string[];
   /** The register line that matched. Absent for "not-ours". */
   product?: string;
   owner?: string;
   reason: string;
+}
+
+/** "name (CVE-…)" taken apart. The CVE part may be absent. */
+export function splitEntry(entry: string): { name: string; cve: string } {
+  const m = /^(.*?)(?: \((CVE-\d{4}-\d{4,7})\))?$/.exec(entry);
+  return { name: (m?.[1] ?? entry).trim(), cve: m?.[2] ?? "" };
 }
 
 /**
@@ -99,16 +107,16 @@ export interface RegisterRow {
 export function registerRows(notHere: string[], register: Register): RegisterRow[] {
   const rows = new Map<string, RegisterRow>();
   for (const entry of notHere) {
-    const m = /^(.*?)(?: \((CVE-\d{4}-\d{4,7})\))?$/.exec(entry);
-    const name = (m?.[1] ?? entry).trim();
+    const { name, cve } = splitEntry(entry);
     const answer = askRegister(name, register);
     const id = `${answer.outcome}|${answer.product?.name ?? key(name)}`;
     let row = rows.get(id);
     if (!row) {
-      row = { outcome: answer.outcome, name, cves: [], reason: answer.reason, ...(answer.product ? { product: answer.product.name, owner: answer.product.owner } : {}) };
+      row = { outcome: answer.outcome, name, names: [], cves: [], reason: answer.reason, ...(answer.product ? { product: answer.product.name, owner: answer.product.owner } : {}) };
       rows.set(id, row);
     }
-    if (m?.[2] && !row.cves.includes(m[2])) row.cves.push(m[2]);
+    if (!row.names.includes(name)) row.names.push(name);
+    if (cve && !row.cves.includes(cve)) row.cves.push(cve);
   }
   const order: Record<RegisterOutcome, number> = { person: 0, hosted: 1, "not-ours": 2 };
   return [...rows.values()].sort((a, b) => order[a.outcome] - order[b.outcome] || a.name.localeCompare(b.name));
