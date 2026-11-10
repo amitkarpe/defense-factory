@@ -29,7 +29,7 @@ Status: INITIALIZED
 - Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): the plan is with the manager. Nothing is built before the approval. The manager session approves for Amit (`POLICY.md`, "Manager delegation"); the worker reports to the manager.
 - Roadmap: Goals 4 to 13 are Issues 19 to 28 (`GOALS.md`). The plan for Goal 6 goes to the manager when Goal 5 is near its end.
 - Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
-- Open follow-up: Codex review was unavailable for pull requests 30 to 37 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
+- Open follow-up: Codex review was unavailable for pull requests 30 to 38 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
 - Blocker: none
 
 ## Next Action
