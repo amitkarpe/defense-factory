@@ -1,0 +1,170 @@
+// Reads a vulnerability advisory (CSV or JSON) into plain rows.
+// Pure and bounded: no network, no file system. Input is untrusted.
+
+export type Severity = "critical" | "high" | "medium" | "low" | "unknown";
+
+export interface AdvisoryItem {
+  cve: string;
+  pkg: string;
+  fixedVersion: string;
+  severity: Severity;
+  title: string;
+  source: string;
+}
+
+export interface ParseResult {
+  items: AdvisoryItem[];
+  /** Plain-English notes about rows that could not be used. */
+  problems: string[];
+}
+
+export const MAX_BYTES = 256 * 1024;
+export const MAX_ROWS = 500;
+
+const CVE = /^CVE-\d{4}-\d{4,7}$/;
+const PKG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,99}$/;
+const VERSION = /^[0-9][A-Za-z0-9.+:~_-]{0,59}$/;
+
+const ALIASES: Record<keyof Omit<AdvisoryItem, "source">, string[]> = {
+  cve: ["cve", "cve_id", "cveid", "id", "vulnerability", "vulnerability_id"],
+  pkg: ["package", "pkg", "package_name", "name", "software", "component"],
+  fixedVersion: ["fixed_version", "fixed", "fix_version", "fixed_in", "patched_version", "upgrade_to"],
+  severity: ["severity", "sev", "rating", "risk"],
+  title: ["title", "summary", "description"],
+};
+
+function norm(key: string): string {
+  return key.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[\s-]+/g, "_");
+}
+
+function toSeverity(raw: string): Severity {
+  const v = raw.trim().toLowerCase();
+  if (v === "critical" || v === "high" || v === "medium" || v === "low") return v;
+  if (v === "moderate") return "medium";
+  if (v === "important") return "high";
+  return "unknown";
+}
+
+/** Splits CSV text into rows of cells. Handles quotes, doubled quotes, LF and CRLF. */
+export function splitCsv(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i++) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') { cell += '"'; i++; } else quoted = false;
+      } else cell += ch;
+    } else if (ch === '"') quoted = true;
+    else if (ch === ",") { row.push(cell); cell = ""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && text[i + 1] === "\n") i++;
+      row.push(cell); cell = "";
+      if (row.some((c) => c.trim() !== "")) rows.push(row);
+      row = [];
+    } else cell += ch;
+  }
+  row.push(cell);
+  if (row.some((c) => c.trim() !== "")) rows.push(row);
+  return rows;
+}
+
+function pick(record: Record<string, unknown>, field: keyof typeof ALIASES): string {
+  for (const alias of ALIASES[field]) {
+    const value = record[alias];
+    if (typeof value === "string" || typeof value === "number") return String(value).trim();
+  }
+  return "";
+}
+
+function toItem(record: Record<string, unknown>, label: string, source: string, problems: string[]): AdvisoryItem | null {
+  const cve = pick(record, "cve").toUpperCase();
+  const pkg = pick(record, "pkg");
+  const fixedVersion = pick(record, "fixedVersion").replace(/^v(?=\d)/i, "");
+  if (!pkg) { problems.push(`${label}: no package name`); return null; }
+  if (!PKG.test(pkg)) { problems.push(`${label}: the package name has characters we do not accept`); return null; }
+  if (!fixedVersion) { problems.push(`${label}: no fixed version for ${pkg}`); return null; }
+  if (!VERSION.test(fixedVersion)) { problems.push(`${label}: the fixed version for ${pkg} is not a version number`); return null; }
+  if (!CVE.test(cve)) { problems.push(`${label}: no valid CVE number for ${pkg}`); return null; }
+  return {
+    cve, pkg, fixedVersion,
+    severity: toSeverity(pick(record, "severity")),
+    title: pick(record, "title").slice(0, 200),
+    source,
+  };
+}
+
+function normalizeKeys(obj: unknown): Record<string, unknown> | null {
+  if (obj === null || typeof obj !== "object" || Array.isArray(obj)) return null;
+  const out: Record<string, unknown> = Object.create(null);
+  for (const [k, v] of Object.entries(obj)) out[norm(k)] = v;
+  return out;
+}
+
+/** Reads one advisory file. `source` is the file name, shown to the user. */
+export function parseAdvisory(text: string, source: string): ParseResult {
+  const problems: string[] = [];
+  if (new TextEncoder().encode(text).length > MAX_BYTES) {
+    return { items: [], problems: [`${source}: the file is larger than 256 KB`] };
+  }
+  const clean = text.replace(/^﻿/, "");
+  const trimmed = clean.trim();
+  if (!trimmed) return { items: [], problems: [`${source}: the file is empty`] };
+
+  let records: { record: Record<string, unknown>; label: string }[] = [];
+  if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
+    let data: unknown;
+    try { data = JSON.parse(trimmed); } catch { return { items: [], problems: [`${source}: this is not valid JSON`] }; }
+    const list = Array.isArray(data) ? data : (normalizeKeys(data)?.items ?? normalizeKeys(data)?.vulnerabilities);
+    if (!Array.isArray(list)) return { items: [], problems: [`${source}: no list of items found`] };
+    list.forEach((entry, i) => {
+      const record = normalizeKeys(entry);
+      if (record) records.push({ record, label: `${source}, item ${i + 1}` });
+      else problems.push(`${source}, item ${i + 1}: not a record`);
+    });
+  } else {
+    const rows = splitCsv(clean);
+    const header = (rows[0] ?? []).map(norm);
+    const known = new Set(Object.values(ALIASES).flat());
+    if (!header.some((h) => known.has(h))) {
+      return { items: [], problems: [`${source}: the first line must name the columns (cve, package, fixed_version, severity)`] };
+    }
+    rows.slice(1).forEach((cells, i) => {
+      const record: Record<string, unknown> = Object.create(null);
+      header.forEach((h, c) => { if (h && cells[c] !== undefined) record[h] = cells[c]; });
+      records.push({ record, label: `${source}, row ${i + 2}` });
+    });
+  }
+
+  if (records.length > MAX_ROWS) {
+    problems.push(`${source}: only the first ${MAX_ROWS} rows were read`);
+    records = records.slice(0, MAX_ROWS);
+  }
+
+  const items: AdvisoryItem[] = [];
+  const seen = new Set<string>();
+  for (const { record, label } of records) {
+    const item = toItem(record, label, source, problems);
+    if (!item) continue;
+    const key = `${item.cve}|${item.pkg.toLowerCase()}|${item.fixedVersion}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    items.push(item);
+  }
+  return { items, problems };
+}
+
+/** Joins several files into one result and drops repeats across files. */
+export function mergeAdvisories(results: ParseResult[]): ParseResult {
+  const items: AdvisoryItem[] = [];
+  const seen = new Set<string>();
+  for (const r of results) {
+    for (const item of r.items) {
+      const key = `${item.cve}|${item.pkg.toLowerCase()}|${item.fixedVersion}`;
+      if (!seen.has(key)) { seen.add(key); items.push(item); }
+    }
+  }
+  return { items, problems: results.flatMap((r) => r.problems) };
+}

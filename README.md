@@ -6,6 +6,8 @@ One calm page for cloud security work: drop a security advisory, see the affecte
 drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> proof page
 ```
 
+To try the page on sample data, see `app/README.md`.
+
 Phase 1 covers EC2 servers in a personal lab. See `intent/0001-project-bootstrap/intent.md` and `GOALS.md`.
 
 ## Start Here

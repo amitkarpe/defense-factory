@@ -9,3 +9,4 @@ __pycache__/
 .terraform/
 .AGENTS-temp/
 tmp/
+dist/
