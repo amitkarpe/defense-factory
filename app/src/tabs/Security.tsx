@@ -214,7 +214,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   if (step === "review") {
     const nothing = match.groups.length === 0;
     const handled = match.handled ?? [];
-    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0 && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person");
+    // Nothing new: every fix was handled before, and every no-action row was confirmed before by a person.
+    const allHandled = nothing && match.needsPerson.length === 0 && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person" || !r.before)
+      && (handled.length > 0 || (match.register ?? []).length > 0);
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
     // What the product register says about rows with no finding on any server.
@@ -229,6 +231,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
+      : !people && !hosted.length && !notOurs.length && (match.safe?.length ?? 0) > 0 ? "✅ Already safe. Nothing to do"
       : "Nothing to fix automatically";
     return (
       <div className="flex flex-col gap-5">
@@ -293,7 +296,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             {match.scannerBehind && <p data-testid="scanner-behind">⏳ The scanner may not be finished with these servers. Drop the file again in a few minutes.</p>}
             <ul className="mt-1">
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
-              {owned.map((r) => <li key={r.name}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}</li>)}
+              {owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
+                {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
               {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}
             </ul>
           </div>
@@ -303,9 +307,10 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <div key={id} data-testid={id} className="flex flex-col gap-2 rounded-3xl border-2 border-line bg-surface p-5">
             <p className="text-xl font-bold">{head}</p>
             <ul>
-              {rows.map((r) => <li key={r.name}><b>{r.product ?? r.name}</b> ({cveText(r.cves)}): {r.reason}</li>)}
+              {rows.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product ?? r.name}</b> ({cveText(r.cves)}): {r.reason}
+                {r.before && <span data-testid="confirmed-before" className="font-bold text-ok"> ♻️ Confirmed before, on {when(r.before.confirmedAt ?? r.before.at)} ({r.before.file}). No second confirm is needed.</span>}</li>)}
             </ul>
-            {confirmed.has(id)
+            {rows.every((r) => r.before) ? null : confirmed.has(id)
               ? <p data-testid={`${id}-confirmed`} className="font-bold text-ok">✅ Recorded. Nothing was sent to any server.</p>
               : backend.confirm && <div><Button onClick={() => void confirm(id)}>{button}</Button> <span className="text-sm text-muted">One click. It only writes a line in Audit.</span></div>}
           </div>

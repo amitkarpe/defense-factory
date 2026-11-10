@@ -7,7 +7,8 @@ import { commandsSent, drop, dropUntilScannerReady, savePdf } from "./helpers.ts
 // It approves no fix. Run it before the fixes, while the servers still have their findings:
 //   DF_E2E_LAB=1 DF_E2E_OUTCOMES=1 npx playwright test e2e/outcomes.spec.ts
 // Needs the bridge started with DF_REGISTER_FILE=../lab/scenarios/product-register.json (lab/e2e.sh does that),
-// lab/agent.sh up and the page. DF_E2E_NO_SERVERS=1 leaves out the Fix notice, for a check with no lab servers.
+// lab/agent.sh up and the page. DF_E2E_NO_SERVERS=1 leaves out the Fix notice and the Not-ours notice, for a check
+// with no lab servers ("not ours" needs an answer from every online server).
 const dir = "../lab/scenarios";
 const shots = process.env.DF_E2E_SHOTS ?? "../.e2e-results";
 const servers = !process.env.DF_E2E_NO_SERVERS;
@@ -72,6 +73,7 @@ test("lab: four notices end in the four outcomes; a confirm writes one line and 
   await page.getByRole("button", { name: "Other files" }).click();
 
   // 3. Not ours: network devices and Windows. Not in the register, not on any server.
+  if (servers) {
   await drop(page, `${dir}/other-products-notice.txt`);
   await expect(review).toHaveText("🚫 Not ours. No action needed", { timeout: 120_000 });
   await tiles(page, { fix: 0, hosted: 0, person: 0 });
@@ -83,6 +85,7 @@ test("lab: four notices end in the four outcomes; a confirm writes one line and 
   expect(await commandsSent(page)).toBe(sent);
   await page.screenshot({ path: `${shots}/o3-not-ours.png`, fullPage: true });
   await page.getByRole("button", { name: "Other files" }).click();
+  }
 
   // 4. Needs a person: we run GitLab ourselves, and there is no fixed command for it. Nothing to confirm, nothing to approve.
   await drop(page, `${dir}/self-managed-notice.txt`);
@@ -108,10 +111,10 @@ test("lab: four notices end in the four outcomes; a confirm writes one line and 
 
   // The log has one line for each: the two confirmations, and the outcome on the line of each drop.
   expect(await lines(page, "☁️ Hosted, no action: confirmed")).toBe(before.hosted + 1);
-  expect(await lines(page, "🚫 Not ours: confirmed")).toBe(before.notOurs + 1);
+  if (servers) expect(await lines(page, "🚫 Not ours: confirmed")).toBe(before.notOurs + 1);
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByText("Confirmed: hosted, no action. Nothing was sent to any server.").first()).toBeVisible();
-  await expect(page.getByText("Confirmed: not ours. Nothing was sent to any server.").first()).toBeVisible();
+  if (servers) await expect(page.getByText("Confirmed: not ours. Nothing was sent to any server.").first()).toBeVisible();
   await expect(page.getByText(/0 servers affected\. Needs a person: 1$/).first()).toBeVisible();
   await expect(page.getByText(/0 servers affected\. Hosted, no action: 1$/).first()).toBeVisible();
   if (servers) await expect(page.getByText(/2 servers affected\. Fix: 3 · Not ours: 1$/).first()).toBeVisible();

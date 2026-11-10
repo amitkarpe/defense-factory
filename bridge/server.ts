@@ -7,7 +7,7 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
-import { handledBefore } from "../app/src/core/memory.ts";
+import { handledBefore, seenBefore } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL } from "../app/src/core/notice.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
@@ -124,6 +124,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
     match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
+    // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
+    match = { ...match, register: seenBefore(match.register ?? [], log0) };
   }
   const answers = answersFor(perFile, match);
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
@@ -131,12 +133,17 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   for (const [id, m] of matches) if (Date.now() - m.at > 6 * 3600_000) matches.delete(id);
   const affected = new Set(match.groups.flatMap((g) => g.servers.map((s) => s.name))).size;
   // "Already handled" only when nothing is left for a person: no open fix, and no product that we patch by hand.
-  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person");
+  // Also not when a "hosted" or "not ours" row still waits for its first confirm.
+  const confirmedBefore = (match.register ?? []).filter((r) => r.outcome !== "person" && r.before);
+  const nothingNew = (handled.length > 0 || confirmedBefore.length > 0) && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length
+    && !match.register?.some((r) => r.outcome === "person" || !r.before);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const earlier = nothingNew ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
+  const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
+  const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
+    confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
   const outcomes = showOutcomes(answers);
   const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
-    outcome: nothingNew ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}. No new task was started.`
+    outcome: nothingNew ? `${beforeText}. No new task was started.`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
   matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set() });
@@ -464,7 +471,8 @@ function confirmAnswer(body: { matchId?: string; outcome?: string }) {
   if (!m) throw new Refusal(404, "This list is not known any more. Drop the files again.");
   const outcome = body.outcome === "hosted" || body.outcome === "not-ours" ? body.outcome : null;
   if (!outcome) throw new Refusal(400, "Only \"hosted\" and \"not ours\" can be confirmed this way.");
-  const rows = (m.match.register ?? []).filter((r) => r.outcome === outcome);
+  // Rows that a person confirmed before, for an earlier notice, need no second confirm.
+  const rows = (m.match.register ?? []).filter((r) => r.outcome === outcome && !r.before);
   if (!rows.length) throw new Refusal(400, "There is nothing of this kind to confirm.");
   if (m.confirmed.has(outcome)) throw new Refusal(409, "This was already confirmed.");
   m.confirmed.add(outcome);

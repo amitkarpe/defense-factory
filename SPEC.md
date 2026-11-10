@@ -61,6 +61,16 @@ In the lab (Goal 4, every notice gets an answer):
 - Many files at once give one list. The same CVE for the same package in two files is one row. Each file still gets its own answer.
 - The reply page: one page per dropped notice, made from the log. It shows when the notice was received, what each item applies to, what was done, who confirmed it and when, and the proof of a fix. It says "Closed" only when every item is closed: a fix read back, a no-action outcome confirmed by a person, or nothing to do. It prints as a PDF. Nothing is sent to the sender; a person sends it.
 
+In the lab (Goal 5, a memory the team can trust):
+
+- The memory is the log. The line of every drop keeps the answer for each notice: products, CVE numbers and outcome. Every decision names its drop. There is no second store.
+- Compared by facts first, with no AI: the CVE number and the outcome. Names differ between notices; CVE numbers do not. For a product in the register, the product must be the same too.
+- **Confirmed before:** a "hosted" or "not ours" row whose CVE number a person confirmed with the same outcome for an earlier notice needs no second confirm. A row that was seen but never confirmed does not count.
+- **Seen before:** a "needs a person" row is shown with the date of the earlier notice. It stays open.
+- A row with known and new CVE numbers is split: the new part is a normal row, with its own confirm.
+- The scanner, the installed check and the register are asked first, every time. The memory is asked only about rows that they leave. So the memory cannot hide a live finding or an old installed package, and a changed register starts again.
+- When nothing is new (every fix handled before, every no-action row confirmed before), the drop is one "already handled" line in the log, and no new task starts.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
