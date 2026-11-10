@@ -24,14 +24,13 @@ Status: INITIALIZED
 
 ## Active Work
 
-- Issue: none
-- PR: the lab servers pull request (`lab/`)
-- Current milestone: Phase 1, step 2 (lab servers)
-- Blocker: Amit's word to run `lab/lab.sh up`
+- Issue: #8 (Goal 2: a real fix on a real lab server, from the calm page; five milestones)
+- Authority: 1000X Single-Agent Autonomy in the personal lab, as bounded in `POLICY.md`
+- Blocker: none
 
 ## Next Action
 
-- On Amit's word: `lab/lab.sh up`, then step 3 (match the advisory against the real servers, read-only).
+- Work the milestones in Issue #8 in order. Record evidence there.
 
 ## Restart
 
