@@ -7,23 +7,23 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). Active since 10 Nov 2026, milestones 1 to 4 (`POLICY.md`, "Manager": the worker runs the goal end to end). Milestone 5 is not part of this run.
+**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). Milestones 1 to 4 are done (11 Nov 2026). Milestone 5 was not part of this run: it waits for Amit.
 
 | | |
 |---|---|
 | **GOAL** | The page recognises the same notice in other words, answers "what did we do about X?", and the memory can move to a new Mac |
-| **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: ten pairs of public sample notices, and the measured miss rate of today's exact memory |
+| **REAL BLOCKER** | Milestone 5 needs a new IAM role. That is Amit's own word |
+| **MINIMUM USEFUL ACTION** | None for the worker. The manager picks the next goal |
 | **STOP CONDITION** | Milestones 1 to 4 are merged; one `lab/e2e.sh` run on fresh lab servers; evidence in Issue #20; servers deleted. Then stop and send the manager one note. Milestone 5 (a knowledge base) needs a new IAM role: that is Amit's own word |
 
 ## Plan
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Research and discovery: sample pairs, measured miss rate | next |
-| 2 | Notice-level memory, with no AI | next |
-| 3 | Same advice, other words (the AI agent compares; "not sure" goes to a person) | next |
-| 4 | Ask the memory, and move it (search, export, import) | next |
+| 1 | Research and discovery: sample pairs, measured miss rate | done: pull request 39. Repeats recognised 2 of 7 |
+| 2 | Notice-level memory, with no AI | done: pull request 40. 5 of 7 |
+| 3 | Same advice, other words (the AI agent compares; "not sure" goes to a person) | done: pull request 41. 7 of 7; look-alikes kept apart 3 of 3 |
+| 4 | Ask the memory, and move it (search, export, import) | done: pull request 41. 31 of 31 lines moved; the same answers |
 | 5 | Knowledge base: GO or NO-GO, with numbers | not in this run; a spike needs Amit's yes to a new IAM role |
 
 ## Roadmap: the next ten goals
@@ -36,7 +36,7 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
 | 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
 | 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | done |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | active: milestones 1 to 4 |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | milestones 1 to 4 done; milestone 5 waits for Amit (a new IAM role) |
 | 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; starts when the manager picks it |
 | 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | parked: outline |
 | 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | parked: outline |

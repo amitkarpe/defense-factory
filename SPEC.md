@@ -39,7 +39,7 @@ In the lab (Goals 2 and 3):
 - A fix already installed is not offered again, even while the scanner still lists it.
 - Memory: an advisory item that an earlier approved fix closed on the same servers is shown as handled, with the date and the proof, and starts no new task. The memory is the log of approved fixes; there is no second store. A live finding always wins over the memory, and a new server with an old name was never fixed.
 - No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
-- The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
+- The AI agent is offered no tool. Amazon Bedrock AgentCore gives every agent a shell tool and a file tool by default; the list of allowed tools on our agent, and in every call from the bridge, matches no tool. A call in which a tool request still shows up is stopped. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
 - Real-world intake: a notice can be dropped as a text file or a PDF, or pasted. The page reads the text of a PDF itself (bounded size and pages; nothing in the PDF runs). The CVE numbers and packages the agent found are shown before the one Approve; then the same loop runs.
 - An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
 - Account numbers and resource identifiers never reach the page, the proof or Git. The page shows server names only.
@@ -70,6 +70,10 @@ In the lab (Goal 5, a memory the team can trust):
 - A row with known and new CVE numbers is split: the new part is a normal row, with its own confirm.
 - The scanner, the installed check and the register are asked first, every time. The memory is asked only about rows that they leave. So the memory cannot hide a live finding or an old installed package, and a changed register starts again.
 - When nothing is new (every fix handled before, every no-action row confirmed before), the drop is one "already handled" line in the log, and no new task starts.
+- **The same advice in other words.** A free-text notice with no CVE number is compared by the AI agent with at most five earlier notices (the ones that came up most recently; notices with the same CVE numbers count once, and the first one is the record). The agent answers same, different or not sure, with one sentence of reason. On "same", the items of that earlier notice are checked again now, like any dropped file: scanner first. So the agent's reading cannot hide a live finding. The page and the log name it as the agent's reading. "Different" and "not sure" end as "Needs a person: a person reads it".
+- **Every notice gets an answer, also one that cannot be read:** no CVE number and no earlier notice that fits means "Needs a person".
+- **Ask the memory.** The Audit tab has a search box over the log: a product, a CVE number, a server or a file name, also as a plain question ("what did we do about OpenSSL?").
+- **Move the memory.** The memory exports as one JSON file (lab lines only; names, dates and outcomes; no account number, no resource identifier) and imports on another Mac. An import only adds lines; a line that is already there is skipped; every line is checked, and a part that cannot be read is dropped; imported lines are marked. The file stays outside Git.
 
 ## Out of scope
 

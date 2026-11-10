@@ -16,6 +16,7 @@ page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, S
 | Ask | After a confirmed fix: one request per server to let the scanner look again now, so it agrees in minutes and not hours | `aws.ts`, `lab/servers.yaml` |
 | Read with AI | Turn a notice (text, pasted text, or the text of a PDF) into rows; write two sentences for the proof | `agent.ts` |
 | Answer | For a row with no finding on any server: what the product register says (hosted, ours to patch by hand, or not ours). A person confirms "hosted" and "not ours" with one click; that writes one log line and sends nothing | `app/src/core/register.ts`, `app/src/core/notice.ts` |
+| Ask and move | A search over the log; the memory as one file (`/api/memory/export`), and the way back (`/api/memory/import`) | `app/src/core/transfer.ts` |
 | Remember | Every drop and decision, one line each, in a file on this Mac. An advisory handled before is shown as handled, from this log | `ledger.ts`, `app/src/core/memory.ts` |
 
 There is no general "run this command" path. Not for the page, not for the AI agent.
@@ -32,7 +33,9 @@ There is no general "run this command" path. Not for the page, not for the AI ag
 | Stop at the first problem | One server at a time. A fix that is not confirmed stops the run; the servers after it are not touched |
 | A bounded wait for the scanner | It looks often at first, then less often, and stops after 45 minutes. The "scan again now" request is sent once per server and never repeated |
 | No identifiers leave | The page sees server names. Account numbers and resource identifiers are removed from every message |
-| The AI agent is a reader | No tools. Its rows are checked like any file. A CVE number that is not in the text is dropped |
+| The AI agent is a reader | It is offered no tool: the list of allowed tools matches none, on the agent and in every call. If a tool call still shows up, the call is stopped. Its rows are checked like any file. A CVE number that is not in the text is dropped |
+| The agent's "same advice" is only a reading | For a notice with no CVE number, the agent may say it is the same advice as one of at most five earlier notices. The items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden. Anything but a clear "same" goes to a person |
+| An imported memory file is untrusted | Every line is checked; lines are marked as imported; a line that is already there is skipped. Imported lines cannot hide a live finding |
 | A confirm is only a record | "Hosted" and "Not ours" write one log line. `/api/health` shows how many commands the bridge has sent to servers; the test reads it before and after the click |
 | The register is outside Git | `DF_REGISTER_FILE`, default `~/.config/defense-factory/product-register.json`. Only the sample register is in Git |
 | Test approvals stay test approvals | Started with `DF_APPROVER=test-agent`, every Approve is recorded as a test approval by an agent |

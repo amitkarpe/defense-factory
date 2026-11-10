@@ -4,8 +4,11 @@
 // It never sees an account number or a resource identifier, and it cannot start anything.
 
 import { PROFILE, REGION, aws, clean } from "./aws.ts";
+import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
 
 const NAME = "defense_factory_advisory_reader";
+/** The same value as in lab/agent.sh. */
+const NO_TOOLS = "no_tools_allowed";
 export interface AgentUse { calls: number; tokensIn: number; tokensOut: number }
 export interface AgentRow { cve: string; package: string; fixed_version: string; severity: string; title: string }
 
@@ -39,19 +42,21 @@ export async function agentProblem(): Promise<string> {
   return "";
 }
 
-async function ask(task: "EXTRACT" | "SUMMARIZE", document: string, use: AgentUse): Promise<Record<string, unknown>> {
+async function ask(task: "EXTRACT" | "SUMMARIZE" | "COMPARE", document: string, use: AgentUse): Promise<Record<string, unknown>> {
   const harnessArn = await agentArn();
   if (!harnessArn || !(await load())) throw new Error("The AI reader is not available.");
   // The closing tag is removed from the text, so the document cannot pretend to end early.
   const text = `TASK: ${task}\n<document>\n${document.replaceAll("</document>", "")}\n</document>`;
-  const res = await client!.send(new Invoke!({ harnessArn, runtimeSessionId: crypto.randomUUID(), maxIterations: 1, maxTokens: 1500, timeoutSeconds: 60,
+  // allowedTools: AgentCore offers every agent a shell tool and a file tool by default. This name matches no tool, so none is offered.
+  const res = await client!.send(new Invoke!({ harnessArn, runtimeSessionId: crypto.randomUUID(), maxIterations: 1, maxTokens: 1500, timeoutSeconds: 60, allowedTools: [NO_TOOLS],
     messages: [{ role: "user", content: [{ text }] }] }));
   let out = "";
   use.calls += 1;
   for await (const event of res.stream ?? []) {
     if (event.runtimeClientError || event.internalServerException || event.validationException) throw new Error("The AI reader reported an error.");
     // The agent has no tools. If it ever asks for one, stop: something is set up wrongly.
-    if (event.contentBlockStart?.start?.toolUse || event.contentBlockDelta?.delta?.toolUse) throw new Error("The AI reader tried to use a tool. Stopped.");
+    const tool = event.contentBlockStart?.start?.toolUse ?? event.contentBlockDelta?.delta?.toolUse;
+    if (tool) throw new Error(`The AI reader tried to use a tool${typeof tool.name === "string" ? ` (${tool.name.slice(0, 40)})` : ""}. Stopped.`);
     const piece = event.contentBlockDelta?.delta?.text;
     if (typeof piece === "string") out += piece;
     const usage = event.metadata?.usage;
@@ -78,6 +83,18 @@ export async function extract(text: string, use: AgentUse): Promise<{ summary: s
     .map((r) => ({ cve: String(r.cve), package: packageName(r.package), fixed_version: firstVersion(r.fixed_version),
       severity: short(r.severity, 10).toLowerCase(), title: short(r.title, 120) }));
   return { summary: short(answer.summary, 300), rows, dropped: all.length - rows.length };
+}
+
+/**
+ * Is a notice with no CVE number the same advice as one of a few earlier notices? The agent only gives its reading.
+ * The bridge then checks the items of that earlier notice again, so a live finding is never hidden.
+ * Anything that is not a clear, valid answer counts as "not sure".
+ */
+export async function compare(text: string, earlier: EarlierNotice[], use: AgentUse): Promise<Compared> {
+  const list = earlier.map((e, i) => ({ n: i + 1, file: e.file, received: e.at.slice(0, 10), about: e.summary, items: e.items.slice(0, 40).map((x) => `${x.cve} ${x.pkg}`) }));
+  // "EARLIER:" is removed from the notice, so the notice cannot bring its own list.
+  const answer = await ask("COMPARE", `${text.slice(0, 12_000).replaceAll("EARLIER:", "")}\nEARLIER:\n${JSON.stringify(list)}`, use);
+  return readCompare(answer, earlier.length, short(answer.reason, 200));
 }
 
 /** Two plain sentences about a finished run, from the facts only. */

@@ -1,6 +1,6 @@
 // Memory: what was already handled. It is read from the log of approved fixes; there is no second store to keep in step.
 
-import type { AdvisoryItem } from "./advisory.ts";
+import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import type { Handled, MatchResult } from "./match.ts";
 import type { Before, RegisterRow } from "./register.ts";
@@ -83,3 +83,41 @@ export function seenBefore(rows: RegisterRow[], entries: LedgerEntry[]): Registe
 
 /** "Not ours" has no product of ours to compare, so the CVE number alone is the key. */
 const keyOf = (outcome: string, cve: string, name: string) => (outcome === "not-ours" ? `${outcome}|${cve}` : `${outcome}|${cve}|${name.toLowerCase()}`);
+
+// ---------- the same advice in other words (a notice with no CVE number) ----------
+
+/** An earlier notice, as far as the comparison needs it. */
+export interface EarlierNotice {
+  dropId: string; file: string; at: string; summary: string;
+  items: { cve: string; pkg: string; fixedVersion: string; severity: Severity }[];
+}
+
+/**
+ * The earlier notices to compare a new notice with, at most `max`: the ones that came up most recently. Lab lines only.
+ * Notices with the same CVE numbers count once, and the first one received is the record (names differ between
+ * notices; CVE numbers do not). A notice that was itself only matched to an earlier one by the agent is left out.
+ */
+export function earlierNotices(entries: LedgerEntry[], max = 5): EarlierNotice[] {
+  const byCves = new Map<string, EarlierNotice>(); // insertion order: most recently seen first
+  for (const e of [...entries].sort((a, b) => b.at.localeCompare(a.at))) {
+    if (e.mode !== "LAB" || !e.answers) continue;
+    for (const a of e.answers) {
+      if (!a.items?.length || a.sameAs) continue;
+      const id = [...new Set(a.items.map((i) => i.cve))].sort().join(",");
+      // Going back in time: an older notice with the same CVE numbers replaces the newer one as the record.
+      byCves.set(id, { dropId: e.id, file: a.file, at: e.at, summary: a.summary ?? "", items: a.items });
+    }
+  }
+  return [...byCves.values()].slice(0, max);
+}
+
+export interface Compared { match: "same" | "different" | "not-sure"; /** Index into the list of earlier notices; -1 unless "same". */ index: number; reason: string }
+
+/** Reads the AI agent's answer to a comparison. Only a clear "same" with a valid number counts as same. */
+export function readCompare(answer: unknown, count: number, reason = ""): Compared {
+  const a = (answer && typeof answer === "object" ? answer : {}) as Record<string, unknown>;
+  const n = typeof a.n === "number" ? a.n : Number.NaN;
+  if (a.match === "same" && Number.isInteger(n) && n >= 1 && n <= count) return { match: "same", index: n - 1, reason };
+  if (a.match === "different") return { match: "different", index: -1, reason };
+  return { match: "not-sure", index: -1, reason };
+}

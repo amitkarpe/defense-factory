@@ -54,7 +54,13 @@ test("lab: a fix fails half-way; partial state, second server untouched, roll-ba
   await page.reload(); // from the log on disk
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByText("↩️ Roll-back approved").first()).toBeVisible();
-  await expect(page.getByText("Rolled back and checked on 1 server").first()).toBeVisible();
+  // The log line of the roll-back gets its result a few seconds later (the scanner is asked to look again first).
+  // The Audit tab reads the log when it is opened, so open it again, as a person would.
+  await expect(async () => {
+    await page.getByRole("tab", { name: "Security" }).click();
+    await page.getByRole("tab", { name: "Audit" }).click();
+    await expect(page.getByText("Rolled back and checked on 1 server").first()).toBeVisible({ timeout: 3000 });
+  }).toPass({ timeout: 90_000 });
   await expect(page.getByText(/^Stopped\. 0 of 2 servers fixed/).first()).toBeVisible();
   await page.screenshot({ path: `${shots}/f4-audit.png`, fullPage: true });
 });

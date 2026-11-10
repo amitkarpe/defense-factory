@@ -7,8 +7,9 @@ import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
-import { handledBefore, seenBefore } from "../app/src/core/memory.ts";
+import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL } from "../app/src/core/notice.ts";
+import { makeExport, readImport } from "../app/src/core/transfer.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
@@ -16,7 +17,7 @@ import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Targe
 import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
-import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
+import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
 const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
 const PAGE_PORT = Number(process.env.DF_PAGE_PORT ?? 4400);
@@ -69,23 +70,41 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
   const problems: string[] = [];
   const parsed: ReturnType<typeof parseAdvisory>[] = [];
-  const perFile: { file: string; items: ReturnType<typeof parseAdvisory>["items"] }[] = [];
+  const perFile: Parameters<typeof answersFor>[0] = [];
   const notes: AgentNote[] = [];
-  const read = (name: string, result: ReturnType<typeof parseAdvisory>) => { parsed.push(result); perFile.push({ file: name, items: result.items }); };
+  const read = (name: string, result: ReturnType<typeof parseAdvisory>, more: Partial<Parameters<typeof answersFor>[0][number]> = {}) => {
+    parsed.push(result); perFile.push({ file: name, items: result.items, ...more });
+  };
+  const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
-    if (isTable(name, text)) { read(name, parseAdvisory(text, name)); continue; }
+    if (isTable(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
     try {
       const found = await extract(text, use);
-      read(name, parseAdvisory(JSON.stringify(found.rows), name));
       if (found.dropped) problems.push(`${name}: ${plural(found.dropped, "row")} from the AI reader did not match the text and were dropped`);
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
+      const rows = parseAdvisory(JSON.stringify(found.rows), name);
+      if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
+      // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
+      // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
+      const earlier = earlierNotices(log0);
+      const said = earlier.length ? await compare(text, earlier, use).catch((): Compared => ({ match: "not-sure", index: -1, reason: "" })) : null;
+      if (said?.match === "same") {
+        const old = earlier[said.index];
+        log(`match ${name}: the AI agent reads it as the same advice as ${old.file}`);
+        read(name, { items: old.items.map((i) => ({ ...i, title: "", source: name })), problems: [] },
+          { summary: found.summary, sameAs: { dropId: old.dropId, file: old.file, at: old.at, reason: said.reason } });
+      } else {
+        read(name, rows, { summary: found.summary, unread: said?.match === "not-sure"
+          ? "No CVE number was found, and the AI agent is not sure if this is the same advice as an earlier notice. A person reads it."
+          : "No CVE number was found in this notice. A person reads it." });
+      }
     } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
   }
   const merged = mergeAdvisories(parsed);
@@ -111,7 +130,6 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     match = { ...match, needsPerson: [...match.needsPerson, ...behind], notHere: match.notHere.filter((n) => !named.has(n)), scannerBehind: true };
   }
   // Memory: what an earlier approved fix already closed on these same servers. A live finding always wins.
-  const log0 = ledger.readAll();
   const handled = handledBefore(merged.items, log0, servers, match);
   if (handled.length) {
     const cvesDone = new Set(handled.flatMap((h) => h.cves));
@@ -136,15 +154,17 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // Also not when a "hosted" or "not ours" row still waits for its first confirm.
   const confirmedBefore = (match.register ?? []).filter((r) => r.outcome !== "person" && r.before);
   const nothingNew = (handled.length > 0 || confirmedBefore.length > 0) && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length
-    && !match.register?.some((r) => r.outcome === "person" || !r.before);
+    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread);
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
   const outcomes = showOutcomes(answers);
+  // The AI agent's reading is named as such in the log.
+  const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
   const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
-    outcome: nothingNew ? `${beforeText}. No new task was started.`
-      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}`,
+    outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
+      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${sameText ? `.${sameText}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
   matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set() });
   return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register };
@@ -483,6 +503,19 @@ function confirmAnswer(body: { matchId?: string; outcome?: string }) {
   return { ok: true };
 }
 
+/**
+ * Takes the lines of a memory file into the log. It reads nothing from AWS and sends nothing.
+ * The lines are marked as imported. They cannot hide a live finding: the scanner and the servers are asked first, every time.
+ */
+function importMemory(body: { file?: unknown }) {
+  const have = new Set(ledger.readAll().map((e) => e.id));
+  const read = readImport(body.file, have);
+  if (read.problem) throw new Refusal(400, read.problem);
+  ledger.append(read.add);
+  log(`memory import: ${plural(read.add.length, "line")} added, ${read.skipped} already here, ${read.refused} not usable`);
+  return { added: read.add.length, skipped: read.skipped, refused: read.refused };
+}
+
 // ---------- http ----------
 
 const ALLOWED_HOSTS = new Set([PORT, PAGE_PORT].flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
@@ -505,7 +538,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // commandsSent: how many commands this bridge has sent to servers since it started. The tests read it to prove "nothing was sent".
     if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent() }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
-    if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 200) };
+    if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
+    // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
+    if (path === "/api/memory/export") return makeExport(ledger.readAll());
     if (path === "/api/example") {
       const name = "lab-advisory.csv";
       return { name, text: await readFile(new URL(`../lab/scenarios/${name}`, import.meta.url), "utf8") };
@@ -521,6 +556,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);
+    if (path === "/api/memory/import") return importMemory(body);
     if (path === "/api/rollbacks") return startRollback(body);
   }
   throw new Refusal(404, "Not found.");

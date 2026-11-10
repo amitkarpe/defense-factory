@@ -91,6 +91,9 @@ export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
 export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
 export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
+/** The memory as one file (the lab log), and the way back. The import only adds lines; a line that is already here is skipped. */
+export const labExport = (): Promise<unknown> => call<unknown>("/api/memory/export");
+export const labImport = (file: unknown): Promise<{ added: number; skipped: number; refused: number }> => call("/api/memory/import", { file });
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

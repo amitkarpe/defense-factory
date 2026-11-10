@@ -22,6 +22,11 @@ export function record(entry: Omit<LedgerEntry, "id" | "at">): LedgerEntry {
   return full;
 }
 
+/** Adds lines that came from a memory file, as they are (the caller checked them). */
+export function append(entries: LedgerEntry[]): void {
+  for (const entry of entries) write({ type: "entry", entry });
+}
+
 export function patch(id: string, change: Partial<LedgerEntry>): void {
   write({ type: "patch", id, patch: change });
 }

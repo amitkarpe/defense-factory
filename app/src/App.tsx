@@ -71,7 +71,7 @@ export function App() {
           </TabPanel>
           <TabPanel value="operations"><Operations /></TabPanel>
           <TabPanel value="audit">
-            <Audit entries={entries} onOpenProof={setProof} onOpenReply={openReply} canClear={sampleEntries.length > 0}
+            <Audit entries={entries} onOpenProof={setProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); refresh(); }} />
           </TabPanel>
         </Tabs>
