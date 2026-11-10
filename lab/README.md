@@ -129,4 +129,4 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 ## Cost (estimate)
 
-About USD 0.04 an hour for two `t3.micro` servers with public addresses, plus a small Amazon Inspector scan charge. Nothing when the stack is deleted.
+About USD 0.07 an hour for two `t3.small` servers with public addresses (2 GiB of memory each: with 1 GiB the full weekly patch set ran a server out of memory), plus a small Amazon Inspector scan charge. Nothing when the stack is deleted.

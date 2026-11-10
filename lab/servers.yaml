@@ -8,7 +8,8 @@ Parameters:
   SubnetId: { Type: "AWS::EC2::Subnet::Id" }
   ImageId: { Type: "AWS::EC2::Image::Id", Description: "An older Amazon Linux 2023 image, so real old packages are present" }
   InstanceProfile: { Type: String, Description: "Existing instance profile that lets Systems Manager reach the server" }
-  InstanceType: { Type: String, Default: t3.micro, AllowedValues: [t3.micro, t3.small] }
+  # 2 GiB of memory. With 1 GiB (t3.micro) the install of the full weekly patch set ran the server out of memory (Goal 6, measured).
+  InstanceType: { Type: String, Default: t3.small, AllowedValues: [t3.micro, t3.small] }
   IdleMinutes: { Type: Number, Default: 60, MinValue: 15, MaxValue: 240, Description: "A server deletes itself after this many minutes with no use" }
   MaxMinutes: { Type: Number, Default: 240, MinValue: 30, MaxValue: 720, Description: "A server deletes itself at this age, used or not" }
   Created: { Type: String, Description: "Launch date, for the lifecycle tags" }
