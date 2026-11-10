@@ -15,6 +15,7 @@ page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, S
 | Roll back | Take back one confirmed update after a run that stopped half-way, through one fixed command, when a person asks | `aws.ts`, `lab/servers.yaml` |
 | Ask | After a confirmed fix: one request per server to let the scanner look again now, so it agrees in minutes and not hours | `aws.ts`, `lab/servers.yaml` |
 | Patch | Weekly patching: read what AWS Patch Manager says; a scan on request; after Approve the AWS document `AWS-RunPatchBaseline` with three fixed parameters, one server at a time | `patching.ts`, `aws.ts` |
+| Image | The monthly image: copy the patched builder to an image; after Approve set the image of one lab server at a time in this project's own stack, and check each new server; roll back; delete this project's old images and their snapshots | `images.ts`, `aws.ts` |
 | Read with AI | Turn a notice (text, pasted text, or the text of a PDF) into rows; write two sentences for the proof | `agent.ts` |
 | Answer | For a row with no finding on any server: what the product register says (hosted, ours to patch by hand, or not ours). A person confirms "hosted" and "not ours" with one click; that writes one log line and sends nothing | `app/src/core/register.ts`, `app/src/core/notice.ts` |
 | Ask and move | A search over the log; the memory as one file (`/api/memory/export`), and the way back (`/api/memory/import`) | `app/src/core/transfer.ts` |

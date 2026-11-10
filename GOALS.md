@@ -7,18 +7,18 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 7: a fresh server image every month.** [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22). Active since 11 Nov 2026. Amit's decision (recorded by the manager on the Issue): a plain image copy. No EC2 Image Builder, no new IAM role.
+**Goal 9: rule checks (compliance and config) in the same loop.** [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24). Active since 11 Nov 2026. Amit's decision (recorded by the manager on the Issue): Prowler, read-only, from the Mac. No AWS Config, no Security Hub. Fixes run only on resources this project made.
 
 | | |
 |---|---|
-| **GOAL** | Once a month, a patched lab server becomes a new server image; new lab servers start from it |
+| **GOAL** | Rule findings appear in the page, grouped in plain words; two or three fixed fixes run after one Approve and are read back |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: research and discovery, and the 5-milestone plan in the Issue |
-| **STOP CONDITION** | The five milestones are merged; one lab run on fresh servers; evidence in Issue #22; everything this goal made is deleted. Then Goal 9 starts |
+| **MINIMUM USEFUL ACTION** | Milestone 1: research and discovery (one read-only Prowler run on the lab), and the 5-milestone plan in the Issue |
+| **STOP CONDITION** | The five milestones are merged; one lab run; evidence in Issue #24; everything this goal made is deleted. Then Goal 10 starts |
 
 ## Plan
 
-The five milestones are in [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
+The five milestones are in [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
 
 ## Roadmap: the next ten goals
 
@@ -30,11 +30,11 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
 | 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
 | 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | done |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | milestones 1 to 4 done; milestone 5: the spike is stopped at a Marketplace agreement for the embeddings model (question with Amit) |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | done. The knowledge-base spike was measured and deleted: the local memory stays (recorded by the manager on the Issue) |
 | 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | done |
-| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | active. Plain image copy; no Image Builder, no new role |
+| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | done |
 | 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | queued, number 5 of 13. A local name pick, no secret |
-| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | queued, number 3 of 13. Prowler, read-only, from the Mac; no Config, no Security Hub |
+| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | active. Prowler, read-only, from the Mac; no Config, no Security Hub |
 | 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | queued, number 4 of 13 |
 | 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | queued, number 7 of 13 |
 | 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
@@ -55,6 +55,8 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 11 Nov 2026 — Goal 7 done ([Issue #22](https://github.com/amitkarpe/defense-factory/issues/22); [pull request 51](https://github.com/amitkarpe/defense-factory/pull/51)): the monthly image in the Operations tab. One full run on fresh lab servers, 04:23 to 05:12 SGT: 13 browser tests passed; two images of the patched builder (6 and 3 minutes); after one Approve both servers were replaced from the newest image, one at a time (about 2.5 minutes each), each new server checked: 0 missing, 0 waiting for a restart; the old image deleted; a roll-back to the base image; AWS read back after each part. Deleted and read back at 05:12 SGT: stack, 0 images, 0 snapshots.
+- 11 Nov 2026 — Goal 5 done ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): the manager ran the knowledge-base spike (05:04 SGT): the knowledge base finds 7 of 7 repeats but keeps 0 of 3 look-alikes apart (2 of 3 with the best score limit). The local memory stays. Everything of the spike is deleted.
 - 11 Nov 2026 — Goal 6 done ([Issue #21](https://github.com/amitkarpe/defense-factory/issues/21); [pull request 50](https://github.com/amitkarpe/defense-factory/pull/50)): weekly patching in the Operations tab. One full run on fresh lab servers, 02:51 to 03:20 SGT: 11 browser tests passed; 91 approved patches installed on 2 servers, one server at a time, no restart; the page and AWS Patch Manager showed the same numbers; the weekly scan ran once. Found on the way: a server with 1 GiB ran out of memory on the full patch set, and the page stopped safely; the lab servers now have 2 GiB.
 - 11 Nov 2026 — Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): milestones 1 to 4 done (pull requests 39 to 41): repeats recognised 7 of 7, look-alikes kept apart 3 of 3; search, export and import. Milestone 5: the paper comparison says no knowledge base for now; the lab spike is stopped at an AWS Marketplace agreement for the embeddings model (Amit's decision).
 - 10 Nov 2026 — Goal 4 done ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19); pull requests [35](https://github.com/amitkarpe/defense-factory/pull/35), [36](https://github.com/amitkarpe/defense-factory/pull/36), [38](https://github.com/amitkarpe/defense-factory/pull/38)). One full run on fresh lab servers, 23:03 to 23:20 SGT: four notices end in the four outcomes; a confirm of "hosted" or "not ours" writes one log line and sends no command; an Excel file and three files at once give one list; every notice has a reply page that prints as a PDF. One real defect found in the lab and fixed (an installed package under another name was called "not ours"). Servers deleted.

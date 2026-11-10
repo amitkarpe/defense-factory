@@ -1,4 +1,4 @@
-// The Operations tab: routine work. Weekly patching is the first real card (Goal 6).
+// The Operations tab: routine work. Weekly patching (Goal 6) and the monthly image (Goal 7, in Images.tsx).
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -6,9 +6,10 @@ import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob,
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { MonthlyImage } from "./Images.tsx";
+import type { ImageProof } from "../core/images.ts";
 
 const COMING = [
-  { icon: "🗓️", title: "Monthly image refresh", text: "New server images every month" },
   { icon: "📏", title: "Rule checks", text: "Open ports, encryption, logging" },
   { icon: "💰", title: "Cost and tidy-up", text: "Idle servers, old snapshots" },
 ];
@@ -37,7 +38,7 @@ function ServerRow({ s }: { s: PatchState }) {
   );
 }
 
-function WeeklyPatching({ onLedger, onOpenProof }: { onLedger: () => void; onOpenProof: (p: PatchProof) => void }) {
+function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => void; onOpenProof: (p: PatchProof) => void; /** Changes when other work replaced or restarted the servers: read the lab again. */ reload: number }) {
   const [now, setNow] = useState<Patching | null>(null);
   const [problem, setProblem] = useState("");
   const [job, setJob] = useState<PatchJob | null>(null);
@@ -68,7 +69,7 @@ function WeeklyPatching({ onLedger, onOpenProof }: { onLedger: () => void; onOpe
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((p) => { if (p?.job) void follow(p.job.id); }); }, [load, follow]);
+  useEffect(() => { void load().then((p) => { if (p?.job) void follow(p.job.id); }); }, [load, follow, reload]);
   // Patch Manager gives the counts first and the list a little later. While they disagree, read again (a few times).
   const rereads = useRef(0);
   const listBehind = !!now && now.servers.some((s) => s.missing > 0) && now.patches === 0;
@@ -184,18 +185,31 @@ function WeeklyPatching({ onLedger, onOpenProof }: { onLedger: () => void; onOpe
   );
 }
 
-export function Operations({ lab, onLedger, onOpenPatchProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void }) {
+export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void }) {
+  // Image work replaces servers, so the patching card reads the lab again when it ends. Patching changes what an image may hold, so the image card does the same.
+  const [imageWork, setImageWork] = useState(0);
+  const [patchWork, setPatchWork] = useState(0);
+  const afterPatching = useCallback(() => { onLedger(); setPatchWork((n) => n + 1); }, [onLedger]);
+  const afterImages = useCallback(() => { onLedger(); setImageWork((n) => n + 1); }, [onLedger]);
   return (
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
         <p className="text-muted">Same pattern as Security: prepare, approve, proof.</p>
       </div>
-      {lab ? <WeeklyPatching onLedger={onLedger} onOpenProof={onOpenPatchProof} /> : (
+      {lab ? <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} /> : (
         <Card className="flex flex-col gap-1">
           <span className="text-4xl leading-none" aria-hidden="true">🩹</span>
           <b className="mt-2 text-xl">Weekly patching</b>
           <span className="text-muted">AWS Patch Manager: scan, approve, install, proof.</span>
+          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
+        </Card>
+      )}
+      {lab ? <MonthlyImage onLedger={afterImages} onOpenProof={onOpenImageProof} reload={patchWork} /> : (
+        <Card className="flex flex-col gap-1">
+          <span className="text-4xl leading-none" aria-hidden="true">🗓️</span>
+          <b className="mt-2 text-xl">Monthly image</b>
+          <span className="text-muted">A fully patched server image: make, approve, replace one server at a time, proof.</span>
           <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
         </Card>
       )}

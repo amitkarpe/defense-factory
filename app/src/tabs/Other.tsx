@@ -1,13 +1,15 @@
 import { useMemo, useRef, useState } from "react";
 import type { LedgerEntry, Proof } from "../core/ledger.ts";
 import type { PatchProof } from "../core/patching.ts";
+import type { ImageProof } from "../core/images.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport } from "../backend.ts";
 import { summarize } from "../core/ledger.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
-  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved" };
+  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved",
+  "image-made": "📸 Image made", "image-replace": "🔁 Servers replaced: approved", "image-rollback": "↩️ Image roll-back approved", "image-deleted": "🗑️ Old images deleted" };
 
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
@@ -19,8 +21,8 @@ export function OriginPill({ mode, approval }: { mode?: string; approval?: strin
   );
 }
 
-export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenReply, onClear, canClear, lab, onChanged }: {
-  entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenPatchProof: (p: PatchProof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
+export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof, onOpenReply, onClear, canClear, lab, onChanged }: {
+  entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
   /** True when the lab bridge answers: the memory can then be exported and imported. */
   lab?: boolean; onChanged?: () => void;
 }) {
@@ -91,6 +93,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenReply, onC
                 {e.imported && <Pill data-testid="imported" className="border border-dashed border-muted text-muted">Imported {when(e.imported)}</Pill>}
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
                 {e.patch && <Button size="sm" data-testid="patch-proof-from-audit" onClick={() => onOpenPatchProof(e.patch!)}>Open proof</Button>}
+                {e.image && <Button size="sm" data-testid="image-proof-from-audit" onClick={() => onOpenImageProof(e.image!)}>Open proof</Button>}
                 {e.answers?.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(e.id, a.file)}>📨 Reply: {a.file}</Button>)}
               </div>
             </Card>
