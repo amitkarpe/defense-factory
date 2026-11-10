@@ -158,6 +158,27 @@ Resources:
                 - echo "running-kernel $(uname -r)"
                 - rpm -q --qf 'pkg %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
 
+  ScanNow:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: defense-factory-scan-now
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Asks the Amazon Inspector scanner on this server to look again now, instead of at its next three-hour run. Changes nothing.
+        mainSteps:
+          - action: aws:runShellScript
+            name: scan
+            inputs:
+              timeoutSeconds: "60"
+              runCommand:
+                - touch /var/lib/defense-factory/last-used || true
+                # Amazon Inspector installs this service and starts it at boot and every three hours. One more start; a run in progress is left alone.
+                - if systemctl cat inspector-vm-scanner.service >/dev/null 2>&1; then systemctl start --no-block inspector-vm-scanner.service && echo scan-asked; else echo no-scanner; fi
+
 Outputs:
   Servers:
     Description: Names of the lab servers

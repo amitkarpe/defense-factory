@@ -11,7 +11,7 @@ export type Approval = "HUMAN" | "TEST";
 /** The second, slower check: does the scanner agree that the finding is gone? */
 export interface ScannerCheck {
   state: "waiting" | "agrees" | "disagrees" | "not-checked"; at: string; note: string;
-  /** How many servers were asked for a fresh software inventory, once each, so the scanner looks again soon. */
+  /** How many servers were asked, once each, to let the scanner look again now. */
   asked?: number;
   /** Seconds from the end of the fix to the scanner's agreement. */
   seconds?: number;

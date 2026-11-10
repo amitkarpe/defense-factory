@@ -40,7 +40,7 @@ The page can ask a server to do the things in this table, and nothing else. The 
 |---|---|---|
 | `defense-factory-update-packages` | `dnf upgrade` for the named packages. Restarts the server only when asked | Yes |
 | `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
-| `AWS-RefreshAssociation` (from AWS) | After a confirmed fix: the server sends its software inventory now, so Amazon Inspector looks again in minutes. It names the inventory collection that Amazon Inspector set up; nothing in that collection changes | No |
+| `defense-factory-scan-now` | After a confirmed fix: starts the Amazon Inspector scanner on the server once, now. Amazon Inspector installs that scanner and by itself starts it at boot and every three hours | No |
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 

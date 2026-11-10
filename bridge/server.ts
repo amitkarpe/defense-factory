@@ -10,7 +10,7 @@ import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { scannerPause, showSeconds, summarize, type Approval, type Proof, type ScannerCheck } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, refreshInventory, runDocument, PACKAGE_NAME, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, runDocument, scanNow, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -200,17 +200,21 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
       ...m.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)],
     mode: "LAB", approver: APPROVER, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
   };
-  // Ask each fixed server once for a fresh software inventory, so the scanner looks again in minutes, not at its next half-hour collection.
+  // Ask the scanner on each fixed server once to look again now; by itself it looks only every three hours.
+  // After a restart it looks again by itself, so a server whose last fix was a restart fix is not asked.
+  const lastFix = (server: string) => run.results.filter((r) => r.server === server).pop();
   const fixedServers = [...new Set(run.results.filter((r) => r.status === "fixed" && r.cves?.length).map((r) => r.server))];
   let asked = 0;
-  await Promise.all(fixedServers.map(async (server) => {
-    const r = await refreshInventory(ids.get(server) ?? "", `defense-factory run ${runId} fresh inventory`);
+  await Promise.all(fixedServers.filter((s) => !lastFix(s)?.restart).map(async (server) => {
+    const r = await scanNow(ids.get(server) ?? "", `defense-factory run ${runId} scan again`);
     if (r.asked) asked++;
-    log(`run ${runId} fresh inventory ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
+    log(`run ${runId} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
   }));
+  const restarted = fixedServers.some((s) => lastFix(s)?.restart);
   proof.scanner = { state: "waiting", at: new Date().toISOString(), ...(asked ? { asked } : {}),
-    note: asked ? `Amazon Inspector has not looked again yet. A fresh software inventory was requested from ${plural(asked, "server")}, so this takes minutes.`
-      : "Amazon Inspector has not looked again yet. This can take up to 30 minutes." };
+    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; this takes a few minutes.`
+      : restarted ? "Amazon Inspector has not looked again yet. After a restart it looks again by itself; this takes a few minutes."
+      : "Amazon Inspector has not looked again yet. By itself it looks every three hours." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   if (!(await agentProblem())) {
