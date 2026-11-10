@@ -398,6 +398,7 @@ async function startRollback(body: { entryId?: string }) {
   const proof = entry?.proof;
   const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
   if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
+  if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   await checkAccount(true);
   // Only the same servers count: a new server with the same name never had this change.
   const born = Date.parse(proof.plan.createdAt);
