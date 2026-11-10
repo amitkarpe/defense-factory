@@ -2,7 +2,7 @@
 
 Local goal record for this repository. It follows the shared
 [Goal Execution and Delegation](https://github.com/amitkarpe/agents/blob/main/GOALS.md) guide.
-The accepted intent, `SPEC.md` and Amit's approval define authority; this file only tracks the goal.
+`POLICY.md` and Amit's words define authority; this file only tracks the goal.
 
 ## Goal 1 — Phase 1: EC2 advisory to proof
 
@@ -23,17 +23,9 @@ A working lab demo of the Security drop-in flow on EC2 servers, with evidence.
 
 In: the Phase 1 list in the intent. Out: the future surfaces listed there.
 
-### Approved actions
+### Authority
 
-| Action | State |
-|---|---|
-| Repository work in this repo (branch, PR) | Approved |
-| Read-only inventory, profile `amit`, Singapore | Approved (Amit, 10 Nov 2026) |
-| Create throwaway lab servers | Not yet approved |
-| Run a patch on lab servers | Needs Approve on the page, each time |
-| IAM, OIDC, network or public exposure changes | Not approved |
-| Delete any resource | Not approved |
-| Merge | Amit only |
+What may happen with no approval, and what needs Amit's word, is in `POLICY.md`. It is not repeated here.
 
 ### Steps
 
@@ -52,4 +44,4 @@ The success evidence in the intent, recorded as PASS, FAIL or UNVERIFIED in the 
 
 ### Stop gates
 
-Stop and ask before: any AWS write not listed as approved, any spend that could pass USD 100 total, any account other than the personal lab, any deletion, any public exposure, any IAM or OIDC change, any unknown result of a write.
+See `POLICY.md`.
