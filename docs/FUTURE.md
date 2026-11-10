@@ -14,7 +14,7 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 |---|---|---|---|
 | 1 | Vendor and agency patch notices as input (MongoDB, GitLab, Docker, npm, own tools) | 2 | Recorded |
 | 2 | Record for hosted products: received, hosted, no action needed (Databricks, Tableau) | 2 | Recorded |
-| 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | Recorded |
+| 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | First step built in Goal 3 (Issue #14): read from the local log of approved fixes. Open: memory shared by a team; a knowledge base |
 | 4 | Email, Excel, PDF and free-text intake | 2 | Recorded |
 | 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Recorded |
 | 6 | Critical vulnerability path with management approval | 3 | Recorded |
