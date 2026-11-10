@@ -69,7 +69,7 @@ cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag
   --parameters '{"commands":["echo host $(hostname)","rpm -q sudo openssl curl-minimal kernel","echo running $(uname -r)"]}' --query Command.CommandId --output text)"
 sleep 8
 aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,Status,CommandPlugins[0].Output]' --output text \
-  | sed -E 's/\b(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/(server)/g' | tee -a "$OUT/readback.txt"
+  | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g' | tee -a "$OUT/readback.txt"
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting for Amazon Inspector to look again (up to 45 minutes)"
