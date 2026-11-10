@@ -25,6 +25,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Read-only AWS calls (Amit, 10 Nov 2026) | Personal lab only: profile `amit`, Region `ap-southeast-1`. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
 | Branches, commits, pull requests and Issues | This repository. No force push |
+| Delete the lab stack: `lab/lab.sh down`, and servers that delete themselves (Amit, 10 Nov 2026) | Only the stack `defense-factory-lab` that this project created |
 | Merge a pull request (Amit, 10 Nov 2026) | Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
 
 ## Needs Amit's word
@@ -36,7 +37,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | A real fix on lab servers | One Approve on the page, by a person, for the exact selection shown. Every time |
 | IAM, OIDC, credentials or stored secrets | Trust boundary |
 | A model call on Amazon Bedrock or AgentCore | Cost, and it is a live agent |
-| Delete anything in AWS | Cannot be undone. Demo servers are stopped, not deleted |
+| Delete anything in AWS, other than the lab stack | Cannot be undone |
 | Spend that could pass USD 100 in total | Budget |
 | Show the page, or any result, outside this Mac | Public output |
 | A target that is not an EC2 server (container, image, S3 bucket, Lambda function) | Phase 1 is EC2 servers only |
