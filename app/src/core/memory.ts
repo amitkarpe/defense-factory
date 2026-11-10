@@ -3,6 +3,7 @@
 import type { AdvisoryItem } from "./advisory.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import type { Handled, MatchResult } from "./match.ts";
+import type { Before, RegisterRow } from "./register.ts";
 
 /**
  * The advisory items that an earlier approved fix already closed on the servers that run now.
@@ -35,3 +36,50 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
   }
   return [...found.values()].sort((a, b) => b.at.localeCompare(a.at) || a.pkg.localeCompare(b.pkg));
 }
+
+/**
+ * Notice-level memory, with no AI: has an earlier notice already had this CVE with the same outcome?
+ * It is asked only about rows that the scanner and the servers are silent about, so it cannot hide a
+ * live finding or an old installed package. The join is the CVE number and the outcome; names differ
+ * between notices. For a product in the register, the product must be the same too.
+ * - "hosted" and "not ours": counts only when a person confirmed it then. No second confirm is needed.
+ * - "needs a person": shown with the date it was first seen. It stays open.
+ * A row with some known and some new CVE numbers is split in two: the new part is a normal row.
+ */
+export function seenBefore(rows: RegisterRow[], entries: LedgerEntry[]): RegisterRow[] {
+  const confirms = entries.filter((e) => e.mode === "LAB" && (e.kind === "hosted" || e.kind === "not-ours") && e.notice);
+  const known = new Map<string, Before>();
+  const oldestFirst = entries.filter((e) => e.mode === "LAB" && e.answers?.length).sort((a, b) => a.at.localeCompare(b.at));
+  for (const drop of oldestFirst) {
+    for (const answer of drop.answers ?? []) {
+      for (const row of answer.rows) {
+        if (row.outcome !== "hosted" && row.outcome !== "not-ours" && row.outcome !== "person") continue;
+        // The newest confirm of that drop for this outcome, if any.
+        const ok = row.outcome === "person" ? undefined : confirms.filter((c) => c.notice === drop.id && c.kind === row.outcome).sort((a, b) => a.at.localeCompare(b.at)).pop();
+        if (row.outcome !== "person" && !ok) continue; // never confirmed: it does not count
+        for (const cve of row.cves) {
+          const id = keyOf(row.outcome, cve, row.name);
+          // "Needs a person" keeps the first time it was seen. A confirm keeps the newest one.
+          if (row.outcome === "person" && known.has(id)) continue;
+          known.set(id, { dropId: drop.id, file: answer.file, at: drop.at, ...(ok ? { confirmedAt: ok.at, by: ok.who } : {}) });
+        }
+      }
+    }
+  }
+  const out: RegisterRow[] = [];
+  for (const row of rows) {
+    const name = row.product ?? row.name;
+    const old = row.cves.filter((c) => known.has(keyOf(row.outcome, c, name)));
+    const fresh = row.cves.filter((c) => !old.includes(c));
+    if (old.length) {
+      // The newest record among the known CVE numbers stands for the row.
+      const before = old.map((c) => known.get(keyOf(row.outcome, c, name))!).sort((a, b) => (b.confirmedAt ?? b.at).localeCompare(a.confirmedAt ?? a.at))[0];
+      out.push({ ...row, cves: old, before });
+    }
+    if (fresh.length || !row.cves.length) out.push({ ...row, cves: fresh });
+  }
+  return out;
+}
+
+/** "Not ours" has no product of ours to compare, so the CVE number alone is the key. */
+const keyOf = (outcome: string, cve: string, name: string) => (outcome === "not-ours" ? `${outcome}|${cve}` : `${outcome}|${cve}|${name.toLowerCase()}`);

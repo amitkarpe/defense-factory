@@ -23,6 +23,8 @@ export interface NoticeRow {
   appliesTo: string;
   /** For "handled": the log line that holds the earlier proof. */
   entryId?: string;
+  /** Set by the memory: an earlier notice had this with the same outcome. `confirmed` is true when a person confirmed it then. */
+  seen?: { dropId: string; file: string; at: string; confirmed: boolean };
 }
 
 /** The answer for one dropped file. */
@@ -66,7 +68,8 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
   const before = match.handled?.find((h) => h.cves.includes(item.cve));
   if (before) return { outcome: "handled", name: before.pkg, appliesTo: `${before.servers.length} server${before.servers.length === 1 ? "" : "s"}: ${list(before.servers)}.`, entryId: before.entryId };
   const reg = match.register?.find((r) => r.cves.includes(item.cve) && r.names.includes(name)) ?? match.register?.find((r) => r.cves.includes(item.cve));
-  if (reg) return { outcome: reg.outcome, name: reg.product ?? reg.name, appliesTo: reg.reason };
+  if (reg) return { outcome: reg.outcome, name: reg.product ?? reg.name, appliesTo: reg.reason,
+    ...(reg.before ? { seen: { dropId: reg.before.dropId, file: reg.before.file, at: reg.before.at, confirmed: !!reg.before.confirmedAt } } : {}) };
   if (match.unchecked?.some((s) => splitEntry(s).cve === item.cve)) return { outcome: "person", name, appliesTo: "It could not be checked: no lab server answered. A person checks." };
   const safe = match.safe?.some((s) => splitEntry(s).cve === item.cve);
   if (safe) return { outcome: "safe", name, appliesTo: "It is installed, and the version is already safe." };
@@ -80,7 +83,7 @@ export function answersFor(files: { file: string; items: AdvisoryItem[] }[], mat
     const rows = new Map<string, NoticeRow>();
     for (const item of items) {
       const r = rowFor(item, match);
-      const key = `${r.outcome}|${r.name.toLowerCase()}`;
+      const key = `${r.outcome}|${r.name.toLowerCase()}|${r.seen?.dropId ?? ""}`;
       const open = rows.get(key);
       if (open) { if (!open.cves.includes(item.cve)) open.cves.push(item.cve); }
       else rows.set(key, { ...r, cves: [item.cve] });
@@ -157,11 +160,17 @@ export function replyFor(entries: LedgerEntry[], dropId: string, file: string): 
       }
       return line;
     }
+    if ((row.outcome === "hosted" || row.outcome === "not-ours") && row.seen?.confirmed) {
+      // A person confirmed the same thing for an earlier notice. No second confirm is asked.
+      const earlier = entries.filter((e) => e.kind === row.outcome && e.notice === row.seen!.dropId).sort((a, b) => a.at.localeCompare(b.at)).pop();
+      return { ...row, done: `A person confirmed this before, for an earlier notice (${row.seen.file}): no action is needed. Nothing was changed.`, closed: true, at: earlier?.at ?? row.seen.at, ...(earlier ? { by: earlier.who } : {}) };
+    }
     if (row.outcome === "hosted" || row.outcome === "not-ours") {
       const ok = mine.filter((e) => e.kind === row.outcome).pop();
       return ok ? { ...row, done: "A person confirmed that no action is needed. Nothing was changed.", closed: true, at: ok.at, by: ok.who }
         : { ...row, done: "Waiting for a person to confirm that no action is needed.", closed: false };
     }
+    if (row.outcome === "person" && row.seen) return { ...row, done: `Handed to a person before, with an earlier notice (${row.seen.file}). It is still open. This tool has not changed anything for it.`, closed: false, at: row.seen.at };
     if (row.outcome === "person") return { ...row, done: "Handed to a person. This tool has not changed anything for it.", closed: false };
     if (row.outcome === "handled") {
       const earlier = entries.find((e) => e.id === row.entryId)?.proof ?? drop.proof;

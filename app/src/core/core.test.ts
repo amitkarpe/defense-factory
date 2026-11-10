@@ -5,7 +5,7 @@ import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
-import { handledBefore } from "./memory.ts";
+import { handledBefore, seenBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
@@ -356,4 +356,82 @@ test("\"not ours\" needs an answer from every online server; with none online, a
   const both = answerSilent(rows, register, ["a", "b"], new Map([["a", withSsl], ["b", empty]]), canBePackage);
   assert.deepEqual([both.safe, both.unchecked], [["openssl (CVE-2025-15467)"], []]);
   assert.deepEqual(both.register.map((r) => [r.outcome, r.name]), [["hosted", "confluence"], ["not-ours", "cisco-ios-xe"], ["not-ours", "microsoft-windows-tcp/ip"]]);
+});
+
+test("memory, the ten sample pairs: 2 of 7 repeats before Goal 5, 5 of 7 by facts alone; look-alikes stay apart", async () => {
+  const register = parseRegister(readFileSync(scenario("product-register.json"), "utf8"));
+  const { pairs } = JSON.parse(readFileSync(scenario("memory/pairs.json"), "utf8")) as { pairs: { id: number; a: string; aOutcome: string; kind: string; rows: [string, string][] }[] };
+  const item = (cve: string, pkg: string, source: string) => ({ cve, pkg, fixedVersion: "1.0", severity: "high" as const, title: "", source });
+  const base = { mode: "LAB" as const, who: "Ops engineer (you)", approval: "HUMAN" as const, what: "", outcome: "" };
+  const live = [{ name: "lab-a", launched: "2026-11-01T00:00:00Z" }];
+  const none = new Map<string, Installed>([["lab-a", { kernel: "", packages: new Map() }]]);
+  const canBePackage = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/.test(name);
+
+  // The log after the earlier notices (A): the PDF was fixed; the others got their answer, and the no-action ones their confirm.
+  const fixed = [["CVE-2025-15467", "openssl"], ["CVE-2026-14457", "openssl"], ["CVE-2026-92392", "curl-minimal"], ["CVE-2025-32462", "sudo"]];
+  const plan = await makePlan(["agency-notice.pdf"], []);
+  const log: LedgerEntry[] = [{ ...base, id: "fix", at: "2026-11-10T01:00:00Z", kind: "approved", proof: { plan: { ...plan, createdAt: "2026-11-10T01:00:00Z" }, finishedAt: "2026-11-10T01:05:00Z", openItems: [],
+    results: fixed.map(([cve, pkg]) => ({ server: "lab-a", pkg, fixedVersion: "1.0", cves: [cve], status: "fixed" as const, checks: 1, note: "" })) } }];
+  const earlier: Record<string, [string, string][]> = {
+    "hosted-product-notice.txt": [["CVE-2023-22515", "confluence-data-center-and-server"]],
+    "other-products-notice.txt": [["CVE-2023-20198", "cisco-ios-xe"], ["CVE-2023-4966", "citrix-netscaler-adc-and-gateway"], ["CVE-2024-38063", "microsoft-windows-tcp/ip"]],
+    "self-managed-notice.txt": [["CVE-2023-7028", "gitlab"]] };
+  for (const [n, [file, rows]] of Object.entries(earlier).entries()) {
+    const items = rows.map(([cve, pkg]) => item(cve, pkg, file));
+    const m = matchFindings(items, []);
+    const match = { ...m, notHere: [], ...answerSilent(m.notHere, register, ["lab-a"], none, canBePackage) };
+    log.push({ ...base, id: `drop${n}`, at: `2026-11-10T02:0${n}:00Z`, kind: "drop", answers: answersFor([{ file, items }], match) });
+    const outcome = match.register[0].outcome;
+    if (outcome !== "person") log.push({ ...base, id: `ok${n}`, at: `2026-11-10T02:0${n}:30Z`, kind: outcome, notice: `drop${n}` });
+  }
+
+  // The later notice (B) of each pair: recognised by the old memory (fixes only), and by the notice-level memory?
+  const result = (rows: [string, string][], notice: boolean): "recognised" | "new" | "no rows" => {
+    if (!rows.length) return "no rows";
+    const items = rows.map(([cve, pkg]) => item(cve, pkg, "b"));
+    const m = matchFindings(items, []);
+    const handled = handledBefore(items, log, live, m);
+    const done = new Set(handled.flatMap((h) => h.cves));
+    const silent = answerSilent(m.notHere.filter((n) => !done.has(/\((CVE-[\d-]+)\)$/.exec(n)![1])), register, ["lab-a"], none, canBePackage);
+    const reg = notice ? seenBefore(silent.register, log) : silent.register;
+    return reg.every((r) => r.before) && !silent.unchecked.length ? "recognised" : "new";
+  };
+  const before = Object.fromEntries(pairs.map((p) => [p.id, result(p.rows, false)]));
+  const after = Object.fromEntries(pairs.map((p) => [p.id, result(p.rows, true)]));
+  const same = pairs.filter((p) => p.kind === "same").map((p) => p.id);
+  const alike = pairs.filter((p) => p.kind === "look-alike").map((p) => p.id);
+  assert.deepEqual(same.filter((id) => before[id] === "recognised"), [1, 2]);           // before Goal 5: 2 of 7
+  assert.deepEqual(same.filter((id) => after[id] === "recognised"), [1, 2, 4, 5, 6]);   // by facts alone: 5 of 7
+  assert.deepEqual(same.filter((id) => after[id] === "no rows"), [3, 7]);               // no CVE number: milestone 3 (the AI agent compares)
+  assert.deepEqual(alike.map((id) => after[id]), ["new", "no rows", "new"]);            // 8, 9, 10: never taken for the earlier notice
+});
+
+test("notice-level memory: only a person's confirm counts; a new CVE is a new row; a changed register starts again", () => {
+  const base = { mode: "LAB" as const, who: "Ops engineer (you)", approval: "HUMAN" as const, what: "", outcome: "" };
+  const row = (outcome: "hosted" | "not-ours" | "person", name: string, cves: string[], product?: string) => ({ outcome, name, names: [name], cves, reason: "", ...(product ? { product } : {}) });
+  const drop: LedgerEntry = { ...base, id: "d1", at: "2026-11-01T00:00:00Z", kind: "drop", answers: [{ file: "first.txt", rows: [
+    { outcome: "hosted", name: "Confluence", cves: ["CVE-2023-22515"], appliesTo: "" }, { outcome: "not-ours", name: "cisco-ios-xe", cves: ["CVE-2023-20198"], appliesTo: "" },
+    { outcome: "person", name: "GitLab", cves: ["CVE-2023-7028"], appliesTo: "" }] }] };
+  const asked = [row("hosted", "confluence", ["CVE-2023-22515", "CVE-2023-22518"], "Confluence"), row("not-ours", "cisco ios xe software", ["CVE-2023-20198"]), row("person", "gitlab-ee", ["CVE-2023-7028"], "GitLab")];
+  // Seen, but never confirmed: "hosted" and "not ours" do not count. "Needs a person" is shown as seen before.
+  assert.deepEqual(seenBefore(asked, [drop]).map((r) => [r.outcome, r.cves.length, !!r.before]), [["hosted", 2, false], ["not-ours", 1, false], ["person", 1, true]]);
+  // After the confirms: the known CVE is confirmed before; the new Confluence CVE is its own row and needs its own confirm.
+  const log: LedgerEntry[] = [drop, { ...base, id: "h", at: "2026-11-01T00:01:00Z", kind: "hosted", notice: "d1" }, { ...base, id: "n", at: "2026-11-01T00:02:00Z", kind: "not-ours", notice: "d1", who: "Ana" }];
+  const now = seenBefore(asked, log);
+  assert.deepEqual(now.map((r) => [r.outcome, r.cves, r.before?.confirmedAt ?? ""]), [
+    ["hosted", ["CVE-2023-22515"], "2026-11-01T00:01:00Z"], ["hosted", ["CVE-2023-22518"], ""],
+    ["not-ours", ["CVE-2023-20198"], "2026-11-01T00:02:00Z"], ["person", ["CVE-2023-7028"], ""]]);
+  assert.deepEqual([now[2].before?.by, now[2].before?.file, now[3].before?.at], ["Ana", "first.txt", "2026-11-01T00:00:00Z"]);
+  // The register now says we run Confluence ourselves: the old "hosted" confirm does not carry over.
+  assert.equal(seenBefore([row("person", "confluence", ["CVE-2023-22515"], "Confluence")], log)[0].before, undefined);
+  // A sample-data line, or a confirm for another drop, never counts.
+  assert.equal(seenBefore([asked[1]], [{ ...drop, mode: "MOCK" }, log[2]])[0].before, undefined);
+  // The reply for the repeat is closed with the earlier confirm; the chaser for GitLab stays open.
+  const again: LedgerEntry = { ...base, id: "d2", at: "2026-11-09T00:00:00Z", kind: "handled", answers: [{ file: "again.txt", rows: [
+    { outcome: "not-ours", name: "cisco ios xe software", cves: ["CVE-2023-20198"], appliesTo: "", seen: { dropId: "d1", file: "first.txt", at: drop.at, confirmed: true } },
+    { outcome: "person", name: "GitLab", cves: ["CVE-2023-7028"], appliesTo: "", seen: { dropId: "d1", file: "first.txt", at: drop.at, confirmed: false } }] }] };
+  const reply = replyFor([...log, again], "d2", "again.txt")!;
+  assert.deepEqual(reply.lines.map((l) => [l.closed, l.at, l.by ?? ""]), [[true, "2026-11-01T00:02:00Z", "Ana"], [false, drop.at, ""]]);
+  assert.match(reply.lines[0].done, /confirmed this before, for an earlier notice \(first\.txt\)/);
+  assert.match(reply.lines[1].done, /Handed to a person before/);
 });

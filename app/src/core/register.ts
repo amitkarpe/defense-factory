@@ -92,6 +92,16 @@ export interface RegisterRow {
   product?: string;
   owner?: string;
   reason: string;
+  /** Set by the memory: an earlier notice had this CVE with the same outcome. */
+  before?: Before;
+}
+
+/** What the log already knows about a row: an earlier notice, and for "hosted" and "not ours" the person's confirm. */
+export interface Before {
+  /** The log line of the earlier drop, its file, and when it was received. */
+  dropId: string; file: string; at: string;
+  /** For "hosted" and "not ours": when a person confirmed it, and who. Absent for "needs a person": that stays open. */
+  confirmedAt?: string; by?: string;
 }
 
 /** "name (CVE-…)" taken apart. The CVE part may be absent. */
