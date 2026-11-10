@@ -27,6 +27,9 @@ export interface FixGroup {
 
 export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }
 
+/** An advisory item that an earlier approved fix already closed. Lab only. */
+export interface Handled { pkg: string; cves: string[]; servers: string[]; /** When that fix finished. */ at: string; /** The log line that holds its proof. */ entryId: string }
+
 export interface MatchResult {
   groups: FixGroup[];
   needsPerson: PersonItem[];
@@ -36,6 +39,8 @@ export interface MatchResult {
   alreadyFixed?: string[];
   /** True when a server has an older version than the advisory asks for, but the scanner lists nothing. Lab only. */
   scannerBehind?: boolean;
+  /** Items that were handled before, with the date and the proof. They start no new task. Lab only. */
+  handled?: Handled[];
 }
 
 /** Packages whose update needs a restart. A person plans those. */

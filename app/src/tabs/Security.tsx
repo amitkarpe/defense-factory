@@ -6,7 +6,7 @@ import type { TargetResult } from "../core/run.ts";
 import { summarize, type Proof } from "../core/ledger.ts";
 import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
-import { Button, Card, Check, Pill, UrgencyChip, cn } from "../ui.tsx";
+import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
 
 type Step = "drop" | "review" | "running" | "done" | "declined";
@@ -156,13 +156,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
 
   if (step === "review") {
     const nothing = match.groups.length === 0;
+    const handled = match.handled ?? [];
+    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0;
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
     return (
       <div className="flex flex-col gap-5">
         <div>
           <h2 className="text-4xl font-bold leading-tight">
-            {nothing ? "Nothing to fix automatically" : `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`}
+            {allHandled ? "♻️ Already handled. Nothing new to do" : nothing ? "Nothing to fix automatically" : `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`}
           </h2>
           <p className="text-muted">From {files.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
@@ -173,6 +175,20 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
             <p className="text-muted">{n.summary} The scanner then checked each item. The agent runs nothing.</p>
           </div>
         ))}
+
+        {handled.length > 0 && (
+          <div data-testid="handled" className="rounded-3xl bg-ok-bg p-5 text-ok">
+            <p className="font-bold">♻️ Handled before. No new task for {handled.length === 1 ? "this" : "these"}.</p>
+            <ul className="mt-1 flex flex-col gap-1">
+              {handled.map((h) => (
+                <li key={`${h.entryId}-${h.pkg}`} className="flex flex-wrap items-center gap-2">
+                  <span><b>{h.pkg}</b> ({h.cves.length === 1 ? h.cves[0] : `${h.cves.length} CVEs`}) on {plural(h.servers.length, "server")}: handled on {when(h.at)}.</span>
+                  {backend.proofById && <Button size="sm" onClick={() => void backend.proofById!(h.entryId).then((p) => { if (p) onOpenProof(p); })}>Open proof</Button>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         {!nothing && (
           <div className="flex flex-wrap items-center gap-2">
