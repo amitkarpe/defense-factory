@@ -59,7 +59,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## How we work
 
-- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. Amit approves the plan; the agent then works the whole goal: build, test end to end in the browser, merge, evidence.
+- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. The worker designs the goal after research and discovery; Amit, or the delegated manager, approves the plan; the worker then works the whole goal: build, test end to end in the browser, merge, evidence.
 - Before any AWS change: check the account and Region, the exact target, and the likely cost. After it: read AWS back. Record identifiers outside Git.
 - Intent acceptance and an ACTIVE `SPEC.md` never grant authority. Only this file, or Amit's current words, can.
 - Send the manager session a short note at each merged milestone.
@@ -87,6 +87,12 @@ in the policy. That manager can fully control worker." It follows the
   spend: the manager may allow up to USD 5 per step inside the USD 100 total.
 - **How:** the worker sends milestone notes and questions to the manager, not
   to Amit. The manager records each approval on the goal's Issue.
+- **Confirmed by Amit in the worker session, 10 Nov 2026:** "You are a worker
+  and manager will control you. In my absence, I want you to work as a worker
+  and manager and then build next 10 new issues phase by phase. Every issue
+  must have 5 milestones, and you design the next work or goal following our
+  GOALS.md structure, where you do research, discovery, and then your plan will
+  be approved by the manager."
 
 ## Stop gates
 
