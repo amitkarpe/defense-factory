@@ -33,7 +33,10 @@ const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(t
 interface AgentNote { file: string; summary: string; rows: number }
 interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[] }
 /** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
-const isTable = (name: string, text: string) => /\.(csv|json)$/i.test(name) || /^\s*[[{]/.test(text);
+const isTable = (name: string, text: string) => {
+  if (/\.(csv|json)$/i.test(name)) return true;
+  try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
+};
 interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();

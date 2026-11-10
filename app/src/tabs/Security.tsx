@@ -202,11 +202,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         {(match.notHere.length > 0 || answer.problems.length > 0) && (
           <details className="text-muted">
             <summary className="cursor-pointer">
-              {[match.notHere.length ? `${plural(match.notHere.length, "package")} not in your lab` : "",
+              {[match.notHere.length ? (lab ? `${plural(match.notHere.length, "item")} with no open finding in the lab` : `${plural(match.notHere.length, "package")} not in your lab`) : "",
                 answer.problems.length ? `${plural(answer.problems.length, "row")} could not be read` : ""].filter(Boolean).join(" · ")}
             </summary>
             <ul className="mt-2 list-disc pl-6 text-sm">
-              {match.notHere.map((p) => <li key={p}>Not installed anywhere: {p}</li>)}
+              {match.notHere.map((p) => <li key={p}>{lab ? "The scanner has no open finding for" : "Not installed anywhere:"} {p}</li>)}
               {answer.problems.map((p, i) => <li key={i}>{p}</li>)}
             </ul>
           </details>

@@ -1,0 +1,6 @@
+[
+  { "cve": "CVE-2025-15467", "package": "openssl", "fixedVersion": "3.2.2-1.amzn2023.0.4", "severity": "high", "title": "OpenSSL message parsing flaw" },
+  { "cve": "CVE-2026-92392", "package": "curl", "fixedVersion": "8.21.0-5.amzn2023.0.3", "severity": "high", "title": "curl library flaw" },
+  { "cve": "CVE-2026-72053", "package": "kernel", "fixedVersion": "6.1.180-225.360.amzn2023", "severity": "high", "title": "Linux kernel flaw (needs a restart)" },
+  { "cve": "CVE-2021-44228", "package": "log4j-core", "fixedVersion": "2.17.1", "severity": "critical", "title": "Log4Shell (not installed in this lab)" }
+]
