@@ -6,7 +6,8 @@
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
-#   lab/lab.sh down     Deletes the stack and everything in it.
+#   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
+#   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
 #   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
 #   lab/lab.sh fault a clear        Removes that again.
 # Authority for these commands is in POLICY.md.
@@ -66,6 +67,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
+  1 weekly patch scan (scan only, no cost)
   4 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
@@ -104,6 +106,7 @@ cmd_update() {
   if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
     --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
       ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
+      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true \
       ParameterKey=InstanceType,UsePreviousValue=true ParameterKey=IdleMinutes,UsePreviousValue=true \
       ParameterKey=MaxMinutes,UsePreviousValue=true ParameterKey=Created,UsePreviousValue=true \
       ParameterKey=Ttl,UsePreviousValue=true --query StackId --output text 2>&1)"; then
@@ -128,13 +131,39 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Nothing to delete. Stack $STACK does not exist."; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; return 0; }
   aws cloudformation delete-stack --stack-name "$STACK"
   record "down requested: stack $STACK"
   echo "Deleting $STACK. Waiting until it is gone..."
   aws cloudformation wait stack-delete-complete --stack-name "$STACK"
   record "down complete: stack $STACK"
   echo "Stack $STACK: $(stack_status)"
+  delete_images
+}
+
+# The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.
+# Only images and snapshots with this project's tags and this project's kind of name are counted or deleted.
+IMAGE_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=monthly-image")
+
+cmd_images() {
+  check_account
+  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query 'length(Images)' --output text)"
+  echo "Their snapshots: $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query 'length(Snapshots)' --output text)"
+}
+
+# Runs after the stack is gone, so no server can run from these images.
+delete_images() {
+  local id snap
+  for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query 'Images[].ImageId' --output text); do
+    aws ec2 deregister-image --image-id "$id"
+    record "image deregistered: $id"
+  done
+  sleep 5
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
+    aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
+    record "snapshot deleted: $snap"
+  done
+  cmd_images
 }
 
 # For the failure test only. It makes the package manager on one lab server refuse the named
@@ -162,6 +191,7 @@ case "${1:-}" in
   update) cmd_update ;;
   status) cmd_status ;;
   down) cmd_down ;;
+  images) cmd_images ;;
   fault) cmd_fault "${2:-}" "${3:-}" ;;
   *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -3,6 +3,7 @@
 
 import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
+import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
 import { useEffect } from "react";
@@ -108,6 +109,20 @@ export const labPatching = (): Promise<Patching> => call<Patching>("/api/patchin
 export const labPatchScan = (): Promise<{ jobId: string }> => call("/api/patching/scan", {});
 export const labPatchInstall = (set: string, restart: boolean): Promise<{ jobId: string }> => call("/api/patching/install", { set, restart });
 export const labPatchJob = (id: string): Promise<PatchJob> => call<PatchJob>(`/api/patching/jobs/${id}`);
+
+/** The monthly image (Operations tab). Reads; one click makes an image; Approve replaces the servers; roll-back; delete old images. */
+export interface Images {
+  servers: ServerImage[]; images: LabImage[]; newest?: string; summary: string; baseName: string; due: { at: string; overdue: boolean };
+  cannotMake: string; replace: string[]; old: string[]; rollback: { server: string; to: string }[]; lastProof?: ImageProof;
+  job?: { id: string; kind: ImageJob["kind"] };
+}
+export interface ImageJob { kind: "make" | "replace" | "roll-back" | "delete"; state: "running" | "done"; note: string; results: ReplaceResult[]; proof?: ImageProof; outcome?: string; ok?: boolean; entryId: string }
+export const labImages = (): Promise<Images> => call<Images>("/api/images");
+export const labImageMake = (): Promise<{ jobId: string }> => call("/api/images/make", {});
+export const labImageReplace = (image: string): Promise<{ jobId: string }> => call("/api/images/replace", { image });
+export const labImageRollback = (): Promise<{ jobId: string }> => call("/api/images/rollback", {});
+export const labImageDelete = (): Promise<{ jobId: string }> => call("/api/images/delete", {});
+export const labImageJob = (id: string): Promise<ImageJob> => call<ImageJob>(`/api/images/jobs/${id}`);
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

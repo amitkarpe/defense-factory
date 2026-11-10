@@ -12,6 +12,7 @@ import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
 import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -554,4 +555,57 @@ test("patching: only three fixed parameters reach the AWS document; no restart u
   assert.equal(showSchedule("cron(30 20 ? * SAT *)"), "every Sunday at 04:30 SGT");
   assert.equal(showSchedule("rate(7 days)"), "every 7 days");
   assert.equal(showSchedule("cron(0/5 * * * ? *)"), "cron(0/5 * * * ? *)");
+});
+
+test("monthly image: a patched builder only; the builder is replaced last; old images; the roll-back", () => {
+  const state = (missing: number, restartPending = 0, failed = 0) => ({ server: "defense-factory-lab-a", operation: "Scan" as const, at: "2026-11-10T19:00:00Z", missing, security: missing, installed: 102, restartPending, failed });
+  assert.equal(cannotMake(undefined), "Lab server a is not running.");
+  assert.equal(cannotMake({ ...state(0), operation: undefined }), "Server a was not scanned yet. Scan it in Weekly patching first.");
+  assert.equal(cannotMake(state(91)), "Server a misses 91 patches. Do the weekly patching first.");
+  assert.equal(cannotMake(state(0, 97)), ""); // a pending restart is fine: the image copy restarts the builder
+
+  const name = imageName(new Date("2026-11-10T19:35:01Z"));
+  assert.equal(name, "defense-factory-image-20261110-193501");
+  assert.ok(IMAGE_NAME.test(name) && !IMAGE_NAME.test("defense-factory-test-20261110") && !IMAGE_NAME.test(`${name}; rm`));
+
+  const image = (n: string, createdAt: string, usedBy: string[] = [], s: LabImage["state"] = "available"): LabImage => ({ name: n, createdAt, state: s, builder: "defense-factory-lab-a", installed: 102, usedBy });
+  const oct = image("defense-factory-image-20261010-010000", "2026-10-10T01:00:00Z", ["defense-factory-lab-a"]);
+  const sep = image("defense-factory-image-20260910-010000", "2026-09-10T01:00:00Z");
+  const nov = image("defense-factory-image-20261110-193501", "2026-11-10T19:35:01Z");
+  const bad = image("defense-factory-image-20261110-180000", "2026-11-10T18:00:00Z", [], "failed");
+  const making = image("defense-factory-image-20261111-000000", "2026-11-11T00:00:00Z", [], "pending");
+  assert.equal(newestImage([sep, nov, oct, making])?.name, nov.name); // an image that is not ready is never the newest
+  // Old: no server runs from it and it is not the newest ready one. The image in use stays; so does an image that is being made.
+  assert.deepEqual(deletable([sep, nov, oct, bad, making]), [bad.name, sep.name]);
+  assert.deepEqual(deletable([nov]), []);
+
+  const servers = [{ server: "defense-factory-lab-a", image: oct.name }, { server: "defense-factory-lab-b", image: BASE }, { server: "defense-factory-lab-c", image: OTHER }];
+  assert.deepEqual(replaceTargets(servers, nov.name).map((s) => s.server), ["defense-factory-lab-b", "defense-factory-lab-a"]); // b first, the builder last; never a server on a foreign image
+  assert.deepEqual(replaceTargets(servers.slice(0, 2), oct.name).map((s) => s.server), ["defense-factory-lab-b"]);
+  assert.equal(imageSummary([], [nov]), "No lab server is running.");
+  assert.equal(imageSummary(servers.slice(0, 2), []), "No image yet.");
+  assert.equal(imageSummary(servers.slice(0, 2), [nov, oct]), "The newest image is ready. 2 servers do not run from it yet.");
+  assert.equal(imageSummary(servers.slice(0, 1), [oct]), "1 server runs from the newest image.");
+  assert.equal(imageSummary(servers.slice(0, 2), [nov, making]), "An image is being made.");
+
+  // The health check of a new server: nothing missing and no restart pending. After a roll-back the old image may miss patches.
+  assert.equal(healthProblem("replace", state(0)), "");
+  assert.equal(healthProblem("replace", state(3)), "The new server misses 3 patches.");
+  assert.equal(healthProblem("replace", state(0, 2)), "The new server waits for a restart for 2 patches.");
+  assert.equal(healthProblem("replace", undefined), "The patch scan of the new server gave no result.");
+  assert.equal(healthProblem("roll-back", state(91)), "");
+  assert.equal(healthProblem("roll-back", state(91, 0, 1)), "1 patch failed on the new server.");
+
+  const result = (server: string, status: ImageProof["results"][number]["status"], from = BASE) => ({ server, from, to: nov.name, status, note: "" });
+  const proof = (results: ImageProof["results"]): ImageProof => ({ kind: "replace", image: nov.name, results, before: [], after: [], startedAt: "", finishedAt: "", approver: "x", approval: "TEST", doer: "", reviewer: "" });
+  const done = proof([result("defense-factory-lab-b", "replaced"), result("defense-factory-lab-a", "replaced", oct.name)]);
+  assert.equal(imageOutcome(done), "Replaced and checked 2 servers, one at a time.");
+  // The roll-back: every server that changed goes back to the image it had; the newest change first.
+  assert.deepEqual(rollbackTargets(done), [{ server: "defense-factory-lab-a", to: oct.name }, { server: "defense-factory-lab-b", to: BASE }]);
+  const half = proof([result("defense-factory-lab-b", "failed"), result("defense-factory-lab-a", "not-started", oct.name)]);
+  assert.equal(imageOutcome(half), "Stopped. 0 of 2 servers replaced; defense-factory-lab-b needs a look.");
+  assert.deepEqual(rollbackTargets(half), [{ server: "defense-factory-lab-b", to: BASE }]); // a server that never started is left alone
+  assert.deepEqual(rollbackTargets({ ...done, kind: "roll-back" }), []); // a roll-back is not rolled back
+  assert.equal(imageOutcome({ ...done, kind: "roll-back" }), "Rolled back and checked 2 servers, one at a time.");
+  assert.deepEqual(nextDue(nov.createdAt, new Date("2026-11-11T00:00:00Z"), 30), { at: "2026-12-10T19:35:01.000Z", overdue: false });
 });

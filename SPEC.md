@@ -86,6 +86,17 @@ In the lab (Goal 6, routine patching every week, in the Operations tab):
 - **The weekly rhythm**: the page shows the last scan, the last install and when the next install is due (7 days after the last one). The lab stack owns one weekly schedule, scan only, for its own two servers. An install never runs from a schedule; it always waits for Approve.
 - Weekly patching and a fix from the Security tab never run at the same time.
 
+In the lab (Goal 7, a fresh server image every month, in the Operations tab):
+
+- **The image is a plain copy of a patched server** (owner's decision: no EC2 Image Builder, no new IAM role). The builder is lab server a. The page refuses to make an image while the builder misses an approved patch: weekly patching comes first. AWS restarts the builder once for the copy, so the disk is at rest.
+- The image and its snapshot carry this project's tags and a name that starts with `defense-factory-image-`. The page shows names only.
+- **Approve** covers the newest ready image. The servers are replaced **one at a time**, the builder last. For each one the lab stack starts a new server from the image and removes the old one. Then the new server is checked: online in Systems Manager, and its own patch scan shows nothing missing and no restart pending. Only then the next server starts. It stops at the first problem.
+- **The bridge may change one thing in the lab stack: the image of server a or of server b.** The value is the base image of the stack, or an available image that this project made. The template and every other setting stay as they are, so `lab/lab.sh down` still deletes every server.
+- **Roll-back**: one click puts the servers of the last replace back on the image they had, one at a time, with the same check (an old image may miss patches; that is not a failure of the roll-back).
+- **Proof**: for each server the image and the patch state before and after (read back from AWS), who approved, and what did the work. It is in the log and prints as a PDF.
+- **The monthly rhythm**: the page shows the newest image and when the next one is due (30 days later). "Delete old images" removes this project's images that no server runs from, and their snapshots. The newest ready image stays. A write is sent once; an unknown result goes to a person.
+- Image work, weekly patching and a fix from the Security tab never run at the same time.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

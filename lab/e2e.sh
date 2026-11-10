@@ -15,7 +15,9 @@
 #          -> a question to the memory; the memory exported, and imported into an empty log [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
 #          -> weekly patching: scan, Approve, install one server at a time, proof, read-back, the schedule [routine work]
-#          -> lab down
+#          -> the monthly image: two images of the patched builder, Approve, replace one server at a time, proof,
+#             the old image deleted, a roll-back to the image before, read-back from AWS                   [routine work]
+#          -> lab down: the servers, and the images and snapshots this project made
 #
 # The Approve in this test is pressed by an agent. It is recorded as
 # "TEST approval by agent" and is never counted as a human approval (POLICY.md).
@@ -30,6 +32,7 @@
 #   DF_E2E_SKIP_INTAKE=1       do not run the Excel file and the drop of three files
 #   DF_E2E_SKIP_PAIRS=1        do not run the ten memory pairs, the search and the move of the memory (they need the outcomes step)
 #   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
+#   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 set -euo pipefail
@@ -175,12 +178,23 @@ if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "    read back from AWS Patch Manager, without the bridge:"
   python3 "$HERE/tools/patch-readback.py" "$OUT/patching-page-after.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
+
+if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
+  say "6i  Monthly image (Operations tab): two images of the patched builder, Approve, replace server b then server a, proof"
+  pw env DF_E2E_IMAGES=replace DF_E2E_SHOTS="$OUT" npx playwright test e2e/images.spec.ts
+  say "    read back from AWS, without the bridge:"
+  python3 "$HERE/tools/image-readback.py" "$OUT/images-page-replaced.json" replaced 2>&1 | tee -a "$OUT/steps.log"
+  say "6j  Monthly image: the old image is deleted; a roll-back puts both servers back on the image before; audit"
+  pw env DF_E2E_IMAGES=rollback DF_E2E_SHOTS="$OUT" npx playwright test e2e/images.spec.ts
+  say "    read back from AWS, without the bridge:"
+  python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
+fi
 curl -fs 127.0.0.1:4400/api/ledger > "$OUT/ledger.json" || true
 
 if [ -z "${DF_E2E_KEEP:-}" ]; then
   say "7/7 Deleting the lab servers"
   "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1
-  say "    stack: $(stack)"
+  say "    stack: $(stack). $("$HERE/lab.sh" images | tr '\n' ' ')"
 else
   say "7/7 Kept the servers. They delete themselves when idle."
 fi

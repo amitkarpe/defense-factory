@@ -45,6 +45,16 @@ The page can ask a server to do the things in this table, and nothing else. The 
 | `AWS-RunPatchBaseline`, scan (an AWS document) | Weekly patching: reports which approved patches are missing | No |
 | `AWS-RunPatchBaseline`, install (an AWS document) | Weekly patching, after Approve: installs the approved patches. Three fixed parameters: install, one snapshot for all servers, restart or not. No restart unless it was ticked | Yes |
 
+The monthly image uses three more fixed operations. They are AWS calls, not commands on a server:
+
+| Operation | What it does | Changes the lab? |
+|---|---|---|
+| Copy server a to an image | A plain image copy of the patched builder. AWS restarts the builder once. The image and its snapshot get this project's tags | Yes: one image, one snapshot |
+| Set the image of one server | Changes one setting of this stack (`ImageA` or `ImageB`): the base image, or an image this project made. The stack starts a new server from it and removes the old one. Nothing else in the stack changes | Yes: one server is replaced |
+| Delete old images | Deregisters this project's images that no server runs from, and deletes their snapshots. The newest ready image stays | Yes |
+
+A server that starts from the image is a new server: it gets its own idle timer and its own maximum age. `lab/lab.sh down` deletes the stack, then this project's images and snapshots; `lab/lab.sh images` counts what is left.
+
 The stack also owns one schedule, `defense-factory-weekly-patch-scan`: a scan only, every Monday at 10:00 SGT, for its own two servers. It is deleted with the stack. An install never runs from a schedule. The approved list is the AWS default one for Amazon Linux 2023; this project changes no patch list and touches no schedule of another project.
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
@@ -114,7 +124,7 @@ All CVE numbers are real and public. The notices themselves are samples written 
 lab/e2e.sh
 ```
 
-The last step is weekly patching (scan, Approve, install one server at a time with no restart, proof, a read-back from AWS Patch Manager, and the weekly scan run once): it installs every approved patch, so it comes after everything else.
+The last steps are routine work. Weekly patching (scan, Approve, install one server at a time with no restart, proof, a read-back from AWS Patch Manager, and the weekly scan run once) installs every approved patch, so it comes after everything else. Then the monthly image: two images of the patched builder (so that one is old), Approve, both servers replaced one at a time and checked, proof, the old image deleted, a roll-back to the image before, and a read-back from AWS after each part. At the end the servers, the images and the snapshots are deleted.
 
 It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), drops the later notice of the ten memory pairs (a repeat in other words is recognised; a look-alike is a notice of its own), asks the memory a question, exports it and imports it into a second bridge with an empty log (the answers must be the same), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
