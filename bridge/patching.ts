@@ -32,12 +32,16 @@ export const patchingBusy = () => [...jobs.values()].some((j) => j.state === "ru
 /**
  * Reads the state until Patch Manager shows the new result for every named server. A server reports its
  * state a few seconds after its command ends, so one read right after the command can still be the old one.
+ * Measured in the lab: the counts came first, the list of patches some seconds later.
  */
 async function readAfter(list: Instance[], names: string[], operation: "Scan" | "Install", since: number): Promise<{ servers: PatchState[]; missing: MissingPatch[] } | null> {
   let last: { servers: PatchState[]; missing: MissingPatch[] } | null = null;
   for (let tries = 0; tries < 24; tries++) {
     try { last = await read(list); } catch { /* ask again */ }
-    const fresh = (name: string) => { const s = last?.servers.find((x) => x.server === name); return !!s && s.operation === operation && !!s.at && Date.parse(s.at) >= since - 60_000; };
+    // The list of patches arrives a little after the counts. Both must be there, and they must agree.
+    const listed = (name: string) => last?.missing.filter((p) => p.servers.includes(name)).length ?? -1;
+    const fresh = (name: string) => { const s = last?.servers.find((x) => x.server === name);
+      return !!s && s.operation === operation && !!s.at && Date.parse(s.at) >= since - 60_000 && listed(name) === s.missing + s.failed; };
     if (last && names.every(fresh)) return last;
     await new Promise((r) => setTimeout(r, 5000));
   }

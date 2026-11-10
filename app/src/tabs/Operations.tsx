@@ -69,6 +69,14 @@ function WeeklyPatching({ onLedger, onOpenProof }: { onLedger: () => void; onOpe
   }, [load, onLedger]);
 
   useEffect(() => { void load().then((p) => { if (p?.job) void follow(p.job.id); }); }, [load, follow]);
+  // Patch Manager gives the counts first and the list a little later. While they disagree, read again (a few times).
+  const rereads = useRef(0);
+  const listBehind = !!now && now.servers.some((s) => s.missing > 0) && now.patches === 0;
+  useEffect(() => {
+    if (!listBehind || rereads.current >= 12) return;
+    const timer = setTimeout(() => { rereads.current += 1; void load(); }, 5000);
+    return () => clearTimeout(timer);
+  }, [listBehind, now, load]);
 
   async function start(kind: "scan" | "install") {
     setProblem("");
@@ -156,6 +164,7 @@ function WeeklyPatching({ onLedger, onOpenProof }: { onLedger: () => void; onOpe
                   </label>
                 </>
               )}
+              {listBehind && <p className="text-muted">Reading the list of patches…</p>}
               <div className="flex flex-wrap items-center gap-3">
                 {scanned && now.patches > 0 && (
                   <Button variant="go" size="lg" data-testid="patch-approve" onClick={() => void start("install")}>
