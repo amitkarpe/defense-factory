@@ -7,24 +7,24 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 4: every notice gets an answer.** [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19). The manager approved the plan on 10 Nov 2026, with five conditions (in the Issue), under Amit's delegation (`POLICY.md`, "Manager delegation").
+**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). The plan is written and is with the manager for approval (`POLICY.md`, "Manager delegation"). Nothing is built before the manager approves it.
 
 | | |
 |---|---|
-| **GOAL** | Every dropped notice ends in one of four clear outcomes: fix, hosted (no action), not ours, or needs a person. Each has a record and a one-page reply |
-| **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 3: the four outcomes on the page, proven in the lab. It starts when the manager says go |
-| **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers covers milestones 2 to 5; evidence is in Issue #19; the servers are deleted and the deletion is proved. Cost cap for the goal: USD 2 |
+| **GOAL** | The page recognises the same notice in other words, answers "what did we do about X?", and the memory can move to a new Mac |
+| **REAL BLOCKER** | The manager's approval of the plan in Issue #20 |
+| **MINIMUM USEFUL ACTION** | Milestone 1: ten pairs of public sample notices, and the measured miss rate of today's exact memory |
+| **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers; evidence in Issue #20; servers deleted. Milestone 5 (a knowledge base) stops before a new IAM role: that is Amit's own word |
 
 ## Plan
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Research and discovery, written down: six sample notices, the product register's shape | done, [pull request 35](https://github.com/amitkarpe/defense-factory/pull/35) |
-| 2 | Product register: what we use, and who patches it | done; unit-tested, no AWS |
-| 3 | The four outcomes on the page | next; waits for the manager's go |
-| 4 | Excel intake and many notices at once | next; the spreadsheet package waits for the manager's OK |
-| 5 | The reply page for the team that sent the notice | next |
+| 1 | Research and discovery: sample pairs, measured miss rate | next |
+| 2 | Notice-level memory, with no AI | next |
+| 3 | Same advice, other words (the AI agent compares; "not sure" goes to a person) | next |
+| 4 | Ask the memory, and move it (search, export, import) | next |
+| 5 | Knowledge base: GO or NO-GO, with numbers | next; a spike needs Amit's yes to a new IAM role |
 
 ## Roadmap: the next ten goals
 
@@ -35,9 +35,9 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 1 | closed | 1 | The page on sample data; lab servers from code | done |
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
 | 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
-| 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | active (plan approved by the manager, 10 Nov 2026) |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | next: full draft plan; goes to the manager when Goal 4 is near its end |
-| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; goes to the manager when Goal 4 is near its end |
+| 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | done |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | next: the plan is with the manager |
+| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; goes to the manager when Goal 5 is near its end |
 | 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | next: outline |
 | 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | next: outline |
 | 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | next: outline |
@@ -56,6 +56,7 @@ States: **next**, **active**, **done**. Stop gates that only Amit can open are n
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 10 Nov 2026 — Goal 4 done ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19); pull requests [35](https://github.com/amitkarpe/defense-factory/pull/35), [36](https://github.com/amitkarpe/defense-factory/pull/36), [37](https://github.com/amitkarpe/defense-factory/pull/37)). One full run on fresh lab servers, 23:03 to 23:20 SGT: four notices end in the four outcomes; a confirm of "hosted" or "not ours" writes one log line and sends no command; an Excel file and three files at once give one list; every notice has a reply page that prints as a PDF. One real defect found in the lab and fixed (an installed package under another name was called "not ours"). Servers deleted.
 - 10 Nov 2026 — Goal 4, milestones 1 and 2 done, with no AWS: six sample notices with the outcome each must end in; the product register (`app/src/core/register.ts`, sample list in `lab/scenarios/product-register.json`); 16 unit tests pass. Milestones 3 to 5 need the lab.
 - 10 Nov 2026 — Goal 3 done ([Issue #14](https://github.com/amitkarpe/defense-factory/issues/14); pull requests [30](https://github.com/amitkarpe/defense-factory/pull/30), [31](https://github.com/amitkarpe/defense-factory/pull/31), [32](https://github.com/amitkarpe/defense-factory/pull/32), [33](https://github.com/amitkarpe/defense-factory/pull/33)). One full run on fresh lab servers, 21:45 to 22:01 SGT: the scanner agrees 98 seconds after a fix (before: more than 31 minutes); a fix that fails stops the run, shows what changed and rolls back; the same advisory again starts no new task; a notice as text, pasted text or PDF runs the same loop. Servers deleted.
 - 10 Nov 2026 — Roadmap of the next ten goals written (Issues 19 to 28, [pull request 29](https://github.com/amitkarpe/defense-factory/pull/29)). The manager approved Goal 4.
