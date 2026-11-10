@@ -1,0 +1,9 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Reminder: database minor release
+
+Hello,
+
+a reminder that the quarterly PostgreSQL minor release is out. It closes
+several security problems; the numbers are on the PostgreSQL project page.
+Teams that run their own PostgreSQL servers should plan the update.

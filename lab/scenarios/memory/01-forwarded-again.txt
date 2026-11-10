@@ -1,0 +1,14 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Fwd: Advisory on Linux package updates - action still required?
+
+Team,
+
+passing this on from the agency desk. It looks like the advisory we got earlier,
+just written up again by someone else:
+
+* OpenSSL: two problems, CVE-2025-15467 and CVE-2026-14457. Move to 3.5.8-1.amzn2023.0.1 or newer.
+* curl (the transfer library): CVE-2026-92392. Move to 8.21.0-5.amzn2023.0.3 or newer.
+* sudo: CVE-2025-32462, the host option problem. Move to 1.9.15-1.p5.amzn2023.0.2 or newer.
+
+All rated high. Please confirm when the Linux servers are done.

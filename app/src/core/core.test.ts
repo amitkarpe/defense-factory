@@ -8,7 +8,7 @@ import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 import { handledBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
-import { answersFor, replyFor, showOutcomes } from "./notice.ts";
+import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
@@ -338,4 +338,22 @@ test("a notice names a package by another name: installed and old means a person
   const behind = olderThanAdvisory(rows, [], now);
   assert.deepEqual(behind.map((p) => [p.server, p.pkg]), [["lab-a", "curl"]]);
   assert.match(behind[0].reason, /The scanner shows no finding, but 8\.11\.1-4\.amzn2023\.0\.1 is older/);
+});
+
+test("\"not ours\" needs an answer from every online server; with none online, a person checks", () => {
+  // Found on 10 Nov 2026 with no lab server running: openssl, curl and sudo were called "not ours".
+  const register = parseRegister(readFileSync(scenario("product-register.json"), "utf8"));
+  const rows = ["openssl (CVE-2025-15467)", "confluence (CVE-2023-22515)", "microsoft-windows-tcp/ip (CVE-2024-38063)", "cisco-ios-xe (CVE-2023-20198)"];
+  const canBePackage = (name: string) => /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/.test(name);
+  const none = answerSilent(rows, register, [], new Map(), canBePackage);
+  assert.deepEqual(none.unchecked, ["openssl (CVE-2025-15467)", "cisco-ios-xe (CVE-2023-20198)"]);
+  assert.deepEqual(none.register.map((r) => [r.outcome, r.name]), [["hosted", "confluence"], ["not-ours", "microsoft-windows-tcp/ip"]]); // the register needs no server; that name cannot be a package
+  // One of two servers did not answer: still unchecked.
+  const empty: Installed = { kernel: "", packages: new Map() };
+  assert.deepEqual(answerSilent(rows, register, ["a", "b"], new Map([["a", empty]]), canBePackage).unchecked.length, 2);
+  // Both answered: openssl is installed (safe), cisco-ios-xe is on no server (not ours).
+  const withSsl: Installed = { kernel: "", packages: new Map([["openssl", ["1:3.5.8-1"]]]) };
+  const both = answerSilent(rows, register, ["a", "b"], new Map([["a", withSsl], ["b", empty]]), canBePackage);
+  assert.deepEqual([both.safe, both.unchecked], [["openssl (CVE-2025-15467)"], []]);
+  assert.deepEqual(both.register.map((r) => [r.outcome, r.name]), [["hosted", "confluence"], ["not-ours", "cisco-ios-xe"], ["not-ours", "microsoft-windows-tcp/ip"]]);
 });

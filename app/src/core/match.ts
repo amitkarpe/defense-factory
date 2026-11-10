@@ -46,6 +46,8 @@ export interface MatchResult {
   register?: RegisterRow[];
   /** Rows for a package that is installed and already on a safe version: "name (CVE-…)". Lab only, with a register. */
   safe?: string[];
+  /** Rows that could not be checked on the servers (none online, or one did not answer): "name (CVE-…)". Never called "not ours". */
+  unchecked?: string[];
 }
 
 /** Packages whose update needs a restart. A person plans those. */

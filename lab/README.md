@@ -83,6 +83,25 @@ Every notice gets one of four outcomes ([Issue #19](https://github.com/amitkarpe
 
 The sample register is `lab/scenarios/product-register.json` (four sample products). The code that reads it and answers a row is `app/src/core/register.ts`; `npm test` proves the six outcomes above without AWS.
 
+### The ten pairs of Goal 5: the same notice in other words, and look-alikes
+
+For the memory ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)). A is an earlier notice, B a later one. Files are in `scenarios/` and `scenarios/memory/`; the pairs and the rows a careful reader finds are in `scenarios/memory/pairs.json`.
+
+| # | Earlier notice (A) | Later notice (B) | B is | Right answer for B | Before Goal 5 |
+|---|---|---|---|---|---|
+| 1 | `agency-notice.pdf` | `memory/01-forwarded-again.txt` | same: a forward in other words, with the same CVE numbers | Handled before. No new task | ✅ handled (same CVE numbers) |
+| 2 | `agency-notice.pdf` | `memory/02-ticket-export.csv` | same: the same items as a table from a ticket tool, with other column names | Handled before. No new task | ✅ handled (same CVE numbers) |
+| 3 | `agency-notice.pdf` | `memory/03-reminder-no-cve.txt` | same: a reminder with no CVE number | Handled before. No new task | ❌ no rows read; no answer |
+| 4 | `hosted-product-notice.txt` | `memory/04-hosted-again.txt` | same: the same advisory from a second sender | Confirmed before: hosted, no action | ❌ asks for the confirm again |
+| 5 | `other-products-notice.txt` | `memory/05-bulletin-next-month.txt` | same: next month's bulletin repeats the items | Confirmed before: not ours | ❌ asks for the confirm again |
+| 6 | `self-managed-notice.txt` | `memory/06-gitlab-chaser.txt` | same: a chaser for the same problem | Seen before. Still with the Platform team | ❌ shown as a new item |
+| 7 | `hosted-product-notice.txt` | `memory/07-hosted-reminder-no-cve.txt` | same: a reminder with no CVE number | Confirmed before: hosted, no action | ❌ no rows read; no answer |
+| 8 | `hosted-product-notice.txt` | `memory/08-confluence-new-cve.txt` | **look-alike**: the same product, a new CVE number | New: hosted, and it needs its own confirm | ✅ new |
+| 9 | `agency-notice.pdf` | `memory/09-reminder-other-product.txt` | **look-alike**: a reminder with no CVE number, about another product | Not the same. A person reads it | ✅ not marked as handled |
+| 10 | `agency-notice.pdf` | `memory/10-openssl-other-cve.txt` | **look-alike**: the same product, another CVE number | Not handled before. The servers are already safe for it | ✅ not marked as handled |
+
+Measured on 10 Nov 2026, before Goal 5: the AI agent read the right rows from all ten B notices (10 of 10). The memory recognised **2 of the 7 repeats** (5 missed) and kept **3 of 3 look-alikes** apart. Pairs 4 to 9 were measured on the running bridge; pairs 1, 2 and 10 follow from the CVE memory of Goal 3, proven in the lab.
+
 All CVE numbers are real and public. The notices themselves are samples written for this test; none is a copy of a real notice.
 
 ## The whole loop, with nobody clicking

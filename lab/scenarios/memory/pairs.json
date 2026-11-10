@@ -1,0 +1,25 @@
+{
+  "note": "Ten pairs of SAMPLE notices for the memory (Goal 5). A is the earlier notice, B the later one. 'rows' are what a careful reader finds in the text: CVE number and product. Sample data, public CVE numbers only.",
+  "pairs": [
+    { "id": 1, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/01-forwarded-again.txt", "kind": "same", "why": "A forward in other words, with the same CVE numbers",
+      "rows": [["CVE-2025-15467", "openssl"], ["CVE-2026-14457", "openssl"], ["CVE-2026-92392", "curl"], ["CVE-2025-32462", "sudo"]], "right": "Handled before. No new task" },
+    { "id": 2, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/02-ticket-export.csv", "kind": "same", "why": "The same items as a table from a ticket tool, with other column names",
+      "rows": [["CVE-2025-15467", "openssl"], ["CVE-2026-14457", "openssl"], ["CVE-2026-92392", "curl"], ["CVE-2025-32462", "sudo"]], "right": "Handled before. No new task" },
+    { "id": 3, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/03-reminder-no-cve.txt", "kind": "same", "why": "A reminder with no CVE number",
+      "rows": [], "right": "Handled before. No new task" },
+    { "id": 4, "a": "hosted-product-notice.txt", "aOutcome": "hosted", "b": "memory/04-hosted-again.txt", "kind": "same", "why": "The same advisory from a second sender",
+      "rows": [["CVE-2023-22515", "confluence"]], "right": "Confirmed before: hosted, no action" },
+    { "id": 5, "a": "other-products-notice.txt", "aOutcome": "not-ours", "b": "memory/05-bulletin-next-month.txt", "kind": "same", "why": "Next month's bulletin repeats the items",
+      "rows": [["CVE-2023-20198", "cisco-ios-xe"], ["CVE-2023-4966", "citrix-netscaler-adc-and-gateway"], ["CVE-2024-38063", "microsoft-windows-tcp/ip"]], "right": "Confirmed before: not ours" },
+    { "id": 6, "a": "self-managed-notice.txt", "aOutcome": "person", "b": "memory/06-gitlab-chaser.txt", "kind": "same", "why": "A chaser for the same problem",
+      "rows": [["CVE-2023-7028", "gitlab"]], "right": "Seen before. Still with the Platform team" },
+    { "id": 7, "a": "hosted-product-notice.txt", "aOutcome": "hosted", "b": "memory/07-hosted-reminder-no-cve.txt", "kind": "same", "why": "A reminder with no CVE number",
+      "rows": [], "right": "Confirmed before: hosted, no action" },
+    { "id": 8, "a": "hosted-product-notice.txt", "aOutcome": "hosted", "b": "memory/08-confluence-new-cve.txt", "kind": "look-alike", "why": "The same product, a new CVE number",
+      "rows": [["CVE-2023-22518", "confluence"]], "right": "New: hosted, and it needs its own confirm" },
+    { "id": 9, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/09-reminder-other-product.txt", "kind": "look-alike", "why": "A reminder with no CVE number, about another product",
+      "rows": [], "right": "Not the same. A person reads it" },
+    { "id": 10, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/10-openssl-other-cve.txt", "kind": "look-alike", "why": "The same product, another CVE number",
+      "rows": [["CVE-2022-3602", "openssl"]], "right": "Not handled before. The servers are already safe for it" }
+  ]
+}

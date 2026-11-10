@@ -1,0 +1,11 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: REMINDER - Linux package advisory from the agency
+
+Hello,
+
+this is a reminder about the agency advisory on Linux packages that we sent
+earlier. It asked for newer OpenSSL, curl and sudo packages on Amazon Linux 2023
+servers. We have no confirmation from your team yet.
+
+Please reply with the status. The numbers are in the earlier advisory.

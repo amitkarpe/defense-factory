@@ -1,0 +1,13 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Monthly bulletin - items still open from last month
+
+Dear system owners,
+
+the following items from last month's bulletin are still marked open in our list:
+
+- Cisco IOS XE, web interface: CVE-2023-20198 (fixed in 17.9.4a). Critical.
+- Citrix NetScaler ADC and NetScaler Gateway, session leak: CVE-2023-4966 (fixed in 14.1-8.50). Critical.
+- Microsoft Windows, TCP/IP stack: CVE-2024-38063. Critical.
+
+If your team does not run these products, please tell us so we can close the items.

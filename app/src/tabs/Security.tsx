@@ -214,17 +214,18 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   if (step === "review") {
     const nothing = match.groups.length === 0;
     const handled = match.handled ?? [];
-    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0 && !match.register?.some((r) => r.outcome === "person");
+    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0 && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person");
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
     // What the product register says about rows with no finding on any server.
     const reg = (o: RegisterRow["outcome"]) => (match.register ?? []).filter((r) => r.outcome === o);
     const hosted = reg("hosted"), notOurs = reg("not-ours"), owned = reg("person");
     const count = answer.answers ? countOutcomes(answer.answers) : null;
-    const people = match.needsPerson.length + owned.length;
+    const unchecked = match.unchecked ?? [];
+    const people = match.needsPerson.length + owned.length + unchecked.length;
     const title = allHandled ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
-      : owned.length ? "🙋 Needs a person"
+      : owned.length || unchecked.length ? "🙋 Needs a person"
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
@@ -293,6 +294,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <ul className="mt-1">
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
               {owned.map((r) => <li key={r.name}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}</li>)}
+              {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}
             </ul>
           </div>
         )}

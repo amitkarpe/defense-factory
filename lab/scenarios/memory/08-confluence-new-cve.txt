@@ -1,0 +1,14 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Security advisory - Confluence Data Center and Server (CVE-2023-22518)
+
+Dear customers,
+
+Atlassian has found an improper authorization problem in all versions of
+Confluence Data Center and Server. An attacker can reset the instance and cause
+significant data loss. We rate it critical.
+
+Fixed in: 7.19.16, 8.3.4, 8.4.4, 8.5.3 and 8.6.1.
+Atlassian Cloud sites are not affected.
+
+This is a new advisory. It is not the one from early October.
