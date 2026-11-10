@@ -155,7 +155,7 @@ cmd_images() {
 delete_images() {
   local id snap
   for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query 'Images[].ImageId' --output text); do
-    aws ec2 deregister-image --image-id "$id"
+    aws ec2 deregister-image --image-id "$id" > /dev/null
     record "image deregistered: $id"
   done
   sleep 5
