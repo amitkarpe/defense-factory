@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
-import { summarize } from "./ledger.ts";
+import { scannerPause, showSeconds, summarize } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -144,4 +144,10 @@ test("real findings: one group per package family, restart groups apart, highest
   ]);
   const rows = [{ ...item("CVE-3", "kernel"), fixedVersion: "6.1.180-225.360.amzn2023" }, { ...item("CVE-9", "unzip"), fixedVersion: "6.0-58" }, item("CVE-404", "log4j-core")];
   assert.deepEqual(olderThanAdvisory(rows, findings, both).map((p) => [p.server, p.pkg, p.cves]), [["lab-b", "kernel", ["CVE-3"]]]);
+});
+
+test("the wait for the scanner starts short, grows, and stays under the cap", () => {
+  assert.deepEqual([0, 60_000, 240_000, 600_000, 3_600_000].map((ms) => scannerPause(ms)), [30_000, 30_000, 60_000, 150_000, 180_000]);
+  assert.equal(scannerPause(0, 50), 50); // a short cap, as the tests use, wins
+  assert.deepEqual([40, 89.6, 90, 372].map(showSeconds), ["40 seconds", "90 seconds", "about 2 minutes", "about 6 minutes"]);
 });

@@ -72,15 +72,12 @@ aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandI
   | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g' | tee -a "$OUT/readback.txt"
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
-  say "6/7 Waiting for Amazon Inspector to look again (up to 45 minutes)"
-  state="waiting"
-  for _ in $(seq 1 90); do
-    state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
+  say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
+  (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/scanner.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log" || true
+  state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
-print(e[0]["proof"]["scanner"]["state"] if e and e[0].get("proof") else "waiting")' 2>/dev/null || echo waiting)"
-    [ "$state" != "waiting" ] && break
-    sleep 30
-  done
+s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
+print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", fresh inventory asked from %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"

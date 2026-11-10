@@ -1,5 +1,5 @@
-// Every AWS call the bridge can make is in this file. Reads, plus two fixed
-// Systems Manager commands that the lab stack defines. There is no general
+// Every AWS call the bridge can make is in this file. Reads, the two fixed
+// Systems Manager commands that the lab stack defines, and one request for a fresh software inventory. There is no general
 // "run this command" path, for the page or for the AI agent.
 
 import { execFile } from "node:child_process";
@@ -140,6 +140,27 @@ export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHEC
     if (["Failed", "Cancelled", "TimedOut", "Cancelling"].includes(status)) return { status: status === "Failed" ? "Failed" : "Unknown", output: clean(stderr || stdout), commandId };
   }
   return { status: "Unknown", output: "No answer in time.", commandId };
+}
+
+const INVENTORY_ASSOCIATION = "InspectorInventoryCollection-do-not-delete";
+const REFRESH_DOCUMENT = "AWS-RefreshAssociation";
+
+/**
+ * Asks one of our own servers to send its software inventory now, so that Amazon Inspector looks
+ * again soon and not at its next half-hour collection. It runs, on this server only, the inventory
+ * collection that Amazon Inspector already set up for the account. It changes no package, no setting
+ * and nothing in that collection. It is sent once; an unknown result is never sent again.
+ */
+export async function refreshInventory(instanceId: string, comment: string): Promise<{ asked: boolean; commandId: string; why: string }> {
+  try {
+    await checkAccount();
+    const association = await aws<string | null>(["ssm", "list-associations", "--association-filter-list",
+      `key=AssociationName,value=${INVENTORY_ASSOCIATION}`, "--query", "Associations[0].AssociationId"]);
+    if (!association) return { asked: false, commandId: "", why: "The account has no inventory collection for Amazon Inspector." };
+    const commandId = await aws<string>(["ssm", "send-command", "--document-name", REFRESH_DOCUMENT, "--instance-ids", instanceId,
+      "--parameters", JSON.stringify({ associationIds: [association] }), "--comment", comment.slice(0, 100), "--query", "Command.CommandId"]);
+    return { asked: true, commandId, why: "" };
+  } catch (e) { return { asked: false, commandId: "", why: (e as Error).message }; }
 }
 
 /** Reads the answer of the check document. */

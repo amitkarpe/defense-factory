@@ -9,8 +9,8 @@ import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Insta
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { summarize, type Approval, type Proof, type ScannerCheck } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, runDocument, PACKAGE_NAME, REGION } from "./aws.ts";
+import { scannerPause, showSeconds, summarize, type Approval, type Proof, type ScannerCheck } from "../app/src/core/ledger.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, refreshInventory, runDocument, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -23,8 +23,9 @@ const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
 const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);
+/** The longest pause between two looks at the scanner, and how long to go on looking after a fix. */
 const SCANNER_PAUSE_MS = Number(process.env.DF_SCANNER_PAUSE_MS ?? 180_000);
-const SCANNER_TRIES = Number(process.env.DF_SCANNER_TRIES ?? 15);
+const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -198,8 +199,18 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
       ...m.match.groups.filter((g) => !picked.has(g.id)).map((g) => `${g.servers.map((s) => s.name).join(", ")}: ${g.pkg} → ${g.fixedVersion} was not selected${g.restart ? " (needs a restart)" : ""}.`),
       ...m.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)],
     mode: "LAB", approver: APPROVER, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
-    scanner: { state: "waiting", at: new Date().toISOString(), note: "Amazon Inspector has not looked again yet. This can take up to 30 minutes." },
   };
+  // Ask each fixed server once for a fresh software inventory, so the scanner looks again in minutes, not at its next half-hour collection.
+  const fixedServers = [...new Set(run.results.filter((r) => r.status === "fixed" && r.cves?.length).map((r) => r.server))];
+  let asked = 0;
+  await Promise.all(fixedServers.map(async (server) => {
+    const r = await refreshInventory(ids.get(server) ?? "", `defense-factory run ${runId} fresh inventory`);
+    if (r.asked) asked++;
+    log(`run ${runId} fresh inventory ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
+  }));
+  proof.scanner = { state: "waiting", at: new Date().toISOString(), ...(asked ? { asked } : {}),
+    note: asked ? `Amazon Inspector has not looked again yet. A fresh software inventory was requested from ${plural(asked, "server")}, so this takes minutes.`
+      : "Amazon Inspector has not looked again yet. This can take up to 30 minutes." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   if (!(await agentProblem())) {
@@ -214,49 +225,54 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     : `${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`;
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
-  void confirmWithScanner(entryId, proof, SCANNER_TRIES, run);
+  void confirmWithScanner(entryId, proof, run);
 }
 
 /**
  * The slow second opinion. Changes nothing; only reads the scanner until it has looked again.
+ * It looks often at first and less often later, and stops after SCANNER_MAX_MS.
  * It works from the proof alone, so it can pick up again after the bridge restarts.
  */
-async function confirmWithScanner(entryId: string, proof: Proof, tries: number, run?: Run) {
+async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   const pairs = new Set(proof.results.filter((r) => r.status === "fixed").flatMap((r) => (r.cves ?? []).map((c) => `${r.server}|${c}`)));
   const cves = [...new Set([...pairs].map((p) => p.split("|")[1]))];
   const servers = new Set([...pairs].map((p) => p.split("|")[0]));
   const born = Date.parse(proof.plan.createdAt);
+  const fixedAt = Date.parse(proof.finishedAt);
+  const asked = proof.scanner?.asked;
   const save = (scanner: ScannerCheck) => {
-    const next = { ...proof, scanner };
+    const next = { ...proof, scanner: { ...scanner, ...(asked ? { asked } : {}) } };
     if (run) run.proof = next;
     ledger.patch(entryId, { proof: next });
-    log(`scanner for ${proof.plan.digest.slice(0, 8)}: ${scanner.state}`);
+    log(`scanner for ${proof.plan.digest.slice(0, 8)}: ${scanner.state}${scanner.seconds ? ` after ${scanner.seconds} s` : ""}`);
   };
   const at = () => new Date().toISOString();
   if (!pairs.size) return save({ state: "not-checked", at: at(), note: "Nothing was fixed, so there was nothing for the scanner to confirm." });
   let left = pairs.size;
-  for (let i = 1; i <= tries; i++) {
-    await sleep(SCANNER_PAUSE_MS);
+  while (Date.now() - fixedAt < SCANNER_MAX_MS) {
+    await sleep(scannerPause(Date.now() - fixedAt, SCANNER_PAUSE_MS));
     try {
       // Only the same servers count: a new server with the same name was never fixed by this run.
       const same = (await instances()).filter((s) => servers.has(s.name) && Date.parse(s.launched) < born);
       if (!same.length) return save({ state: "not-checked", at: at(), note: "The servers were deleted before Amazon Inspector looked again." });
       left = (await findingsFor(cves, same)).filter((f) => pairs.has(`${f.server}|${f.cve}`)).length;
-      if (left === 0) return save({ state: "agrees", at: at(), note: `Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.` });
+      if (left === 0) {
+        const seconds = Math.round((Date.now() - fixedAt) / 1000);
+        return save({ state: "agrees", at: at(), seconds,
+          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.` });
+      }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
-  save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} after ${Math.round((tries * SCANNER_PAUSE_MS) / 60_000)} minutes.` });
+  save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
 }
 
-/** After a restart of the bridge, go on waiting for the scanner where a recent run left off. */
+/** After a restart of the bridge, go on waiting for the scanner where a recent run left off. Nothing is asked twice. */
 function resumeScannerChecks() {
   for (const e of ledger.readAll()) {
     const p = e.proof;
     if (e.mode !== "LAB" || p?.scanner?.state !== "waiting") continue;
-    const age = Date.now() - Date.parse(p.finishedAt);
-    const tries = Math.floor((SCANNER_TRIES * SCANNER_PAUSE_MS - age) / SCANNER_PAUSE_MS);
-    if (tries > 0) void confirmWithScanner(e.id, p, tries);
-    else ledger.patch(e.id, { proof: { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The bridge was stopped before Amazon Inspector looked again." } } });
+    if (Date.now() - Date.parse(p.finishedAt) < SCANNER_MAX_MS) void confirmWithScanner(e.id, p);
+    else ledger.patch(e.id, { proof: { ...p, scanner: { ...p.scanner, state: "not-checked", at: new Date().toISOString(), note: "The bridge was stopped before Amazon Inspector looked again." } } });
   }
 }
 
