@@ -16,6 +16,8 @@
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
 #          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
+#          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
+#             other work is listed and is as it was                                                        [routine work]
 #          -> weekly patching: scan, Approve, install one server at a time, proof, read-back, the schedule [routine work]
 #          -> the monthly image: two images of the patched builder, Approve, replace one server at a time, proof,
 #             the old image deleted, a roll-back to the image before, read-back from AWS                   [routine work]
@@ -35,6 +37,7 @@
 #   DF_E2E_SKIP_PAIRS=1        do not run the ten memory pairs, the search and the move of the memory (they need the outcomes step)
 #   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
 #   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
+#   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -182,6 +185,15 @@ if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
   pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/rules.spec.ts
   say "    read back from AWS, without the bridge and without Prowler:"
   python3 "$HERE/tools/rules-readback.py" after "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+fi
+
+if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
+  say "6c  Cost and tidy-up (Operations tab): two planted leftovers of this project, a check, Approve, delete, AWS read back, proof"
+  "$HERE/lab.sh" leftovers plant >> "$OUT/steps.log" 2>&1
+  python3 "$HERE/tools/costs-readback.py" before "$OUT/costs-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  pw env DF_E2E_COSTS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/costs.spec.ts
+  say "    read back from AWS, without the bridge:"
+  python3 "$HERE/tools/costs-readback.py" after "$OUT/costs-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
 
 if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then

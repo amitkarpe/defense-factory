@@ -6,6 +6,7 @@ import type { NoticeAnswer } from "./notice.ts";
 import type { PatchProof } from "./patching.ts";
 import type { ImageProof } from "./images.ts";
 import type { RuleProof } from "./rules.ts";
+import type { TidyProof } from "./costs.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -14,9 +15,10 @@ import type { RuleProof } from "./rules.ts";
  * "image-made": a patched server was copied to an image. "image-replace": an approved replace of the servers from it.
  * "image-rollback": the servers went back to the image before. "image-deleted": old images of this project were deleted.
  * "rule-check": Prowler checked the lab account (read-only). "rule-fix": approved fixes for failed rules on this project's resources.
+ * "cost-check": the lab account was read for things that cost money for nothing. "tidied": an approved delete of this project's own leftovers.
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -104,6 +106,8 @@ export interface LedgerEntry {
   image?: ImageProof;
   /** On a "rule-fix" line: each fix, and what Prowler said before and after. */
   rules?: RuleProof;
+  /** On a "tidied" line: what was deleted, the read-back, and the money saved each month. */
+  tidy?: TidyProof;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */

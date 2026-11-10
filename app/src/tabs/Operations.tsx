@@ -1,4 +1,4 @@
-// The Operations tab: routine work. Weekly patching (Goal 6), the monthly image (Goal 7, in Images.tsx) and rule checks (Goal 9, in Rules.tsx).
+// The Operations tab: routine work. Weekly patching (Goal 6), the monthly image (Goal 7, in Images.tsx) and rule checks (Goal 9, in Rules.tsx), cost and tidy-up (Goal 10, in Costs.tsx).
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -10,10 +10,9 @@ import { MonthlyImage } from "./Images.tsx";
 import type { ImageProof } from "../core/images.ts";
 import { RuleChecks } from "./Rules.tsx";
 import type { RuleProof } from "../core/rules.ts";
+import { CostTidy } from "./Costs.tsx";
+import type { TidyProof } from "../core/costs.ts";
 
-const COMING = [
-  { icon: "💰", title: "Cost and tidy-up", text: "Idle servers, old snapshots" },
-];
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const STATUS: Record<PatchResult["status"], string> = {
@@ -186,7 +185,7 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   );
 }
 
-export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, onOpenRuleProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void }) {
+export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void; onOpenTidyProof: (p: TidyProof) => void }) {
   // Image work replaces servers, so the patching card reads the lab again when it ends. Patching changes what an image may hold, so the image card does the same.
   const [imageWork, setImageWork] = useState(0);
   const [patchWork, setPatchWork] = useState(0);
@@ -222,16 +221,14 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, 
           <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
         </Card>
       )}
-      <div className="grid gap-4 sm:grid-cols-2">
-        {COMING.map((c) => (
-          <Card key={c.title} className="flex flex-col gap-1">
-            <span className="text-4xl leading-none" aria-hidden="true">{c.icon}</span>
-            <b className="mt-2 text-xl">{c.title}</b>
-            <span className="text-muted">{c.text}</span>
-            <Pill className="mt-2 self-start bg-surface-2 text-muted">Not built yet</Pill>
-          </Card>
-        ))}
-      </div>
+      {lab ? <CostTidy onLedger={onLedger} onOpenProof={onOpenTidyProof} /> : (
+        <Card className="flex flex-col gap-1">
+          <span className="text-4xl leading-none" aria-hidden="true">💰</span>
+          <b className="mt-2 text-xl">Cost and tidy-up</b>
+          <span className="text-muted">What costs money for nothing, in dollars: check, approve the tidy-up, proof.</span>
+          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
+        </Card>
+      )}
     </div>
   );
 }

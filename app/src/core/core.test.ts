@@ -12,6 +12,7 @@ import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { findWaste, monthly, saved, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts } from "./costs.ts";
 import { countRules, fixFor, fixOffers, fixSetText, fixTargets, groupFails, mergeCheck, readProwler, ruleOutcome, ruleProofOk, ruleRows, ruleSummary } from "./rules.ts";
 import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
 import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
@@ -671,4 +672,50 @@ test("rule checks: reads Prowler; marks this project's resources; three fixed fi
   // The new check of a few rules replaces the old findings of those rules only.
   const merged = mergeCheck(all, after, ["cloudformation_stacks_termination_protection_enabled"]);
   assert.deepEqual([merged.length, merged.filter((f) => f.rule.startsWith("cloudformation") && f.status === "FAIL").length, merged.filter((f) => f.status === "FAIL").length], [9, 0, 6]);
+});
+
+test("cost and tidy-up: what looks unused, in dollars; only this project's own disk or snapshot can be deleted; the proof", () => {
+  const OURS = [{ Key: "project", Value: "defense-factory" }, { Key: "owner", Value: "amit" }, { Key: "ttl", Value: "none" }];
+  const raw: RawCosts = {
+    volumes: [
+      { id: "vol-1", state: "available", size: 1, type: "gp3", created: "2026-11-10T22:00:00Z", tags: [...OURS, { Key: "Name", Value: "defense-factory-leftover-disk" }] },
+      { id: "vol-2", state: "available", size: 100, type: "gp2", created: "2026-01-01T00:00:00Z", tags: [{ Key: "Name", Value: "old-data" }] },
+      { id: "vol-3", state: "in-use", size: 30, type: "gp3", created: "2026-05-01T00:00:00Z", tags: null },
+      { id: "vol-4", state: "in-use", size: 8, type: "gp3", created: "2026-11-10T22:00:00Z", tags: OURS },
+    ],
+    snapshots: [
+      { id: "snap-1", size: 1, start: "2026-11-10T22:01:00Z", tags: [...OURS, { Key: "Name", Value: "defense-factory-leftover-snapshot" }] },
+      { id: "snap-2", size: 8, start: "2026-11-10T21:00:00Z", tags: OURS }, // used by our monthly image: not a leftover
+      { id: "snap-3", size: 50, start: "2026-02-01T00:00:00Z", tags: null },
+    ],
+    servers: [
+      { id: "i-1", state: "stopped", launched: "2026-05-01T00:00:00Z", tags: [{ Key: "Name", Value: "poc-host" }], volumes: ["vol-3"] },
+      { id: "i-2", state: "running", launched: "2026-11-10T22:00:00Z", tags: OURS, volumes: ["vol-4"] },
+    ],
+    addresses: [{ id: "eip-1", associated: true, tags: null }, { id: "eip-2", associated: false, tags: null }],
+    images: [{ id: "ami-1", created: "2026-11-10T21:00:00Z", snapshots: ["snap-2", null], tags: OURS }, { id: "ami-2", name: "old-golden-image", created: "2026-03-01T00:00:00Z", snapshots: ["snap-4"], tags: null }],
+  };
+  raw.snapshots.push({ id: "snap-4", size: 30, start: "2026-03-01T00:00:00Z", tags: null }); // used by the old image: counted with the image, not twice
+  const waste = findWaste(raw, new Date("2026-11-11T00:00:00Z"));
+  // Ours first, then by cost. A disk in use, a snapshot an image uses, a running server and an address in use are not waste.
+  assert.deepEqual(waste.map((w) => [w.kind, w.name, w.monthly, w.can]), [
+    ["disk", "defense-factory-leftover-disk", 0.1, true], ["snapshot", "defense-factory-leftover-snapshot", 0.05, true],
+    ["disk", "old-data", 12, false], ["address", "an address with no name", 3.65, false], ["stopped-server", "poc-host", 2.88, false], ["snapshot", "a snapshot with no name", 2.5, false], ["old-image", "old-golden-image", 1.5, false]]);
+  assert.equal(waste.find((w) => w.kind === "snapshot")?.upTo, true); // a snapshot costs at most this
+  const mine = tidyTargets(waste);
+  assert.deepEqual(mine.map((w) => w.ref), ["vol-1", "snap-1"]); // nothing of other work, and never a server
+  assert.equal(monthly(mine), 0.15);
+  assert.equal(wasteSummary(waste), "Up to USD 22.68 a month goes to 7 things that look unused. 2 leftovers of this project can be deleted here: USD 0.15 a month.");
+  assert.equal(wasteSummary(waste.filter((w) => !w.can)), "Up to USD 22.53 a month goes to 5 things that look unused. None of them is a leftover of this project.");
+  assert.equal(wasteSummary([]), "Nothing looks unused. No money goes to leftovers.");
+  assert.notEqual(tidySetText(mine), tidySetText(mine.slice(1)));
+  assert.deepEqual(tagGaps(raw), [{ kind: "servers", missing: 1, of: 2 }, { kind: "disks", missing: 2, of: 4 }, { kind: "snapshots", missing: 2, of: 4 }, { kind: "images", missing: 1, of: 2 }]);
+
+  const results = mine.map((w) => ({ kind: w.kind, name: w.name, size: w.size, monthly: w.monthly, status: "deleted" as const, note: "" }));
+  assert.equal(tidyOutcome({ results, left: 0 }), "2 leftovers deleted. AWS read back: all of them are gone. Saves up to USD 0.15 a month.");
+  assert.equal(tidyProofOk({ results, left: 0 }), true);
+  assert.equal(tidyProofOk({ results, left: 1 }), false); // AWS still lists one: not a proof
+  const half = [results[0], { ...results[1], status: "not-started" as const }];
+  assert.equal(tidyOutcome({ results: half, left: 1 }), "Stopped. 1 of 2 leftovers deleted. AWS read back: 1 still there. Saves up to USD 0.10 a month.");
+  assert.equal(saved({ results: half }), 0.1);
 });

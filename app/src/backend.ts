@@ -4,6 +4,7 @@
 import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
+import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
 import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
@@ -136,6 +137,19 @@ export const labRules = (): Promise<Rules> => call<Rules>("/api/rules");
 export const labRuleCheck = (): Promise<{ jobId: string }> => call("/api/rules/check", {});
 export const labRuleFix = (set: string, fixes: FixId[]): Promise<{ jobId: string }> => call("/api/rules/fix", { set, fixes });
 export const labRuleJob = (id: string): Promise<RuleJob> => call<RuleJob>(`/api/rules/jobs/${id}`);
+
+/** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */
+export type ShownWaste = Omit<Waste, "ref">;
+export interface Costs {
+  checked: boolean; due: { at: string; overdue: boolean }; lastProof?: TidyProof; job?: { id: string };
+  at?: string; summary?: string; total?: number; mine?: ShownWaste[]; mineTotal?: number; set?: string; others?: ShownWaste[]; othersTotal?: number;
+  gaps?: { kind: string; missing: number; of: number }[]; fresh?: boolean; listFile?: string;
+}
+export interface CostJob { state: "running" | "done"; results: TidyResult[]; proof?: TidyProof; outcome?: string; ok?: boolean; entryId: string }
+export const labCosts = (): Promise<Costs> => call<Costs>("/api/costs");
+export const labCostCheck = (): Promise<Costs> => call<Costs>("/api/costs/check", {});
+export const labTidy = (set: string): Promise<{ jobId: string }> => call("/api/costs/tidy", { set });
+export const labCostJob = (id: string): Promise<CostJob> => call<CostJob>(`/api/costs/jobs/${id}`);
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

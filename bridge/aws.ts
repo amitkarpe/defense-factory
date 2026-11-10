@@ -2,6 +2,7 @@
 // Systems Manager commands that the lab stack defines: update, check, undo one update,
 // and "scan again now"; the AWS patch document with three fixed parameters; and the monthly image:
 // copy one of our servers to an image, set the image of one server in our own stack, delete our own old images.
+// Rule checks: three fixed fixes on our own resources. Cost and tidy-up: delete our own unused disk or snapshot.
 // There is no general "run this command" path, for the page or for the AI agent.
 
 import { execFile } from "node:child_process";
@@ -11,6 +12,7 @@ import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
 import { IMAGE_NAME } from "../app/src/core/images.ts";
+import type { RawCosts } from "../app/src/core/costs.ts";
 
 export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
 export const REGION = "ap-southeast-1";
@@ -476,4 +478,50 @@ export async function monitorServer(instanceId: string): Promise<{ status: SendS
     await sleep(3000);
   }
   return { status: "Unknown", error: "AWS did not show detailed monitoring as on in time." };
+}
+
+// ---------- cost and tidy-up (Goal 10): reads, and two fixed deletes for this project's own leftovers ----------
+
+/** What the cost check reads: disks, own snapshots, servers, addresses and own images. Read-only. */
+export async function costsRaw(): Promise<RawCosts> {
+  await checkAccount();
+  const [volumes, snapshots, servers, addresses, images] = await Promise.all([
+    aws<RawCosts["volumes"]>(["ec2", "describe-volumes", "--query", "Volumes[].{id:VolumeId,state:State,size:Size,type:VolumeType,created:CreateTime,tags:Tags}"]),
+    aws<RawCosts["snapshots"]>(["ec2", "describe-snapshots", "--owner-ids", "self", "--query", "Snapshots[].{id:SnapshotId,size:VolumeSize,start:StartTime,tags:Tags}"]),
+    aws<RawCosts["servers"]>(["ec2", "describe-instances", "--filters", "Name=instance-state-name,Values=running,stopped",
+      "--query", "Reservations[].Instances[].{id:InstanceId,state:State.Name,launched:LaunchTime,tags:Tags,volumes:BlockDeviceMappings[].Ebs.VolumeId}"]),
+    aws<{ id: string; assoc: string | null; tags: RawCosts["addresses"][number]["tags"] }[]>(["ec2", "describe-addresses", "--query", "Addresses[].{id:AllocationId,assoc:AssociationId,tags:Tags}"]),
+    aws<RawCosts["images"]>(["ec2", "describe-images", "--owners", "self", "--query", "Images[].{id:ImageId,name:Name,created:CreationDate,snapshots:BlockDeviceMappings[].Ebs.SnapshotId,tags:Tags}"]),
+  ]);
+  return { volumes: volumes ?? [], snapshots: snapshots ?? [], servers: servers ?? [], addresses: (addresses ?? []).map((a) => ({ id: a.id, associated: !!a.assoc, tags: a.tags })), images: images ?? [] };
+}
+
+const OURS = `Tags[?Key=='project' && Value=='${PROJECT}']`;
+
+/** Deletes one disk of this project that no server uses. Checked right here: it carries this project's tag and it is not attached. */
+export async function deleteLeftoverDisk(volumeId: string): Promise<{ status: SendStatus; error?: string }> {
+  try {
+    await checkAccount(true);
+    if (!/^vol-[0-9a-f]{8,17}$/.test(volumeId)) return { status: "NotSent", error: "This is not a disk." };
+    const ok = await aws<number>(["ec2", "describe-volumes", "--volume-ids", volumeId, "--query", `length(Volumes[?State=='available' && length(Attachments)==\`0\` && ${OURS}])`]);
+    if (!ok) return { status: "NotSent", error: "This is not an unused disk of this project." };
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  try { await aws(["ec2", "delete-volume", "--volume-id", volumeId]); return { status: "Success" }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /InvalidVolume|VolumeInUse/.test(text) ? "NotSent" : "Unknown", error: text }; }
+}
+
+/** Deletes one snapshot of this project that no image uses. Checked right here: it carries this project's tag, and no image names it. */
+export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ status: SendStatus; error?: string }> {
+  try {
+    await checkAccount(true);
+    if (!/^snap-[0-9a-f]{8,17}$/.test(snapshotId)) return { status: "NotSent", error: "This is not a snapshot." };
+    const ours = await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--snapshot-ids", snapshotId, "--query", `length(Snapshots[?${OURS}])`]);
+    if (!ours) return { status: "NotSent", error: "This is not a snapshot of this project." };
+    const used = await aws<number>(["ec2", "describe-images", "--owners", "self", "--filters", `Name=block-device-mapping.snapshot-id,Values=${snapshotId}`, "--query", "length(Images)"]);
+    if (used) return { status: "NotSent", error: "An image uses this snapshot." };
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  try { await aws(["ec2", "delete-snapshot", "--snapshot-id", snapshotId]); return { status: "Success" }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
 }
