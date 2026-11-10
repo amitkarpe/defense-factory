@@ -1,20 +1,37 @@
 # Roadmap
 
-Direction only. Authority is in the accepted intent, `SPEC.md` and `GOALS.md`.
+Direction only. Authority is in `POLICY.md`. The active goal is in `GOALS.md`.
+
+Every item Amit asked for is listed here, so nothing is lost. An item moves to an Issue when its goal starts. Source: `intent/0001-project-bootstrap/interview.md`.
 
 ## Now
 
-- Phase 1: EC2 servers only. Advisory -> affected servers -> Approve once -> patch -> re-check -> proof page.
+Phase 1: EC2 servers only. Advisory → affected servers → Approve once → patch → re-check → proof page. See `GOALS.md`.
 
-## Next
+## Future register
 
-- Vendor patch notices, and a memory of what was already handled.
-- Operations track: routine patching first (monthly image refresh, weekly Patch Manager).
-
-## Later
-
-- Other surfaces: containers, Docker images, S3 buckets, Lambda functions.
-- Compliance and config rules; cost and hygiene.
-- Email, Excel, PDF and free-text intake.
-- A live agent sidebar; the 72-hour and 7-day clock.
-- Earned automation: proven low-risk fix types run without Approve, promoted by Amit.
+| # | Item | Phase | State |
+|---|---|---|---|
+| 1 | Vendor and agency patch notices as input (MongoDB, GitLab, Docker, npm, own tools) | 2 | Recorded |
+| 2 | Record for hosted products: received, hosted, no action needed (Databricks, Tableau) | 2 | Recorded |
+| 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | Recorded |
+| 4 | Email, Excel, PDF and free-text intake | 2 | Recorded |
+| 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Recorded |
+| 6 | Critical vulnerability path with management approval | 3 | Recorded |
+| 7 | 72-hour reply and 7-day fix clock on the page | 3 | Recorded |
+| 8 | Compliance and config: AWS Config, Security Hub, GovTech Cloudscape gaps | 3 | Recorded |
+| 9 | Cost and hygiene: idle servers, old snapshots, tags | 3 | Recorded |
+| 10 | Governance roles on every action: approver, doer, reviewer | 3 | Recorded |
+| 11 | Earned automation: a fix type runs with no Approve after Amit promotes it; first candidate: patches that need no restart | 4 | Recorded |
+| 12 | Reuse AWS built-in fixes before building our own | 4 | Recorded |
+| 13 | Containers and Docker images | Later surface | Recorded |
+| 14 | S3 buckets | Later surface | Recorded |
+| 15 | Lambda functions on an older base | Later surface | Recorded |
+| 16 | Live agent sidebar (CopilotKit with AG-UI) | Page | Recorded |
+| 17 | Always-on switch for the "why" sentence | Page | Recorded |
+| 18 | Refine for lists, logins and roles when the Audit tab grows | Page | Recorded |
+| 19 | Smarter re-check timing, learned from real scans | 1, ongoing | Started (three checks) |
+| 20 | CloudTrail trail for the audit story | Lab | Open question |
+| 21 | Clean-up of old lab leftovers from earlier projects | Lab | Open question; needs Amit's word |
+| 22 | Work environment | After the demo | Needs its own decision |
+| 23 | Rename and archive `awsops` | After harvest | Needs Amit's word |
