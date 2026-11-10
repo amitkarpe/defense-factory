@@ -61,7 +61,7 @@ ChatGPT may record when available:
 - Chat name: `<optional>`
 - Session ID or URL: `<optional>`
 
-Repository identity, `POLICY.md`, the applicable SPEC/Issue, and Amit's current instruction remain authoritative when session metadata is stale or absent.
+Repository identity, `POLICY.md` and Amit's current instruction remain authoritative when session metadata is stale or absent.
 
 ## Local Context And Handoff Rules
 
@@ -75,7 +75,7 @@ When a manual copy/paste handoff is genuinely required, keep it self-contained a
 
 ## Local Execution Authority
 
-`POLICY.md` is the repository authority contract. It, or an Issue within it, may grant standing authority for explicitly bounded work. `SPEC.md` holds requirements.
+`POLICY.md` is the repository authority contract. Only it, or Amit's direct words, grant standing authority. An Issue can narrow the work; it never widens authority. `SPEC.md` holds requirements.
 
 Do not infer authority from repository visibility. A private repository may be personal or work; a public repository may still have strict mutation boundaries.
 
