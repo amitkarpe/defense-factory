@@ -30,10 +30,12 @@ In the lab (Goals 2 and 3):
 
 - The scanner (Amazon Inspector) decides what is affected. The advisory only names CVE numbers.
 - A fix that needs a restart is shown apart and starts unticked.
-- A server can be asked to do fixed things only: update named packages, report installed versions, and let the scanner look again now (all defined in `lab/servers.yaml`). The page and the AI agent cannot send any other command.
+- A server can be asked to do fixed things only: update named packages, report installed versions, take back one update, and let the scanner look again now (all defined in `lab/servers.yaml`). The page and the AI agent cannot send any other command.
 - The decision is written to the log on disk before anything is sent to a server.
 - Two checks after a fix: the version is read back from the server at once; the scanner's agreement is recorded when it has looked again.
 - Faster agreement: by itself the scanner on a server looks again only at start-up and every three hours. After a confirmed fix each fixed server is asked once to let it look now, so the scanner agrees in minutes. The wait for the scanner is bounded, and the proof shows how long it took to agree.
+- Safe failure: fixes run one server at a time. A fix that is not confirmed stops the run; the next fix and the next server are not started. After a restart fix the server must be back and on the new version before the next server starts.
+- After a run that stopped half-way, the page shows what really changed on each server and offers a roll-back of the confirmed changes on the server that failed. A person asks for it; it runs once, is read back, and is recorded. A restart fix is never rolled back automatically.
 - A fix already installed is not offered again, even while the scanner still lists it.
 - No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
 - The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
