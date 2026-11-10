@@ -24,6 +24,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 |---|---|
 | Read code, Issues and pull requests | This repository; `awsops` and `agentcore2` as read-only references |
 | All lab work, with no routine asking (Amit, 10 Nov 2026). This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) | The personal lab account only: profile `amit`, Region `ap-southeast-1`. Create, change and delete this project's own resources; IAM and network when the work needs it; Systems Manager; AgentCore and model calls. New names and tags start with `defense-factory` |
+| **Wide IAM roles in the lab: do not follow least privilege** (Amit, 11 Nov 2026: "Do not follow least privileges … It is a waste of time. It is a waste of token"). New services (Bedrock, AgentCore, Harness) are poorly documented, so start with a broad role and do not spend time narrowing it | The personal lab account only. The role trusts only this account or an AWS service. No IAM users, no access keys. Names start with `defense-factory` |
 | Press Approve in lab tests (Amit, 10 Nov 2026) | Recorded as "TEST approval by agent". Never counted as a human approval |
 | Read-only AWS calls | The same account and Region. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
@@ -70,6 +71,8 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 ## Manager
 
 [Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). Manager: the Claude Code session "manager" (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`). In the lab only, it may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
+
+The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
 ## Stop gates
 
