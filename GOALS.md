@@ -7,24 +7,24 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 3: a loop you can trust on a busy day.** [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14). Approved by the manager under Amit's delegation, 10 Nov 2026; Amit confirmed the delegation in the worker session the same day (`POLICY.md`, "Manager delegation").
+**Goal 4: every notice gets an answer.** [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19). The manager approved the plan on 10 Nov 2026, with five conditions (in the Issue), under Amit's delegation (`POLICY.md`, "Manager delegation").
 
 | | |
 |---|---|
-| **GOAL** | The Phase 1 EC2 loop runs fast, fails safely, remembers what it handled, and takes a real vendor notice as input |
+| **GOAL** | Every dropped notice ends in one of four clear outcomes: fix, hosted (no action), not ours, or needs a person. Each has a record and a one-page reply |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 2: measure the time from fix to scanner agreement, then shorten it |
-| **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers covers milestones 2 to 5; evidence is in Issue #14; the servers are deleted and the deletion is proved |
+| **MINIMUM USEFUL ACTION** | Milestone 1: six public sample notices with the expected outcome of each, and the shape of the product register |
+| **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers covers milestones 2 to 5; evidence is in Issue #19; the servers are deleted and the deletion is proved. Cost cap for the goal: USD 2 |
 
 ## Plan
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Close Goal 2 | done (evidence in [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8)) |
-| 2 | Faster agreement: the scanner confirms a fix soon, with the measured time | active |
-| 3 | Safe failure: partial state shown, roll-back offered, restarts one server at a time | next |
-| 4 | Memory: an advisory already handled is shown as handled, with its proof | next |
-| 5 | Real-world intake: a vendor notice as free text or PDF | next |
+| 1 | Research and discovery, written down: six sample notices, the product register's shape | next |
+| 2 | Product register: what we use, and who patches it | next |
+| 3 | The four outcomes on the page | next |
+| 4 | Excel intake and many notices at once | next |
+| 5 | The reply page for the team that sent the notice | next |
 
 ## Roadmap: the next ten goals
 
@@ -34,10 +34,10 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 |---|---|---|---|---|
 | 1 | closed | 1 | The page on sample data; lab servers from code | done |
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
-| 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | active |
-| 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | next: full draft plan, waits for the manager |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | next: full draft plan, waits for the manager |
-| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan, waits for the manager |
+| 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
+| 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | active (plan approved by the manager, 10 Nov 2026) |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | next: full draft plan; goes to the manager when Goal 4 is near its end |
+| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; goes to the manager when Goal 4 is near its end |
 | 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | next: outline |
 | 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | next: outline |
 | 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | next: outline |
@@ -56,6 +56,8 @@ States: **next**, **active**, **done**. Stop gates that only Amit can open are n
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 10 Nov 2026 — Goal 3 done ([Issue #14](https://github.com/amitkarpe/defense-factory/issues/14); pull requests [30](https://github.com/amitkarpe/defense-factory/pull/30), [31](https://github.com/amitkarpe/defense-factory/pull/31), [32](https://github.com/amitkarpe/defense-factory/pull/32), [33](https://github.com/amitkarpe/defense-factory/pull/33)). One full run on fresh lab servers, 21:45 to 22:01 SGT: the scanner agrees 98 seconds after a fix (before: more than 31 minutes); a fix that fails stops the run, shows what changed and rolls back; the same advisory again starts no new task; a notice as text, pasted text or PDF runs the same loop. Servers deleted.
+- 10 Nov 2026 — Roadmap of the next ten goals written (Issues 19 to 28, [pull request 29](https://github.com/amitkarpe/defense-factory/pull/29)). The manager approved Goal 4.
 - 10 Nov 2026 — Goal 3 started. Amit handed approvals to the manager session ([pull request 17](https://github.com/amitkarpe/defense-factory/pull/17)) and confirmed it in the worker session.
 - 10 Nov 2026 — Goal 2 built and proven on fresh lab servers, twice; one real defect found and fixed ([pull requests 10](https://github.com/amitkarpe/defense-factory/pull/10) and [15](https://github.com/amitkarpe/defense-factory/pull/15)). Evidence: Issue #8. Open point: on the second run the scanner did not agree within 45 minutes.
 - 10 Nov 2026 — Repository layout from repo-starter adopted ([pull request 11](https://github.com/amitkarpe/defense-factory/pull/11)).
