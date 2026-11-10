@@ -117,5 +117,5 @@ case "${1:-}" in
   measure) cmd_measure ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
