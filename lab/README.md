@@ -32,14 +32,15 @@ A shutdown from inside the server makes AWS terminate it and delete its disk.
 
 "Used" means: Defense Factory ran something on the server and touched `/var/lib/defense-factory/last-used`, or a Systems Manager session is open.
 
-## The two fixed commands
+## The fixed commands
 
-The page can ask a server to do two things, and nothing else. Both are Systems Manager documents in `servers.yaml`.
+The page can ask a server to do the things in this table, and nothing else. The `defense-factory-` ones are Systems Manager documents in `servers.yaml`.
 
 | Command | What it does | Changes the server? |
 |---|---|---|
 | `defense-factory-update-packages` | `dnf upgrade` for the named packages. Restarts the server only when asked | Yes |
 | `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
+| `AWS-RefreshAssociation` (from AWS) | After a confirmed fix: the server sends its software inventory now, so Amazon Inspector looks again in minutes. It names the inventory collection that Amazon Inspector set up; nothing in that collection changes | No |
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 
@@ -68,7 +69,7 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits for the scanner to agree, and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 
