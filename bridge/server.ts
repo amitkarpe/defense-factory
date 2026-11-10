@@ -362,7 +362,7 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
     undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction ? { ...x, state, note } : x)),
     results: state !== "done" ? p.results : p.results.map((r) => (r.server === u.server && r.pkg === u.pkg
-      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${u.packages.map((k) => k.from).join(", ")}.` } : r)) }));
+      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r)) }));
   let stopped = false;
   for (const u of todo) {
     if (stopped) { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
