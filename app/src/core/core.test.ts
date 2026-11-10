@@ -12,6 +12,7 @@ import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { countRules, fixFor, fixOffers, fixSetText, fixTargets, groupFails, mergeCheck, readProwler, ruleOutcome, ruleProofOk, ruleRows, ruleSummary } from "./rules.ts";
 import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
 import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
 
@@ -608,4 +609,66 @@ test("monthly image: a patched builder only; the builder is replaced last; old i
   assert.deepEqual(rollbackTargets({ ...done, kind: "roll-back" }), []); // a roll-back is not rolled back
   assert.equal(imageOutcome({ ...done, kind: "roll-back" }), "Rolled back and checked 2 servers, one at a time.");
   assert.deepEqual(nextDue(nov.createdAt, new Date("2026-11-11T00:00:00Z"), 30), { at: "2026-12-10T19:35:01.000Z", overdue: false });
+});
+
+test("rule checks: reads Prowler; marks this project's resources; three fixed fixes, for our own resources only; the proof", () => {
+  const finding = (rule: string, status: string, severity: string, type: string, name: string, labels: string[], meta: Record<string, unknown> = {}) => ({
+    metadata: { event_code: rule }, status_code: status, severity, finding_info: { title: `Title of ${rule}` },
+    resources: [{ type, name, labels, group: { name: rule.split("_")[0] }, data: { metadata: meta } }] });
+  const OURS = ["project:defense-factory", "owner:amit"];
+  const raw = [
+    finding("ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389", "FAIL", "High", "AwsEc2SecurityGroup", "sg-0123456789abcdef0", [...OURS, "Name:defense-factory-lab-no-inbound"], { id: "sg-0123456789abcdef0" }),
+    finding("ec2_securitygroup_allow_ingress_from_internet_to_any_port", "FAIL", "High", "AwsEc2SecurityGroup", "sg-0123456789abcdef0", [...OURS, "Name:defense-factory-lab-no-inbound"], { id: "sg-0123456789abcdef0" }),
+    finding("ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389", "FAIL", "High", "AwsEc2SecurityGroup", "sg-0fedcba9876543210", ["project:other", "Name:someone-else"], { id: "sg-0fedcba9876543210" }),
+    finding("cloudformation_stacks_termination_protection_enabled", "FAIL", "Medium", "AwsCloudFormationStack", "defense-factory-lab", OURS),
+    finding("cloudformation_stacks_termination_protection_enabled", "PASS", "Medium", "AwsCloudFormationStack", "defense-factory-agent", OURS),
+    finding("ec2_instance_detailed_monitoring_enabled", "FAIL", "Low", "AwsEc2Instance", "i-0123456789abcdef0", [...OURS, "Name:defense-factory-lab-a"], { id: "i-0123456789abcdef0", state: "running" }),
+    finding("ec2_instance_detailed_monitoring_enabled", "FAIL", "Low", "AwsEc2Instance", "i-0aaaaaaaaaaaaaaa0", [...OURS, "Name:defense-factory-lab-a"], { id: "i-0aaaaaaaaaaaaaaa0", state: "terminated" }),
+    finding("ec2_instance_port_rdp_exposed_to_internet", "FAIL", "Critical", "AwsEc2Instance", "i-0123456789abcdef0", [...OURS, "Name:defense-factory-lab-a"], { id: "i-0123456789abcdef0", state: "running" }),
+    finding("iam_no_root_access_key", "FAIL", "Critical", "AwsIamUser", "root of 123456789012", []),
+    finding("s3_bucket_default_encryption", "PASS", "Medium", "AwsS3Bucket", "harness_reader-mFhINhHNqZ", []),
+    finding("Bad Rule; rm -rf", "FAIL", "High", "AwsS3Bucket", "x", OURS), { nothing: true }, null,
+  ];
+  const all = readProwler(raw);
+  assert.equal(all.length, 9); // the deleted server and the three unreadable entries are left out
+  assert.deepEqual(readProwler("not a list"), []);
+  // A name a person can read, never an identifier: the Name tag first; an account number is masked.
+  assert.deepEqual([...new Set(all.filter((f) => f.ours).map((f) => f.resource))].sort(), ["defense-factory-agent", "defense-factory-lab", "defense-factory-lab-a", "defense-factory-lab-no-inbound"]);
+  assert.equal(all.find((f) => f.rule === "iam_no_root_access_key")?.resource, "root of (account)");
+  assert.equal(all.find((f) => f.rule === "s3_bucket_default_encryption")?.resource, "harness_reader"); // the random id at the end is not shown
+
+  // A fix only for a failed rule on a resource with this project's tag. The same rule on another project's resource is report only.
+  assert.equal(fixFor("ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22", "AwsEc2SecurityGroup"), "close-inbound");
+  assert.equal(fixFor("ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_22", "AwsEc2Instance"), undefined);
+  assert.equal(all.find((f) => f.resource === "someone-else")?.fix, undefined);
+  const targets = fixTargets(all);
+  assert.deepEqual(targets.map((t) => `${t.fix} ${t.resource}`), ["close-inbound defense-factory-lab-no-inbound", "protect-stack defense-factory-lab", "monitor-server defense-factory-lab-a"]); // one target, although two rules name the group
+  const offers = fixOffers(all);
+  assert.deepEqual(offers.map((o) => [o.fix, o.ticked, o.severity, o.rules.length]), [["close-inbound", true, "high", 2], ["protect-stack", true, "medium", 1], ["monitor-server", false, "low", 1]]);
+  assert.notEqual(fixSetText(targets), fixSetText(targets.slice(1)));
+
+  const counts = countRules(all);
+  assert.deepEqual([counts.total, counts.pass, counts.fail, counts.critical, counts.high, counts.ours, counts.fixable], [9, 2, 7, 2, 3, 5, 4]);
+  assert.equal(ruleSummary(counts), "7 failed findings in the lab account (2 critical, 3 high). 5 on this project's resources; 4 can be fixed here.");
+  assert.equal(ruleSummary(countRules([])), "No rule was checked.");
+  // Groups: worst first. The rest of the account is grouped the same way.
+  assert.deepEqual(groupFails(all.filter((f) => !f.ours)).map((g) => [g.rule, g.count]), [["iam_no_root_access_key", 1], ["ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389", 1]]);
+  assert.deepEqual(groupFails(all.filter((f) => f.ours && !f.fix)).map((g) => g.rule), ["ec2_instance_port_rdp_exposed_to_internet"]); // ours, but no fix of its own: a person looks
+
+  // After the fixes: the group and the stack pass; the finding on the server passes with them; monitoring was not chosen.
+  const chosen = targets.filter((t) => t.fix !== "monitor-server");
+  const after = readProwler(raw.map((f) => { const r = f as { metadata?: { event_code: string }; resources?: { labels: string[] }[] };
+    return r?.metadata && r.metadata.event_code !== "ec2_instance_detailed_monitoring_enabled" && r.resources?.[0].labels.includes("project:defense-factory") ? { ...r, status_code: "PASS" } : f; }));
+  const rows = ruleRows(all, after, chosen);
+  assert.deepEqual(rows.map((r) => [r.picked, r.after, r.resource]), [
+    [true, "PASS", "defense-factory-lab-no-inbound"], [true, "PASS", "defense-factory-lab-no-inbound"], [true, "PASS", "defense-factory-lab"],
+    [false, "PASS", "defense-factory-lab-a"], [false, "FAIL", "defense-factory-lab-a"]]);
+  const results = chosen.map((t) => ({ fix: t.fix, resource: t.resource, status: "fixed" as const, note: "" }));
+  assert.equal(ruleOutcome({ results, rows }), "2 changes made. Prowler checked again: 3 of 3 approved findings pass now, and 1 more with them. 1 finding on this project's resources still fails.");
+  assert.equal(ruleProofOk({ results, rows }), true);
+  assert.equal(ruleProofOk({ results, rows: ruleRows(all, all, chosen) }), false); // Prowler still says fail: not a proof
+  assert.equal(ruleProofOk({ results: [{ ...results[0], status: "unknown" }], rows }), false);
+  // The new check of a few rules replaces the old findings of those rules only.
+  const merged = mergeCheck(all, after, ["cloudformation_stacks_termination_protection_enabled"]);
+  assert.deepEqual([merged.length, merged.filter((f) => f.rule.startsWith("cloudformation") && f.status === "FAIL").length, merged.filter((f) => f.status === "FAIL").length], [9, 0, 6]);
 });

@@ -427,3 +427,53 @@ export async function baseImageName(imageId: string): Promise<string> {
   }
   return baseNames.get(imageId) ?? "";
 }
+
+// ---------- rule checks (Goal 9): three fixed fixes, each on a resource that this project made ----------
+
+/**
+ * Removes the inbound rules that are open to the whole internet (0.0.0.0/0 or ::/0) from one security group of this project.
+ * The group must carry this project's tag; that is checked right here. The lab servers need no inbound rule at all.
+ */
+export async function closeInbound(groupId: string): Promise<{ status: SendStatus; removed: number; error?: string }> {
+  let rules: string[];
+  try {
+    await checkAccount(true);
+    if (!/^sg-[0-9a-f]{8,17}$/.test(groupId)) return { status: "NotSent", removed: 0, error: "This is not a security group." };
+    const ours = await aws<number>(["ec2", "describe-security-groups", "--group-ids", groupId, "--query", `length(SecurityGroups[?Tags[?Key=='project' && Value=='${PROJECT}']])`]);
+    if (!ours) return { status: "NotSent", removed: 0, error: "This is not a security group of this project." };
+    rules = (await aws<string[]>(["ec2", "describe-security-group-rules", "--filters", `Name=group-id,Values=${groupId}`,
+      "--query", "SecurityGroupRules[?!IsEgress && (CidrIpv4=='0.0.0.0/0' || CidrIpv6=='::/0')].SecurityGroupRuleId"])) ?? [];
+  } catch (e) { return { status: "NotSent", removed: 0, error: (e as Error).message }; }
+  if (!rules.length) return { status: "Success", removed: 0 };
+  sent += 1;
+  try { await aws(["ec2", "revoke-security-group-ingress", "--group-id", groupId, "--security-group-rule-ids", ...rules]); return { status: "Success", removed: rules.length }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /InvalidPermission|InvalidGroup|InvalidSecurityGroupRuleId/.test(text) ? "NotSent" : "Unknown", removed: 0, error: text }; }
+}
+
+/** Turns on termination protection for one stack of this project. The stack must carry this project's tag and name. Changes nothing else. */
+export async function protectStack(name: string): Promise<{ status: SendStatus; error?: string }> {
+  try {
+    await checkAccount(true);
+    if (!/^defense-factory[a-z0-9-]{0,100}$/.test(name)) return { status: "NotSent", error: "This is not a stack of this project." };
+    const ours = await aws<number>(["cloudformation", "describe-stacks", "--stack-name", name, "--query", `length(Stacks[?Tags[?Key=='project' && Value=='${PROJECT}']])`]);
+    if (!ours) return { status: "NotSent", error: "This is not a stack of this project." };
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  try { await aws(["cloudformation", "update-termination-protection", "--stack-name", name, "--enable-termination-protection"]); return { status: "Success" }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
+}
+
+/** Turns on detailed monitoring for one running server of this project, and waits until AWS shows it as on. */
+export async function monitorServer(instanceId: string): Promise<{ status: SendStatus; error?: string }> {
+  try { if (!(await instances()).some((i) => i.id === instanceId)) return { status: "NotSent", error: "This is not a running server of this project." }; }
+  catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  try { await aws(["ec2", "monitor-instances", "--instance-ids", instanceId]); }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
+  for (let tries = 0; tries < 30; tries++) {
+    const state = await aws<string>(["ec2", "describe-instances", "--instance-ids", instanceId, "--query", "Reservations[0].Instances[0].Monitoring.State"]).catch(() => "");
+    if (state === "enabled") return { status: "Success" };
+    await sleep(3000);
+  }
+  return { status: "Unknown", error: "AWS did not show detailed monitoring as on in time." };
+}

@@ -1,4 +1,4 @@
-// The Operations tab: routine work. Weekly patching (Goal 6) and the monthly image (Goal 7, in Images.tsx).
+// The Operations tab: routine work. Weekly patching (Goal 6), the monthly image (Goal 7, in Images.tsx) and rule checks (Goal 9, in Rules.tsx).
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -8,9 +8,10 @@ import { Button, Card, Check, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 import { MonthlyImage } from "./Images.tsx";
 import type { ImageProof } from "../core/images.ts";
+import { RuleChecks } from "./Rules.tsx";
+import type { RuleProof } from "../core/rules.ts";
 
 const COMING = [
-  { icon: "📏", title: "Rule checks", text: "Open ports, encryption, logging" },
   { icon: "💰", title: "Cost and tidy-up", text: "Idle servers, old snapshots" },
 ];
 
@@ -185,7 +186,7 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   );
 }
 
-export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void }) {
+export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, onOpenRuleProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void }) {
   // Image work replaces servers, so the patching card reads the lab again when it ends. Patching changes what an image may hold, so the image card does the same.
   const [imageWork, setImageWork] = useState(0);
   const [patchWork, setPatchWork] = useState(0);
@@ -210,6 +211,14 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof }
           <span className="text-4xl leading-none" aria-hidden="true">🗓️</span>
           <b className="mt-2 text-xl">Monthly image</b>
           <span className="text-muted">A fully patched server image: make, approve, replace one server at a time, proof.</span>
+          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
+        </Card>
+      )}
+      {lab ? <RuleChecks onLedger={onLedger} onOpenProof={onOpenRuleProof} /> : (
+        <Card className="flex flex-col gap-1">
+          <span className="text-4xl leading-none" aria-hidden="true">📏</span>
+          <b className="mt-2 text-xl">Rule checks</b>
+          <span className="text-muted">Open ports, encryption, logging: check, approve a fixed fix, proof.</span>
           <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
         </Card>
       )}

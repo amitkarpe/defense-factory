@@ -113,6 +113,8 @@ cmd_down() {
     local i; for i in $(seq 1 60); do [ "$(agent_id)" = "None" ] && break; sleep 5; done
   fi
   if [ "$(stack_status)" != "NONE" ]; then
+    # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
+    aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
     aws cloudformation delete-stack --stack-name "$STACK"
     aws cloudformation wait stack-delete-complete --stack-name "$STACK"
     record "role stack deleted: $STACK"

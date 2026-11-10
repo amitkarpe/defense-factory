@@ -4,6 +4,7 @@
 import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
+import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
 import { useEffect } from "react";
@@ -123,6 +124,18 @@ export const labImageReplace = (image: string): Promise<{ jobId: string }> => ca
 export const labImageRollback = (): Promise<{ jobId: string }> => call("/api/images/rollback", {});
 export const labImageDelete = (): Promise<{ jobId: string }> => call("/api/images/delete", {});
 export const labImageJob = (id: string): Promise<ImageJob> => call<ImageJob>(`/api/images/jobs/${id}`);
+
+/** Rule checks (Operations tab). Prowler reads the lab account; Approve runs fixed fixes on this project's own resources. */
+export interface Rules {
+  installed: boolean; checked: boolean; due: { at: string; overdue: boolean }; lastProof?: RuleProof; job?: { id: string; kind: RuleJob["kind"] };
+  at?: string; seconds?: number; counts?: RuleCounts; summary?: string; offers?: FixOffer[]; set?: string; person?: RuleGroup[];
+  rest?: { rule: string; title: string; severity: RuleSeverity; service: string; count: number }[]; restRules?: number; fresh?: boolean;
+}
+export interface RuleJob { kind: "check" | "fix"; state: "running" | "done"; note: string; results: RuleFixResult[]; proof?: RuleProof; outcome?: string; ok?: boolean; entryId: string }
+export const labRules = (): Promise<Rules> => call<Rules>("/api/rules");
+export const labRuleCheck = (): Promise<{ jobId: string }> => call("/api/rules/check", {});
+export const labRuleFix = (set: string, fixes: FixId[]): Promise<{ jobId: string }> => call("/api/rules/fix", { set, fixes });
+export const labRuleJob = (id: string): Promise<RuleJob> => call<RuleJob>(`/api/rules/jobs/${id}`);
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

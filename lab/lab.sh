@@ -10,6 +10,8 @@
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
 #   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
 #   lab/lab.sh fault a clear        Removes that again.
+#   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
+#   lab/lab.sh rule-fault clear     Removes that again.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
@@ -132,6 +134,8 @@ cmd_down() {
   check_account
   local status; status="$(stack_status)"
   [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; return 0; }
+  # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
+  aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
   record "down requested: stack $STACK"
   echo "Deleting $STACK. Waiting until it is gone..."
@@ -185,6 +189,29 @@ cmd_fault() {
   echo "$STACK-$server: $(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text)"
 }
 
+# For the rule-check test only (Goal 9). It adds one inbound rule to the security group of this stack, so that
+# Prowler has a real failed rule to report and the page has one to fix. The rule reaches nothing: it allows
+# TCP 3389 from the IPv6 internet, the lab servers have no IPv6 address, and nothing listens on that port.
+cmd_rule_fault() {
+  check_account
+  local group rules
+  group="$(aws cloudformation describe-stack-resource --stack-name "$STACK" --logical-resource-id ServerGroup --query StackResourceDetail.PhysicalResourceId --output text)"
+  case "${1:-}" in
+    open)
+      # Asking twice is fine: the rule is added only when the group has no inbound rule.
+      [ "$(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --query 'length(SecurityGroupRules[?!IsEgress])' --output text)" != "0" ] ||
+      aws ec2 authorize-security-group-ingress --group-id "$group" \
+        --ip-permissions 'IpProtocol=tcp,FromPort=3389,ToPort=3389,Ipv6Ranges=[{CidrIpv6=::/0,Description=defense-factory rule fault for a test}]' > /dev/null ;;
+    clear)
+      rules="$(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --query 'SecurityGroupRules[?!IsEgress].SecurityGroupRuleId' --output text)"
+      # shellcheck disable=SC2086
+      [ -z "$rules" ] || aws ec2 revoke-security-group-ingress --group-id "$group" --security-group-rule-ids $rules > /dev/null ;;
+    *) die "Usage: lab/lab.sh rule-fault <open|clear>" ;;
+  esac
+  record "rule fault on the security group of $STACK: $1"
+  echo "Inbound rules on the security group of $STACK: $(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --query 'length(SecurityGroupRules[?!IsEgress])' --output text)"
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -193,5 +220,6 @@ case "${1:-}" in
   down) cmd_down ;;
   images) cmd_images ;;
   fault) cmd_fault "${2:-}" "${3:-}" ;;
-  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  rule-fault) cmd_rule_fault "${2:-}" ;;
+  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

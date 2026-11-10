@@ -14,6 +14,8 @@
 #          -> ten sample pairs: a repeat in other words is recognised, a look-alike is not [memory]
 #          -> a question to the memory; the memory exported, and imported into an empty log [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
+#          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
+#             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> weekly patching: scan, Approve, install one server at a time, proof, read-back, the schedule [routine work]
 #          -> the monthly image: two images of the patched builder, Approve, replace one server at a time, proof,
 #             the old image deleted, a roll-back to the image before, read-back from AWS                   [routine work]
@@ -32,6 +34,7 @@
 #   DF_E2E_SKIP_INTAKE=1       do not run the Excel file and the drop of three files
 #   DF_E2E_SKIP_PAIRS=1        do not run the ten memory pairs, the search and the move of the memory (they need the outcomes step)
 #   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
+#   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -170,6 +173,15 @@ print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else 
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"
+fi
+
+if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
+  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixed fixes, Prowler again, proof"
+  python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
+  pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/rules.spec.ts
+  say "    read back from AWS, without the bridge and without Prowler:"
+  python3 "$HERE/tools/rules-readback.py" after "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
 
 if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then

@@ -1,0 +1,188 @@
+// Rule checks (Goal 9): what Prowler says about the lab account, in plain words, and the three fixed fixes
+// for this project's own resources. Pure logic. The bridge runs Prowler (read-only) and the fixed operations.
+
+import type { Approval } from "./ledger.ts";
+
+export type RuleSeverity = "critical" | "high" | "medium" | "low" | "info";
+const SEVERITIES: RuleSeverity[] = ["critical", "high", "medium", "low", "info"];
+const rank = (s: RuleSeverity) => SEVERITIES.indexOf(s);
+
+/** The three fixes the bridge can run. Each is one fixed, reviewed AWS call on a resource this project made. */
+export type FixId = "close-inbound" | "protect-stack" | "monitor-server";
+export const FIX: Record<FixId, { label: string; note: string; ticked: boolean }> = {
+  "close-inbound": { label: "Remove the inbound rules that are open to the whole internet", ticked: true,
+    note: "On this project's security group. The lab servers need no inbound rule: they are reached through Systems Manager." },
+  "protect-stack": { label: "Turn on termination protection", ticked: true,
+    note: "On this project's stacks. A stack is then not deleted by accident. lab/lab.sh down turns it off first." },
+  "monitor-server": { label: "Turn on detailed monitoring", ticked: false,
+    note: "On this project's servers. It costs about USD 2 for one server in a month, so it is not ticked." },
+};
+
+/** One Prowler finding, reduced to what the page needs. `ref` names the resource for a fix; it stays in the bridge. */
+export interface RuleFinding {
+  rule: string;
+  title: string;
+  severity: RuleSeverity;
+  status: "FAIL" | "PASS" | "MANUAL";
+  service: string;
+  /** A name a person can read: the Name tag, or the name of the stack. Never an identifier. */
+  resource: string;
+  kind: string;
+  /** True when the resource carries this project's tag. Only such a resource can get a fix. */
+  ours: boolean;
+  fix?: FixId;
+  ref: string;
+}
+
+const text = (v: unknown, max = 300): string => (typeof v === "string" ? v.slice(0, max) : "");
+const record = (v: unknown): Record<string, unknown> => (v !== null && typeof v === "object" && !Array.isArray(v) ? v as Record<string, unknown> : {});
+const OWN_TAG = "project:defense-factory";
+const ID = /\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g;
+
+/** The fix for a failed rule on a resource of this kind, when there is one. */
+export function fixFor(rule: string, kind: string): FixId | undefined {
+  if (kind === "AwsEc2SecurityGroup" && /^ec2_securitygroup_allow_ingress_from_internet_to_/.test(rule)) return "close-inbound";
+  if (kind === "AwsCloudFormationStack" && rule === "cloudformation_stacks_termination_protection_enabled") return "protect-stack";
+  if (kind === "AwsEc2Instance" && rule === "ec2_instance_detailed_monitoring_enabled") return "monitor-server";
+  return undefined;
+}
+
+/**
+ * Reads the findings file of Prowler (its JSON-OCSF output). A finding that cannot be read is skipped.
+ * A server that is already deleted is left out: Prowler still lists it for a while.
+ */
+export function readProwler(raw: unknown): RuleFinding[] {
+  if (!Array.isArray(raw)) return [];
+  const out: RuleFinding[] = [];
+  for (const item of raw) {
+    const f = record(item), resource = record((Array.isArray(f.resources) ? f.resources : [])[0]);
+    const rule = text(record(f.metadata).event_code, 120);
+    const status = text(f.status_code, 10);
+    if (!/^[a-z0-9_]+$/.test(rule) || (status !== "FAIL" && status !== "PASS" && status !== "MANUAL")) continue;
+    const meta = record(record(resource.data).metadata);
+    const kind = text(resource.type, 80);
+    if (kind === "AwsEc2Instance" && ["terminated", "shutting-down"].includes(text(meta.state, 20))) continue;
+    const labels = (Array.isArray(resource.labels) ? resource.labels : []).filter((l): l is string => typeof l === "string");
+    const ours = labels.includes(OWN_TAG);
+    const nameTag = labels.find((l) => l.startsWith("Name:"))?.slice(5);
+    const severity = text(f.severity, 20).toLowerCase();
+    const fix = ours && status === "FAIL" ? fixFor(rule, kind) : undefined;
+    const ref = kind === "AwsCloudFormationStack" ? text(resource.name, 128) : text(meta.id, 40);
+    out.push({
+      rule, title: text(record(f.finding_info).title, 200) || rule, status, kind, ours,
+      severity: (severity === "informational" ? "info" : SEVERITIES.includes(severity as RuleSeverity) ? severity : "info") as RuleSeverity,
+      service: text(record(resource.group).name, 40),
+      // A name, never an identifier: no account number, no resource id, and no random id at the end of a name (AWS adds one to some names).
+      resource: (nameTag || text(resource.name, 120) || "a resource").replace(ID, "($1)").replace(/\b\d{12}\b/g, "(account)").replace(/-(?=[A-Za-z0-9]*[A-Z])(?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]{10}$/, ""),
+      ...(fix && ref ? { fix } : {}), ref,
+    });
+  }
+  return out;
+}
+
+/** The failed findings of one rule. Prowler words a title as the rule itself ("EBS snapshot is encrypted"): here it is a rule that is not met. */
+export interface RuleGroup { rule: string; title: string; severity: RuleSeverity; service: string; count: number; resources: string[]; fix?: FixId }
+
+export function groupFails(findings: RuleFinding[]): RuleGroup[] {
+  const groups = new Map<string, RuleGroup>();
+  for (const f of findings) {
+    if (f.status !== "FAIL") continue;
+    const g = groups.get(f.rule) ?? { rule: f.rule, title: f.title, severity: f.severity, service: f.service, count: 0, resources: [], ...(f.fix ? { fix: f.fix } : {}) };
+    g.count += 1;
+    if (!g.resources.includes(f.resource)) g.resources.push(f.resource);
+    groups.set(f.rule, g);
+  }
+  return [...groups.values()].map((g) => ({ ...g, resources: g.resources.sort() })).sort((a, b) => rank(a.severity) - rank(b.severity) || b.count - a.count || a.rule.localeCompare(b.rule));
+}
+
+/** One fix the page offers: what it does, on which of our resources, and which failed rules it answers. */
+export interface FixOffer { fix: FixId; label: string; note: string; ticked: boolean; targets: string[]; rules: string[]; severity: RuleSeverity }
+/** The target of a fix, for the bridge. */
+export interface FixTarget { fix: FixId; ref: string; resource: string }
+
+export function fixTargets(findings: RuleFinding[]): FixTarget[] {
+  const seen = new Set<string>();
+  const order: FixId[] = ["close-inbound", "protect-stack", "monitor-server"];
+  return findings.filter((f) => f.status === "FAIL" && f.ours && f.fix && f.ref && !seen.has(`${f.fix}|${f.ref}`) && !!seen.add(`${f.fix}|${f.ref}`))
+    .map((f) => ({ fix: f.fix as FixId, ref: f.ref, resource: f.resource }))
+    .sort((a, b) => order.indexOf(a.fix) - order.indexOf(b.fix) || a.resource.localeCompare(b.resource));
+}
+
+export function fixOffers(findings: RuleFinding[]): FixOffer[] {
+  const targets = fixTargets(findings);
+  return (Object.keys(FIX) as FixId[]).filter((fix) => targets.some((t) => t.fix === fix)).map((fix) => {
+    const mine = findings.filter((f) => f.status === "FAIL" && f.ours && f.fix === fix);
+    return { fix, ...FIX[fix], targets: targets.filter((t) => t.fix === fix).map((t) => t.resource),
+      rules: [...new Set(mine.map((f) => f.title))].sort(), severity: mine.map((f) => f.severity).sort((a, b) => rank(a) - rank(b))[0] };
+  });
+}
+
+/** A short text that names the exact set of fixes on offer. Approve covers this set and nothing else. */
+export const fixSetText = (targets: FixTarget[]): string => targets.map((t) => `${t.fix}|${t.ref}`).sort().join("\n");
+
+export interface RuleCounts { total: number; pass: number; fail: number; critical: number; high: number; medium: number; low: number; ours: number; fixable: number }
+export function countRules(findings: RuleFinding[]): RuleCounts {
+  const fails = findings.filter((f) => f.status === "FAIL");
+  const by = (s: RuleSeverity) => fails.filter((f) => f.severity === s).length;
+  return { total: findings.length, pass: findings.filter((f) => f.status === "PASS").length, fail: fails.length, critical: by("critical"), high: by("high"), medium: by("medium"), low: by("low"),
+    ours: fails.filter((f) => f.ours).length, fixable: fails.filter((f) => f.ours && f.fix).length };
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (/(ch|x)$/.test(word) ? "es" : "s")}`;
+
+/** One line for the page and the Audit tab. */
+export function ruleSummary(c: RuleCounts): string {
+  if (!c.total) return "No rule was checked.";
+  const worst = [c.critical ? `${c.critical} critical` : "", c.high ? `${c.high} high` : ""].filter(Boolean).join(", ");
+  return `${plural(c.fail, "failed finding")} in the lab account${worst ? ` (${worst})` : ""}. ${c.ours} on this project's resources; ${c.fixable} can be fixed here.`;
+}
+
+export type RuleFixStatus = "waiting" | "fixing" | "fixed" | "failed" | "unknown" | "not-started";
+export interface RuleFixResult { fix: FixId; resource: string; status: RuleFixStatus; note: string }
+/**
+ * One finding of the proof: what Prowler said before the fix, and what it says after. "gone": Prowler does not list it any more.
+ * `picked`: the finding belongs to a fix that was approved. The other rows are the rest of this project's failed findings, for the whole picture.
+ */
+export interface RuleRow { rule: string; title: string; severity: RuleSeverity; resource: string; before: "FAIL"; after: "PASS" | "FAIL" | "gone"; picked: boolean }
+
+/** The proof of one approved set of rule fixes. */
+export interface RuleProof {
+  results: RuleFixResult[];
+  rows: RuleRow[];
+  startedAt: string;
+  finishedAt: string;
+  approver: string;
+  approval: Approval;
+  doer: string;
+  reviewer: string;
+}
+
+/** The rows of the proof: every failed finding on this project's resources before the fix, with its state in the new check. */
+export function ruleRows(before: RuleFinding[], after: RuleFinding[], chosen: FixTarget[]): RuleRow[] {
+  const picked = new Set(chosen.map((t) => `${t.fix}|${t.ref}`));
+  const now = new Map(after.map((f) => [`${f.rule}|${f.ref}`, f.status]));
+  return before.filter((f) => f.status === "FAIL" && f.ours)
+    .map((f) => { const s = now.get(`${f.rule}|${f.ref}`);
+      return { rule: f.rule, title: f.title, severity: f.severity, resource: f.resource, before: "FAIL" as const, after: s === "PASS" || s === "FAIL" ? s : "gone" as const, picked: !!f.fix && picked.has(`${f.fix}|${f.ref}`) }; })
+    .sort((a, b) => Number(b.picked) - Number(a.picked) || rank(a.severity) - rank(b.severity) || a.rule.localeCompare(b.rule) || a.resource.localeCompare(b.resource));
+}
+
+/** True when every approved fix ran and every finding it was approved for passes now. */
+export const ruleProofOk = (proof: Pick<RuleProof, "results" | "rows">): boolean => proof.results.every((r) => r.status === "fixed") && proof.rows.every((r) => !r.picked || r.after !== "FAIL");
+
+export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows">): string {
+  const done = proof.results.filter((r) => r.status === "fixed").length, total = proof.results.length;
+  const picked = proof.rows.filter((r) => r.picked);
+  const pass = picked.filter((r) => r.after !== "FAIL").length;
+  const also = proof.rows.filter((r) => !r.picked && r.after !== "FAIL").length;
+  const left = proof.rows.filter((r) => r.after === "FAIL").length;
+  const head = done === total ? `${plural(total, "change")} made` : `Stopped. ${done} of ${plural(total, "change")} made`;
+  return `${head}. Prowler checked again: ${pass} of ${plural(picked.length, "approved finding")} ${pass === 1 ? "passes" : "pass"} now${also ? `, and ${also} more with them` : ""}. `
+    + (left ? `${plural(left, "finding")} on this project's resources still ${left === 1 ? "fails" : "fail"}.` : "No failed finding is left on this project's resources.");
+}
+
+/** After a fix: the new check of a few rules replaces the old findings of those rules. The rest of the last full check stays. */
+export function mergeCheck(full: RuleFinding[], recheck: RuleFinding[], rules: string[]): RuleFinding[] {
+  const redone = new Set(rules);
+  return [...full.filter((f) => !redone.has(f.rule)), ...recheck.filter((f) => redone.has(f.rule))];
+}
