@@ -75,6 +75,17 @@ In the lab (Goal 5, a memory the team can trust):
 - **Ask the memory.** The Audit tab has a search box over the log: a product, a CVE number, a server or a file name, also as a plain question ("what did we do about OpenSSL?").
 - **Move the memory.** The memory exports as one JSON file (lab lines only; names, dates and outcomes; no account number, no resource identifier) and imports on another Mac. An import only adds lines; a line that is already there is skipped; every line is checked, and a part that cannot be read is dropped; imported lines are marked. The file stays outside Git.
 
+In the lab (Goal 6, routine patching every week, in the Operations tab):
+
+- No advisory is needed. AWS Patch Manager says which **approved** patches each lab server misses. "Approved" is the AWS default list for Amazon Linux 2023 (security patches rated Critical or Important, and bug fixes, 7 days after release). This project does not change that list, and makes no patch group.
+- **Scan** by one click, or by the weekly schedule. A scan reports and changes nothing on the server.
+- **Approve** covers the exact list the page shows. If the lab has another list at that moment, nothing runs: scan again.
+- **Install**: the AWS document `AWS-RunPatchBaseline`, with three fixed parameters only (install, one snapshot for all servers so they get the same list, and restart or not). One server at a time. The next server starts only when the one before is done. It stops at the first problem. An install is sent once; an unknown result goes to a person.
+- **No restart by default.** A restart is a separate tick. Without it the patches are installed, and the page and the proof name the servers that wait for a restart.
+- **Proof**: the patch state before and after (read back from Patch Manager), who approved, what did the work, and which servers wait for a restart. It is in the log and prints as a PDF.
+- **The weekly rhythm**: the page shows the last scan, the last install and when the next install is due (7 days after the last one). The lab stack owns one weekly schedule, scan only, for its own two servers. An install never runs from a schedule; it always waits for Approve.
+- Weekly patching and a fix from the Security tab never run at the same time.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

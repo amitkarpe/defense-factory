@@ -42,6 +42,10 @@ The page can ask a server to do the things in this table, and nothing else. The 
 | `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
 | `defense-factory-undo-update` | Takes back one update, named by the number the update command printed (`dnf history undo`). Only after a person asks for the roll-back | Yes |
 | `defense-factory-scan-now` | After a confirmed fix: starts the Amazon Inspector scanner on the server once, now. Amazon Inspector installs that scanner and by itself starts it at boot and every three hours | No |
+| `AWS-RunPatchBaseline`, scan (an AWS document) | Weekly patching: reports which approved patches are missing | No |
+| `AWS-RunPatchBaseline`, install (an AWS document) | Weekly patching, after Approve: installs the approved patches. Three fixed parameters: install, one snapshot for all servers, restart or not. No restart unless it was ticked | Yes |
+
+The stack also owns one schedule, `defense-factory-weekly-patch-scan`: a scan only, every Monday at 10:00 SGT, for its own two servers. It is deleted with the stack. An install never runs from a schedule. The approved list is the AWS default one for Amazon Linux 2023; this project changes no patch list and touches no schedule of another project.
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 
@@ -109,6 +113,8 @@ All CVE numbers are real and public. The notices themselves are samples written 
 ```bash
 lab/e2e.sh
 ```
+
+The last step is weekly patching (scan, Approve, install one server at a time with no restart, proof, a read-back from AWS Patch Manager, and the weekly scan run once): it installs every approved patch, so it comes after everything else.
 
 It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), drops the later notice of the ten memory pairs (a repeat in other words is recognised; a look-alike is a notice of its own), asks the memory a question, exports it and imports it into a second bridge with an empty log (the answers must be the same), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
