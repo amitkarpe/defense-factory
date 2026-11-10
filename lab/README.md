@@ -70,7 +70,7 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 

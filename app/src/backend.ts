@@ -25,6 +25,8 @@ export interface Backend {
   latest?(proof: Proof): Promise<Proof | null>;
   /** Takes back the confirmed changes of a fix that stopped half-way. Lab only. */
   rollBack?(proof: Proof): Promise<void>;
+  /** The proof behind a log line, for "handled before". Lab only. */
+  proofById?(entryId: string): Promise<Proof | null>;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -117,6 +119,7 @@ export function labBackend(): Backend {
     },
     // Read from the log on disk, so it also works after a reload of the page or a restart of the bridge.
     latest: (proof) => labLedger().then((entries) => entryOf(entries, proof)?.proof ?? null),
+    proofById: (entryId) => labLedger().then((entries) => entries.find((e) => e.id === entryId)?.proof ?? null),
     async rollBack(proof) {
       const entry = entryOf(await labLedger(), proof);
       if (!entry) throw new Error("This fix is not in the log. Nothing was rolled back.");

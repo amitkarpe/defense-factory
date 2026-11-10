@@ -3,7 +3,8 @@
 
 import type { Change, Mode, Plan, TargetResult } from "./run.ts";
 
-export type EntryKind = "drop" | "approved" | "declined" | "rollback";
+/** "handled": the dropped advisory was handled before; no new task was started. */
+export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";

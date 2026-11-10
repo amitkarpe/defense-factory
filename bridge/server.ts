@@ -6,6 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile } from "node:fs/promises";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
+import { handledBefore } from "../app/src/core/memory.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
@@ -87,13 +88,27 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     const named = new Set(behind.flatMap((p) => p.cves.map((c) => `${p.pkg} (${c})`)));
     match = { ...match, needsPerson: [...match.needsPerson, ...behind], notHere: match.notHere.filter((n) => !named.has(n)), scannerBehind: true };
   }
+  // Memory: what an earlier approved fix already closed on these same servers. A live finding always wins.
+  const log0 = ledger.readAll();
+  const handled = handledBefore(merged.items, log0, servers, match);
+  if (handled.length) {
+    const cvesDone = new Set(handled.flatMap((h) => h.cves));
+    match = { ...match, handled,
+      notHere: match.notHere.filter((n) => ![...cvesDone].some((c) => n.endsWith(`(${c})`))),
+      alreadyFixed: match.alreadyFixed?.filter((a) => !handled.some((h) => a.startsWith(`${h.pkg} on `))) };
+  }
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
   const matchId = newId();
   matches.set(matchId, { files, match, used: false, at: Date.now(), notes });
   for (const [id, m] of matches) if (Date.now() - m.at > 6 * 3600_000) matches.delete(id);
   const affected = new Set(match.groups.flatMap((g) => g.servers.map((s) => s.name))).size;
-  ledger.record({ kind: "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
-    outcome: `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected`, ...(use.calls ? { agent: showUse(use) } : {}) });
+  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length;
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const earlier = nothingNew ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
+  ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
+    outcome: nothingNew ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}. No new task was started.`
+      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}`,
+    ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
   return { matchId, files, itemCount: merged.items.length, problems: merged.problems, match, notes };
 }
 

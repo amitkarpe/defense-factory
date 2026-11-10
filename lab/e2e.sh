@@ -40,7 +40,8 @@ say "2/7 Starting the bridge (test approvals) and the page"
 if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
   grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: a bridge is running without test approvals. Stop it first." >&2; exit 1; }
 else
-  (cd "$ROOT/app" && DF_APPROVER=test-agent exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  # The test keeps its own log file, so test approvals do not mix with the owner's real log.
+  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null 127.0.0.1:4400/; then
   (cd "$ROOT/app" && exec npx vite --host 127.0.0.1 --port 4400 --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
@@ -91,6 +92,9 @@ say "4/7 Browser test: drop, Approve, real fix, read-back, proof, audit"
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
+
+say "5b  Memory: the same advisory again starts no new task"
+(cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_MEMORY=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/memory.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"

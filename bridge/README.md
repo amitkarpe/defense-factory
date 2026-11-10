@@ -15,7 +15,7 @@ page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, S
 | Roll back | Take back one confirmed update after a run that stopped half-way, through one fixed command, when a person asks | `aws.ts`, `lab/servers.yaml` |
 | Ask | After a confirmed fix: one request per server to let the scanner look again now, so it agrees in minutes and not hours | `aws.ts`, `lab/servers.yaml` |
 | Read with AI | Turn a free-text notice into rows; write two sentences for the proof | `agent.ts` |
-| Remember | Every drop and decision, one line each, in a file on this Mac | `ledger.ts` |
+| Remember | Every drop and decision, one line each, in a file on this Mac. An advisory handled before is shown as handled, from this log | `ledger.ts`, `app/src/core/memory.ts` |
 
 There is no general "run this command" path. Not for the page, not for the AI agent.
 

@@ -5,6 +5,8 @@ import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
+import { handledBefore } from "./memory.ts";
+import type { LedgerEntry } from "./ledger.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
   const csv = 'CVE ID,Software,Fixed In,Rating,Summary\r\ncve-2023-38545,curl,v8.4.0,CRITICAL,"heap, overflow ""bad"""\r\n,openssl,3.0.7,High,x\r\nCVE-2022-3602,openssl,,High,x\r\nCVE-2022-3602,open ssl;rm,3.0.7,High,x\r\n';
@@ -168,4 +170,22 @@ test("a fix that does not complete stops the rest; only the confirmed change is 
   // A run where everything was confirmed offers nothing; a restart fix is left to a person.
   assert.deepEqual(undosFor(results.slice(0, 1)), []);
   assert.deepEqual(undosFor([{ ...results[0], restart: true }, results[1]]), []);
+});
+
+test("memory: handled before on the same server; a live finding, a new server and a roll-back are not", () => {
+  const row = (cve: string, pkg: string) => ({ cve, pkg, fixedVersion: "2", severity: "high" as const, title: "", source: "a.csv" });
+  const result = (server: string, pkg: string, cves: string[], status = "fixed") => ({ server, pkg, fixedVersion: "2", cves, status, checks: 1, note: "" });
+  const entry = { id: "e1", at: "2026-11-10T10:00:05Z", kind: "approved", mode: "LAB", who: "", what: "", outcome: "",
+    proof: { plan: { createdAt: "2026-11-10T10:00:00Z", files: ["a.csv"], targets: [], digest: "d" }, finishedAt: "2026-11-10T10:01:00Z", openItems: [],
+      results: [result("lab-a", "sudo", ["CVE-1"]), result("lab-b", "sudo", ["CVE-1"]), result("lab-a", "openssl", ["CVE-2"]), result("lab-a", "curl", ["CVE-3"], "rolled-back")] } } as unknown as LedgerEntry;
+  const items = [row("CVE-1", "sudo"), row("CVE-2", "openssl"), row("CVE-3", "curl"), row("CVE-4", "zlib")];
+  const live = [{ name: "lab-a", launched: "2026-11-10T09:00:00Z" }, { name: "lab-b", launched: "2026-11-10T09:00:00Z" }];
+  const none = { groups: [], needsPerson: [], notHere: [] };
+  assert.deepEqual(handledBefore(items, [entry], live, none).map((h) => [h.pkg, h.cves, h.servers, h.at, h.entryId]),
+    [["openssl", ["CVE-2"], ["lab-a"], "2026-11-10T10:01:00Z", "e1"], ["sudo", ["CVE-1"], ["lab-a", "lab-b"], "2026-11-10T10:01:00Z", "e1"]]);
+  // The scanner lists CVE-2 again: the live finding wins, memory stays silent about it.
+  const live2 = { ...none, groups: [{ id: "g", pkg: "openssl", fixedVersion: "3", urgency: "soon" as const, cves: ["CVE-2"], servers: [], why: "" }] };
+  assert.deepEqual(handledBefore(items, [entry], live, live2).map((h) => h.pkg), ["sudo"]);
+  // New servers with the old names were never fixed.
+  assert.deepEqual(handledBefore(items, [entry], live.map((s) => ({ ...s, launched: "2026-11-11T09:00:00Z" })), none), []);
 });

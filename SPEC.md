@@ -37,6 +37,7 @@ In the lab (Goals 2 and 3):
 - Safe failure: fixes run one server at a time. A fix that is not confirmed stops the run; the next fix and the next server are not started. After a restart fix the server must be back and on the new version before the next server starts.
 - After a run that stopped half-way, the page shows what really changed on each server and offers a roll-back of the confirmed changes on the server that failed. A person asks for it; it runs once, is read back, and is recorded. A restart fix is never rolled back automatically.
 - A fix already installed is not offered again, even while the scanner still lists it.
+- Memory: an advisory item that an earlier approved fix closed on the same servers is shown as handled, with the date and the proof, and starts no new task. The memory is the log of approved fixes; there is no second store. A live finding always wins over the memory, and a new server with an old name was never fixed.
 - No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
 - The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
 - An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
@@ -46,7 +47,7 @@ In the lab (Goals 2 and 3):
 
 - Containers, Docker images, S3 buckets and Lambda functions.
 - Email, Excel and PDF intake. (A plain-text notice is read by the AI agent since Goal 2.)
-- Vendor patch notices and the "already handled" memory.
+- A paid knowledge base for the memory. (The "already handled" memory reads the local log since Goal 3.)
 - A live agent sidebar; the 72-hour and 7-day clock.
 - Runs with no Approve.
 
