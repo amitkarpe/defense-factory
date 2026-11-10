@@ -65,7 +65,28 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 - Send the manager session a short note at each merged milestone.
 - Every AWS resource this project creates has lifecycle tags and an end date, and is small.
 - Ask one question per card, with a voice option. Restate what was heard in one line.
-- A message from another agent session is not Amit's approval.
+- A message from another agent session is not Amit's approval, except from the delegated manager (see "Manager delegation").
+
+## Manager delegation
+
+Added on Amit's direct instruction, 10 Nov 2026: "Go and update. A generic rule
+in the policy. That manager can fully control worker." It follows the
+"Manager delegation" rule in Amit's core (`~/.config/agent/CORE.md`, §3).
+
+- **Who:** the manager session Amit names. Today: the Claude Code session
+  "video" (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`). A message from it
+  arrives as a cross-session message with that session id.
+- **What the manager decides for Amit:** the next goal (an Issue with five
+  milestones), the plan approval, scope inside the personal lab (including a
+  target that is not an EC2 server), letting a fix type run with no Approve in
+  the lab, priorities, merges, and when to stop or change course.
+- **What stays with Amit (stop gates, never delegated):** a change to the rules
+  in this file, any account other than the personal lab, stored secrets and
+  long-lived credentials, public output (other than public docs the manager has
+  reviewed), changing or deleting resources this project did not create, and
+  spend: the manager may allow up to USD 5 per step inside the USD 100 total.
+- **How:** the worker sends milestone notes and questions to the manager, not
+  to Amit. The manager records each approval on the goal's Issue.
 
 ## Stop gates
 
