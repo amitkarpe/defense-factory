@@ -34,6 +34,8 @@ export interface MatchResult {
   notHere: string[];
   /** Fixes that are already installed, although the scanner still lists them. Lab only. */
   alreadyFixed?: string[];
+  /** True when a server has an older version than the advisory asks for, but the scanner lists nothing. Lab only. */
+  scannerBehind?: boolean;
 }
 
 /** Packages whose update needs a restart. A person plans those. */

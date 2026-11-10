@@ -11,7 +11,7 @@
 #   DF_E2E_REUSE=1             use servers that are already running
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
 #   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
-#   DF_E2E_FILE, DF_E2E_GROUPS, DF_E2E_AGENT   passed to the browser test (app/e2e/lab.spec.ts)
+#   DF_E2E_FILE, DF_E2E_GROUPS, DF_E2E_EXPECT, DF_E2E_AGENT   passed to the browser test (app/e2e/lab.spec.ts)
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -47,7 +47,7 @@ fi
 for _ in $(seq 1 30); do curl -fs 127.0.0.1:4400/api/health > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
 grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page cannot reach the bridge." >&2; exit 1; }
 
-say "3/7 Waiting until both servers are online and the scanner has findings (new servers need about 10 minutes)"
+say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
 ready=""
 for _ in $(seq 1 90); do
   curl -fs 127.0.0.1:4400/api/servers > "$OUT/servers.json" 2>/dev/null || true

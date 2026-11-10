@@ -6,9 +6,11 @@ import { readFileSync } from "node:fs";
 // Needs: lab/lab.sh up, the bridge started with DF_APPROVER=test-agent, and the page.
 // DF_E2E_FILE picks the advisory file (default: the lab example).
 // DF_E2E_GROUPS limits the ticked groups, as a comma-separated list of package names.
+// DF_E2E_EXPECT names the groups that must be offered and ticked, as a comma-separated list.
 // DF_E2E_AGENT=1 also expects the AI agent's summary on the proof (needs lab/agent.sh up).
 const file = process.env.DF_E2E_FILE ?? "../lab/scenarios/lab-advisory.csv";
 const only = (process.env.DF_E2E_GROUPS ?? "").split(",").filter(Boolean);
+const expected = (process.env.DF_E2E_EXPECT ?? "").split(",").filter(Boolean);
 const shots = process.env.DF_E2E_SHOTS ?? "../.e2e-results";
 
 test.skip(!process.env.DF_E2E_LAB, "Set DF_E2E_LAB=1 to run against the lab.");
@@ -23,8 +25,22 @@ test("lab: drop, approve, real fix, re-check, proof, audit", async ({ page }) =>
   await page.screenshot({ path: `${shots}/1-lab-servers.png` });
 
   // 2. Real match. Restart fixes are apart and not ticked.
-  await page.locator("#advisory-files").setInputFiles({ name: file.split("/").pop()!, mimeType: "text/plain", buffer: readFileSync(file) });
-  await expect(page.getByRole("heading", { name: "2 servers need a fix" })).toBeVisible({ timeout: 120_000 });
+  const drop = () => page.locator("#advisory-files").setInputFiles({ name: file.split("/").pop()!, mimeType: "text/plain", buffer: readFileSync(file) });
+  const review = page.getByRole("heading", { name: /need(s)? a fix|Nothing to fix automatically/ });
+  await drop();
+  await expect(review).toBeVisible({ timeout: 120_000 });
+  // On a new server the scanner needs a few minutes. The page says so instead of calling the server safe.
+  // Do what a person would do: wait and drop the file again.
+  for (let i = 0; i < 30 && (await page.getByTestId("scanner-behind").count()); i++) {
+    if (i === 0) await page.screenshot({ path: `${shots}/2a-scanner-not-finished.png`, fullPage: true });
+    await page.waitForTimeout(45_000);
+    await page.getByRole("button", { name: "Other files" }).click();
+    await drop();
+    await expect(review).toBeVisible({ timeout: 120_000 });
+  }
+  await expect(page.getByTestId("scanner-behind")).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "2 servers need a fix" })).toBeVisible();
+  for (const name of expected) await expect(page.getByRole("checkbox", { name: new RegExp(`Include ${name} `) })).toBeChecked();
   // 5. A free-text notice is read by the AI agent first. It only reads; the same checks follow.
   if (/\.(txt|eml|md)$/.test(file)) await expect(page.getByTestId("agent-note")).toContainText("The AI agent read");
   const kernel = page.getByRole("checkbox", { name: /Include kernel/ });

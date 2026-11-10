@@ -188,6 +188,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         {match.needsPerson.length > 0 && (
           <div className="rounded-3xl bg-warn-bg p-5 text-warn">
             <p className="font-bold">🙋 Needs a person. Not part of this fix.</p>
+            {match.scannerBehind && <p data-testid="scanner-behind">⏳ The scanner may not be finished with these servers. Drop the file again in a few minutes.</p>}
             <ul className="mt-1">
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
             </ul>
@@ -202,11 +203,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         {(match.notHere.length > 0 || answer.problems.length > 0) && (
           <details className="text-muted">
             <summary className="cursor-pointer">
-              {[match.notHere.length ? `${plural(match.notHere.length, "package")} not in your lab` : "",
+              {[match.notHere.length ? (lab ? `${plural(match.notHere.length, "item")} with no open finding in the lab` : `${plural(match.notHere.length, "package")} not in your lab`) : "",
                 answer.problems.length ? `${plural(answer.problems.length, "row")} could not be read` : ""].filter(Boolean).join(" · ")}
             </summary>
             <ul className="mt-2 list-disc pl-6 text-sm">
-              {match.notHere.map((p) => <li key={p}>Not installed anywhere: {p}</li>)}
+              {match.notHere.map((p) => <li key={p}>{lab ? "The scanner has no open finding for" : "Not installed anywhere:"} {p}</li>)}
               {answer.problems.map((p, i) => <li key={i}>{p}</li>)}
             </ul>
           </details>

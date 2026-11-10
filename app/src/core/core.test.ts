@@ -93,7 +93,7 @@ test("the plan digest is stable for the same selection and changes with it", asy
 });
 
 import { compareVersionRelease, parseEvr, rpmvercmp } from "./rpm.ts";
-import { dropAlreadyFixed, matchFindings, type Finding } from "./lab.ts";
+import { dropAlreadyFixed, matchFindings, olderThanAdvisory, type Finding } from "./lab.ts";
 
 test("rpm version rules", () => {
   assert.equal(rpmvercmp("1.0", "1.0"), 0);
@@ -136,4 +136,12 @@ test("real findings: one group per package family, restart groups apart, highest
   const fresh = dropAlreadyFixed(m, now);
   assert.deepEqual(fresh.groups.map((g) => [g.pkg, g.servers.map((s) => s.name)]), [["openssl", ["lab-b"]], ["kernel", ["lab-a"]]]);
   assert.deepEqual(fresh.alreadyFixed, ["openssl on lab-a"]);
+
+  // No false "all clear": the scanner lists the kernel CVE on lab-a only, but lab-b has the same old kernel.
+  const both = new Map([
+    ["lab-a", { kernel: "", packages: new Map([["kernel", ["0:6.1.134-152.225.amzn2023"]], ["unzip", ["6.0-58"]]]) }],
+    ["lab-b", { kernel: "", packages: new Map([["kernel", ["0:6.1.134-152.225.amzn2023"]]]) }],
+  ]);
+  const rows = [{ ...item("CVE-3", "kernel"), fixedVersion: "6.1.180-225.360.amzn2023" }, { ...item("CVE-9", "unzip"), fixedVersion: "6.0-58" }, item("CVE-404", "log4j-core")];
+  assert.deepEqual(olderThanAdvisory(rows, findings, both).map((p) => [p.server, p.pkg, p.cves]), [["lab-b", "kernel", ["CVE-3"]]]);
 });
