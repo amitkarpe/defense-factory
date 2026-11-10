@@ -24,7 +24,7 @@ Authority is in `POLICY.md`, not here. This file says what must be true and how 
 - Every drop and every decision is recorded: who, what, when, result.
 - After a fix, check again about three times with a pause before calling a server "not fixed". The check repeats; the fix does not.
 - Sample results and real lab results are labelled differently and never mixed.
-- Throwaway servers carry lifecycle tags and an end date, and are stopped after a demo.
+- Throwaway servers come from code, carry lifecycle tags and an end time, and delete themselves when idle or too old.
 
 ## Out of scope
 
@@ -46,7 +46,7 @@ Do not stop between routine approved steps only to ask for permission again (see
 
 ## Verification
 
-Amit completes the loop alone in about five minutes, twice in a row. The proof page and the Audit tab show the same decision. AWS is read back after the fix. Demo servers are stopped afterwards.
+Amit completes the loop alone in about five minutes, twice in a row. The proof page and the Audit tab show the same decision. AWS is read back after the fix. Demo servers are deleted afterwards.
 
 ## Acceptance
 

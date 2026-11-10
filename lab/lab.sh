@@ -1,0 +1,122 @@
+#!/bin/bash
+# Defense Factory lab servers: show, up, status, down.
+# Personal lab only. Everything this script creates lives in one CloudFormation stack.
+#
+#   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
+#   lab/lab.sh up       Creates the stack. Needs Amit's word each time (see POLICY.md).
+#   lab/lab.sh status   Read-only. Shows the stack and its servers.
+#   lab/lab.sh down     Deletes the stack and everything in it.
+set -euo pipefail
+
+export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
+export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
+export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
+
+STACK="defense-factory-lab"
+VPC_NAME="${DF_LAB_VPC_NAME:-amit-lab}"
+SUBNET_NAME="${DF_LAB_SUBNET_NAME:-public}"
+INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-AmazonSSMRoleForInstancesQuickSetup}"
+IMAGE_NAME="${DF_LAB_IMAGE_NAME:-al2023-ami-2023.7.20250512.0-kernel-6.1-x86_64}"
+IDLE_MINUTES="${DF_LAB_IDLE_MINUTES:-60}"
+MAX_MINUTES="${DF_LAB_MAX_MINUTES:-240}"
+# The expected account number lives outside Git, in this file, on the owner's Mac.
+ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
+EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+
+die() { echo "STOP: $*" >&2; exit 1; }
+
+# Refuse to run anywhere except the one personal lab account and Region.
+check_account() {
+  [ "$AWS_REGION" = "ap-southeast-1" ] || die "Region must be ap-southeast-1."
+  [ -r "$ACCOUNT_FILE" ] || die "No expected account on file ($ACCOUNT_FILE). Nothing was run."
+  local expected actual
+  expected="$(tr -d '[:space:]' < "$ACCOUNT_FILE")"
+  actual="$(aws sts get-caller-identity --query Account --output text)" || die "Could not read the AWS identity."
+  [ "$actual" = "$expected" ] || die "This is not the personal lab account. Nothing was run."
+}
+
+resolve() {
+  VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
+  [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
+  SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=tag:Name,Values=$SUBNET_NAME" --query 'Subnets[0].SubnetId' --output text)"
+  [ "$SUBNET_ID" != "None" ] || die "Subnet '$SUBNET_NAME' not found."
+  IMAGE_ID="$(aws ec2 describe-images --owners amazon --include-deprecated --filters "Name=name,Values=$IMAGE_NAME" --query 'Images[0].ImageId' --output text)"
+  [ "$IMAGE_ID" != "None" ] || die "Image '$IMAGE_NAME' not found."
+  aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text >/dev/null \
+    || die "Instance profile '$INSTANCE_PROFILE' not found."
+}
+
+stack_status() {
+  aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo "NONE"
+}
+
+record() { mkdir -p "$EVIDENCE_DIR"; echo "$(date -u +%FT%TZ) $*" >> "$EVIDENCE_DIR/record.log"; }
+
+cmd_show() {
+  check_account; resolve
+  cat <<TXT
+Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
+  2 servers   t3.micro, 8 GiB disk, image $IMAGE_NAME
+              no inbound access, no SSH key, Systems Manager only
+              each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
+  1 security group with no inbound rules
+  1 launch template (no cost)
+Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
+Current stack state: $(stack_status)
+Nothing was created.
+TXT
+}
+
+cmd_up() {
+  check_account; resolve
+  local status; status="$(stack_status)"
+  [ "$status" = "NONE" ] || die "Stack $STACK already exists ($status). Run 'status', or 'down' first."
+  local created ttl
+  created="$(date -u +%F)"
+  ttl="$(date -u -v+"${MAX_MINUTES}"M +%FT%TZ 2>/dev/null || date -u -d "+${MAX_MINUTES} minutes" +%FT%TZ)"
+  aws cloudformation create-stack --stack-name "$STACK" \
+    --template-body "file://$HERE/servers.yaml" \
+    --parameters "ParameterKey=VpcId,ParameterValue=$VPC_ID" "ParameterKey=SubnetId,ParameterValue=$SUBNET_ID" \
+      "ParameterKey=ImageId,ParameterValue=$IMAGE_ID" "ParameterKey=InstanceProfile,ParameterValue=$INSTANCE_PROFILE" \
+      "ParameterKey=IdleMinutes,ParameterValue=$IDLE_MINUTES" "ParameterKey=MaxMinutes,ParameterValue=$MAX_MINUTES" \
+      "ParameterKey=Created,ParameterValue=$created" "ParameterKey=Ttl,ParameterValue=$ttl" \
+    --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
+      Key=purpose,Value=phase1-patch-demo Key=phase,Value=1 Key=version,Value=1 \
+      Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
+    --on-failure DELETE --query StackId --output text > /dev/null
+  record "up requested: stack $STACK, ttl $ttl"
+  echo "Creating $STACK. Waiting until it is ready..."
+  aws cloudformation wait stack-create-complete --stack-name "$STACK"
+  record "up complete: $(aws cloudformation describe-stack-resources --stack-name "$STACK" --query 'StackResources[].[ResourceType,PhysicalResourceId]' --output text | tr '\n' ';')"
+  cmd_status
+}
+
+cmd_status() {
+  check_account
+  local status; status="$(stack_status)"
+  echo "Stack $STACK: $status"
+  [ "$status" != "NONE" ] || return 0
+  aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" \
+    --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,State:State.Name,Launched:LaunchTime}' --output table
+}
+
+cmd_down() {
+  check_account
+  local status; status="$(stack_status)"
+  [ "$status" != "NONE" ] || { echo "Nothing to delete. Stack $STACK does not exist."; return 0; }
+  aws cloudformation delete-stack --stack-name "$STACK"
+  record "down requested: stack $STACK"
+  echo "Deleting $STACK. Waiting until it is gone..."
+  aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+  record "down complete: stack $STACK"
+  echo "Stack $STACK: $(stack_status)"
+}
+
+case "${1:-}" in
+  show) cmd_show ;;
+  up) cmd_up ;;
+  status) cmd_status ;;
+  down) cmd_down ;;
+  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+esac

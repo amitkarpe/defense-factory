@@ -6,7 +6,7 @@ Local goal record for this repository. It follows the shared
 
 ## Goal 1 — Phase 1: EC2 advisory to proof
 
-Status: IN PROGRESS (step 1 built 10 Nov 2026; waits for Amit's try)
+Status: IN PROGRESS (step 1 merged 10 Nov 2026; step 2 code ready, creation waits for Amit's word)
 
 | | |
 |---|---|
@@ -36,7 +36,7 @@ What may happen with no approval, and what needs Amit's word, is in `POLICY.md`.
 | 2 | Two or three throwaway lab servers with an old package | Yes, Amit's OK |
 | 3 | Agent on AgentCore matches the advisory to those servers | Read only |
 | 4 | Approve runs the patch, re-checks, writes the proof page | Yes, Approve |
-| 5 | Audit tab from real runs; servers stopped | Yes, Amit's OK |
+| 5 | Audit tab from real runs; servers deleted (`lab down`) | Yes, Amit's OK |
 
 ### Success proof
 
