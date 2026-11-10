@@ -12,7 +12,7 @@ import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
-import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle } from "./patching.ts";
+import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
   const csv = 'CVE ID,Software,Fixed In,Rating,Summary\r\ncve-2023-38545,curl,v8.4.0,CRITICAL,"heap, overflow ""bad"""\r\n,openssl,3.0.7,High,x\r\nCVE-2022-3602,openssl,,High,x\r\nCVE-2022-3602,open ssl;rm,3.0.7,High,x\r\n';
@@ -550,4 +550,8 @@ test("patching: only three fixed parameters reach the AWS document; no restart u
   assert.deepEqual(nextDue(undefined, now), { at: now.toISOString(), overdue: true });
   assert.deepEqual(nextDue("2026-11-10T00:00:00Z", now), { at: "2026-11-17T00:00:00.000Z", overdue: false });
   assert.equal(nextDue("2026-11-01T00:00:00Z", now).overdue, true);
+  assert.equal(showSchedule("cron(0 2 ? * MON *)"), "every Monday at 10:00 SGT");
+  assert.equal(showSchedule("cron(30 20 ? * SAT *)"), "every Sunday at 04:30 SGT");
+  assert.equal(showSchedule("rate(7 days)"), "every 7 days");
+  assert.equal(showSchedule("cron(0/5 * * * ? *)"), "cron(0/5 * * * ? *)");
 });

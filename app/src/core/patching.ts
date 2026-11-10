@@ -136,3 +136,15 @@ export function patchParameters(operation: "Scan" | "Install", snapshot: string,
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(snapshot)) throw new Error("The snapshot id is not valid.");
   return { Operation: [operation], SnapshotId: [snapshot], RebootOption: [operation === "Install" && restart ? "RebootIfNeeded" : "NoReboot"] };
 }
+
+const DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+/** A schedule for people, in Singapore time: "every Monday at 10:00 SGT". Anything else is shown as it is. */
+export function showSchedule(expression: string): string {
+  const rate = /^rate\((\d+) (day|days|hour|hours)\)$/.exec(expression);
+  if (rate) return `every ${rate[1] === "1" ? rate[2].replace(/s$/, "") : `${rate[1]} ${rate[2]}`}`;
+  const cron = /^cron\((\d{1,2}) (\d{1,2}) \? \* (SUN|MON|TUE|WED|THU|FRI|SAT) \*\)$/.exec(expression);
+  if (!cron) return expression;
+  const total = Number(cron[2]) + 8; // UTC to Singapore time
+  const day = (["SUN", "MON", "TUE", "WED", "THU", "FRI", "SAT"].indexOf(cron[3]) + (total >= 24 ? 1 : 0)) % 7;
+  return `every ${DAYS[day]} at ${String(total % 24).padStart(2, "0")}:${cron[1].padStart(2, "0")} SGT`;
+}

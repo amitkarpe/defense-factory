@@ -1,6 +1,6 @@
 // Every AWS call the bridge can make is in this file. Reads, and the fixed
 // Systems Manager commands that the lab stack defines: update, check, undo one update,
-// and "scan again now". There is no general
+// and "scan again now"; and the AWS patch document with three fixed parameters. There is no general
 // "run this command" path, for the page or for the AI agent.
 
 import { execFile } from "node:child_process";
@@ -8,6 +8,7 @@ import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
+import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
 
 export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
 export const REGION = "ap-southeast-1";
@@ -113,8 +114,8 @@ let sent = 0;
 /** How many commands this bridge has sent, or tried to send, to servers since it started. Every command goes through `send`. */
 export const commandsSent = () => sent;
 
-/** Sends one fixed document to one server and waits for the answer. */
-async function send(document: string, instanceId: string, parameters: Record<string, string[]>, waitMs: number, comment: string): Promise<SendResult> {
+/** Sends one fixed document to one server and waits for the answer. `steps`: the document has more than one step, so the answer is read per server, not per step. */
+async function send(document: string, instanceId: string, parameters: Record<string, string[]>, waitMs: number, comment: string, steps = false): Promise<SendResult> {
   await checkAccount();
   sent += 1;
   let commandId: string;
@@ -132,9 +133,13 @@ async function send(document: string, instanceId: string, parameters: Record<str
     await sleep(2000);
     let answer: [string, string, string] | null = null;
     try {
-      answer = await aws<[string, string, string]>(["ssm", "get-command-invocation", "--command-id", commandId, "--instance-id", instanceId,
-        "--query", "[Status,StandardOutputContent,StandardErrorContent]"], 20_000);
+      answer = steps
+        ? await aws<[string, string, string] | null>(["ssm", "list-command-invocations", "--command-id", commandId, "--instance-id", instanceId,
+          "--query", "CommandInvocations[0].[Status,StatusDetails,StatusDetails]"], 20_000)
+        : await aws<[string, string, string]>(["ssm", "get-command-invocation", "--command-id", commandId, "--instance-id", instanceId,
+          "--query", "[Status,StandardOutputContent,StandardErrorContent]"], 20_000);
     } catch { continue; } // not registered yet, or a brief network error: ask again
+    if (!answer) continue;
     const [status, stdout, stderr] = answer;
     if (status === "Success") return { status: "Success", output: stdout, commandId };
     // The server's own output is kept: it says what was installed before the fix stopped.
@@ -210,4 +215,47 @@ export function parseCheck(output: string): Installed {
     if (h) provided.set(h[1], [...(provided.get(h[1]) ?? []), h[3]]);
   }
   return { kernel, packages, provided };
+}
+
+/**
+ * Routine patching (Goal 6). Runs the AWS document AWS-RunPatchBaseline on one of our own servers and waits.
+ * Only three parameters go out, and all three are fixed here: scan or install, the snapshot id, restart or not.
+ * A scan changes nothing on the server. An install is a write: it is sent once and never again.
+ */
+export async function runPatchBaseline(instanceId: string, operation: "Scan" | "Install", snapshot: string, restart: boolean, waitMs: number, comment: string): Promise<SendResult> {
+  let parameters: Record<string, string[]>;
+  try { parameters = patchParameters(operation, snapshot, restart); } catch (e) { return { status: "NotSent", output: "", error: (e as Error).message, commandId: "" }; }
+  // Only a running server that carries this project's tag. Checked again here, right before the send.
+  try { if (!(await instances()).some((i) => i.id === instanceId)) return { status: "NotSent", output: "", error: "This is not a running server of this project.", commandId: "" }; }
+  catch (e) { return { status: "NotSent", output: "", error: (e as Error).message, commandId: "" }; }
+  return send(PATCH_DOCUMENT, instanceId, parameters, waitMs, comment, true);
+}
+
+/** What Patch Manager knows about each of these servers, by server name. Read-only. */
+export async function patchStates(list: Instance[]): Promise<Map<string, RawPatchState>> {
+  if (!list.length) return new Map();
+  const rows = await aws<(RawPatchState & { InstanceId: string })[]>(["ssm", "describe-instance-patch-states", "--instance-ids", ...list.map((i) => i.id), "--query", "InstancePatchStates"]);
+  const nameOf = new Map(list.map((i) => [i.id, i.name]));
+  return new Map((rows ?? []).filter((r) => nameOf.has(r.InstanceId)).map((r) => [nameOf.get(r.InstanceId) as string, r]));
+}
+
+/** The approved patches that each server does not have, by server name. Read-only. */
+export async function missingPatches(list: Instance[]): Promise<Map<string, RawPatch[]>> {
+  const out = new Map<string, RawPatch[]>();
+  await Promise.all(list.map(async (i) => {
+    out.set(i.name, (await aws<RawPatch[]>(["ssm", "describe-instance-patches", "--instance-id", i.id, "--filters", "Key=State,Values=Missing,Failed",
+      "--query", "Patches[].{Title:Title,Classification:Classification,Severity:Severity,State:State,CVEIds:CVEIds}"])) ?? []);
+  }));
+  return out;
+}
+
+export const PATCH_SCHEDULE = "defense-factory-weekly-patch-scan";
+export interface PatchSchedule { expression: string; lastRun?: string; status?: string }
+/** The weekly scan that this project's stack owns, when the stack has one. Read-only. */
+export async function patchSchedule(): Promise<PatchSchedule | null> {
+  const row = await aws<[string, string | null, string | null, string | null] | null>(["ssm", "list-associations",
+    "--association-filter-list", `key=AssociationName,value=${PATCH_SCHEDULE}`,
+    "--query", "Associations[0].[Name,ScheduleExpression,LastExecutionDate,Overview.Status]"]).catch(() => null);
+  if (!row || row[0] !== PATCH_DOCUMENT || !row[1]) return null;
+  return { expression: row[1], ...(row[2] ? { lastRun: row[2] } : {}), ...(row[3] ? { status: row[3] } : {}) };
 }

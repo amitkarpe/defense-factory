@@ -214,6 +214,19 @@ Resources:
                 # Amazon Inspector installs this service and starts it at boot and every three hours. One more start; a run in progress is left alone.
                 - if systemctl cat inspector-vm-scanner.service >/dev/null 2>&1; then systemctl start --no-block inspector-vm-scanner.service && echo scan-asked; else echo no-scanner; fi
 
+  # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
+  # nothing. It covers the two servers of this stack and nothing else, and it is deleted with the stack.
+  # An install never runs from a schedule: it waits for Approve on the page.
+  WeeklyPatchScan:
+    Type: AWS::SSM::Association
+    Properties:
+      AssociationName: defense-factory-weekly-patch-scan
+      Name: AWS-RunPatchBaseline
+      Targets: [{ Key: InstanceIds, Values: [!Ref ServerA, !Ref ServerB] }]
+      Parameters: { Operation: [Scan], RebootOption: [NoReboot] }
+      ScheduleExpression: "cron(0 2 ? * MON *)" # Mondays 02:00 UTC, which is 10:00 in Singapore
+      ApplyOnlyAtCronInterval: true # not at creation: a new server is busy enough
+
 Outputs:
   Servers:
     Description: Names of the lab servers
