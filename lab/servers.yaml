@@ -174,7 +174,7 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: "2.2"
-        description: Reads the installed version of the named packages and the running kernel. Changes nothing.
+        description: Reads the installed version of the named packages, what provides each name, and the running kernel. Changes nothing.
         parameters:
           Packages:
             type: String
@@ -189,6 +189,9 @@ Resources:
                 - touch /var/lib/defense-factory/last-used || true
                 - echo "running-kernel $(uname -r)"
                 - rpm -q --qf 'pkg %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
+                # A notice can use a name that this system has under another package name: "curl" is curl-minimal here.
+                # The name comes from the Packages pattern above (no quote, no percent sign), so it is safe inside the format.
+                - for n in {{ Packages }}; do rpm -q --whatprovides "$n" --qf "has $n %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n" 2>/dev/null | grep '^has ' || true; done
 
   ScanNow:
     Type: AWS::SSM::Document

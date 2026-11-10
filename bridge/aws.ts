@@ -199,12 +199,15 @@ export async function scanNow(instanceId: string, comment: string): Promise<{ as
 /** Reads the answer of the check document. */
 export function parseCheck(output: string): Installed {
   const packages = new Map<string, string[]>();
+  const provided = new Map<string, string[]>();
   let kernel = "";
   for (const line of output.split("\n")) {
     const k = /^running-kernel (\S+)/.exec(line);
     if (k) { kernel = k[1].replace(/\.(x86_64|aarch64)$/, ""); continue; }
     const p = /^pkg (\S+) (\S+)$/.exec(line);
     if (p) packages.set(p[1], [...(packages.get(p[1]) ?? []), p[2]]);
+    const h = /^has (\S+) (\S+) (\S+)$/.exec(line);
+    if (h) provided.set(h[1], [...(provided.get(h[1]) ?? []), h[3]]);
   }
-  return { kernel, packages };
+  return { kernel, packages, provided };
 }

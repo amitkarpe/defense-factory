@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
-import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
+import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, versionsOf, type Installed } from "../app/src/core/lab.ts";
 import { handledBefore } from "../app/src/core/memory.ts";
 import { answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { askRegister, parseRegister, registerRows, splitEntry, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
@@ -102,7 +102,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // A product in the register is not a package on a server: nothing is asked of any server for it.
   const register = await loadRegister();
   const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
-  for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) want.get(server)?.add(pkg); }
+  for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
   let match = dropAlreadyFixed(listed, now);
   const behind = olderThanAdvisory(merged.items, findings, now);
@@ -122,7 +122,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // Every row that is left gets an answer: installed and safe, or what the product register says.
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
-    const installed = (pkg: string) => [...now.values()].some((s) => (s.packages.get(pkg) ?? []).length > 0);
+    // Installed under its own name, or under another package name that provides it ("curl" is curl-minimal here).
+    const installed = (pkg: string) => [...now.values()].some((s) => versionsOf(s, pkg).length > 0);
     const safe = match.notHere.filter((n) => installed(splitEntry(n).name));
     match = { ...match, notHere: [], safe, register: registerRows(match.notHere.filter((n) => !safe.includes(n)), register) };
   }

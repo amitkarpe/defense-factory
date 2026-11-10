@@ -99,7 +99,7 @@ test("the plan digest is stable for the same selection and changes with it", asy
 });
 
 import { compareVersionRelease, parseEvr, rpmvercmp } from "./rpm.ts";
-import { dropAlreadyFixed, matchFindings, olderThanAdvisory, type Finding } from "./lab.ts";
+import { dropAlreadyFixed, matchFindings, olderThanAdvisory, versionsOf, type Finding, type Installed } from "./lab.ts";
 
 test("rpm version rules", () => {
   assert.equal(rpmvercmp("1.0", "1.0"), 0);
@@ -326,4 +326,16 @@ test("the reply page: open until a person confirms or the fix is proven; each li
   assert.equal(reply.lines[1].at, "2026-11-10T01:03:00Z");
   assert.equal(reply.closed, false); // a person still has GitLab, and "not ours" is not confirmed
   assert.equal(reply.approval, "TEST");
+});
+
+test("a notice names a package by another name: installed and old means a person looks, never \"not ours\"", () => {
+  // Found in the lab on 10 Nov 2026: the notice says "curl", Amazon Linux 2023 has it as curl-minimal, and the scanner was not finished.
+  const now = new Map<string, Installed>([["lab-a", { kernel: "", packages: new Map(), provided: new Map([["curl", ["0:8.11.1-4.amzn2023.0.1"]]]) }]]);
+  assert.deepEqual(versionsOf(now.get("lab-a")!, "curl"), ["0:8.11.1-4.amzn2023.0.1"]);
+  assert.deepEqual(versionsOf(now.get("lab-a")!, "Curl"), ["0:8.11.1-4.amzn2023.0.1"]);
+  assert.deepEqual(versionsOf(now.get("lab-a")!, "log4j-core"), []);
+  const rows = [{ cve: "CVE-2026-92392", pkg: "curl", fixedVersion: "8.21.0-5.amzn2023.0.3", severity: "high" as const, title: "", source: "mail.txt" }];
+  const behind = olderThanAdvisory(rows, [], now);
+  assert.deepEqual(behind.map((p) => [p.server, p.pkg]), [["lab-a", "curl"]]);
+  assert.match(behind[0].reason, /The scanner shows no finding, but 8\.11\.1-4\.amzn2023\.0\.1 is older/);
 });
