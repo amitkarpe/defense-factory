@@ -1,11 +1,19 @@
 // Runs one approved, frozen plan: apply each fix, then check again.
-// The provider does the real work. Step 1 ships only the mock provider.
+// The provider does the real work: the sample provider here, the lab provider in the bridge.
 
 import type { FixGroup } from "./match.ts";
 
 export type Mode = "MOCK" | "LAB";
 
-export interface Target { server: string; pkg: string; fixedVersion: string }
+export interface Target {
+  server: string; pkg: string; fixedVersion: string;
+  /** Every package to update, with its fixed version. Absent on sample data. */
+  packages?: { name: string; fixed: string }[];
+  /** True when the server must restart for the fix to take effect. */
+  restart?: boolean;
+  /** The CVE numbers this fix closes, for the scanner's second check. Absent on sample data. */
+  cves?: string[];
+}
 
 /** What the provider says after trying to apply a fix. */
 export type ApplyOutcome = "applied" | "failed" | "unknown";
@@ -16,6 +24,8 @@ export interface FixProvider {
   mode: Mode;
   apply(target: Target): Promise<ApplyOutcome>;
   check(target: Target): Promise<CheckOutcome>;
+  /** Optional short fact from the last check, for the proof. Example: "Now 3.5.8-1." */
+  evidence?(target: Target): string;
 }
 
 export interface Plan {
@@ -46,7 +56,10 @@ export interface RunOptions {
 export const DEFAULT_MAX_CHECKS = 3;
 
 export function targetsOf(groups: FixGroup[]): Target[] {
-  return groups.flatMap((g) => g.servers.map((s) => ({ server: s.name, pkg: g.pkg, fixedVersion: g.fixedVersion })));
+  return groups.flatMap((g) => g.servers.map((s) => ({
+    server: s.name, pkg: g.pkg, fixedVersion: g.fixedVersion,
+    ...(g.packages ? { packages: g.packages, cves: g.cves } : {}), ...(g.restart ? { restart: true } : {}),
+  })));
 }
 
 export async function digestOf(files: string[], targets: Target[]): Promise<string> {
@@ -83,7 +96,7 @@ export async function runPlan(plan: Plan, provider: FixProvider, options: RunOpt
     try { applied = await provider.apply(result); } catch { applied = "unknown"; }
     if (applied === "failed") {
       result.status = "needs-person";
-      result.note = "The fix did not run. Nothing was changed on this server.";
+      result.note = "The fix did not complete. It was not tried again.";
       emit();
       continue;
     }
@@ -112,6 +125,8 @@ export async function runPlan(plan: Plan, provider: FixProvider, options: RunOpt
         ? `The scanner had no answer after ${maxChecks} checks.`
         : `Still affected after ${maxChecks} checks.`;
     }
+    const fact = provider.evidence?.(result);
+    if (fact) result.note = `${result.note} ${fact}`;
     emit();
   }
   return results;

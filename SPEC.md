@@ -1,6 +1,6 @@
 # Specification
 
-Status: ACTIVE for step 1 of `GOALS.md` (the page on sample data)
+Status: ACTIVE for Goals 1 and 2 of `GOALS.md` (the page on sample data, and the real loop in the lab)
 Context: `PERSONAL`
 Environment: `LAB` (AWS profile `amit`, Region `ap-southeast-1`) and `LOCAL` (the page runs on Amit's Mac)
 
@@ -26,10 +26,22 @@ Authority is in `POLICY.md`, not here. This file says what must be true and how 
 - Sample results and real lab results are labelled differently and never mixed.
 - Throwaway servers come from code, carry lifecycle tags and an end time, and delete themselves when idle or too old.
 
+In the lab (Goal 2):
+
+- The scanner (Amazon Inspector) decides what is affected. The advisory only names CVE numbers.
+- A fix that needs a restart is shown apart and starts unticked.
+- A server can be asked to do two fixed things only: update named packages, and report installed versions. Both are defined in `lab/servers.yaml`. The page and the AI agent cannot send any other command.
+- The decision is written to the log on disk before anything is sent to a server.
+- Two checks after a fix: the version is read back from the server at once; the scanner's agreement is recorded when it has looked again.
+- A fix already installed is not offered again, even while the scanner still lists it.
+- The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
+- An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
+- Account numbers and resource identifiers never reach the page, the proof or Git. The page shows server names only.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
-- Email, Excel, PDF and free-text intake.
+- Email, Excel and PDF intake. (A plain-text notice is read by the AI agent since Goal 2.)
 - Vendor patch notices and the "already handled" memory.
 - A live agent sidebar; the 72-hour and 7-day clock.
 - Runs with no Approve.
@@ -38,7 +50,7 @@ Hard safety boundaries are in `POLICY.md`.
 
 ## Phases / Milestones
 
-- Phase 1: EC2 servers only (steps 0–5 in `GOALS.md`).
+- Phase 1: EC2 servers only (Goals 1 and 2 in `GOALS.md`).
 - Phase 2: vendor patch notices and the "already handled" memory.
 - Phase 3: Operations track, starting with routine patching.
 
@@ -46,7 +58,7 @@ Do not stop between routine approved steps only to ask for permission again (see
 
 ## Verification
 
-Amit completes the loop alone in about five minutes, twice in a row. The proof page and the Audit tab show the same decision. AWS is read back after the fix. Demo servers are deleted afterwards.
+One command runs the whole loop on fresh lab servers with a browser test (`lab/e2e.sh`). Amit completes the loop alone in about five minutes, twice in a row. The proof page and the Audit tab show the same decision. AWS is read back after the fix. Demo servers are deleted afterwards.
 
 ## Acceptance
 

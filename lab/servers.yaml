@@ -97,6 +97,67 @@ Resources:
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: defense-factory-lab-b }]
 
+  # The only two things the page can ask a server to do. Fixed and reviewed here;
+  # the page and the AI agent cannot send any other command.
+  UpdatePackages:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: defense-factory-update-packages
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Updates the named packages to the newest version in the Amazon Linux repository.
+        parameters:
+          Packages:
+            type: String
+            description: Package names, separated by one space. Letters, digits, dot, underscore, plus and minus only.
+            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+ -]{0,900}$"
+          Restart:
+            type: String
+            description: Restart the server after the update, for fixes that need it.
+            default: "no"
+            allowedValues: ["no", "yes"]
+        mainSteps:
+          - action: aws:runShellScript
+            name: update
+            inputs:
+              timeoutSeconds: "900"
+              runCommand:
+                - set -eu
+                - touch /var/lib/defense-factory/last-used || true
+                - dnf upgrade -y --releasever=latest {{ Packages }}
+                - rpm -q --qf 'pkg %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
+                - if [ "{{ Restart }}" = "yes" ]; then systemd-run --on-active=20 systemctl reboot; echo restart-scheduled; fi
+
+  CheckPackages:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: defense-factory-check-packages
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Reads the installed version of the named packages and the running kernel. Changes nothing.
+        parameters:
+          Packages:
+            type: String
+            description: Package names, separated by one space. Letters, digits, dot, underscore, plus and minus only.
+            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+ -]{0,900}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: check
+            inputs:
+              timeoutSeconds: "60"
+              runCommand:
+                - touch /var/lib/defense-factory/last-used || true
+                - echo "running-kernel $(uname -r)"
+                - rpm -q --qf 'pkg %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
+
 Outputs:
   Servers:
     Description: Names of the lab servers

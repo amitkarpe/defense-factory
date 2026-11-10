@@ -91,3 +91,49 @@ test("the plan digest is stable for the same selection and changes with it", asy
   assert.notEqual(a.digest, c.digest);
   assert.equal(a.targets.length, 7);
 });
+
+import { compareVersionRelease, parseEvr, rpmvercmp } from "./rpm.ts";
+import { dropAlreadyFixed, matchFindings, type Finding } from "./lab.ts";
+
+test("rpm version rules", () => {
+  assert.equal(rpmvercmp("1.0", "1.0"), 0);
+  assert.equal(rpmvercmp("1.0", "2.0"), -1);
+  assert.equal(rpmvercmp("2.0.1", "2.0"), 1);
+  assert.equal(rpmvercmp("5.5p1", "5.5p2"), -1);
+  assert.equal(rpmvercmp("10", "9"), 1);
+  assert.equal(rpmvercmp("1.0010", "1.9"), 1);
+  assert.equal(rpmvercmp("a", "1"), -1);
+  assert.equal(rpmvercmp("1.0~rc1", "1.0"), -1);
+  assert.equal(rpmvercmp("1.0^git1", "1.0"), 1);
+  assert.equal(rpmvercmp("1.amzn2023.0.4", "1.amzn2023.0.1"), 1);
+  assert.deepEqual(parseEvr("1:3.2.2-1.amzn2023.0.4"), { epoch: 1, version: "3.2.2", release: "1.amzn2023.0.4" });
+  assert.equal(compareVersionRelease(parseEvr("6.1.134-152.225.amzn2023"), parseEvr("1:6.1.180-225.360.amzn2023")), -1);
+  assert.equal(compareVersionRelease(parseEvr("0:8.21.0-5.amzn2023.0.3"), parseEvr("8.21.0-5.amzn2023.0.3")), 0);
+});
+
+test("real findings: one group per package family, restart groups apart, highest fix wins", () => {
+  const f = (server: string, cve: string, severity: Finding["severity"], packages: Finding["packages"]): Finding => ({ server, cve, severity, packages });
+  const ssl = (fixed: string) => ["openssl", "openssl-libs"].map((name) => ({ name, installed: "1:3.2.2-1.amzn2023.0.1", fixed }));
+  const findings = [
+    f("lab-a", "CVE-1", "high", ssl("1:3.2.2-1.amzn2023.0.4")), f("lab-b", "CVE-1", "high", ssl("1:3.2.2-1.amzn2023.0.4")),
+    f("lab-a", "CVE-2", "medium", ssl("1:3.5.8-1.amzn2023.0.1")),
+    f("lab-a", "CVE-3", "high", [{ name: "kernel", installed: "0:6.1.134-152.225.amzn2023", fixed: "1:6.1.180-225.360.amzn2023" }]),
+    f("lab-a", "CVE-9", "low", [{ name: "unzip", installed: "6.0-57", fixed: "6.0-58" }]),
+  ];
+  const item = (cve: string, pkg: string) => ({ cve, pkg, fixedVersion: "1", severity: "unknown" as const, title: "", source: "t" });
+  const m = matchFindings([item("CVE-1", "openssl"), item("CVE-2", "OpenSSL"), item("CVE-3", "kernel"), item("CVE-404", "log4j-core")], findings);
+  assert.deepEqual(m.groups.map((g) => [g.pkg, g.fixedVersion, g.servers.length, g.cves.length, !!g.restart, g.urgency]), [
+    ["openssl", "3.5.8-1.amzn2023.0.1", 2, 2, false, "soon"],
+    ["kernel", "6.1.180-225.360.amzn2023", 1, 1, true, "soon"],
+  ]);
+  assert.deepEqual(m.groups[0].packages?.map((p) => p.name), ["openssl", "openssl-libs"]);
+  assert.deepEqual(m.notHere, ["log4j-core (CVE-404)"]);
+
+  // The scanner lags. A server that already has the fix leaves the list; a kernel fix counts only once it is running.
+  const now = new Map([
+    ["lab-a", { kernel: "6.1.134-152.225.amzn2023", packages: new Map([["openssl", ["1:3.5.8-1.amzn2023.0.1"]], ["openssl-libs", ["1:3.5.8-1.amzn2023.0.1"]], ["kernel", ["0:6.1.134-152.225.amzn2023", "0:6.1.190-237.431.amzn2023"]]]) }],
+  ]);
+  const fresh = dropAlreadyFixed(m, now);
+  assert.deepEqual(fresh.groups.map((g) => [g.pkg, g.servers.map((s) => s.name)]), [["openssl", ["lab-b"]], ["kernel", ["lab-a"]]]);
+  assert.deepEqual(fresh.alreadyFixed, ["openssl on lab-a"]);
+});

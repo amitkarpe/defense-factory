@@ -1,0 +1,156 @@
+// Every AWS call the bridge can make is in this file. Reads, plus two fixed
+// Systems Manager commands that the lab stack defines. There is no general
+// "run this command" path, for the page or for the AI agent.
+
+import { execFile } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import type { Severity } from "../app/src/core/advisory.ts";
+import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
+
+export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
+export const REGION = "ap-southeast-1";
+const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/defense-factory/lab-account`;
+const PROJECT = "defense-factory";
+export const UPDATE_DOCUMENT = "defense-factory-update-packages";
+export const CHECK_DOCUMENT = "defense-factory-check-packages";
+
+/** Removes account numbers and resource identifiers from text before it can reach the page or a log. */
+export function clean(text: string): string {
+  return text.replace(/arn:aws[^\s"']*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
+    .replace(/\b(i|ami|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)").replace(/\s+/g, " ").trim().slice(0, 300);
+}
+
+export function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
+  return new Promise((resolve, reject) => {
+    execFile("aws", [...args, "--profile", PROFILE, "--region", REGION, "--output", "json", "--no-cli-pager"],
+      { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+        if (err) return reject(new Error(clean(String(stderr) || err.message)));
+        try { resolve((stdout.trim() ? JSON.parse(stdout) : null) as T); } catch { reject(new Error("AWS gave an answer that could not be read.")); }
+      });
+  });
+}
+
+let accountOkUntil = 0;
+/** Refuses to continue anywhere except the one personal lab account. The number lives outside Git. */
+export async function checkAccount(force = false): Promise<void> {
+  if (!force && Date.now() < accountOkUntil) return;
+  let expected: string;
+  try { expected = (await readFile(ACCOUNT_FILE, "utf8")).trim(); } catch { throw new Error("No expected lab account on file. Nothing was run."); }
+  const actual = await aws<string>(["sts", "get-caller-identity", "--query", "Account"]);
+  if (!expected || actual !== expected) throw new Error("This is not the personal lab account. Nothing was run.");
+  accountOkUntil = Date.now() + 5 * 60_000;
+}
+
+export interface Instance { name: string; id: string; launched: string }
+
+/** Running servers that this project made. Names are safe to show; identifiers stay in the bridge. */
+export async function instances(): Promise<Instance[]> {
+  await checkAccount();
+  const rows = await aws<[string | null, string, string][]>(["ec2", "describe-instances",
+    "--filters", `Name=tag:project,Values=${PROJECT}`, "Name=instance-state-name,Values=running",
+    "--query", "Reservations[].Instances[].[Tags[?Key==`Name`]|[0].Value,InstanceId,LaunchTime]"]);
+  const seen = new Set<string>();
+  return (rows ?? []).filter(([name]) => !!name && name.startsWith(PROJECT) && !seen.has(name) && !!seen.add(name))
+    .map(([name, id, launched]) => ({ name: name as string, id, launched })).sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const eq = (values: string[]) => values.map((value) => ({ comparison: "EQUALS", value }));
+
+export async function labServers(list: Instance[]): Promise<LabServer[]> {
+  if (!list.length) return [];
+  const ids = list.map((i) => i.id);
+  const [ping, counts, coverage] = await Promise.all([
+    aws<[string, string][]>(["ssm", "describe-instance-information", "--filters", `Key=InstanceIds,Values=${ids.join(",")}`,
+      "--query", "InstanceInformationList[].[InstanceId,PingStatus]"]).catch(() => []),
+    aws<[string, number][]>(["inspector2", "list-finding-aggregations", "--aggregation-type", "AWS_EC2_INSTANCE",
+      "--aggregation-request", JSON.stringify({ ec2InstanceAggregation: { instanceIds: eq(ids) } }),
+      "--query", "responses[].[ec2InstanceAggregation.instanceId,ec2InstanceAggregation.severityCounts.all]"]).catch(() => []),
+    aws<[string, string][]>(["inspector2", "list-coverage", "--filter-criteria", JSON.stringify({ resourceId: eq(ids) }),
+      "--query", "coveredResources[].[resourceId,scanStatus.statusCode]"]).catch(() => []),
+  ]);
+  const online = new Map(ping ?? []), found = new Map(counts ?? []), scan = new Map(coverage ?? []);
+  return list.map((i) => ({ name: i.name, launched: i.launched, online: online.get(i.id) === "Online",
+    scanned: scan.get(i.id) === "ACTIVE", findings: found.get(i.id) ?? 0 }));
+}
+
+type Row = [string, string, string, [string, number, string, string, string | null][] | null];
+const SEVERITY: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low" };
+
+/** Active scanner findings for these CVE numbers on these servers. */
+export async function findingsFor(cves: string[], list: Instance[]): Promise<Finding[]> {
+  if (!cves.length || !list.length) return [];
+  const nameOf = new Map(list.map((i) => [i.id, i.name]));
+  const chunks: string[][] = [];
+  for (let i = 0; i < cves.length; i += 10) chunks.push(cves.slice(i, i + 10));
+  const out: Finding[] = [];
+  // A few requests at a time: enough for a file of 500 rows, gentle on the lab account.
+  for (let i = 0; i < chunks.length; i += 4) {
+    const answers = await Promise.all(chunks.slice(i, i + 4).map((chunk) => aws<Row[]>(["inspector2", "list-findings",
+      "--filter-criteria", JSON.stringify({ vulnerabilityId: eq(chunk), resourceId: eq(list.map((x) => x.id)), findingStatus: eq(["ACTIVE"]) }),
+      "--query", "findings[].[resources[0].id,packageVulnerabilityDetails.vulnerabilityId,severity,packageVulnerabilityDetails.vulnerablePackages[].[name,epoch,version,release,fixedInVersion]]"])));
+    for (const [id, cve, severity, pkgs] of answers.flat()) {
+      const server = nameOf.get(id);
+      if (!server || !cve) continue;
+      out.push({ server, cve, severity: SEVERITY[severity] ?? "unknown",
+        packages: (pkgs ?? []).filter((p) => p[4] && /^[\d:]/.test(p[4]) && p[3])
+          .map(([name, epoch, version, release, fixed]) => ({ name, installed: `${epoch ?? 0}:${version}-${release}`, fixed: fixed as string })) });
+    }
+  }
+  return out;
+}
+
+export type SendStatus = "Success" | "Failed" | "NotSent" | "Unknown";
+export interface SendResult { status: SendStatus; output: string; commandId: string }
+
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/;
+
+/**
+ * Runs one of the two fixed documents on one server and waits for the answer.
+ * "NotSent" means AWS refused the request, so nothing ran. "Unknown" means we
+ * cannot tell; the caller must not send the same write again.
+ */
+export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHECK_DOCUMENT, instanceId: string,
+  packages: string[], restart: boolean, waitMs: number, comment: string): Promise<SendResult> {
+  if (!packages.length || packages.length > 40 || !packages.every((p) => PACKAGE_NAME.test(p))) return { status: "NotSent", output: "A package name was not valid.", commandId: "" };
+  await checkAccount();
+  const parameters: Record<string, string[]> = { Packages: [packages.join(" ")] };
+  if (document === UPDATE_DOCUMENT) parameters.Restart = [restart ? "yes" : "no"];
+  let commandId: string;
+  try {
+    commandId = await aws<string>(["ssm", "send-command", "--document-name", document, "--instance-ids", instanceId,
+      "--parameters", JSON.stringify(parameters), "--comment", comment.slice(0, 100), "--query", "Command.CommandId"]);
+  } catch (e) {
+    const text = (e as Error).message;
+    // A clear refusal from AWS means nothing was sent. Anything else (a timeout, a dropped connection) is unknown.
+    const refused = /InvalidParameters|InvalidDocument|InvalidInstanceId|AccessDenied|UnsupportedPlatformType|ValidationException|ExpiredToken/.test(text);
+    return { status: refused ? "NotSent" : "Unknown", output: text, commandId: "" };
+  }
+  const end = Date.now() + waitMs;
+  while (Date.now() < end) {
+    await sleep(2000);
+    let answer: [string, string, string] | null = null;
+    try {
+      answer = await aws<[string, string, string]>(["ssm", "get-command-invocation", "--command-id", commandId, "--instance-id", instanceId,
+        "--query", "[Status,StandardOutputContent,StandardErrorContent]"], 20_000);
+    } catch { continue; } // not registered yet, or a brief network error: ask again
+    const [status, stdout, stderr] = answer;
+    if (status === "Success") return { status: "Success", output: stdout, commandId };
+    if (["Failed", "Cancelled", "TimedOut", "Cancelling"].includes(status)) return { status: status === "Failed" ? "Failed" : "Unknown", output: clean(stderr || stdout), commandId };
+  }
+  return { status: "Unknown", output: "No answer in time.", commandId };
+}
+
+/** Reads the answer of the check document. */
+export function parseCheck(output: string): Installed {
+  const packages = new Map<string, string[]>();
+  let kernel = "";
+  for (const line of output.split("\n")) {
+    const k = /^running-kernel (\S+)/.exec(line);
+    if (k) { kernel = k[1].replace(/\.(x86_64|aarch64)$/, ""); continue; }
+    const p = /^pkg (\S+) (\S+)$/.exec(line);
+    if (p) packages.set(p[1], [...(packages.get(p[1]) ?? []), p[2]]);
+  }
+  return { kernel, packages };
+}
