@@ -34,7 +34,7 @@ export function Operations() {
 }
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
-  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed" };
+  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved" };
 
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;

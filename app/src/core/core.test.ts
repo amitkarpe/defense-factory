@@ -12,6 +12,7 @@ import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle } from "./patching.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
   const csv = 'CVE ID,Software,Fixed In,Rating,Summary\r\ncve-2023-38545,curl,v8.4.0,CRITICAL,"heap, overflow ""bad"""\r\n,openssl,3.0.7,High,x\r\nCVE-2022-3602,openssl,,High,x\r\nCVE-2022-3602,open ssl;rm,3.0.7,High,x\r\n';
@@ -507,4 +508,46 @@ test("move the memory: an export imported into an empty log gives the same memor
   ] }, new Set());
   assert.deepEqual([odd.add.map((e) => e.id), odd.refused], [["keep"], 6]);
   assert.deepEqual([odd.add[0].proof, odd.add[0].answers], [undefined, undefined]); // the line is kept; the parts that cannot be read are dropped
+});
+
+test("patching: reads the scan of Patch Manager; one list for all servers; the proof line", () => {
+  const raw = { Operation: "Scan", OperationEndTime: "2026-11-10T17:12:22Z", MissingCount: 98, InstalledCount: 11, InstalledPendingRebootCount: 0, FailedCount: 0, SecurityNonCompliantCount: 98, CriticalNonCompliantCount: 0 };
+  const a = readPatchState("lab-a", raw);
+  assert.deepEqual([a.operation, a.missing, a.security, a.installed, a.restartPending, a.failed], ["Scan", 98, 98, 11, 0, 0]);
+  assert.deepEqual(readPatchState("lab-b", undefined), { server: "lab-b", missing: 0, security: 0, installed: 0, restartPending: 0, failed: 0 });
+  assert.equal(patchSummary([readPatchState("lab-b", undefined)]), "Not scanned yet.");
+  assert.equal(patchSummary([a, { ...a, server: "lab-b" }]), "2 servers miss up to 98 patches.");
+  assert.deepEqual(readPatchTitle("bind-libs.x86_64:32:9.18.50-1.amzn2023.0.5"), { name: "bind-libs", version: "9.18.50-1.amzn2023.0.5" });
+  assert.deepEqual(readPatchTitle("amd-ucode-firmware.noarch:0:20210208-117.amzn2023.0.7"), { name: "amd-ucode-firmware", version: "20210208-117.amzn2023.0.7" });
+  assert.deepEqual(readPatchTitle("odd title"), { name: "odd title", version: "" });
+
+  const row = (Title: string, Classification = "Security", CVEIds = "") => ({ Title, Classification, Severity: "Important", State: "Missing", CVEIds });
+  const merged = mergeMissing(new Map([
+    ["lab-b", [row("zlib.x86_64:0:1.3-2"), row("acl.x86_64:0:2.4.0-1", "Security", "CVE-2026-54369, not-a-cve"), { ...row("gone.x86_64:0:1"), State: "Installed" }]],
+    ["lab-a", [row("acl.x86_64:0:2.4.0-1", "Security", "CVE-2026-54369"), row("tzdata.noarch:0:2026a-1", "Bugfix")]],
+  ]));
+  assert.deepEqual(merged.map((p) => [p.name, p.security, p.servers.join("+"), p.cves.join()]),
+    [["acl", true, "lab-a+lab-b", "CVE-2026-54369"], ["zlib", true, "lab-b", ""], ["tzdata", false, "lab-a", ""]]);
+  // The text of the set changes when a patch, a version or a server changes: Approve covers one exact set.
+  assert.notEqual(patchSetText(merged), patchSetText(merged.slice(1)));
+  assert.equal(patchSetText(merged), patchSetText([...merged].reverse()));
+
+  const after = [{ ...a, operation: "Install" as const, missing: 0, security: 0, restartPending: 31 }, { ...a, server: "lab-b", operation: "Install" as const, missing: 0, security: 0, restartPending: 31 }];
+  assert.equal(patchOutcome({ results: [{ server: "lab-a", status: "installed", note: "" }, { server: "lab-b", status: "installed", note: "" }], after }),
+    "Installed and read back on 2 servers; restart pending: lab-a, lab-b.");
+  assert.equal(patchOutcome({ results: [{ server: "lab-a", status: "failed", note: "" }, { server: "lab-b", status: "not-started", note: "" }], after: [a, { ...a, server: "lab-b" }] }),
+    "Stopped. 0 of 2 servers patched; still missing patches: lab-a, lab-b.");
+  assert.equal(patchSummary(after), "2 servers have every approved patch; 2 servers wait for a restart.");
+});
+
+test("patching: only three fixed parameters reach the AWS document; no restart unless ticked; due after 7 days", () => {
+  const id = "0f8fad5b-d9cb-469f-a165-70867728950e";
+  assert.deepEqual(patchParameters("Scan", id, true), { Operation: ["Scan"], SnapshotId: [id], RebootOption: ["NoReboot"] }); // a scan never restarts
+  assert.deepEqual(patchParameters("Install", id, false), { Operation: ["Install"], SnapshotId: [id], RebootOption: ["NoReboot"] });
+  assert.deepEqual(patchParameters("Install", id, true).RebootOption, ["RebootIfNeeded"]);
+  assert.throws(() => patchParameters("Install", "x; rm -rf /", false));
+  const now = new Date("2026-11-11T00:00:00Z");
+  assert.deepEqual(nextDue(undefined, now), { at: now.toISOString(), overdue: true });
+  assert.deepEqual(nextDue("2026-11-10T00:00:00Z", now), { at: "2026-11-17T00:00:00.000Z", overdue: false });
+  assert.equal(nextDue("2026-11-01T00:00:00Z", now).overdue, true);
 });

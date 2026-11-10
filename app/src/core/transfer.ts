@@ -34,7 +34,7 @@ export function searchLog(entries: LedgerEntry[], query: string): LedgerEntry[] 
 
 export const EXPORT_FORMAT = "defense-factory-memory";
 export const MAX_IMPORT_ENTRIES = 5000;
-const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours"];
+const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched"];
 const OUTCOMES = ["fix", "hosted", "not-ours", "person", "safe", "handled"];
 
 export interface MemoryFile { format: typeof EXPORT_FORMAT; version: 1; exportedAt: string; entries: LedgerEntry[] }
