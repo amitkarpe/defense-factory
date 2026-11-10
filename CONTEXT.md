@@ -25,15 +25,15 @@ Status: INITIALIZED
 
 ## Active Work
 
-- Goal 4 ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19)): active, milestone 1. Plan approved by the manager, with five conditions in the Issue. The manager session approves for Amit (`POLICY.md`, "Manager delegation"); the worker reports to the manager.
+- Goal 4 ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19)): active. Milestones 1 and 2 are done (no AWS). Milestones 3 to 5 need the lab and wait for the manager's go. The spreadsheet package for milestone 4 (`read-excel-file` 9.3.12, MIT, pinned) waits for the manager's OK; it is not installed. Plan approved by the manager, with five conditions in the Issue. The manager session approves for Amit (`POLICY.md`, "Manager delegation"); the worker reports to the manager.
 - Roadmap: Goals 4 to 13 are Issues 19 to 28 (`GOALS.md`). Plans for Goals 5 and 6 go to the manager when Goal 4 is near its end.
 - Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
-- Open follow-up: Codex review was unavailable for pull requests 30 to 33 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
+- Open follow-up: Codex review was unavailable for pull requests 30 to 36 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
 - Blocker: none
 
 ## Next Action
 
-- Goal 4, milestone 1. One comment on Issue #19 per milestone; one short note to the manager per merged milestone. Times for people are in SGT.
+- Goal 4, milestone 3, after the manager's go. One comment on Issue #19 per milestone; one short note to the manager per merged milestone. Times for people are in SGT.
 
 ## Restart
 

@@ -79,6 +79,8 @@ Every notice gets one of four outcomes ([Issue #19](https://github.com/amitkarpe
 | 5 | `self-managed-notice.txt` | Vendor notice for GitLab | **Needs a person**: the register says we run it, and there is no fixed command for it. Owner: Platform team |
 | 6 | `own-tool-notice.txt` | Internal note about a library in our own tool | **Needs a person**: the register lists the library as a part of `ops-report`. Owner: Development team |
 
+The sample register is `lab/scenarios/product-register.json` (four sample products). The code that reads it and answers a row is `app/src/core/register.ts`; `npm test` proves the six outcomes above without AWS.
+
 All CVE numbers are real and public. The notices themselves are samples written for this test; none is a copy of a real notice.
 
 ## The whole loop, with nobody clicking
