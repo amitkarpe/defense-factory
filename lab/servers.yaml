@@ -1,0 +1,108 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab: small throwaway servers that delete themselves.
+  Personal lab only. Delete this stack to remove everything it made.
+
+Parameters:
+  VpcId: { Type: "AWS::EC2::VPC::Id" }
+  SubnetId: { Type: "AWS::EC2::Subnet::Id" }
+  ImageId: { Type: "AWS::EC2::Image::Id", Description: "An older Amazon Linux 2023 image, so real old packages are present" }
+  InstanceProfile: { Type: String, Description: "Existing instance profile that lets Systems Manager reach the server" }
+  InstanceType: { Type: String, Default: t3.micro, AllowedValues: [t3.micro, t3.small] }
+  IdleMinutes: { Type: Number, Default: 60, MinValue: 15, MaxValue: 240, Description: "A server deletes itself after this many minutes with no use" }
+  MaxMinutes: { Type: Number, Default: 240, MinValue: 30, MaxValue: 720, Description: "A server deletes itself at this age, used or not" }
+  Created: { Type: String, Description: "Launch date, for the lifecycle tags" }
+  Ttl: { Type: String, Description: "Latest end time, for the lifecycle tags" }
+
+Resources:
+  # No way in from the network. Servers are reached only through Systems Manager.
+  ServerGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Defense Factory lab servers. No inbound access.
+      VpcId: !Ref VpcId
+      Tags: [{ Key: Name, Value: defense-factory-lab-no-inbound }]
+
+  ServerTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref ImageId
+        InstanceType: !Ref InstanceType
+        IamInstanceProfile: { Name: !Ref InstanceProfile }
+        # When the server shuts itself down, AWS deletes it and its disk.
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled }
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            SubnetId: !Ref SubnetId
+            Groups: [!Ref ServerGroup]
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+        UserData:
+          Fn::Base64: !Sub |
+            #!/bin/bash
+            # First line of defence: a hard shutdown at the maximum age, set before anything else can fail.
+            shutdown -h +${MaxMinutes} "Defense Factory lab server: end of life" || true
+            mkdir -p /var/lib/defense-factory
+            touch /var/lib/defense-factory/born /var/lib/defense-factory/last-used
+            cat > /usr/local/sbin/df-self-delete <<'SCRIPT'
+            #!/bin/bash
+            # Deletes this lab server when nobody used it, or when it is too old.
+            # "Used" means: Defense Factory touched last-used, or a Systems Manager session is open.
+            dir=/var/lib/defense-factory
+            now=$(date +%s)
+            pgrep -f ssm-session-worker >/dev/null 2>&1 && touch "$dir/last-used"
+            age=$(( (now - $(stat -c %Y "$dir/born")) / 60 ))
+            idle=$(( (now - $(stat -c %Y "$dir/last-used")) / 60 ))
+            if [ "$age" -ge ${MaxMinutes} ] || [ "$idle" -ge ${IdleMinutes} ]; then
+              logger -t defense-factory "self-delete: age ${!age} min, idle ${!idle} min"
+              shutdown -h now
+            fi
+            SCRIPT
+            chmod 755 /usr/local/sbin/df-self-delete
+            cat > /etc/systemd/system/df-self-delete.service <<'UNIT'
+            [Unit]
+            Description=Defense Factory lab server self-delete check
+            [Service]
+            Type=oneshot
+            ExecStart=/usr/local/sbin/df-self-delete
+            UNIT
+            cat > /etc/systemd/system/df-self-delete.timer <<'UNIT'
+            [Unit]
+            Description=Run the Defense Factory self-delete check every five minutes
+            [Timer]
+            OnBootSec=5min
+            OnUnitActiveSec=5min
+            [Install]
+            WantedBy=timers.target
+            UNIT
+            systemctl daemon-reload
+            systemctl enable --now df-self-delete.timer
+
+  ServerA:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: defense-factory-lab-a }]
+
+  ServerB:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: defense-factory-lab-b }]
+
+Outputs:
+  Servers:
+    Description: Names of the lab servers
+    Value: defense-factory-lab-a, defense-factory-lab-b
+  EndOfLife:
+    Description: Each server deletes itself by this time at the latest
+    Value: !Ref Ttl
+  Created:
+    Value: !Ref Created

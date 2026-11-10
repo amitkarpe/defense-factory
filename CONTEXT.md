@@ -17,20 +17,21 @@ Status: INITIALIZED
 - First intent is ACCEPTED (10 Nov 2026): `intent/0001-project-bootstrap/intent.md`.
 - Goal record: `GOALS.md`, Goal 1 (Phase 1, EC2 servers only).
 - Authority: `POLICY.md` (ACTIVE, accepted by Amit on 10 Nov 2026). `SPEC.md` holds requirements only.
-- Step 1 is built in `app/`: the page on sample data, with a mock provider. It has not been tried by Amit yet.
+- Step 1 is merged: the page on sample data in `app/`, with a mock provider. Amit liked the first demo.
+- Step 2 code is in `lab/`: self-deleting lab servers from one CloudFormation stack. Nothing is created until Amit says so.
 - Lab (profile `amit`, Singapore): read-only inventory done on 10 Nov 2026. No running servers; Inspector on; no patching set up; AgentCore harnesses ready. Details are in the intent.
 - No AWS write, IAM or OIDC change has been made by this project.
 
 ## Active Work
 
 - Issue: none
-- PR: #1 (INIT: intent, goal record, repository contracts); the step 1 page is in its own PR stacked on #1
-- Current milestone: Phase 1, step 1 built
-- Blocker: Amit tries the page; step 2 (throwaway lab servers) needs his explicit OK
+- PR: the lab servers pull request (`lab/`)
+- Current milestone: Phase 1, step 2 (lab servers)
+- Blocker: Amit's word to run `lab/lab.sh up`
 
 ## Next Action
 
-- Amit tries the page (`app/README.md`). Then, on his OK, step 2 of `GOALS.md`.
+- On Amit's word: `lab/lab.sh up`, then step 3 (match the advisory against the real servers, read-only).
 
 ## Restart
 
