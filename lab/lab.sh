@@ -3,7 +3,7 @@
 # Personal lab only. Everything this script creates lives in one CloudFormation stack.
 #
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
-#   lab/lab.sh up       Creates the stack: two servers and the two fixed commands the page may run.
+#   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it.
@@ -66,7 +66,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
-  3 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update
+  4 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.

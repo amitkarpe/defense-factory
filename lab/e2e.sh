@@ -128,7 +128,7 @@ if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
-print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", fresh inventory asked from %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
+print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", the scanner was asked to look again on %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"
