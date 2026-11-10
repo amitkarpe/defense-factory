@@ -25,7 +25,7 @@ Resources:
   VectorIndex:
     Type: AWS::S3Vectors::Index
     Properties:
-      VectorBucketName: !Ref VectorBucket
+      VectorBucketArn: !GetAtt VectorBucket.VectorBucketArn # !Ref gives the ARN too, and the name field takes no ARN
       IndexName: defense-factory-notices
       DataType: float32
       Dimension: !Ref Dimension
