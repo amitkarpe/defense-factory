@@ -18,6 +18,7 @@ import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Pro
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
+import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -261,6 +262,7 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
   if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
+  if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   m.used = true;
 
   // The decision is on disk before anything is sent to a server.
@@ -402,6 +404,7 @@ async function startRollback(body: { entryId?: string }) {
   if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
+  if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   await checkAccount(true);
   // Only the same servers count: a new server with the same name never had this change.
   const born = Date.parse(proof.plan.createdAt);
@@ -530,8 +533,12 @@ const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PAGE_PORT}`, `http://localh
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
   : rollingBack.size ? "A roll-back is running. Wait until it is done." : null);
-const beforePatching = () => securityWork() ?? (imagesBusy() ? "Image work is running on these servers. Wait until it is done." : null);
-const beforeImages = () => securityWork() ?? (patchingBusy() ? "Weekly patching is running on these servers. Wait until it is done." : null);
+const PATCHING = "Weekly patching is running on these servers. Wait until it is done.";
+const IMAGES = "Image work is running on these servers. Wait until it is done.";
+const RULES = "A rule check or a rule fix is running. Wait until it is done.";
+const beforePatching = () => securityWork() ?? (imagesBusy() ? IMAGES : rulesBusy() ? RULES : null);
+const beforeImages = () => securityWork() ?? (patchingBusy() ? PATCHING : rulesBusy() ? RULES : null);
+const beforeRules = () => securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : null);
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
@@ -560,6 +567,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/patching") return patchingNow();
     const job = /^\/api\/patching\/jobs\/([0-9a-f-]{36})$/.exec(path);
     if (job) return patchJob(job[1]);
+    if (path === "/api/rules") return rulesNow();
+    const ruleWork = /^\/api\/rules\/jobs\/([0-9a-f-]{36})$/.exec(path);
+    if (ruleWork) return ruleJob(ruleWork[1]);
     if (path === "/api/images") return imagesNow();
     const imageWork = /^\/api\/images\/jobs\/([0-9a-f-]{36})$/.exec(path);
     if (imageWork) return imageJob(imageWork[1]);
@@ -578,6 +588,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/rollbacks") return startRollback(body);
     if (path === "/api/patching/scan") return startScan(APPROVER, APPROVAL, beforePatching);
     if (path === "/api/patching/install") return startInstall(body, APPROVER, APPROVAL, beforePatching);
+    if (path === "/api/rules/check") return startCheck(APPROVER, APPROVAL, beforeRules);
+    if (path === "/api/rules/fix") return startFix(body, APPROVER, APPROVAL, beforeRules);
     if (path === "/api/images/make") return startMake(APPROVER, APPROVAL, beforeImages);
     if (path === "/api/images/replace") return startReplace(body, APPROVER, APPROVAL, beforeImages);
     if (path === "/api/images/rollback") return startImageRollback(APPROVER, APPROVAL, beforeImages);
@@ -590,7 +602,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {
-      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal ? e.status : 502;
+      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal ? e.status : 502;
       const message = clean(e instanceof Error ? e.message : "Something went wrong.");
       if (status >= 500) log(`error ${req.method} ${req.url}: ${message}`);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });

@@ -33,11 +33,12 @@ Status: INITIALIZED
 - Open follow-up: Codex review was unavailable for pull requests 30 to 36 and 38 to 41 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
 - Goal 6 ([Issue #21](https://github.com/amitkarpe/defense-factory/issues/21)) is done: weekly patching in the Operations tab (`bridge/patching.ts`, `app/src/tabs/Operations.tsx`): a scan by one click, Approve for the exact shown list, the AWS document `AWS-RunPatchBaseline` one server at a time with no restart, a proof, and a weekly scan that the lab stack owns. The lab servers are `t3.small` (2 GiB): with 1 GiB the full patch set ran a server out of memory.
 - Goal 7 ([Issue #22](https://github.com/amitkarpe/defense-factory/issues/22)) is done: the monthly image in the Operations tab (`bridge/images.ts`, `app/src/tabs/Images.tsx`). One click copies the patched builder (lab server a) to an image; Approve replaces the servers from the newest image one at a time, with a check of each new server; roll-back; "Delete old images". The bridge changes one setting of the lab stack per server (`ImageA`, `ImageB`). `lab/lab.sh down` also deletes this project's images and snapshots.
+- Goal 9 ([Issue #24](https://github.com/amitkarpe/defense-factory/issues/24)) is done: rule checks in the Operations tab (`bridge/rules.ts`, `app/src/tabs/Rules.tsx`). The bridge runs Prowler on the Mac (`~/.local/bin/prowler`, installed with `uv tool install --python 3.12 prowler`; read-only), keeps a reduced list next to the log, and after Approve runs three fixed fixes on resources with this project's tag, then Prowler again. The stack `defense-factory-agent` now has termination protection on (a rule fix of the lab run); `lab/agent.sh down` and `lab/lab.sh down` turn it off first.
 - Blocker: none.
 
 ## Next Action
 
-- Goal 9 ([Issue #24](https://github.com/amitkarpe/defense-factory/issues/24)), rule checks, milestone 1: Prowler 5.48.0 is on the Mac (`uv tool install --python 3.12 prowler`); one read-only run on the lab, then the plan in the Issue. Then Goal 10, and the rest of the order. After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews of the pull requests merged without one. Times for people are in SGT.
+- Goal 10 ([Issue #25](https://github.com/amitkarpe/defense-factory/issues/25)), cost and tidy-up, milestone 1: a read-only list of what costs money for nothing, then the plan in the Issue. Then Goal 8, and the rest of the order. After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews of the pull requests merged without one. Times for people are in SGT.
 
 ## Restart
 

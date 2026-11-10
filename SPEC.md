@@ -97,6 +97,18 @@ In the lab (Goal 7, a fresh server image every month, in the Operations tab):
 - **The monthly rhythm**: the page shows the newest image and when the next one is due (30 days later). "Delete old images" removes this project's images that no server runs from, and their snapshots. The newest ready image stays. A write is sent once; an unknown result goes to a person.
 - Image work, weekly patching and a fix from the Security tab never run at the same time.
 
+In the lab (Goal 9, rule checks, in the Operations tab):
+
+- **The findings come from Prowler** (open source, Apache-2.0), run on this Mac with the lab profile (owner's decision). It only reads. AWS Config and AWS Security Hub are not turned on. Prowler's own "fixer" is never used.
+- **One click** checks the whole lab account in this one Region (about five minutes). The page groups the failed rules in plain words, worst first.
+- **This project's resources are marked**: a resource is ours when it carries the tag `project=defense-factory`. The rest of the account is **report only**: rule names and counts, no resource names, no button.
+- **Three fixed fixes, for our own resources only**: remove the inbound rules that are open to the whole internet from this project's security group; turn on termination protection for this project's stacks; turn on detailed monitoring for this project's servers (not ticked by default: it costs a little). Each is one fixed AWS call. Each checks the tag again right before it writes.
+- **Approve** covers the ticked fixes on the named resources, from a check that is less than one hour old. One change at a time. It stops at the first problem. A write is sent once; an unknown result goes to a person.
+- **Proof**: Prowler checks again every rule that failed on this project's resources. The proof shows each change, and each finding before and after, and who approved. An approval is proven only when Prowler says pass.
+- **The rhythm**: the page shows the last check and when the next one is due (7 days later). The findings stay on this Mac, next to the log, as a reduced list; the raw Prowler file is deleted after it is read.
+- A failed rule on our resources that has no fix here goes to a person.
+- A rule check or a rule fix does not run at the same time as other work on the lab.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
