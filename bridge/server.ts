@@ -32,7 +32,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
 
-interface AgentNote { file: string; summary: string; rows: number }
+interface AgentNote { file: string; summary: string; rows: number; items: { cve: string; pkg: string }[] }
 interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[] }
 /** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
 const isTable = (name: string, text: string) => {
@@ -66,7 +66,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       const read = await extract(text, use);
       parsed.push(parseAdvisory(JSON.stringify(read.rows), name));
       if (read.dropped) problems.push(`${name}: ${plural(read.dropped, "row")} from the AI reader did not match the text and were dropped`);
-      notes.push({ file: name, summary: read.summary, rows: read.rows.length });
+      notes.push({ file: name, summary: read.summary, rows: read.rows.length, items: read.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
     } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
   }
   const merged = mergeAdvisories(parsed);
@@ -172,6 +172,7 @@ function labProvider(ids: Map<string, string>, runId: string): FixProvider {
       let fact = lead ? `Now ${showEvr(lead)}.` : "";
       if (t.restart && now.kernel) fact = `${fact} Running kernel ${now.kernel}.`.trim();
       facts.set(key(t), fact);
+      log(`run ${runId} check ${t.server} ${t.pkg}: ${ok ? "fixed" : "still affected"}. ${fact}`);
       return ok ? "fixed" : "still-affected";
     },
     evidence: (t) => facts.get(key(t)) ?? "",
@@ -361,7 +362,7 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
     undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction ? { ...x, state, note } : x)),
     results: state !== "done" ? p.results : p.results.map((r) => (r.server === u.server && r.pkg === u.pkg
-      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${u.packages.map((k) => k.from).join(", ")}.` } : r)) }));
+      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r)) }));
   let stopped = false;
   for (const u of todo) {
     if (stopped) { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }

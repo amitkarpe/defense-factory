@@ -119,7 +119,7 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
                 {mine.map((r) => (
                   <li key={r.pkg}>
                     {r.status === "fixed" && <>✅ {moved(r.change) || `${r.pkg} → ${r.fixedVersion}`}: changed and checked.</>}
-                    {r.status === "rolled-back" && <>↩️ {r.pkg}: rolled back to {(r.change?.packages ?? []).map((k) => k.from).join(", ")}.</>}
+                    {r.status === "rolled-back" && <>↩️ {r.pkg}: rolled back to {[...new Set((r.change?.packages ?? []).map((k) => k.from))].join(", ")}.</>}
                     {(r.status === "not-fixed" || r.status === "needs-person") && <>⚠️ {r.pkg}: {r.note} {r.change ? `Changed anyway: ${moved(r.change)}.` : "Nothing changed for it."}</>}
                     {r.status === "not-started" && <>⏸️ {r.pkg}: not started.</>}
                   </li>

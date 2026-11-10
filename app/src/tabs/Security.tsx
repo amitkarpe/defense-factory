@@ -8,6 +8,7 @@ import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileIn
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
+import { MAX_PDF_BYTES, isPdf, pdfText } from "../pdf.ts";
 
 type Step = "drop" | "review" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -40,6 +41,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   useProofUpdates(backend, proof, setProof);
   const [reason, setReason] = useState("");
   const [over, setOver] = useState(false);
+  const [pasted, setPasted] = useState("");
   const input = useRef<HTMLInputElement>(null);
 
   const chosen = useMemo(() => match.groups.filter((g) => picked.has(g.id)), [match, picked]);
@@ -67,8 +69,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
     if (!list?.length) return;
     const inputs: FileInput[] = [];
     const tooBig: string[] = [];
+    setBusy(true);
     for (const file of Array.from(list)) {
-      if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
+      if (isPdf(file)) {
+        // A PDF notice: only its text goes on. The AI agent reads that text like any other notice.
+        if (file.size > MAX_PDF_BYTES) { tooBig.push(`${file.name}: the PDF is larger than 5 MB`); continue; }
+        let text = "";
+        try { text = await pdfText(file); } catch { /* handled below */ }
+        if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
+        else if (text.length > MAX_BYTES) tooBig.push(`${file.name}: the PDF has more than 256 KB of text`);
+        else inputs.push({ name: file.name, text });
+      } else if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
       else inputs.push({ name: file.name, text: await file.text() });
     }
     await load(inputs, tooBig);
@@ -140,8 +151,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
           over ? "border-go bg-brand-soft" : "border-line")}>
         <div className="text-6xl leading-none" aria-hidden="true">📄</div>
         <h2 className="text-3xl font-bold">{busy ? "Reading…" : "Drop security files here"}</h2>
-        <p className="text-muted">{lab ? "CSV, JSON, or a plain-text notice. Many files at once is fine." : "CSV or JSON. Many files at once is fine."}</p>
-        <input ref={input} id="advisory-files" type="file" multiple accept=".csv,.json,.txt,.eml,.md,text/csv,application/json,text/plain" className="hidden"
+        <p className="text-muted">{lab ? "CSV, JSON, or a notice as text or PDF. Many files at once is fine." : "CSV or JSON. Many files at once is fine."}</p>
+        <input ref={input} id="advisory-files" type="file" multiple accept=".csv,.json,.txt,.eml,.md,.pdf,text/csv,application/json,text/plain,application/pdf" className="hidden"
           onChange={(e) => { void readFiles(e.target.files); e.target.value = ""; }} />
         <div className="flex flex-wrap justify-center gap-3">
           {lab
@@ -150,6 +161,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
           <Button size="lg" disabled={busy} onClick={() => input.current?.click()}>Choose files</Button>
         </div>
       </div>
+      {lab && (
+        <Card className="flex flex-col gap-3 p-5">
+          <label htmlFor="notice-text" className="text-xl font-bold">✉️ Or paste a notice</label>
+          <textarea id="notice-text" value={pasted} onChange={(e) => setPasted(e.target.value.slice(0, MAX_BYTES))} rows={4}
+            placeholder="An email or a bulletin from a vendor or an agency. The AI agent finds the CVE numbers and packages. It only reads."
+            className="w-full rounded-2xl border-2 border-line bg-surface p-3" />
+          <div><Button disabled={busy || !pasted.trim()} onClick={() => void load([{ name: "pasted-notice.txt", text: pasted }]).then(() => setPasted(""))}>Read this notice</Button></div>
+        </Card>
+      )}
       </div>
     );
   }
@@ -173,6 +193,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
           <div key={n.file} data-testid="agent-note" className="rounded-3xl bg-surface-2 p-5">
             <p className="font-bold">🤖 The AI agent read {n.file} and found {plural(n.rows, "item")}.</p>
             <p className="text-muted">{n.summary} The scanner then checked each item. The agent runs nothing.</p>
+            {(n.items?.length ?? 0) > 0 && (
+              <ul data-testid="agent-items" className="mt-2 flex flex-wrap gap-2">
+                {n.items!.slice(0, 40).map((i) => <li key={`${i.cve}-${i.pkg}`} className="tabular rounded-full border border-line bg-surface px-3 py-1 text-sm"><b>{i.cve}</b> · {i.pkg}</li>)}
+              </ul>
+            )}
           </div>
         ))}
 

@@ -1,8 +1,15 @@
 #!/bin/bash
 # The whole Defense Factory loop on fresh lab servers, with nobody clicking:
 #
-#   lab up -> page and bridge -> browser test (drop, Approve, fix, read-back, proof, audit)
-#          -> versions read back from AWS, independently -> scanner agrees -> lab down
+#   lab up -> page and bridge
+#          -> three sample notices are read (text, pasted, PDF)                      [intake]
+#          -> a fix that fails on purpose: partial state, roll-back, server b untouched [safe failure]
+#          -> the restart fix, one server at a time                                    [safe failure]
+#          -> the fix from the PDF notice: drop, Approve, fix, read-back, proof, audit [the loop]
+#          -> versions read back from AWS, independently
+#          -> the same notice again: handled before, no new task                      [memory]
+#          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
+#          -> lab down
 #
 # The Approve in this test is pressed by an agent. It is recorded as
 # "TEST approval by agent" and is never counted as a human approval (POLICY.md).
@@ -12,7 +19,9 @@
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
 #   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
-#   DF_E2E_FILE, DF_E2E_GROUPS, DF_E2E_EXPECT, DF_E2E_AGENT   passed to the browser test (app/e2e/lab.spec.ts)
+#   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
+#   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
+#   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -20,7 +29,7 @@ ROOT="$(dirname "$HERE")"
 export AWS_PROFILE="${DF_LAB_PROFILE:-amit}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
 OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}/e2e-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
-say() { echo "$(date -u +%H:%M:%SZ) $*" | tee -a "$OUT/steps.log"; }
+say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
 cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
@@ -71,38 +80,55 @@ versions() { # the installed versions on both servers, read from AWS without the
     | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g'
 }
 
+pw() { (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; }
+# The main fix comes from the PDF notice. The memory step drops the same file again.
+MAIN_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"
+MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"
+
+if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then
+  say "4n  Intake: three sample notices (a text file, pasted text for other products, a PDF). Nothing is approved"
+  pw env DF_E2E_NOTICES=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/notices.spec.ts
+fi
+
 if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
-  say "4a  Failure path: the ${DF_E2E_FAIL:-openssl} fix is broken on purpose on server a"
+  say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
-  "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-openssl}*" >> "$OUT/steps.log" 2>&1
-  (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/failure.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
+  "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
+  pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
   # Independent proof: after the roll-back both servers have the versions they had before, and server b never got an update command.
   cmp -s <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-before.txt" | sort) <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-after.txt" | sort) \
     || { echo "STOP: after the roll-back the versions are not the versions from before." >&2; exit 1; }
   b_id="$(aws ec2 describe-instances --filters Name=tag:Name,Values=defense-factory-lab-b Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
-  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output text)"
+  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output json)"
   [ "$b_updates" = "0" ] || { echo "STOP: server b got an update command during the failure path." >&2; exit 1; }
   say "    roll-back proved: versions as before on both servers; update commands sent to server b: $b_updates"
 fi
 
-say "4/7 Browser test: drop, Approve, real fix, read-back, proof, audit"
-(cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/lab.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
+if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
+  say "4r  Restart fix (the kernel, from the table file): one server at a time, the next one only after the first is back"
+  mkdir -p "$OUT/restart"
+  pw env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
+  grep -E "(update|check) defense-factory-lab-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
+fi
+
+say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
+pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab.spec.ts
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
 
 say "5b  Memory: the same advisory again starts no new task"
-(cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_MEMORY=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/memory.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
+pw env DF_E2E_MEMORY=1 DF_E2E_ALL_HANDLED=1 DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory.spec.ts
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
-  (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/scanner.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log" || true
+  pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || true
   state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
-print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", fresh inventory asked from %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
+print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", the scanner was asked to look again on %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"

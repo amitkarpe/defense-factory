@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { dropUntilScannerReady } from "./helpers.ts";
 
 // The whole loop on real lab servers. It changes packages on them, so it runs only when asked:
 //   DF_E2E_LAB=1 npx playwright test e2e/lab.spec.ts
@@ -25,24 +25,11 @@ test("lab: drop, approve, real fix, re-check, proof, audit", async ({ page }) =>
   await page.screenshot({ path: `${shots}/1-lab-servers.png` });
 
   // 2. Real match. Restart fixes are apart and not ticked.
-  const drop = () => page.locator("#advisory-files").setInputFiles({ name: file.split("/").pop()!, mimeType: "text/plain", buffer: readFileSync(file) });
-  const review = page.getByRole("heading", { name: /need(s)? a fix|Nothing to fix automatically/ });
-  await drop();
-  await expect(review).toBeVisible({ timeout: 120_000 });
-  // On a new server the scanner needs a few minutes. The page says so instead of calling the server safe.
-  // Do what a person would do: wait and drop the file again.
-  for (let i = 0; i < 30 && (await page.getByTestId("scanner-behind").count()); i++) {
-    if (i === 0) await page.screenshot({ path: `${shots}/2a-scanner-not-finished.png`, fullPage: true });
-    await page.waitForTimeout(45_000);
-    await page.getByRole("button", { name: "Other files" }).click();
-    await drop();
-    await expect(review).toBeVisible({ timeout: 120_000 });
-  }
-  await expect(page.getByTestId("scanner-behind")).toHaveCount(0);
+  await dropUntilScannerReady(page, file, `${shots}/2a-scanner-not-finished.png`);
   await expect(page.getByRole("heading", { name: "2 servers need a fix" })).toBeVisible();
   for (const name of expected) await expect(page.getByRole("checkbox", { name: new RegExp(`Include ${name} `) })).toBeChecked();
   // 5. A free-text notice is read by the AI agent first. It only reads; the same checks follow.
-  if (/\.(txt|eml|md)$/.test(file)) await expect(page.getByTestId("agent-note")).toContainText("The AI agent read");
+  if (/\.(txt|eml|md|pdf)$/.test(file)) await expect(page.getByTestId("agent-note")).toContainText("The AI agent read");
   const kernel = page.getByRole("checkbox", { name: /Include kernel/ });
   if (await kernel.count()) await expect(kernel).not.toBeChecked();
   if (only.length) {

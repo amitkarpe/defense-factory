@@ -63,6 +63,8 @@ async function ask(task: "EXTRACT" | "SUMMARIZE", document: string, use: AgentUs
 }
 
 const short = (value: unknown, max: number) => clean(String(value ?? "")).slice(0, max);
+/** A product name from a notice as one word: "Cisco IOS XE" becomes "cisco-ios-xe". Linux package names stay as they are. */
+const packageName = (value: unknown) => short(value, 100).toLowerCase().replace(/\s+/g, "-").replace(/[^a-z0-9@._+/-]/g, "").replace(/^[^a-z0-9@]+/, "") || "unknown";
 
 /** Reads a free-text notice. Rows that name a CVE not present in the text are dropped: the agent may not invent. */
 export async function extract(text: string, use: AgentUse): Promise<{ summary: string; rows: AgentRow[]; dropped: number }> {
@@ -70,7 +72,7 @@ export async function extract(text: string, use: AgentUse): Promise<{ summary: s
   const seen = text.toUpperCase();
   const all = Array.isArray(answer.rows) ? (answer.rows as Record<string, unknown>[]).slice(0, 200) : [];
   const rows = all.filter((r) => r && typeof r === "object" && /^CVE-\d{4}-\d{4,7}$/.test(String(r.cve)) && seen.includes(String(r.cve)))
-    .map((r) => ({ cve: String(r.cve), package: short(r.package, 100) || "unknown", fixed_version: short(r.fixed_version, 60) || "0",
+    .map((r) => ({ cve: String(r.cve), package: packageName(r.package), fixed_version: short(r.fixed_version, 60) || "0",
       severity: short(r.severity, 10).toLowerCase(), title: short(r.title, 120) }));
   return { summary: short(answer.summary, 300), rows, dropped: all.length - rows.length };
 }

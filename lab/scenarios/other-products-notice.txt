@@ -1,0 +1,16 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Monthly bulletin - network devices and Windows hosts
+
+Dear system owners,
+
+Please note the following items from this month's vendor bulletins. None of them is about Linux packages.
+
+- Cisco IOS XE web UI: CVE-2023-20198. Fixed in IOS XE 17.9.4a. Critical.
+- Citrix NetScaler ADC and Gateway ("Citrix Bleed"): CVE-2023-4966. Fixed in NetScaler ADC 14.1-8.50. Critical.
+- Microsoft Windows TCP/IP: CVE-2024-38063. Fixed by the August 2024 security update. Critical.
+
+Owners of the affected devices should plan the updates with their network team.
+
+Regards
+Security operations

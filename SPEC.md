@@ -40,13 +40,14 @@ In the lab (Goals 2 and 3):
 - Memory: an advisory item that an earlier approved fix closed on the same servers is shown as handled, with the date and the proof, and starts no new task. The memory is the log of approved fixes; there is no second store. A live finding always wins over the memory, and a new server with an old name was never fixed.
 - No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
 - The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
+- Real-world intake: a notice can be dropped as a text file or a PDF, or pasted. The page reads the text of a PDF itself (bounded size and pages; nothing in the PDF runs). The CVE numbers and packages the agent found are shown before the one Approve; then the same loop runs.
 - An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
 - Account numbers and resource identifiers never reach the page, the proof or Git. The page shows server names only.
 
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
-- Email, Excel and PDF intake. (A plain-text notice is read by the AI agent since Goal 2.)
+- Excel intake, mailbox intake, and PDFs that are scans (no text). (A notice as plain text, pasted text or a text PDF is read by the AI agent.)
 - A paid knowledge base for the memory. (The "already handled" memory reads the local log since Goal 3.)
 - A live agent sidebar; the 72-hour and 7-day clock.
 - Runs with no Approve.
