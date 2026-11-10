@@ -25,19 +25,19 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 11 | Earned automation: a fix type runs with no Approve after Amit promotes it; first candidate: patches that need no restart | 4 | Recorded |
 | 12 | Reuse AWS built-in fixes before building our own | 4 | Recorded |
 | 13 | Containers and Docker images | Later surface | Recorded |
-| 14 | S3 buckets | Later surface | Recorded |
+| 14 | S3 buckets | Later surface | Recorded. Parked as [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) |
 | 15 | Lambda functions on an older base | Later surface | Recorded |
-| 16 | Live agent sidebar (CopilotKit with AG-UI) | Page | Recorded |
-| 17 | Always-on switch for the "why" sentence | Page | Recorded |
-| 18 | Refine for lists, logins and roles when the Audit tab grows | Page | Recorded |
+| 16 | Live agent sidebar (CopilotKit with AG-UI) | Page | Recorded. Parked as [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) |
+| 17 | Always-on switch for the "why" sentence | Page | Recorded. Parked as [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) |
+| 18 | Refine for lists, logins and roles when the Audit tab grows | Page | Recorded. Parked as [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) |
 | 19 | Smarter re-check timing, learned from real scans | 1, ongoing | Goal 3: the wait for the scanner starts at 30 seconds, grows to 3 minutes, and stops after 45 minutes. Open: learn the timing per fix type |
-| 20 | CloudTrail trail for the audit story | Lab | Open question |
+| 20 | CloudTrail trail for the audit story | Lab | Open question. Parked as [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) |
 | 21 | Clean-up of old lab leftovers from earlier projects | Lab | Open question; needs Amit's word |
 | 22 | Work environment | After the demo | Needs its own decision |
 | 23 | Rename and archive `awsops` | After harvest | Needs Amit's word |
-| 24 | A narrow AWS role for the bridge (today it uses the lab profile) | Lab | Recorded, 10 Nov 2026 |
+| 24 | A narrow AWS role for the bridge (today it uses the lab profile) | Lab | Recorded, 10 Nov 2026. Parked as [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) |
 | 25 | Ask the scanner to look again at once, instead of waiting up to 30 minutes | 1, ongoing | Built in Goal 3 (Issue #14). Measured on 10 Nov 2026: the scanner on a server runs at start-up and then every three hours; started once after a fix it agreed in 98 seconds (before: no agreement in 31 minutes). A fresh software inventory did not help |
-| 26 | Show the AI agent's cost in dollars, not only tokens | Page | Recorded |
+| 26 | Show the AI agent's cost in dollars, not only tokens | Page | Recorded. Parked as [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) |
 | 27 | A fix that fails half-way: show what changed, offer a roll-back | 1, ongoing | Built in Goal 3 (Issue #14). Open: roll-back of a restart fix; roll-back when the earlier version is no longer in the repository |
 | 28 | Restart fixes one server at a time, with a health check in between | 3 | Built in Goal 3 (Issue #14): every fix runs one server at a time. Open: batches for large fleets |
-| 29 | Human sign-in for Approve, so "who approved" is a real person, not "you" | Before any shared use | Recorded |
+| 29 | Human sign-in for Approve, so "who approved" is a real person, not "you" | Before any shared use | Recorded. Parked as [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) |
