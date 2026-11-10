@@ -1,24 +1,22 @@
 # Environment
 
-Status: NOT_READY
+Status: PARTIAL
 
 Record project-specific runtime and dependency truth here. Keep machine-specific facts in the active `~/.config/agent/HOST.md` profile when available instead of duplicating host configuration in every repository.
 
 ## Runtime
 
 - Primary host/profile: `~/.config/agent/HOST.md` when available
-- Working directory: `<repo path>`
-- Runtime: `<local | Codex Cloud | container | hosted app | mixed>`
+- Working directory: `~/git/defense-factory`
+- Runtime: local (Amit's Mac) for the page; AWS personal lab for servers and agents
 
 ## Development Tools
 
 List only tools this project actually depends on, for example:
 
-- Python: `<version / not required>`
-- Node.js / npm: `<version / not required>`
-- Docker/Podman: `<required / not required>`
-- Terraform/Terragrunt: `<required / not required>`
-- Nextflow: `<required / not required>`
+- Node.js / npm: required for the page (React with shadcn/ui); version pinned when the build starts
+- AWS CLI v2: required for lab reads and approved operations
+- Python, Docker, Terraform, Nextflow: not required so far
 
 ## Optional Codex Cloud Development Setup
 
@@ -38,10 +36,10 @@ An intentionally dependency-free project can become ready **only after its selec
 
 ## Cloud
 
-- Provider: `<AWS / none / other>`
-- AWS profile: `<profile or N/A>`
-- Region: `<region or N/A>`
-- Account/environment alias: `<personal lab / dev / nonprod / prod / N/A>`
+- Provider: AWS
+- AWS profile: `amit`
+- Region: `ap-southeast-1` (Singapore), always
+- Account/environment alias: personal lab (identifiers stay out of this repository)
 
 Never infer execution authority from an AWS profile name. Authority comes from `SPEC.md` and the active Issue/instruction.
 
@@ -61,7 +59,10 @@ For a derived project **only**, record the selected execution route when provide
 
 ## External Dependencies
 
-- `<service, MCP, model platform, database, API, or N/A>`
+- Amazon Bedrock AgentCore (agent home; existing harnesses in the lab)
+- Amazon Inspector (finds vulnerable software on EC2)
+- AWS Systems Manager (inventory and Patch Manager; nothing configured yet)
+- Execution identity for the first demo: the local `amit` profile on Amit's Mac. Verified for read-only use on 10 Nov 2026. This is not permission for any write.
 
 ## Optional Cloud-First App
 

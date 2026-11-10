@@ -1,6 +1,8 @@
 # Initialization
 
-Status: NOT_INITIALIZED
+Status: INITIALIZED
+
+First intent: `intent/0001-project-bootstrap/intent.md` (ACCEPTED, 10 Nov 2026).
 
 Use this file only for first-time repository setup or when Amit explicitly asks to reinitialize the project.
 
