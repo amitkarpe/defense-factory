@@ -2,7 +2,8 @@
 # Defense Factory lab, SPIKE (Goal 5, milestone 5): one Amazon Bedrock knowledge base over the
 # sample notices, to measure it against the local memory on the same ten pairs.
 #
-#   lab/kb.sh up        Creates one stack: a bucket, a vector index, ONE IAM ROLE, a knowledge base. Loads the earlier sample notices.
+#   lab/kb.sh up        Creates one stack: a bucket, a vector index, ONE IAM ROLE, a knowledge base. Nothing else.
+#   lab/kb.sh load      Puts the earlier sample notices in the bucket and lets the knowledge base read them.
 #   lab/kb.sh measure   Read-only. Asks the knowledge base about each later notice of the ten pairs. Writes the result.
 #   lab/kb.sh status    Read-only.
 #   lab/kb.sh down      Deletes everything, the role included, and reads the deletion back.
@@ -52,10 +53,18 @@ cmd_up() {
     --query StackId --output text > /dev/null
   record "stack requested: $STACK (creates role $ROLE)"
   aws cloudformation wait stack-create-complete --stack-name "$STACK" || die "The stack did not complete. It deletes itself on failure. Check: lab/kb.sh status"
+  say "Created. Read back from AWS:"
+  cmd_status
+  echo "Role policy (actions only):"
+  aws iam get-role-policy --role-name "$ROLE" --policy-name OneBucketOneIndexOneModel --query 'PolicyDocument.Statement[].Action' --output json | tr -d '\n ' ; echo
+}
+
+cmd_load() {
+  check_account
+  [ "$(stack_status)" = "CREATE_COMPLETE" ] || die "No knowledge base. Run: lab/kb.sh up"
   local bucket kb ds; bucket="$(output Bucket)"; kb="$(output KnowledgeBaseId)"; ds="$(output DataSourceId)"
   say "Loading the earlier sample notices"
   earlier | while read -r f; do aws s3 cp --only-show-errors "$SAMPLES/$f" "s3://$bucket/$(basename "$f")"; echo "    $f"; done
-  sleep 10 # a new role needs a moment before another service can use it
   local job; job="$(aws bedrock-agent start-ingestion-job --knowledge-base-id "$kb" --data-source-id "$ds" --query 'ingestionJob.ingestionJobId' --output text)"
   record "ingestion job started"
   local state="" i
@@ -104,8 +113,9 @@ cmd_down() {
 
 case "${1:-}" in
   up) cmd_up ;;
+  load) cmd_load ;;
   measure) cmd_measure ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
