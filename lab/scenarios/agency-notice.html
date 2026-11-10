@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Sample agency notice (for testing)</title>
+<style>
+  body { font: 12pt/1.5 Helvetica, Arial, sans-serif; margin: 2cm; color: #111; }
+  h1 { font-size: 18pt; margin: 0 0 4pt; } .ref { color: #555; }
+  table { border-collapse: collapse; width: 100%; margin: 12pt 0; } th, td { border: 1px solid #999; padding: 5pt 7pt; text-align: left; }
+  .box { border: 2px solid #b00; padding: 8pt 10pt; margin: 12pt 0; }
+</style>
+<p class="ref">SAMPLE NOTICE FOR TESTING. Not issued by any agency. Public CVE numbers only.</p>
+<h1>Security Advisory 2026-041: Linux server packages</h1>
+<p class="ref">Reference: SAMPLE-AGENCY/ADV/2026/041 &nbsp;|&nbsp; Issued: 9 November 2026 &nbsp;|&nbsp; Distribution: system owners</p>
+<div class="box"><b>Action required.</b> System owners must update the affected packages on internet-facing and internal Linux servers within 14 days and keep proof of the update.</div>
+<h2>1. Summary</h2>
+<p>Vendors released fixes for several vulnerabilities in common Linux packages. The agency assesses that exploitation is likely for unpatched servers. This advisory covers servers that run Amazon Linux 2023.</p>
+<h2>2. Affected software and fixed versions</h2>
+<table>
+  <tr><th>No.</th><th>Vulnerability</th><th>Software package</th><th>First fixed version</th><th>Rating</th></tr>
+  <tr><td>1</td><td>CVE-2025-15467</td><td>openssl</td><td>3.2.2-1.amzn2023.0.4</td><td>High</td></tr>
+  <tr><td>2</td><td>CVE-2026-14457</td><td>openssl</td><td>3.5.8-1.amzn2023.0.1</td><td>Medium</td></tr>
+  <tr><td>3</td><td>CVE-2026-92392</td><td>curl</td><td>8.21.0-5.amzn2023.0.3</td><td>High</td></tr>
+  <tr><td>4</td><td>CVE-2025-32462</td><td>sudo</td><td>1.9.15-1.p5.amzn2023.0.2</td><td>High</td></tr>
+</table>
+<h2>3. What to do</h2>
+<p>Update each package to the first fixed version or a later one. Check the installed version after the update. Report completion to your security officer with the proof of the update.</p>
+<h2>4. Notes</h2>
+<p>A separate advisory will cover the Linux kernel. This notice does not ask for a server restart.</p>
+<p class="ref">Page 1 of 1. SAMPLE NOTICE FOR TESTING.</p>

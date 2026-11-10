@@ -32,7 +32,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
 
-interface AgentNote { file: string; summary: string; rows: number }
+interface AgentNote { file: string; summary: string; rows: number; items: { cve: string; pkg: string }[] }
 interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[] }
 /** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
 const isTable = (name: string, text: string) => {
@@ -66,7 +66,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       const read = await extract(text, use);
       parsed.push(parseAdvisory(JSON.stringify(read.rows), name));
       if (read.dropped) problems.push(`${name}: ${plural(read.dropped, "row")} from the AI reader did not match the text and were dropped`);
-      notes.push({ file: name, summary: read.summary, rows: read.rows.length });
+      notes.push({ file: name, summary: read.summary, rows: read.rows.length, items: read.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
     } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
   }
   const merged = mergeAdvisories(parsed);

@@ -9,7 +9,7 @@ import { makePlan, runPlan, type FixProvider, type Mode, type TargetResult } fro
 import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 
 export interface FileInput { name: string; text: string }
-export interface AgentNote { file: string; summary: string; rows: number }
+export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
 export interface DropAnswer {
   files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
   /** What the AI agent read from free-text files. Absent on sample data. */

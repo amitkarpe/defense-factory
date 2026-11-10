@@ -7,7 +7,7 @@
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it.
-#   lab/lab.sh fault a 'openssl*'   For the failure test: the next update of these packages fails on server a.
+#   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
 #   lab/lab.sh fault a clear        Removes that again.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail

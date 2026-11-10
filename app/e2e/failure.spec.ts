@@ -1,15 +1,16 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { dropUntilScannerReady } from "./helpers.ts";
 
 // The failure path on real lab servers, on purpose: one fix fails on the first server.
 // The page must show what changed, must not touch the second server, and the roll-back must work.
 // Needs: lab/lab.sh up, then lab/lab.sh fault a '<pattern for DF_E2E_FAIL>', the bridge started
 // with DF_APPROVER=test-agent, and the page.
 //   DF_E2E_LAB=1 DF_E2E_FAILURE=1 npx playwright test e2e/failure.spec.ts
-// DF_E2E_OK names a fix that works (default sudo). DF_E2E_FAIL names the fix that was broken (default openssl).
+// DF_E2E_OK names a fix that works (default curl-minimal). DF_E2E_FAIL names the fix that was broken (default sudo).
+// The working fix must come first in the list on the page, or nothing would change before the failure.
 const file = process.env.DF_E2E_FILE ?? "../lab/scenarios/lab-advisory.csv";
-const ok = process.env.DF_E2E_OK ?? "sudo";
-const fail = process.env.DF_E2E_FAIL ?? "openssl";
+const ok = process.env.DF_E2E_OK ?? "curl-minimal";
+const fail = process.env.DF_E2E_FAIL ?? "sudo";
 const shots = process.env.DF_E2E_SHOTS ?? "../.e2e-results";
 
 test.skip(!process.env.DF_E2E_LAB || !process.env.DF_E2E_FAILURE, "Set DF_E2E_LAB=1 and DF_E2E_FAILURE=1 to run the failure path against the lab.");
@@ -20,16 +21,7 @@ test("lab: a fix fails half-way; partial state, second server untouched, roll-ba
   await expect(page.getByTestId("mode")).toHaveText("🧪 Lab. Real servers. Test approvals.");
   await expect(page.getByTestId("lab-servers")).toContainText("2 lab servers online", { timeout: 60_000 });
 
-  const drop = () => page.locator("#advisory-files").setInputFiles({ name: file.split("/").pop()!, mimeType: "text/plain", buffer: readFileSync(file) });
-  const review = page.getByRole("heading", { name: /need(s)? a fix|Nothing to fix automatically/ });
-  await drop();
-  await expect(review).toBeVisible({ timeout: 120_000 });
-  for (let i = 0; i < 30 && (await page.getByTestId("scanner-behind").count()); i++) {
-    await page.waitForTimeout(45_000);
-    await page.getByRole("button", { name: "Other files" }).click();
-    await drop();
-    await expect(review).toBeVisible({ timeout: 120_000 });
-  }
+  await dropUntilScannerReady(page, file);
   await expect(page.getByRole("heading", { name: "2 servers need a fix" })).toBeVisible();
 
   // Two fixes: the one that works must run before the one that was broken, or nothing would change.

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { readFileSync } from "node:fs";
+import { drop } from "./helpers.ts";
 
 // Memory, on the page: the same advisory dropped again after the fix starts no new task.
 // Runs after e2e/lab.spec.ts, against the same lab servers. It reads only.
@@ -27,7 +27,7 @@ test("lab: the same advisory again is shown as handled, with date and proof, and
   const approvedBefore = await count("✅ Approved");
   const handledBefore = await count("♻️ Already handled");
 
-  await page.locator("#advisory-files").setInputFiles({ name: file.split("/").pop()!, mimeType: "text/plain", buffer: readFileSync(file) });
+  await drop(page, file);
   const card = page.getByTestId("handled");
   await expect(card).toBeVisible({ timeout: 120_000 });
   for (const name of expected) await expect(card).toContainText(new RegExp(`${name} \\(.+\\) on 2 servers: handled on `));

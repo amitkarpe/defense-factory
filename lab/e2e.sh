@@ -72,9 +72,9 @@ versions() { # the installed versions on both servers, read from AWS without the
 }
 
 if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
-  say "4a  Failure path: the ${DF_E2E_FAIL:-openssl} fix is broken on purpose on server a"
+  say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
-  "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-openssl}*" >> "$OUT/steps.log" 2>&1
+  "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
   (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/failure.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
@@ -82,7 +82,7 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   cmp -s <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-before.txt" | sort) <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-after.txt" | sort) \
     || { echo "STOP: after the roll-back the versions are not the versions from before." >&2; exit 1; }
   b_id="$(aws ec2 describe-instances --filters Name=tag:Name,Values=defense-factory-lab-b Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
-  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output text)"
+  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output json)"
   [ "$b_updates" = "0" ] || { echo "STOP: server b got an update command during the failure path." >&2; exit 1; }
   say "    roll-back proved: versions as before on both servers; update commands sent to server b: $b_updates"
 fi
