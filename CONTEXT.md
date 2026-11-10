@@ -16,20 +16,20 @@ Status: INITIALIZED
 
 - First intent is ACCEPTED (10 Nov 2026): `intent/0001-project-bootstrap/intent.md`.
 - Goal record: `GOALS.md`, Goal 1 (Phase 1, EC2 servers only).
-- No product code exists yet.
+- Step 1 is built in `app/`: the page on sample data, with a mock provider. It has not been tried by Amit yet.
 - Lab (profile `amit`, Singapore): read-only inventory done on 10 Nov 2026. No running servers; Inspector on; no patching set up; AgentCore harnesses ready. Details are in the intent.
 - No AWS write, IAM or OIDC change has been made by this project.
 
 ## Active Work
 
 - Issue: none
-- PR: #1 (INIT: intent, goal record, repository contracts)
-- Current milestone: bootstrap complete; Phase 1 build not started
-- Blocker: Amit's OK to start the build
+- PR: #1 (INIT: intent, goal record, repository contracts); the step 1 page is in its own PR stacked on #1
+- Current milestone: Phase 1, step 1 built
+- Blocker: Amit tries the page; step 2 (throwaway lab servers) needs his explicit OK
 
 ## Next Action
 
-- On Amit's OK: build step 1 of `GOALS.md` (the page on sample data; no AWS).
+- Amit tries the page (`app/README.md`). Then, on his OK, step 2 of `GOALS.md`.
 
 ## Restart
 

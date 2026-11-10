@@ -1,0 +1,131 @@
+// Matches advisory rows against a server inventory and prepares the fix groups.
+// In step 1 the inventory is sample data. Later the real answer comes from the
+// lab (Amazon Inspector and Systems Manager), not from this version maths.
+
+import type { AdvisoryItem, Severity } from "./advisory.ts";
+
+export interface InstalledPackage { name: string; version: string }
+export interface Server { name: string; os: string; packages: InstalledPackage[] }
+
+export type Urgency = "urgent" | "soon" | "routine";
+
+export interface FixGroup {
+  id: string;
+  pkg: string;
+  fixedVersion: string;
+  urgency: Urgency;
+  cves: string[];
+  /** Servers in this group, with the version each one has now. */
+  servers: { name: string; installed: string }[];
+  /** One plain sentence, shown only when the user asks why. */
+  why: string;
+}
+
+export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }
+
+export interface MatchResult {
+  groups: FixGroup[];
+  needsPerson: PersonItem[];
+  /** Advisory packages that no server has. */
+  notHere: string[];
+}
+
+/** Packages whose update needs a restart. A person plans those. */
+const RESTART_PACKAGES = /^(kernel|kernel-.+|linux-image.*|linux-kernel)$/i;
+
+const RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, unknown: 2 };
+
+function urgencyOf(severity: Severity): Urgency {
+  if (severity === "critical") return "urgent";
+  if (severity === "high" || severity === "unknown") return "soon";
+  return "routine";
+}
+
+/**
+ * Compares two version strings. Returns -1, 0 or 1, or null when the two
+ * cannot be compared safely. A null always goes to a person.
+ */
+export function compareVersions(a: string, b: string): -1 | 0 | 1 | null {
+  const split = (v: string) => v.replace(/^\d+:/, "").split(/[.\-+~_]/).filter((p) => p !== "");
+  const pa = split(a);
+  const pb = split(b);
+  if (!pa.length || !pb.length || !/^\d/.test(pa[0]) || !/^\d/.test(pb[0])) return null;
+  const n = Math.max(pa.length, pb.length);
+  for (let i = 0; i < n; i++) {
+    const x = pa[i] ?? "0";
+    const y = pb[i] ?? "0";
+    const nx = /^\d+$/.test(x);
+    const ny = /^\d+$/.test(y);
+    if (nx && ny) {
+      const d = Number(x) - Number(y);
+      if (d !== 0) return d < 0 ? -1 : 1;
+    } else if (nx !== ny) {
+      return null; // a number against letters: do not guess
+    } else if (x !== y) {
+      return x < y ? -1 : 1;
+    }
+  }
+  return 0;
+}
+
+export function matchAdvisory(items: AdvisoryItem[], servers: Server[]): MatchResult {
+  const groups = new Map<string, FixGroup & { top: Severity }>();
+  const person = new Map<string, PersonItem>();
+  const notHere = new Set<string>();
+
+  for (const item of items) {
+    let found = false;
+    for (const server of servers) {
+      const installed = server.packages.find((p) => p.name.toLowerCase() === item.pkg.toLowerCase());
+      if (!installed) continue;
+      found = true;
+      const cmp = compareVersions(installed.version, item.fixedVersion);
+      if (cmp !== null && cmp >= 0) continue; // already on a safe version
+
+      let reason = "";
+      if (cmp === null) reason = `We could not compare version ${installed.version} with ${item.fixedVersion}.`;
+      else if (RESTART_PACKAGES.test(item.pkg)) reason = "This update needs a restart window.";
+
+      if (reason) {
+        const key = `${server.name}|${item.pkg.toLowerCase()}`;
+        const existing = person.get(key);
+        if (existing) { if (!existing.cves.includes(item.cve)) existing.cves.push(item.cve); }
+        else person.set(key, { server: server.name, pkg: item.pkg, reason, cves: [item.cve] });
+        continue;
+      }
+
+      const id = `${item.pkg.toLowerCase()}@${item.fixedVersion}`;
+      let group = groups.get(id);
+      if (!group) {
+        group = { id, pkg: item.pkg, fixedVersion: item.fixedVersion, urgency: "routine", cves: [], servers: [], why: "", top: "low" };
+        groups.set(id, group);
+      }
+      if (!group.cves.includes(item.cve)) group.cves.push(item.cve);
+      if (!group.servers.some((s) => s.name === server.name)) group.servers.push({ name: server.name, installed: installed.version });
+      if (RANK[item.severity] > RANK[group.top]) group.top = item.severity;
+    }
+    if (!found) notHere.add(item.pkg);
+  }
+
+  const order: Record<Urgency, number> = { urgent: 0, soon: 1, routine: 2 };
+  const result: FixGroup[] = [...groups.values()].map(({ top, ...g }) => {
+    const versions = [...new Set(g.servers.map((s) => s.installed))].join(" and ");
+    return {
+      ...g,
+      urgency: urgencyOf(top),
+      servers: g.servers.sort((a, b) => a.name.localeCompare(b.name)),
+      why: `${g.pkg} ${versions} is installed. The advisory says versions below ${g.fixedVersion} are affected.`,
+    };
+  }).sort((a, b) => order[a.urgency] - order[b.urgency] || a.pkg.localeCompare(b.pkg));
+
+  return {
+    groups: result,
+    needsPerson: [...person.values()].sort((a, b) => a.server.localeCompare(b.server)),
+    notHere: [...notHere].sort(),
+  };
+}
+
+/** Counts distinct servers across the chosen groups. */
+export function countServers(groups: FixGroup[]): number {
+  return new Set(groups.flatMap((g) => g.servers.map((s) => s.name))).size;
+}

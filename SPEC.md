@@ -1,6 +1,6 @@
 # Specification
 
-Status: DRAFT (becomes ACTIVE when Amit gives the OK to start the Phase 1 build)
+Status: ACTIVE for step 1 of `GOALS.md` (the page on sample data; Amit's OK, 10 Nov 2026). Every AWS step stays gated as listed under Authorized.
 Context: `PERSONAL`
 Environment: `LAB` (AWS profile `amit`, region `ap-southeast-1`) and `LOCAL` (the page runs on Amit's Mac)
 
