@@ -1,9 +1,9 @@
 // The log behind the Audit tab: every drop and every decision leaves a line.
 // Sample runs stay in this browser. Lab runs are kept on disk by the bridge (bridge/ledger.ts).
 
-import type { Mode, Plan, TargetResult } from "./run.ts";
+import type { Change, Mode, Plan, TargetResult } from "./run.ts";
 
-export type EntryKind = "drop" | "approved" | "declined";
+export type EntryKind = "drop" | "approved" | "declined" | "rollback";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -31,6 +31,26 @@ export function scannerPause(elapsedMs: number, capMs = 180_000): number {
   return Math.round(Math.min(capMs, Math.max(Math.min(30_000, capMs), elapsedMs / 4)));
 }
 
+/**
+ * A roll-back that the page offers after a fix stopped half-way: it takes back one confirmed
+ * change on a server where a later fix did not complete. A person decides; nothing rolls back alone.
+ */
+export interface Undo extends Change {
+  server: string;
+  pkg: string;
+  transaction: number;
+  state: "offered" | "running" | "done" | "failed" | "unknown";
+  note: string;
+}
+
+/** The roll-backs to offer: confirmed changes on servers where another fix of the same run did not complete. Restart fixes are left to a person. */
+export function undosFor(results: TargetResult[]): Undo[] {
+  const broken = new Set(results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map((r) => r.server));
+  return results.filter((r) => broken.has(r.server) && r.status === "fixed" && !r.restart && r.change?.transaction && r.change.packages.length)
+    .map((r) => ({ server: r.server, pkg: r.pkg, transaction: r.change!.transaction!, packages: r.change!.packages, state: "offered" as const, note: "" }))
+    .reverse(); // the newest change goes back first
+}
+
 export interface Proof {
   plan: Plan;
   results: TargetResult[];
@@ -47,6 +67,8 @@ export interface Proof {
   scanner?: ScannerCheck;
   /** One or two plain sentences written by the AI agent. It reads; it never runs anything. */
   summary?: string;
+  /** Roll-backs offered after a fix that stopped half-way, and what became of them. */
+  undo?: Undo[];
 }
 
 export interface LedgerEntry {

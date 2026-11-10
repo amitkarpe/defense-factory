@@ -15,6 +15,14 @@ export interface Target {
   cves?: string[];
 }
 
+/** What one fix really changed on one server, as the server reported it. */
+export interface Change {
+  /** Package name, version before, version after. Only packages whose version changed. */
+  packages: { name: string; from: string; to: string }[];
+  /** The server's own number for this change. A roll-back names it. */
+  transaction?: number;
+}
+
 /** What the provider says after trying to apply a fix. */
 export type ApplyOutcome = "applied" | "failed" | "unknown";
 /** What a check sees. "scanning" means the scanner has not caught up yet. */
@@ -26,6 +34,8 @@ export interface FixProvider {
   check(target: Target): Promise<CheckOutcome>;
   /** Optional short fact from the last check, for the proof. Example: "Now 3.5.8-1." */
   evidence?(target: Target): string;
+  /** Optional: what the fix changed on the server, also after a fix that did not complete. */
+  change?(target: Target): Change | undefined;
 }
 
 export interface Plan {
@@ -36,12 +46,14 @@ export interface Plan {
   digest: string;
 }
 
-export type TargetStatus = "waiting" | "applying" | "checking" | "fixed" | "not-fixed" | "needs-person";
+/** "not-started": an earlier fix did not complete, so this one was never sent. "rolled-back": confirmed, then taken back on request. */
+export type TargetStatus = "waiting" | "applying" | "checking" | "fixed" | "not-fixed" | "needs-person" | "not-started" | "rolled-back";
 
 export interface TargetResult extends Target {
   status: TargetStatus;
   checks: number;
   note: string;
+  change?: Change;
 }
 
 export interface RunOptions {
@@ -51,7 +63,13 @@ export interface RunOptions {
   pauseMs?: number;
   onUpdate?: (results: TargetResult[]) => void;
   sleep?: (ms: number) => Promise<void>;
+  /** Stop at the first fix that is not confirmed. The fixes after it are not sent. */
+  stopOnProblem?: boolean;
 }
+
+export const NOT_STARTED = "Not started, because an earlier fix did not complete.";
+/** True when a result is final and not a confirmed fix. */
+export const isProblem = (r: TargetResult) => r.status === "not-fixed" || r.status === "needs-person";
 
 export const DEFAULT_MAX_CHECKS = 3;
 
@@ -89,11 +107,16 @@ export async function runPlan(plan: Plan, provider: FixProvider, options: RunOpt
   const emit = () => options.onUpdate?.(results.map((r) => ({ ...r })));
   emit();
 
+  let stopped = false;
   for (const result of results) {
+    if (stopped) { result.status = "not-started"; result.note = NOT_STARTED; emit(); continue; }
     result.status = "applying";
     emit();
     let applied: ApplyOutcome;
     try { applied = await provider.apply(result); } catch { applied = "unknown"; }
+    const change = provider.change?.(result);
+    if (change) result.change = change;
+    if (applied !== "applied" && options.stopOnProblem) stopped = true;
     if (applied === "failed") {
       result.status = "needs-person";
       result.note = "The fix did not complete. It was not tried again.";
@@ -127,6 +150,7 @@ export async function runPlan(plan: Plan, provider: FixProvider, options: RunOpt
     }
     const fact = provider.evidence?.(result);
     if (fact) result.note = `${result.note} ${fact}`;
+    if (result.status !== "fixed" && options.stopOnProblem) stopped = true;
     emit();
   }
   return results;

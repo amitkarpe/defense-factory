@@ -128,9 +128,41 @@ Resources:
               runCommand:
                 - set -eu
                 - touch /var/lib/defense-factory/last-used || true
+                # "was" lines: the versions before. "transaction" line: the server's number for this change, for a roll-back.
+                - rpm -q --qf 'was %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
+                - before="$(dnf history list 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print $1; exit}')"
                 - dnf upgrade -y --releasever=latest {{ Packages }}
+                - after="$(dnf history list 2>/dev/null | awk '$1 ~ /^[0-9]+$/ {print $1; exit}')"
+                - if [ -n "$after" ] && [ "$after" != "$before" ]; then echo "transaction $after"; fi
                 - rpm -q --qf 'pkg %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n' {{ Packages }} || true
                 - if [ "{{ Restart }}" = "yes" ]; then systemd-run --on-active=20 systemctl reboot; echo restart-scheduled; fi
+
+  UndoUpdate:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: defense-factory-undo-update
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Takes back one package update on this server, named by the number the update command printed.
+        parameters:
+          Transaction:
+            type: String
+            description: The number of the update to take back. Digits only.
+            allowedPattern: "^[0-9]{1,6}$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: undo
+            inputs:
+              timeoutSeconds: "600"
+              runCommand:
+                - set -eu
+                - touch /var/lib/defense-factory/last-used || true
+                - dnf history undo -y {{ Transaction }}
+                - echo "undone {{ Transaction }}"
 
   CheckPackages:
     Type: AWS::SSM::Document

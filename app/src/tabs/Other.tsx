@@ -31,7 +31,7 @@ export function Operations() {
   );
 }
 
-const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined" };
+const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved" };
 
 function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
@@ -87,9 +87,74 @@ export function Audit({ entries, onOpenProof, onClear, canClear }: { entries: Le
   );
 }
 
+/**
+ * After a fix that stopped half-way: what really changed on each server, and the roll-back.
+ * Shows nothing when every fix was confirmed. The button appears only where `onRollBack` is given.
+ */
+export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?: () => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  if (proof.results.every((r) => r.status === "fixed")) return null;
+  const servers = [...new Set(proof.results.map((r) => r.server))];
+  const offered = (proof.undo ?? []).filter((u) => u.state === "offered");
+  const settled = (proof.undo ?? []).filter((u) => u.state !== "offered");
+  const moved = (c?: { packages: { name: string; from: string; to: string }[] }) => (c?.packages ?? []).map((k) => `${k.name} ${k.from} → ${k.to}`).join(", ");
+  const go = async () => {
+    setBusy(true); setError("");
+    try { await onRollBack!(); } catch (e) { setError((e as Error).message); }
+    setBusy(false); setAsking(false);
+  };
+  return (
+    <div data-testid="partial-state" className="flex flex-col gap-3 rounded-3xl border-2 border-line bg-surface p-5">
+      <p className="text-xl font-bold">What changed on each server</p>
+      <ul className="flex flex-col gap-2">
+        {servers.map((server) => {
+          const mine = proof.results.filter((r) => r.server === server);
+          if (mine.every((r) => r.status === "not-started")) return <li key={server}>⏸️ <b>{server}</b>: not touched.</li>;
+          return (
+            <li key={server}>
+              <b>{server}</b>
+              <ul className="pl-6">
+                {mine.map((r) => (
+                  <li key={r.pkg}>
+                    {r.status === "fixed" && <>✅ {moved(r.change) || `${r.pkg} → ${r.fixedVersion}`}: changed and checked.</>}
+                    {r.status === "rolled-back" && <>↩️ {r.pkg}: rolled back to {(r.change?.packages ?? []).map((k) => k.from).join(", ")}.</>}
+                    {(r.status === "not-fixed" || r.status === "needs-person") && <>⚠️ {r.pkg}: {r.note} {r.change ? `Changed anyway: ${moved(r.change)}.` : "Nothing changed for it."}</>}
+                    {r.status === "not-started" && <>⏸️ {r.pkg}: not started.</>}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          );
+        })}
+      </ul>
+      {settled.map((u) => (
+        <p key={`${u.server}-${u.transaction}`} data-testid="roll-back-result" className={u.state === "done" ? "font-bold text-ok" : u.state === "running" ? "text-muted" : "font-bold text-warn"}>
+          {u.state === "done" ? "↩️" : u.state === "running" ? "⏳" : "🙋"} {u.server}: {u.note}
+        </p>
+      ))}
+      {offered.length > 0 && (
+        <div className="no-print flex flex-col gap-2">
+          <p>You can take back the confirmed change{offered.length === 1 ? "" : "s"}: {offered.map((u) => `${u.server}: ${u.packages.map((k) => `${k.name} back to ${k.from}`).join(", ")}`).join("; ")}.</p>
+          {onRollBack && !asking && <div><Button data-testid="roll-back" onClick={() => setAsking(true)}>↩️ Roll back</Button></div>}
+          {onRollBack && asking && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-bold">Roll back now? It runs once and is checked.</span>
+              <Button variant="go" disabled={busy} onClick={() => void go()}>Yes, roll back</Button>
+              <Button variant="quiet" disabled={busy} onClick={() => setAsking(false)}>No</Button>
+            </div>
+          )}
+          {error && <p className="font-bold text-warn">{error}</p>}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void }) {
   const sum = summarize(proof.results);
-  const result: Record<string, string> = { fixed: "✅ Fixed", "not-fixed": "⚠️ Not fixed", "needs-person": "🙋 Needs a person" };
+  const result: Record<string, string> = { fixed: "✅ Fixed", "not-fixed": "⚠️ Not fixed", "needs-person": "🙋 Needs a person", "not-started": "⏸️ Not started", "rolled-back": "↩️ Rolled back" };
   return (
     <div className="flex flex-col gap-5">
       <div className="no-print flex flex-wrap gap-3">
@@ -146,6 +211,7 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
             </tbody>
           </table>
         </div>
+        <PartialState proof={proof} />
         {proof.openItems.length > 0 && (
           <div>
             <p className="font-bold">🙋 Still open</p>

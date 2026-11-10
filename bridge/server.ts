@@ -8,9 +8,9 @@ import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advis
 import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
-import { makePlan, runPlan, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { scannerPause, showSeconds, summarize, type Approval, type Proof, type ScannerCheck } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, runDocument, scanNow, PACKAGE_NAME, REGION } from "./aws.ts";
+import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
+import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -124,6 +124,7 @@ function chosenGroups(body: { matchId?: string; groupIds?: string[] }): { m: Mat
 
 function labProvider(ids: Map<string, string>, runId: string): FixProvider {
   const facts = new Map<string, string>();
+  const changes = new Map<string, Change>();
   const key = (t: Target) => `${t.server}|${t.pkg}`;
   const names = (t: Target) => (t.packages ?? [{ name: t.pkg, fixed: t.fixedVersion }]).map((p) => p.name);
   return {
@@ -132,7 +133,16 @@ function labProvider(ids: Map<string, string>, runId: string): FixProvider {
       const id = ids.get(t.server);
       if (!id) return "failed";
       const r = await runDocument(UPDATE_DOCUMENT, id, names(t), !!t.restart, 16 * 60_000, `defense-factory run ${runId}`);
-      log(`run ${runId} update ${t.server} ${t.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.output}`);
+      log(`run ${runId} update ${t.server} ${t.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.error ?? ""}`);
+      const told = parseUpdate(r.output);
+      let after = told.now;
+      if (r.status === "Failed" || r.status === "Unknown") {
+        // The fix did not complete. Read what the server has now, so the page shows what really changed.
+        const c = await runDocument(CHECK_DOCUMENT, id, names(t), false, 60_000, `defense-factory run ${runId} state`);
+        if (c.status === "Success") after = parseCheck(c.output).packages;
+      }
+      const packages = [...told.was].map(([name, list]) => ({ name, from: newest(list), to: newest(after.get(name)) })).filter((p) => p.from && p.to && p.from !== p.to);
+      if (packages.length) changes.set(key(t), { packages, ...(told.transaction ? { transaction: told.transaction } : {}) });
       return r.status === "Success" ? "applied" : r.status === "Unknown" ? "unknown" : "failed";
     },
     async check(t) {
@@ -150,7 +160,14 @@ function labProvider(ids: Map<string, string>, runId: string): FixProvider {
       return ok ? "fixed" : "still-affected";
     },
     evidence: (t) => facts.get(key(t)) ?? "",
+    change: (t) => changes.get(key(t)),
   };
+}
+
+/** The highest installed version in a list, in the short form the page shows. Empty when there is none. */
+function newest(list: string[] | undefined): string {
+  const top = (list ?? []).map((v) => parseEvr(v)).sort(compareVersionRelease).pop();
+  return top ? showEvr(top) : "";
 }
 
 async function startRun(body: { matchId?: string; groupIds?: string[] }) {
@@ -165,6 +182,7 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
   const gone = servers.filter((s) => !ids.has(s));
   if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not running any more. Drop the files again.`);
   for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is already running on these servers.");
+  if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
   m.used = true;
 
   // The decision is on disk before anything is sent to a server.
@@ -182,14 +200,25 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const provider = labProvider(ids, runId);
   const slot = new Map(plan.targets.map((t, i) => [`${t.server}|${t.pkg}`, i]));
   try {
-    // Servers run side by side. On one server the fixes go one after another.
-    await Promise.all(run.servers.map((server) => runPlan({ ...plan, targets: plan.targets.filter((t) => t.server === server) }, provider, {
-      pauseMs: CHECK_PAUSE_MS,
-      onUpdate: (part) => { for (const r of part) run.results[slot.get(`${r.server}|${r.pkg}`)!] = r; },
-    })));
+    // One server at a time, and on one server one fix after another. Each fix is confirmed (and after a
+    // restart the server is back and healthy) before the next one starts. A fix that is not confirmed
+    // stops the run: the servers after it are not touched.
+    let stoppedAt = "";
+    for (const server of run.servers) {
+      const mine = plan.targets.filter((t) => t.server === server);
+      if (stoppedAt) {
+        for (const t of mine) run.results[slot.get(`${t.server}|${t.pkg}`)!] = { ...t, status: "not-started", checks: 0, note: `Not touched, because the fix did not complete on ${stoppedAt}.` };
+        continue;
+      }
+      const part = await runPlan({ ...plan, targets: mine }, provider, {
+        pauseMs: CHECK_PAUSE_MS, stopOnProblem: true,
+        onUpdate: (now) => { for (const r of now) run.results[slot.get(`${r.server}|${r.pkg}`)!] = r; },
+      });
+      if (part.some((r) => r.status !== "fixed")) stoppedAt = server;
+    }
   } catch (e) {
     log(`run ${runId} stopped: ${(e as Error).message}`);
-    for (const r of run.results) if (!["fixed", "not-fixed", "needs-person"].includes(r.status)) { r.status = "needs-person"; r.note = "The run stopped early. This server was not confirmed."; }
+    for (const r of run.results) if (!["fixed", "not-fixed", "needs-person", "not-started"].includes(r.status)) { r.status = "needs-person"; r.note = "The run stopped early. This server was not confirmed."; }
   }
   const sum = summarize(run.results);
   const picked = new Set(chosen.map((g) => g.id));
@@ -200,10 +229,12 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
       ...m.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)],
     mode: "LAB", approver: APPROVER, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
   };
-  // Ask the scanner on each fixed server once to look again now; by itself it looks only every three hours.
+  const undo = undosFor(run.results);
+  if (undo.length) proof.undo = undo;
+  // Ask the scanner on each fully fixed server once to look again now; by itself it looks only every three hours.
   // After a restart it looks again by itself, so a server whose last fix was a restart fix is not asked.
   const lastFix = (server: string) => run.results.filter((r) => r.server === server).pop();
-  const fixedServers = [...new Set(run.results.filter((r) => r.status === "fixed" && r.cves?.length).map((r) => r.server))];
+  const fixedServers = run.servers.filter((s) => run.results.filter((r) => r.server === s).every((r) => r.status === "fixed" && r.cves?.length));
   let asked = 0;
   await Promise.all(fixedServers.filter((s) => !lastFix(s)?.restart).map(async (server) => {
     const r = await scanNow(ids.get(server) ?? "", `defense-factory run ${runId} scan again`);
@@ -226,7 +257,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   run.proof = proof;
   run.state = "done";
   const outcome = sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
-    : `${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`;
+    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`;
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
   void confirmWithScanner(entryId, proof, run);
@@ -245,9 +276,8 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   const fixedAt = Date.parse(proof.finishedAt);
   const asked = proof.scanner?.asked;
   const save = (scanner: ScannerCheck) => {
-    const next = { ...proof, scanner: { ...scanner, ...(asked ? { asked } : {}) } };
+    const next = patchProof(entryId, (p) => (p.scanner?.state === "waiting" ? { ...p, scanner: { ...scanner, ...(asked ? { asked } : {}) } } : p)) ?? proof;
     if (run) run.proof = next;
-    ledger.patch(entryId, { proof: next });
     log(`scanner for ${proof.plan.digest.slice(0, 8)}: ${scanner.state}${scanner.seconds ? ` after ${scanner.seconds} s` : ""}`);
   };
   const at = () => new Date().toISOString();
@@ -255,6 +285,7 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   let left = pairs.size;
   while (Date.now() - fixedAt < SCANNER_MAX_MS) {
     await sleep(scannerPause(Date.now() - fixedAt, SCANNER_PAUSE_MS));
+    if (proofOf(entryId)?.scanner?.state !== "waiting") return; // settled elsewhere, for example by a roll-back
     try {
       // Only the same servers count: a new server with the same name was never fixed by this run.
       const same = (await instances()).filter((s) => servers.has(s.name) && Date.parse(s.launched) < born);
@@ -270,11 +301,98 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
 }
 
+const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;
+/** Changes the newest copy of a proof on disk, so two slow jobs (the scanner check, a roll-back) do not overwrite each other. */
+function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undefined {
+  const now = proofOf(entryId);
+  if (!now) return undefined;
+  const next = change(now);
+  if (next !== now) ledger.patch(entryId, { proof: next });
+  return next;
+}
+
+// ---------- roll-back ----------
+
+const rollingBack = new Set<string>();
+
+/** Takes back the confirmed changes of a fix that stopped half-way. A person asks for it; each change is undone once and read back. */
+async function startRollback(body: { entryId?: string }) {
+  const entryId = String(body.entryId ?? "");
+  const entry = ledger.readAll().find((e) => e.id === entryId);
+  const proof = entry?.proof;
+  const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
+  if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
+  await checkAccount(true);
+  // Only the same servers count: a new server with the same name never had this change.
+  const born = Date.parse(proof.plan.createdAt);
+  const ids = new Map((await instances()).filter((s) => Date.parse(s.launched) < born).map((i) => [i.name, i.id]));
+  const servers = [...new Set(offered.map((u) => u.server))];
+  const gone = servers.filter((s) => !ids.has(s));
+  if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
+  for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+  rollingBack.add(entryId);
+  // The decision is on disk before anything is sent to a server.
+  patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
+  const line = ledger.record({ kind: "rollback", mode: "LAB", who: APPROVER, approval: APPROVAL,
+    what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
+  log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
+  void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
+  return { ok: true };
+}
+
+async function finishRollback(entryId: string, lineId: string, ids: Map<string, string>) {
+  const todo = proofOf(entryId)?.undo?.filter((u) => u.state === "running") ?? [];
+  const tag = `defense-factory roll-back ${lineId.slice(-6)}`;
+  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
+    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction ? { ...x, state, note } : x)),
+    results: state !== "done" ? p.results : p.results.map((r) => (r.server === u.server && r.pkg === u.pkg
+      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${u.packages.map((k) => k.from).join(", ")}.` } : r)) }));
+  let stopped = false;
+  for (const u of todo) {
+    if (stopped) { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
+    const id = ids.get(u.server) ?? "";
+    let state: Undo["state"] = "failed", note = "The roll-back did not complete. It was not tried again.";
+    try {
+      const r = await undoUpdate(id, u.transaction, 10 * 60_000, tag);
+      log(`${tag} ${u.server} ${u.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.error ?? ""}`);
+      if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the roll-back ran. It was not tried again."; }
+      if (r.status === "Success") {
+        await sleep(CHECK_PAUSE_MS);
+        const c = await runDocument(CHECK_DOCUMENT, id, u.packages.map((k) => k.name), false, 90_000, `${tag} check`);
+        const has = c.status === "Success" ? parseCheck(c.output).packages : new Map<string, string[]>();
+        const back = u.packages.every((k) => newest(has.get(k.name)) === k.from);
+        state = back ? "done" : "failed";
+        note = back ? `Rolled back and checked: ${u.packages.map((k) => `${k.name} is ${k.from} again`).join(", ")}.`
+          : "The roll-back ran, but the server does not show the earlier versions. It was not tried again.";
+      }
+    } catch (e) { state = "unknown"; note = "We do not know if the roll-back ran. It was not tried again."; log(`${tag} stopped: ${(e as Error).message}`); }
+    settle(u, state, note);
+    if (state !== "done") stopped = true;
+  }
+  const done = todo.length > 0 && !stopped;
+  // The servers changed again: ask the scanner on each one once to look now, so its list is right for the next fix.
+  await Promise.all([...new Set(todo.map((u) => u.server))].map(async (server) => {
+    const r = await scanNow(ids.get(server) ?? "", `${tag} scan again`);
+    log(`${tag} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
+  }));
+  const proof = patchProof(entryId, (p) => (!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
+    ? { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." } } : p));
+  const servers = new Set(todo.map((u) => u.server)).size;
+  const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}` : "The roll-back did not complete. A person decides";
+  ledger.patch(lineId, { outcome, ...(proof ? { proof } : {}) });
+  log(`${tag} finished: ${outcome}`);
+}
+
 /** After a restart of the bridge, go on waiting for the scanner where a recent run left off. Nothing is asked twice. */
 function resumeScannerChecks() {
   for (const e of ledger.readAll()) {
     const p = e.proof;
-    if (e.mode !== "LAB" || p?.scanner?.state !== "waiting") continue;
+    // A roll-back that was running when the bridge stopped is not sent again. A person reads the server first.
+    if (e.mode === "LAB" && e.kind === "approved" && p?.undo?.some((u) => u.state === "running")) {
+      patchProof(e.id, (now) => ({ ...now, undo: now.undo?.map((u) => (u.state === "running"
+        ? { ...u, state: "unknown", note: "The bridge stopped during the roll-back. It was not tried again. Read the server first." } : u)) }));
+    }
+    if (e.mode !== "LAB" || e.kind !== "approved" || p?.scanner?.state !== "waiting") continue;
     if (Date.now() - Date.parse(p.finishedAt) < SCANNER_MAX_MS) void confirmWithScanner(e.id, p);
     else ledger.patch(e.id, { proof: { ...p, scanner: { ...p.scanner, state: "not-checked", at: new Date().toISOString(), note: "The bridge was stopped before Amazon Inspector looked again." } } });
   }
@@ -326,6 +444,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
+    if (path === "/api/rollbacks") return startRollback(body);
   }
   throw new Refusal(404, "Not found.");
 }
