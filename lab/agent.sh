@@ -3,6 +3,7 @@
 # It runs on Amazon Bedrock AgentCore, has no tools, and may call one model only.
 #
 #   lab/agent.sh up       Creates the role (one stack) and the agent.
+#   lab/agent.sh update   Gives the agent the instructions from agent-prompt.txt again, and allows it no tool. The role does not change.
 #   lab/agent.sh status   Read-only. Shows both.
 #   lab/agent.sh down     Deletes the agent and the role.
 # Authority for these commands is in POLICY.md.
@@ -15,6 +16,9 @@ export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 STACK="defense-factory-agent"
 NAME="defense_factory_advisory_reader"
 MODEL="${DF_AGENT_MODEL:-global.amazon.nova-2-lite-v1:0}"
+# AgentCore gives every agent a shell tool and a file tool unless the list of allowed tools says otherwise.
+# This name matches no tool, so the reader is offered none. The bridge sends the same list with every call.
+NO_TOOLS="no_tools_allowed"
 ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
 EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -55,7 +59,7 @@ cmd_up() {
     local prompt; prompt="$(python3 -c 'import json,sys; print(json.dumps([{"text": open(sys.argv[1]).read()}]))' "$HERE/agent-prompt.txt")"
     aws bedrock-agentcore-control create-harness --harness-name "$NAME" --execution-role-arn "$role" \
       --model "{\"bedrockModelConfig\":{\"modelId\":\"$MODEL\",\"maxTokens\":1500,\"temperature\":0}}" \
-      --system-prompt "$prompt" --memory '{"disabled":{}}' --max-iterations 1 --max-tokens 1500 --timeout-seconds 60 \
+      --system-prompt "$prompt" --allowed-tools "$NO_TOOLS" --memory '{"disabled":{}}' --max-iterations 1 --max-tokens 1500 --timeout-seconds 60 \
       --tags owner=amit,project=defense-factory,environment=lab,purpose=advisory-reader-agent,created="$created",cleanup=delete \
       --query 'harness.status' --output text > /dev/null
     record "agent requested: $NAME"
@@ -72,10 +76,31 @@ cmd_up() {
   cmd_status
 }
 
+cmd_update() {
+  check_account
+  local id; id="$(agent_id)"
+  [ "$id" != "None" ] || die "The agent does not exist. Run 'up'."
+  local prompt; prompt="$(python3 -c 'import json,sys; print(json.dumps([{"text": open(sys.argv[1]).read()}]))' "$HERE/agent-prompt.txt")"
+  aws bedrock-agentcore-control update-harness --harness-id "$id" --system-prompt "$prompt" --allowed-tools "$NO_TOOLS" --query 'harness.status' --output text > /dev/null
+  record "agent instructions updated, allowed tools: none ($NO_TOOLS): $NAME"
+  echo "Waiting until the agent is ready..."
+  local i status
+  for i in $(seq 1 60); do
+    status="$(agent_status)"
+    [ "$status" = "READY" ] && break
+    case "$status" in *FAILED*) die "The agent could not be updated ($status)." ;; esac
+    sleep 5
+  done
+  record "agent status: $(agent_status)"
+  cmd_status
+}
+
 cmd_status() {
   check_account
   echo "Role stack $STACK: $(stack_status)"
   echo "Agent $NAME: $(agent_status)"
+  local id; id="$(agent_id)"
+  [ "$id" = "None" ] || echo "Allowed tools: $(aws bedrock-agentcore-control get-harness --harness-id "$id" --query 'harness.allowedTools' --output text) (must be $NO_TOOLS: it matches no tool)"
 }
 
 cmd_down() {
@@ -97,7 +122,8 @@ cmd_down() {
 
 case "${1:-}" in
   up) cmd_up ;;
+  update) cmd_update ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,10p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

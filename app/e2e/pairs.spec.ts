@@ -26,7 +26,8 @@ const checks: Record<number, (page: Page) => Promise<void>> = {
   3: async (page) => { await sameAs(page, "agency-notice.pdf"); await handled(page); },
   // Repeats of the no-action notices: a person confirmed them once. No second confirm.
   4: async (page) => { await nothingNew(page); await expect(page.getByTestId("hosted").getByTestId("confirmed-before")).toContainText("hosted-product-notice.txt"); await noConfirm(page); },
-  5: async (page) => { await nothingNew(page); await expect(page.getByTestId("not-ours").getByTestId("confirmed-before")).toHaveCount(3); await noConfirm(page); },
+  5: async (page) => { await nothingNew(page); await expect(page.getByTestId("not-ours").getByTestId("confirmed-before").first()).toBeVisible();
+    for (const cve of ["CVE-2023-20198", "CVE-2023-4966", "CVE-2024-38063"]) await expect(page.getByTestId("not-ours")).toContainText(cve); await noConfirm(page); },
   // A chaser for something a person has: seen before, still open.
   6: async (page) => { await expect(page.getByTestId("review")).toHaveText("🙋 Needs a person"); await expect(page.getByTestId("seen-before")).toContainText("self-managed-notice.txt"); },
   7: async (page) => { await sameAs(page, "hosted-product-notice.txt"); await nothingNew(page); await expect(page.getByTestId("confirmed-before")).toHaveCount(1); await noConfirm(page); },

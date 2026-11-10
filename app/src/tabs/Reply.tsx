@@ -45,6 +45,9 @@ export function ReplyPage({ entries, dropId, file, onBack, onOpenProof }: { entr
           <dt className="text-muted">Received on</dt><dd className="tabular font-bold">{when(reply.receivedAt)}</dd>
           <dt className="text-muted">Items</dt><dd className="font-bold">{reply.lines.length}</dd>
         </dl>
+        {reply.sameAs && (
+          <p data-testid="reply-same-as" className="rounded-2xl bg-surface-2 p-4">🤖 This notice names no CVE number. The AI agent read it as the same advice as <b>{reply.sameAs.file}</b>, received on {when(reply.sameAs.at)}. The items below are the items of that notice, checked again.</p>
+        )}
         <ul className="flex flex-col gap-3">
           {reply.lines.map((l) => (
             <li key={`${l.outcome}-${l.name}`} data-testid={`reply-${l.outcome}`} className="rounded-2xl border border-line p-4">

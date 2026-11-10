@@ -11,6 +11,8 @@
 #          -> the reply page for the sender of that notice, closed, with the proof    [reply]
 #          -> versions read back from AWS, independently
 #          -> the same notice again: handled before, no new task                      [memory]
+#          -> ten sample pairs: a repeat in other words is recognised, a look-alike is not [memory]
+#          -> a question to the memory; the memory exported, and imported into an empty log [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
 #          -> lab down
 #
@@ -25,6 +27,7 @@
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
 #   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
 #   DF_E2E_SKIP_INTAKE=1       do not run the Excel file and the drop of three files
+#   DF_E2E_SKIP_PAIRS=1        do not run the ten memory pairs, the search and the move of the memory (they need the outcomes step)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 set -euo pipefail
@@ -138,6 +141,19 @@ versions | tee -a "$OUT/readback.txt"
 
 say "5b  Memory: the same advisory again starts no new task"
 pw env DF_E2E_MEMORY=1 DF_E2E_ALL_HANDLED=1 DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory.spec.ts
+
+if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
+  say "5p  Memory, the ten sample pairs: a repeat is recognised, a look-alike is a notice of its own. Nothing is approved"
+  pw env DF_E2E_PAIRS=all DF_E2E_SHOTS="$OUT" npx playwright test e2e/pairs.spec.ts
+  say "    $(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["summary"]; print("repeats recognised: %s; look-alikes kept apart: %s" % (s["repeatsRecognised"], s["lookAlikesKeptApart"]))' "$OUT/pairs-result.json")"
+  say "5s  Ask the memory; export it; import the same file again"
+  pw env DF_E2E_TOOLS=1 DF_E2E_FIXED=openssl DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory-tools.spec.ts
+  say "5m  Move the memory: a second bridge with an empty log imports the file and must give the same answers"
+  (cd "$ROOT/app" && DF_BRIDGE_PORT=4402 DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger-moved.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge-moved.log" 2>&1) & MOVED=$!; STARTED+=($MOVED)
+  for _ in $(seq 1 30); do curl -fs -o /dev/null 127.0.0.1:4402/api/health && break; sleep 1; done
+  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" 4401 4402 | tee -a "$OUT/steps.log"
+  kill "$MOVED" 2>/dev/null || true
+fi
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"

@@ -215,7 +215,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const nothing = match.groups.length === 0;
     const handled = match.handled ?? [];
     // Nothing new: every fix was handled before, and every no-action row was confirmed before by a person.
-    const allHandled = nothing && match.needsPerson.length === 0 && !match.unchecked?.length && !match.register?.some((r) => r.outcome === "person" || !r.before)
+    const allHandled = nothing && match.needsPerson.length === 0 && !match.unchecked?.length && !(answer.answers ?? []).some((a) => a.unread) && !match.register?.some((r) => r.outcome === "person" || !r.before)
       && (handled.length > 0 || (match.register ?? []).length > 0);
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
@@ -224,10 +224,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const hosted = reg("hosted"), notOurs = reg("not-ours"), owned = reg("person");
     const count = answer.answers ? countOutcomes(answer.answers) : null;
     const unchecked = match.unchecked ?? [];
-    const people = match.needsPerson.length + owned.length + unchecked.length;
+    // Notices that could not be read into rows: a person reads them.
+    const unread = (answer.answers ?? []).filter((a) => a.unread);
+    const sameAs = (answer.answers ?? []).filter((a) => a.sameAs);
+    const people = match.needsPerson.length + owned.length + unchecked.length + unread.length;
     const title = allHandled ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
-      : owned.length || unchecked.length ? "🙋 Needs a person"
+      : owned.length || unchecked.length || unread.length ? "🙋 Needs a person"
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
@@ -253,13 +256,20 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         )}
         {answer.notes?.map((n) => (
           <div key={n.file} data-testid="agent-note" className="rounded-3xl bg-surface-2 p-5">
-            <p className="font-bold">🤖 The AI agent read {n.file} and found {plural(n.rows, "item")}.</p>
-            <p className="text-muted">{n.summary} The scanner then checked each item. The agent runs nothing.</p>
+            <p className="font-bold">🤖 The AI agent read {n.file} and found {n.rows ? plural(n.rows, "item") : "no CVE number"}.</p>
+            <p className="text-muted">{n.summary} {n.rows ? "The scanner then checked each item. " : ""}The agent runs nothing.</p>
             {(n.items?.length ?? 0) > 0 && (
               <ul data-testid="agent-items" className="mt-2 flex flex-wrap gap-2">
                 {n.items!.slice(0, 40).map((i) => <li key={`${i.cve}-${i.pkg}`} className="tabular rounded-full border border-line bg-surface px-3 py-1 text-sm"><b>{i.cve}</b> · {i.pkg}</li>)}
               </ul>
             )}
+          </div>
+        ))}
+
+        {sameAs.map((a) => (
+          <div key={a.file} data-testid="same-as" className="rounded-3xl bg-surface-2 p-5">
+            <p className="font-bold">🤖 The AI agent reads {a.file} as the same advice as {a.sameAs!.file}, received on {when(a.sameAs!.at)}.</p>
+            <p className="text-muted">{a.sameAs!.reason} The items of that earlier notice were checked again just now. If this is wrong, a person reads the notice.</p>
           </div>
         ))}
 
@@ -298,6 +308,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
               {owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
                 {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
+              {unread.map((a) => <li key={a.file} data-testid="unread"><b>{a.file}</b>: {a.unread}</li>)}
               {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}
             </ul>
           </div>

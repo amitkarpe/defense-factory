@@ -1,7 +1,7 @@
 // Every notice gets an answer. This turns the result of a drop into one answer per file (notice),
 // and later into the reply page for the team that sent the notice. Pure: no network, no file system.
 
-import type { AdvisoryItem } from "./advisory.ts";
+import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { LedgerEntry, Proof } from "./ledger.ts";
 import type { MatchResult } from "./match.ts";
 import { versionsOf, type Installed } from "./lab.ts";
@@ -28,7 +28,20 @@ export interface NoticeRow {
 }
 
 /** The answer for one dropped file. */
-export interface NoticeAnswer { file: string; rows: NoticeRow[] }
+export interface NoticeAnswer {
+  file: string; rows: NoticeRow[];
+  /** What the notice is about, in a sentence or two. Kept so that a later notice can be compared with this one. */
+  summary?: string;
+  /** The rows read from the notice. Kept for the same reason. Left out for a very long notice. */
+  items?: { cve: string; pkg: string; fixedVersion: string; severity: Severity }[];
+  /** The notice had no CVE number, and the AI agent read it as the same advice as this earlier notice. Its items were checked again. */
+  sameAs?: { dropId: string; file: string; at: string; reason: string };
+  /** The notice could not be read into rows: why. A person reads it. */
+  unread?: string;
+}
+
+/** A notice may be kept for later comparison when it has at most this many rows. */
+export const MAX_KEPT_ITEMS = 60;
 
 /**
  * Sorts the rows that the scanner is silent about ("name (CVE-…)").
@@ -78,9 +91,11 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
 }
 
 /** One answer per dropped file. Rows of the same package or product with the same outcome become one line. */
-export function answersFor(files: { file: string; items: AdvisoryItem[] }[], match: MatchResult): NoticeAnswer[] {
-  return files.map(({ file, items }) => {
+export function answersFor(files: { file: string; items: AdvisoryItem[]; summary?: string; sameAs?: NoticeAnswer["sameAs"]; unread?: string }[], match: MatchResult): NoticeAnswer[] {
+  return files.map(({ file, items, summary, sameAs, unread }) => {
     const rows = new Map<string, NoticeRow>();
+    // A notice that could not be read still gets an answer: a person reads it.
+    if (unread && !items.length) rows.set("unread", { outcome: "person", name: "The whole notice", cves: [], appliesTo: unread });
     for (const item of items) {
       const r = rowFor(item, match);
       const key = `${r.outcome}|${r.name.toLowerCase()}|${r.seen?.dropId ?? ""}`;
@@ -88,7 +103,9 @@ export function answersFor(files: { file: string; items: AdvisoryItem[] }[], mat
       if (open) { if (!open.cves.includes(item.cve)) open.cves.push(item.cve); }
       else rows.set(key, { ...r, cves: [item.cve] });
     }
-    return { file, rows: [...rows.values()].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || a.name.localeCompare(b.name)) };
+    return { file, rows: [...rows.values()].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || a.name.localeCompare(b.name)),
+      ...(summary ? { summary } : {}), ...(sameAs ? { sameAs } : {}), ...(unread && !items.length ? { unread } : {}),
+      ...(items.length && items.length <= MAX_KEPT_ITEMS ? { items: items.map((i) => ({ cve: i.cve, pkg: i.pkg, fixedVersion: i.fixedVersion, severity: i.severity })) } : {}) };
   });
 }
 
@@ -126,6 +143,8 @@ export interface ReplyLine extends NoticeRow {
 export interface Reply {
   file: string;
   receivedAt: string;
+  /** Set when the AI agent read the notice as the same advice as an earlier one. */
+  sameAs?: NoticeAnswer["sameAs"];
   mode: LedgerEntry["mode"];
   approval?: LedgerEntry["approval"];
   lines: ReplyLine[];
@@ -178,5 +197,5 @@ export function replyFor(entries: LedgerEntry[], dropId: string, file: string): 
     }
     return { ...row, done: "Nothing to do.", closed: true };
   });
-  return { file, receivedAt: drop.at, mode: drop.mode, approval: drop.approval, lines, closed: lines.every((l) => l.closed) };
+  return { file, receivedAt: drop.at, mode: drop.mode, approval: drop.approval, lines, closed: lines.every((l) => l.closed), ...(answer.sameAs ? { sameAs: answer.sameAs } : {}) };
 }

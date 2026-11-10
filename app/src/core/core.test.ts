@@ -5,9 +5,10 @@ import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
-import { handledBefore, seenBefore } from "./memory.ts";
+import { earlierNotices, handledBefore, readCompare, seenBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
+import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
@@ -434,4 +435,76 @@ test("notice-level memory: only a person's confirm counts; a new CVE is a new ro
   assert.deepEqual(reply.lines.map((l) => [l.closed, l.at, l.by ?? ""]), [[true, "2026-11-01T00:02:00Z", "Ana"], [false, drop.at, ""]]);
   assert.match(reply.lines[0].done, /confirmed this before, for an earlier notice \(first\.txt\)/);
   assert.match(reply.lines[1].done, /Handed to a person before/);
+});
+
+test("the same advice in other words: which earlier notices are offered, and what counts as the agent's \"same\"", () => {
+  const base = { mode: "LAB" as const, who: "", what: "", outcome: "", kind: "drop" as const };
+  const it = (cve: string, pkg: string) => ({ cve, pkg, fixedVersion: "1.0", severity: "high" as const });
+  const drop = (id: string, at: string, file: string, items: ReturnType<typeof it>[], more = {}): LedgerEntry => ({ ...base, id, at, answers: [{ file, rows: [], summary: `about ${file}`, ...(items.length ? { items } : {}), ...more }] });
+  const log: LedgerEntry[] = [
+    drop("d1", "2026-11-01T00:00:00Z", "agency.pdf", [it("CVE-1", "openssl"), it("CVE-2", "curl")]),
+    drop("d2", "2026-11-02T00:00:00Z", "forward.txt", [it("CVE-2", "libcurl"), it("CVE-1", "openssl")]),   // the same CVE numbers again, other names: counts once
+    drop("d3", "2026-11-03T00:00:00Z", "reminder.txt", [it("CVE-1", "openssl")], { sameAs: { dropId: "d1", file: "agency.pdf", at: "", reason: "" } }), // only matched by the agent: not a record
+    drop("d4", "2026-11-04T00:00:00Z", "empty.txt", []),                                                    // nothing was read from it
+    { ...drop("d5", "2026-11-05T00:00:00Z", "sample.csv", [it("CVE-9", "x")]), mode: "MOCK" },               // sample data never counts
+    drop("d6", "2026-11-06T00:00:00Z", "hosted.txt", [it("CVE-3", "confluence")]),
+  ];
+  assert.deepEqual(earlierNotices(log).map((e) => [e.dropId, e.file, e.items.length]), [["d6", "hosted.txt", 1], ["d1", "agency.pdf", 2]]); // the first notice with those CVE numbers is the record
+  assert.equal(earlierNotices(log, 1).length, 1);
+  // Only a clear "same" with a valid number is same. Everything else is "different" or "not sure", and goes to a person.
+  assert.deepEqual(readCompare({ match: "same", n: 2 }, 2), { match: "same", index: 1, reason: "" });
+  for (const bad of [{ match: "same", n: 3 }, { match: "same", n: 0 }, { match: "same" }, { match: "same", n: "1" }, { match: "SAME", n: 1 }, { match: "yes", n: 1 }, null, "same", { n: 1 }])
+    assert.equal(readCompare(bad, 2).match, "not-sure");
+  assert.equal(readCompare({ match: "different", n: 0 }, 2).match, "different");
+  // A notice that could not be read still gets an answer: a person reads it.
+  const answers = answersFor([{ file: "odd.txt", items: [], unread: "No CVE number was found in this notice. A person reads it." }], { groups: [], needsPerson: [], notHere: [] });
+  assert.deepEqual(answers[0].rows.map((r) => [r.outcome, r.name]), [["person", "The whole notice"]]);
+  assert.equal(showOutcomes(answers), "Needs a person: 1");
+});
+
+test("ask the memory: a question finds the lines by product, CVE number, server or file", async () => {
+  const base = { mode: "LAB" as const, who: "Ops engineer (you)", what: "", outcome: "" };
+  const plan = await makePlan(["agency-notice.pdf"], []);
+  const log: LedgerEntry[] = [
+    { ...base, id: "3", at: "2026-11-10T03:00:00Z", kind: "hosted", what: "Confluence (CVE-2023-22515) from hosted-product-notice.txt", outcome: "Confirmed: hosted, no action.", notice: "2" },
+    { ...base, id: "2", at: "2026-11-10T02:00:00Z", kind: "drop", what: "hosted-product-notice.txt", answers: [{ file: "hosted-product-notice.txt", rows: [{ outcome: "hosted", name: "Confluence", cves: ["CVE-2023-22515"], appliesTo: "" }] }] },
+    { ...base, id: "1", at: "2026-11-10T01:00:00Z", kind: "approved", what: "openssl → 3.5.8 on 2 servers", outcome: "2 of 2 servers fixed and checked",
+      proof: { plan, finishedAt: "", openItems: [], results: [{ server: "lab-a", pkg: "openssl", fixedVersion: "3.5.8", cves: ["CVE-2025-15467"], status: "fixed", checks: 1, note: "" }] } },
+  ];
+  assert.deepEqual(searchWords("What did we do about OpenSSL?"), ["openssl"]);
+  assert.deepEqual(searchLog(log, "What did we do about OpenSSL?").map((e) => e.id), ["1"]);
+  assert.deepEqual(searchLog(log, "cve-2025-15467").map((e) => e.id), ["1"]);   // a CVE number that is only inside the proof
+  assert.deepEqual(searchLog(log, "confluence hosted").map((e) => e.id), ["3", "2"]);
+  assert.deepEqual(searchLog(log, "agency-notice.pdf lab-a").map((e) => e.id), ["1"]);
+  assert.deepEqual(searchLog(log, "postgresql"), []);
+  assert.equal(searchLog(log, "what did we do?").length, 3); // no search word: everything
+});
+
+test("move the memory: an export imported into an empty log gives the same memory; a bad file changes nothing", () => {
+  const base = { mode: "LAB" as const, who: "Ana", what: "x", outcome: "y" };
+  const rows = [{ outcome: "not-ours" as const, name: "cisco-ios-xe", cves: ["CVE-2023-20198"], appliesTo: "" }];
+  const log: LedgerEntry[] = [
+    { ...base, id: "2026-11-01T00:01:00.000Z-ok", at: "2026-11-01T00:01:00Z", kind: "not-ours", notice: "2026-11-01T00:00:00.000Z-d1", approval: "HUMAN" },
+    { ...base, id: "2026-11-01T00:00:00.000Z-d1", at: "2026-11-01T00:00:00Z", kind: "drop", answers: [{ file: "first.txt", rows }] },
+    { ...base, id: "s", at: "2026-11-01T00:00:00Z", kind: "drop", mode: "MOCK" },
+  ];
+  const file = JSON.parse(JSON.stringify(makeExport(log)));
+  assert.equal(file.entries.length, 2); // sample-data lines are not exported
+  const first = readImport(file, new Set(), new Date("2026-11-11T00:00:00Z"));
+  assert.deepEqual([first.add.length, first.skipped, first.refused, first.problem], [2, 0, 0, ""]);
+  assert.equal(first.add.every((e) => e.imported === "2026-11-11T00:00:00.000Z"), true);
+  // The same answers from the imported log as from the original one.
+  const asked = [{ outcome: "not-ours" as const, name: "cisco ios xe", names: ["cisco ios xe"], cves: ["CVE-2023-20198"], reason: "" }];
+  assert.deepEqual(seenBefore(asked, first.add)[0].before, seenBefore(asked, log)[0].before);
+  // A second import of the same file adds nothing.
+  assert.deepEqual(readImport(file, new Set(first.add.map((e) => e.id))).add, []);
+  // Files that are not a memory file, and lines that are not usable.
+  for (const bad of [null, [], "text", {}, { format: "other", version: 1, entries: [] }, { format: "defense-factory-memory", version: 2, entries: [] }, { format: "defense-factory-memory", version: 1, entries: "x" }])
+    assert.equal(readImport(bad, new Set()).problem, "This is not a Defense Factory memory file.");
+  const odd = readImport({ format: "defense-factory-memory", version: 1, entries: [
+    null, { ...log[0], id: "bad id with spaces" }, { ...log[0], kind: "root" }, { ...log[0], mode: "MOCK" }, { ...log[0], at: "yesterday" }, { ...log[0], what: 7 },
+    { ...log[1], id: "keep", proof: { plan: "broken" }, answers: [{ file: "f", rows: [{ outcome: "run-this", name: "x", cves: [] }] }] },
+  ] }, new Set());
+  assert.deepEqual([odd.add.map((e) => e.id), odd.refused], [["keep"], 6]);
+  assert.deepEqual([odd.add[0].proof, odd.add[0].answers], [undefined, undefined]); // the line is kept; the parts that cannot be read are dropped
 });

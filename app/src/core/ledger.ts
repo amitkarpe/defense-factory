@@ -92,6 +92,8 @@ export interface LedgerEntry {
   answers?: NoticeAnswer[];
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
+  /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */
+  imported?: string;
 }
 
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }

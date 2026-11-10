@@ -14,7 +14,7 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 |---|---|---|---|
 | 1 | Vendor and agency patch notices as input (MongoDB, GitLab, Docker, npm, own tools) | 2 | First step built in Goal 3 (Issue #14): a notice as text, pasted text or PDF, for Linux packages on EC2. Open: other product kinds |
 | 2 | Record for hosted products: received, hosted, no action needed (Databricks, Tableau) | 2 | Built in Goal 4 (Issue #19): a product register, the "Hosted, no action" outcome, one click to confirm, one log line, a reply page. Open: the real product list (it stays outside Git) |
-| 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | First step built in Goal 3 (Issue #14): read from the local log of approved fixes. Open: memory shared by a team; a knowledge base |
+| 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | First step built in Goal 3 (Issue #14): read from the local log of approved fixes. Goal 5 (Issue #20): the same notice in other words, no-action outcomes remembered, a search, export and import. Open: memory shared by a team; a knowledge base |
 | 4 | Email, Excel, PDF and free-text intake | 2 | Free text since Goal 2; pasted text and text PDFs since Goal 3; Excel (`.xlsx`) since Goal 4. Open: a mailbox, scanned PDFs |
 | 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Recorded |
 | 6 | Critical vulnerability path with management approval | 3 | Recorded |

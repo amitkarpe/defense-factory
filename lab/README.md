@@ -51,10 +51,10 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 
 | | |
 |---|---|
-| Job | Reads a free-text notice into rows; writes two sentences for the proof |
-| Tools | None. The role may call one model and is denied everything that runs a command |
-| Instructions | `agent-prompt.txt` |
-| Cost | Per use only. A notice costs about two thousand tokens |
+| Job | Reads a free-text notice into rows; says if a notice with no CVE number is the same advice as an earlier one; writes two sentences for the proof |
+| Tools | None. AgentCore offers every agent a shell tool and a file tool unless the list of allowed tools says otherwise. Our list holds one name that matches no tool (`no_tools_allowed`), on the agent and again in every call from the bridge. `lab/agent.sh status` shows it. The role may call one model and is denied everything that runs a command |
+| Instructions | `agent-prompt.txt`. After a change: `lab/agent.sh update` (the role does not change) |
+| Cost | Per use only. A notice costs about one thousand tokens |
 | Remove | `lab/agent.sh down` |
 
 ## Scenarios
@@ -110,7 +110,7 @@ All CVE numbers are real and public. The notices themselves are samples written 
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), drops the later notice of the ten memory pairs (a repeat in other words is recognised; a look-alike is a notice of its own), asks the memory a question, exports it and imports it into a second bridge with an empty log (the answers must be the same), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 

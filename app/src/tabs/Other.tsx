@@ -1,5 +1,7 @@
-import { useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import type { LedgerEntry, Proof } from "../core/ledger.ts";
+import { searchLog, searchWords } from "../core/transfer.ts";
+import { labExport, labImport } from "../backend.ts";
 import { summarize } from "../core/ledger.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
@@ -44,17 +46,63 @@ export function OriginPill({ mode, approval }: { mode?: string; approval?: strin
   );
 }
 
-export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear }: { entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean }) {
+export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear, lab, onChanged }: {
+  entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
+  /** True when the lab bridge answers: the memory can then be exported and imported. */
+  lab?: boolean; onChanged?: () => void;
+}) {
   const [confirming, setConfirming] = useState(false);
+  const [query, setQuery] = useState("");
+  const [note, setNote] = useState("");
+  const picker = useRef<HTMLInputElement>(null);
+  const found = useMemo(() => searchLog(entries, query), [entries, query]);
+  const words = searchWords(query);
+
+  /** Saves the memory (the lab log) as one file on this computer. */
+  async function exportMemory() {
+    setNote("");
+    try {
+      const url = URL.createObjectURL(new Blob([JSON.stringify(await labExport(), null, 1)], { type: "application/json" }));
+      const link = Object.assign(document.createElement("a"), { href: url, download: `defense-factory-memory-${new Date().toISOString().slice(0, 10)}.json` });
+      link.click();
+      URL.revokeObjectURL(url);
+      setNote("✅ Saved as a file. It holds names, dates and outcomes; keep it out of Git.");
+    } catch (e) { setNote(`⚠️ ${(e as Error).message}`); }
+  }
+  /** Adds the lines of a memory file to the log. Lines that are already here are skipped. */
+  async function importMemory(file: File | undefined) {
+    if (!file) return;
+    setNote("");
+    try {
+      if (file.size > 5 * 1024 * 1024) throw new Error("The file is larger than 5 MB.");
+      let data: unknown;
+      try { data = JSON.parse(await file.text()); } catch { throw new Error("This is not a Defense Factory memory file."); }
+      const r = await labImport(data);
+      setNote(`✅ ${r.added} ${r.added === 1 ? "line" : "lines"} added, ${r.skipped} already here${r.refused ? `, ${r.refused} not usable` : ""}.`);
+      onChanged?.();
+    } catch (e) { setNote(`⚠️ ${(e as Error).message}`); }
+  }
+
   return (
     <div className="flex flex-col gap-5">
       <div>
         <h2 className="text-4xl font-bold leading-tight">Who approved what</h2>
         <p className="text-muted">Every drop and every decision leaves a line here.</p>
       </div>
+      <div className="flex flex-col gap-2">
+        <label htmlFor="memory-search" className="font-bold">🔎 Ask the memory</label>
+        <input id="memory-search" type="search" value={query} onChange={(e) => setQuery(e.target.value.slice(0, 200))}
+          placeholder="What did we do about OpenSSL?  ·  CVE-2023-22515  ·  Confluence"
+          className="w-full rounded-full border-2 border-line bg-surface px-5 py-3" />
+        {words.length > 0 && (
+          <p data-testid="search-result" className="text-muted">
+            {found.length ? `${found.length} ${found.length === 1 ? "line" : "lines"} for ${words.join(" + ")}. Newest: ${KIND[found[0].kind]}, ${when(found[0].at)}.` : `Nothing in the log for ${words.join(" + ")}.`}
+          </p>
+        )}
+      </div>
       {entries.length === 0 && <Card className="text-muted">Nothing yet. Drop a file in the Security tab.</Card>}
       <ul className="flex flex-col gap-3">
-        {entries.map((e) => (
+        {found.map((e) => (
           <li key={e.id}>
             <Card className="flex flex-col gap-1 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -67,6 +115,7 @@ export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear }: 
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{e.who}</span>
                 <OriginPill mode={e.mode} approval={e.approval} />
+                {e.imported && <Pill data-testid="imported" className="border border-dashed border-muted text-muted">Imported {when(e.imported)}</Pill>}
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
                 {e.answers?.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(e.id, a.file)}>📨 Reply: {a.file}</Button>)}
               </div>
@@ -74,6 +123,18 @@ export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear }: 
           </li>
         ))}
       </ul>
+      {lab && (
+        <div className="flex flex-col gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold">Move the memory:</span>
+            <Button size="sm" onClick={() => void exportMemory()}>⬇️ Export the memory</Button>
+            <Button size="sm" onClick={() => picker.current?.click()}>⬆️ Import a memory file</Button>
+            <input ref={picker} id="memory-file" type="file" accept=".json,application/json" className="hidden"
+              onChange={(e) => { void importMemory(e.target.files?.[0]); e.target.value = ""; }} />
+          </div>
+          {note && <p data-testid="memory-note" className="text-sm">{note}</p>}
+        </div>
+      )}
       {canClear && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {confirming ? (
