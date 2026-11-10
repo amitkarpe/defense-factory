@@ -4,7 +4,7 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { summarize, type Proof } from "../core/ledger.ts";
-import { labExample, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
+import { labExample, useScannerAnswer, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn } from "../ui.tsx";
 
@@ -36,6 +36,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   const [declining, setDeclining] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
+  useScannerAnswer(backend, proof, setProof);
   const [reason, setReason] = useState("");
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -281,7 +282,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         <h2 className="text-3xl font-bold">{allFixed ? "✅ Fixed and checked again" : "⚠️ Partly fixed"}</h2>
         <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.</p>
       </div>
-      {proof?.scanner && <p className="text-muted">🔎 Second check: {proof.scanner.note}</p>}
+      {proof?.scanner && (
+        <p data-testid="second-check" className={proof.scanner.state === "agrees" ? "font-bold text-ok" : "text-muted"}>
+          {proof.scanner.state === "agrees" ? "✅" : proof.scanner.state === "waiting" ? "⏳" : "🔎"} Second check: {proof.scanner.note}
+        </p>
+      )}
       {proof && proof.openItems.length > 0 && (
         <div className="rounded-3xl bg-warn-bg p-5 text-warn">
           <p className="font-bold">🙋 Still open</p>

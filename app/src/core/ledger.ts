@@ -9,7 +9,27 @@ export type EntryKind = "drop" | "approved" | "declined";
 export type Approval = "HUMAN" | "TEST";
 
 /** The second, slower check: does the scanner agree that the finding is gone? */
-export interface ScannerCheck { state: "waiting" | "agrees" | "disagrees" | "not-checked"; at: string; note: string }
+export interface ScannerCheck {
+  state: "waiting" | "agrees" | "disagrees" | "not-checked"; at: string; note: string;
+  /** How many servers were asked, once each, to let the scanner look again now. */
+  asked?: number;
+  /** Seconds from the end of the fix to the scanner's agreement. */
+  seconds?: number;
+}
+
+/** "40 seconds", "about 6 minutes". */
+export function showSeconds(seconds: number): string {
+  if (seconds < 90) return `${Math.max(1, Math.round(seconds))} seconds`;
+  return `about ${Math.round(seconds / 60)} minutes`;
+}
+
+/**
+ * How long to wait before asking the scanner again: short at first, longer later, never above the cap.
+ * It depends only on the time since the fix, so the wait picks up correctly after a restart of the bridge.
+ */
+export function scannerPause(elapsedMs: number, capMs = 180_000): number {
+  return Math.round(Math.min(capMs, Math.max(Math.min(30_000, capMs), elapsedMs / 4)));
+}
 
 export interface Proof {
   plan: Plan;

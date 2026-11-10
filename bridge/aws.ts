@@ -1,5 +1,5 @@
-// Every AWS call the bridge can make is in this file. Reads, plus two fixed
-// Systems Manager commands that the lab stack defines. There is no general
+// Every AWS call the bridge can make is in this file. Reads, and the fixed
+// Systems Manager commands that the lab stack defines: update, check, and "scan again now". There is no general
 // "run this command" path, for the page or for the AI agent.
 
 import { execFile } from "node:child_process";
@@ -140,6 +140,26 @@ export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHEC
     if (["Failed", "Cancelled", "TimedOut", "Cancelling"].includes(status)) return { status: status === "Failed" ? "Failed" : "Unknown", output: clean(stderr || stdout), commandId };
   }
   return { status: "Unknown", output: "No answer in time.", commandId };
+}
+
+export const SCAN_DOCUMENT = "defense-factory-scan-now";
+
+/**
+ * Asks the Amazon Inspector scanner on one of our own servers to look again now. Amazon Inspector
+ * installs that scanner on the server and runs it at start-up and then every three hours. This starts
+ * the same run once, right after a fix, so the scanner agrees in minutes and not hours.
+ * It changes no package and no setting. It is sent at most once per server per run. If it fails,
+ * the normal wait for the scanner applies; it is never sent again.
+ */
+export async function scanNow(instanceId: string, comment: string): Promise<{ asked: boolean; commandId: string; why: string }> {
+  try {
+    await checkAccount();
+    // Only a running server that carries this project's tag. Checked again here, right before the send.
+    if (!(await instances()).some((i) => i.id === instanceId)) return { asked: false, commandId: "", why: "This is not a running server of this project." };
+    const commandId = await aws<string>(["ssm", "send-command", "--document-name", SCAN_DOCUMENT, "--instance-ids", instanceId,
+      "--comment", comment.slice(0, 100), "--query", "Command.CommandId"]);
+    return { asked: true, commandId, why: "" };
+  } catch (e) { return { asked: false, commandId: "", why: (e as Error).message }; }
 }
 
 /** Reads the answer of the check document. */

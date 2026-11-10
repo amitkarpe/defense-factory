@@ -4,6 +4,7 @@
 import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
+import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type TargetResult } from "./core/run.ts";
 import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 
@@ -20,6 +21,8 @@ export interface Backend {
   drop(inputs: FileInput[], extraProblems: string[]): Promise<DropAnswer>;
   approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
+  /** The newest copy of a proof: the scanner's second check arrives minutes after the fix. Lab only. */
+  latest?(proof: Proof): Promise<Proof | null>;
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -107,5 +110,20 @@ export function labBackend(): Backend {
     async decline(answer, chosen, reason) {
       await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });
     },
+    // Read from the log on disk, so it also works after a reload of the page or a restart of the bridge.
+    latest: (proof) => labLedger().then((entries) => entries.find((e) => e.proof?.plan.digest === proof.plan.digest
+      && e.proof.plan.createdAt === proof.plan.createdAt)?.proof ?? null),
   };
+}
+
+/** While the scanner's second check is still open, look for its answer every 15 seconds. Reads only. */
+export function useScannerAnswer(backend: Backend, proof: Proof | null, onNewer: (proof: Proof) => void): void {
+  const waiting = proof?.scanner?.state === "waiting";
+  useEffect(() => {
+    if (!waiting || !proof || !backend.latest) return;
+    const timer = setInterval(() => {
+      void backend.latest!(proof).then((p) => { if (p?.scanner && p.scanner.state !== "waiting") onNewer(p); }, () => undefined);
+    }, 15_000);
+    return () => clearInterval(timer);
+  }, [backend, proof, waiting, onNewer]);
 }
