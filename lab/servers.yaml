@@ -8,7 +8,8 @@ Parameters:
   SubnetId: { Type: "AWS::EC2::Subnet::Id" }
   ImageId: { Type: "AWS::EC2::Image::Id", Description: "An older Amazon Linux 2023 image, so real old packages are present" }
   InstanceProfile: { Type: String, Description: "Existing instance profile that lets Systems Manager reach the server" }
-  InstanceType: { Type: String, Default: t3.micro, AllowedValues: [t3.micro, t3.small] }
+  # 2 GiB of memory. With 1 GiB (t3.micro) the install of the full weekly patch set ran the server out of memory (Goal 6, measured).
+  InstanceType: { Type: String, Default: t3.small, AllowedValues: [t3.micro, t3.small] }
   IdleMinutes: { Type: Number, Default: 60, MinValue: 15, MaxValue: 240, Description: "A server deletes itself after this many minutes with no use" }
   MaxMinutes: { Type: Number, Default: 240, MinValue: 30, MaxValue: 720, Description: "A server deletes itself at this age, used or not" }
   Created: { Type: String, Description: "Launch date, for the lifecycle tags" }
@@ -213,6 +214,19 @@ Resources:
                 - touch /var/lib/defense-factory/last-used || true
                 # Amazon Inspector installs this service and starts it at boot and every three hours. One more start; a run in progress is left alone.
                 - if systemctl cat inspector-vm-scanner.service >/dev/null 2>&1; then systemctl start --no-block inspector-vm-scanner.service && echo scan-asked; else echo no-scanner; fi
+
+  # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
+  # nothing. It covers the two servers of this stack and nothing else, and it is deleted with the stack.
+  # An install never runs from a schedule: it waits for Approve on the page.
+  WeeklyPatchScan:
+    Type: AWS::SSM::Association
+    Properties:
+      AssociationName: defense-factory-weekly-patch-scan
+      Name: AWS-RunPatchBaseline
+      Targets: [{ Key: InstanceIds, Values: [!Ref ServerA, !Ref ServerB] }]
+      Parameters: { Operation: [Scan], RebootOption: [NoReboot] }
+      ScheduleExpression: "cron(0 2 ? * MON *)" # Mondays 02:00 UTC, which is 10:00 in Singapore
+      ApplyOnlyAtCronInterval: true # not at creation: a new server is busy enough
 
 Outputs:
   Servers:

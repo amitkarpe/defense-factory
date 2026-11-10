@@ -14,6 +14,7 @@
 #          -> ten sample pairs: a repeat in other words is recognised, a look-alike is not [memory]
 #          -> a question to the memory; the memory exported, and imported into an empty log [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
+#          -> weekly patching: scan, Approve, install one server at a time, proof, read-back, the schedule [routine work]
 #          -> lab down
 #
 # The Approve in this test is pressed by an agent. It is recorded as
@@ -28,6 +29,7 @@
 #   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
 #   DF_E2E_SKIP_INTAKE=1       do not run the Excel file and the drop of three files
 #   DF_E2E_SKIP_PAIRS=1        do not run the ten memory pairs, the search and the move of the memory (they need the outcomes step)
+#   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 set -euo pipefail
@@ -165,6 +167,13 @@ print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else 
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"
+fi
+
+if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
+  say "6w  Weekly patching (Operations tab): scan, Approve, install one server at a time with no restart, proof, audit"
+  pw env DF_E2E_PATCHING=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/patching.spec.ts
+  say "    read back from AWS Patch Manager, without the bridge:"
+  python3 "$HERE/tools/patch-readback.py" "$OUT/patching-page-after.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
 curl -fs 127.0.0.1:4400/api/ledger > "$OUT/ledger.json" || true
 

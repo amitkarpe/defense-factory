@@ -61,7 +61,7 @@ cmd_show() {
   check_account; resolve
   cat <<TXT
 Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
-  2 servers   t3.micro, 8 GiB disk, image $IMAGE_NAME
+  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules

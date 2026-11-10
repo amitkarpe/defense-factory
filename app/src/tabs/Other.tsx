@@ -1,40 +1,13 @@
 import { useMemo, useRef, useState } from "react";
 import type { LedgerEntry, Proof } from "../core/ledger.ts";
+import type { PatchProof } from "../core/patching.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport } from "../backend.ts";
 import { summarize } from "../core/ledger.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
-const COMING = [
-  { icon: "🩹", title: "Weekly patching", text: "AWS Patch Manager on a schedule" },
-  { icon: "🗓️", title: "Monthly image refresh", text: "New server images every month" },
-  { icon: "📏", title: "Rule checks", text: "Open ports, encryption, logging" },
-  { icon: "💰", title: "Cost and tidy-up", text: "Idle servers, old snapshots" },
-];
-
-export function Operations() {
-  return (
-    <div className="flex flex-col gap-5">
-      <div>
-        <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
-        <p className="text-muted">Coming after the Security flow. Same pattern: prepare, approve, proof.</p>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        {COMING.map((c) => (
-          <Card key={c.title} className="flex flex-col gap-1">
-            <span className="text-4xl leading-none" aria-hidden="true">{c.icon}</span>
-            <b className="mt-2 text-xl">{c.title}</b>
-            <span className="text-muted">{c.text}</span>
-            <Pill className="mt-2 self-start bg-surface-2 text-muted">Not built yet</Pill>
-          </Card>
-        ))}
-      </div>
-    </div>
-  );
-}
-
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
-  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed" };
+  hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved" };
 
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
@@ -46,8 +19,8 @@ export function OriginPill({ mode, approval }: { mode?: string; approval?: strin
   );
 }
 
-export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear, lab, onChanged }: {
-  entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
+export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenReply, onClear, canClear, lab, onChanged }: {
+  entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenPatchProof: (p: PatchProof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
   /** True when the lab bridge answers: the memory can then be exported and imported. */
   lab?: boolean; onChanged?: () => void;
 }) {
@@ -117,6 +90,7 @@ export function Audit({ entries, onOpenProof, onOpenReply, onClear, canClear, la
                 <OriginPill mode={e.mode} approval={e.approval} />
                 {e.imported && <Pill data-testid="imported" className="border border-dashed border-muted text-muted">Imported {when(e.imported)}</Pill>}
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
+                {e.patch && <Button size="sm" data-testid="patch-proof-from-audit" onClick={() => onOpenPatchProof(e.patch!)}>Open proof</Button>}
                 {e.answers?.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(e.id, a.file)}>📨 Reply: {a.file}</Button>)}
               </div>
             </Card>

@@ -3,12 +3,14 @@
 
 import type { Change, Mode, Plan, TargetResult } from "./run.ts";
 import type { NoticeAnswer } from "./notice.ts";
+import type { PatchProof } from "./patching.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
  * "hosted" and "not-ours": a person confirmed that a notice needs no action. Only this line is written; nothing is sent anywhere.
+ * "patch-scan": someone asked Patch Manager to scan the servers. "patched": an approved install of the missing patches (Operations tab).
  */
-export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours";
+export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -90,6 +92,8 @@ export interface LedgerEntry {
   agent?: string;
   /** On the line of a drop: the answer for each dropped file. */
   answers?: NoticeAnswer[];
+  /** On a "patched" line: the patch state before and after. */
+  patch?: PatchProof;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */

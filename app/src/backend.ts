@@ -2,6 +2,7 @@
 // sample data inside the browser, or the local bridge to the personal lab.
 
 import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
+import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
 import { useEffect } from "react";
@@ -94,6 +95,19 @@ export const labExample = (): Promise<FileInput> => call<FileInput>("/api/exampl
 /** The memory as one file (the lab log), and the way back. The import only adds lines; a line that is already here is skipped. */
 export const labExport = (): Promise<unknown> => call<unknown>("/api/memory/export");
 export const labImport = (file: unknown): Promise<{ added: number; skipped: number; refused: number }> => call("/api/memory/import", { file });
+
+/** Weekly patching (Operations tab). Reads, a scan on request, and the install after Approve. */
+export interface Patching {
+  servers: PatchState[]; missing: MissingPatch[]; patches: number; set: string; summary: string;
+  schedule: { expression: string; lastRun?: string; status?: string } | null;
+  lastScanAt?: string; lastInstallAt?: string; lastProof?: PatchProof; due: { at: string; overdue: boolean };
+  job?: { id: string; kind: "scan" | "install" };
+}
+export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
+export const labPatching = (): Promise<Patching> => call<Patching>("/api/patching");
+export const labPatchScan = (): Promise<{ jobId: string }> => call("/api/patching/scan", {});
+export const labPatchInstall = (set: string, restart: boolean): Promise<{ jobId: string }> => call("/api/patching/install", { set, restart });
+export const labPatchJob = (id: string): Promise<PatchJob> => call<PatchJob>(`/api/patching/jobs/${id}`);
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

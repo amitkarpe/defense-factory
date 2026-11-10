@@ -5,7 +5,9 @@ import { mockProvider } from "./core/run.ts";
 import { labBackend, labHealth, labLedger, labServers, sampleBackend, useProofUpdates, type LabHealth } from "./backend.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
 import { Security } from "./tabs/Security.tsx";
-import { Audit, Operations, ProofPage } from "./tabs/Other.tsx";
+import { Audit, ProofPage } from "./tabs/Other.tsx";
+import { Operations, PatchProofPage } from "./tabs/Operations.tsx";
+import type { PatchProof } from "./core/patching.ts";
 import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 
@@ -15,6 +17,7 @@ export function App() {
   const [labEntries, setLabEntries] = useState<LedgerEntry[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
   const [reply, setReply] = useState<{ dropId: string; file: string } | null>(null);
+  const [patchProof, setPatchProof] = useState<PatchProof | null>(null);
   // The lab is used when the local bridge answers. Without it the page runs on sample data.
   const [health, setHealth] = useState<LabHealth | null>(null);
   const [useLab, setUseLab] = useState(false);
@@ -55,9 +58,10 @@ export function App() {
       </header>
 
       {proof && <ProofPage proof={proof} onBack={() => setProof(null)} />}
-      {reply && !proof && <ReplyPage entries={entries} dropId={reply.dropId} file={reply.file} onBack={() => setReply(null)} onOpenProof={setProof} />}
+      {patchProof && !proof && <PatchProofPage proof={patchProof} onBack={() => setPatchProof(null)} />}
+      {reply && !proof && !patchProof && <ReplyPage entries={entries} dropId={reply.dropId} file={reply.file} onBack={() => setReply(null)} onOpenProof={setProof} />}
       {/* The tabs stay mounted behind the proof page and the reply page, so the Security step is not lost. */}
-      <div className={proof || reply ? "hidden" : undefined}>
+      <div className={proof || reply || patchProof ? "hidden" : undefined}>
         <Tabs value={tab} onValueChange={(t) => { setTab(t); if (t === "audit") refresh(); }} className="flex flex-col gap-6">
           <TabList>
             <Tab value="security">🔒 Security</Tab>
@@ -69,9 +73,9 @@ export function App() {
             <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined}
               onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }} />
           </TabPanel>
-          <TabPanel value="operations"><Operations /></TabPanel>
+          <TabPanel value="operations"><Operations lab={lab} onLedger={refresh} onOpenPatchProof={setPatchProof} /></TabPanel>
           <TabPanel value="audit">
-            <Audit entries={entries} onOpenProof={setProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={sampleEntries.length > 0}
+            <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); refresh(); }} />
           </TabPanel>
         </Tabs>

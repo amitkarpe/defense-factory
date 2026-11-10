@@ -16,14 +16,14 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 2 | Record for hosted products: received, hosted, no action needed (Databricks, Tableau) | 2 | Built in Goal 4 (Issue #19): a product register, the "Hosted, no action" outcome, one click to confirm, one log line, a reply page. Open: the real product list (it stays outside Git) |
 | 3 | Memory of what was already handled, so a repeat is not a new task; Amazon Bedrock Knowledge Bases is a candidate | 2 | First step built in Goal 3 (Issue #14): read from the local log of approved fixes. Goal 5 (Issue #20): the same notice in other words, no-action outcomes remembered, a search, export and import. Open: memory shared by a team; a knowledge base |
 | 4 | Email, Excel, PDF and free-text intake | 2 | Free text since Goal 2; pasted text and text PDFs since Goal 3; Excel (`.xlsx`) since Goal 4. Open: a mailbox, scanned PDFs |
-| 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Recorded |
+| 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Weekly patching built in Goal 6 (Issue #21): scan, Approve, install one server at a time, proof, a weekly scan. Open: the monthly image (Goal 7); a restart window; a fleet larger than two servers |
 | 6 | Critical vulnerability path with management approval | 3 | Recorded |
 | 7 | 72-hour reply and 7-day fix clock on the page | 3 | Recorded |
 | 8 | Compliance and config: AWS Config, Security Hub, GovTech Cloudscape gaps | 3 | Recorded |
 | 9 | Cost and hygiene: idle servers, old snapshots, tags | 3 | Recorded |
 | 10 | Governance roles on every action: approver, doer, reviewer | 3 | Recorded |
 | 11 | Earned automation: a fix type runs with no Approve after Amit promotes it; first candidate: patches that need no restart | 4 | Recorded |
-| 12 | Reuse AWS built-in fixes before building our own | 4 | Recorded |
+| 12 | Reuse AWS built-in fixes before building our own | 4 | First use in Goal 6 (Issue #21): the AWS document `AWS-RunPatchBaseline` and the AWS default patch list, as they are |
 | 13 | Containers and Docker images | Later surface | Recorded |
 | 14 | S3 buckets | Later surface | Recorded. Planned as [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) |
 | 15 | Lambda functions on an older base | Later surface | Recorded |

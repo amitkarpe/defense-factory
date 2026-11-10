@@ -17,6 +17,7 @@ import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Targe
 import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
 const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
@@ -257,6 +258,7 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
   if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not running any more. Drop the files again.`);
   for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is already running on these servers.");
   if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
+  if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   m.used = true;
 
   // The decision is on disk before anything is sent to a server.
@@ -396,6 +398,7 @@ async function startRollback(body: { entryId?: string }) {
   const proof = entry?.proof;
   const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
   if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
+  if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   await checkAccount(true);
   // Only the same servers count: a new server with the same name never had this change.
   const born = Date.parse(proof.plan.createdAt);
@@ -521,6 +524,10 @@ function importMemory(body: { file?: unknown }) {
 const ALLOWED_HOSTS = new Set([PORT, PAGE_PORT].flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PAGE_PORT}`, `http://localhost:${PAGE_PORT}`]);
 
+/** Weekly patching does not start while a fix or a roll-back from the Security tab runs. */
+const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
+  : rollingBack.size ? "A roll-back is running. Wait until it is done." : null);
+
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -545,6 +552,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
       const name = "lab-advisory.csv";
       return { name, text: await readFile(new URL(`../lab/scenarios/${name}`, import.meta.url), "utf8") };
     }
+    if (path === "/api/patching") return patchingNow();
+    const job = /^\/api\/patching\/jobs\/([0-9a-f-]{36})$/.exec(path);
+    if (job) return patchJob(job[1]);
     const run = /^\/api\/runs\/([0-9a-f-]{36})$/.exec(path);
     if (run) { const r = runs.get(run[1]); if (!r) throw new Refusal(404, "Run not found."); return { state: r.state, results: r.results, proof: r.proof }; }
   }
@@ -558,6 +568,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/answers") return confirmAnswer(body);
     if (path === "/api/memory/import") return importMemory(body);
     if (path === "/api/rollbacks") return startRollback(body);
+    if (path === "/api/patching/scan") return startScan(APPROVER, APPROVAL, securityWork);
+    if (path === "/api/patching/install") return startInstall(body, APPROVER, APPROVAL, securityWork);
   }
   throw new Refusal(404, "Not found.");
 }
@@ -566,7 +578,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {
-      const status = e instanceof Refusal ? e.status : 502;
+      const status = e instanceof Refusal || e instanceof PatchRefusal ? e.status : 502;
       const message = clean(e instanceof Error ? e.message : "Something went wrong.");
       if (status >= 500) log(`error ${req.method} ${req.url}: ${message}`);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
