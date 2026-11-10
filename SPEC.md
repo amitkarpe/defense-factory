@@ -109,6 +109,17 @@ In the lab (Goal 9, rule checks, in the Operations tab):
 - A failed rule on our resources that has no fix here goes to a person.
 - A rule check or a rule fix does not run at the same time as other work on the lab.
 
+In the lab (Goal 10, cost and tidy-up, in the Operations tab):
+
+- **One click reads the lab account** in this one Region (a few seconds). It changes nothing. The page shows what costs money for nothing, each with its cost in dollars a month: a disk that no server uses; a snapshot that no image uses; a stopped server (its disks still cost); a public address that nothing uses; an image older than 90 days, with its snapshots. It also counts the resources with no owner tag or no project tag.
+- **The dollars are AWS list prices** for this Region (AWS Price List API, 11 Nov 2026), kept in `app/src/core/costs.ts`. A snapshot costs at most the amount shown: AWS bills only the changed blocks.
+- **The report covers the whole lab account. A delete covers only what this project made** (owner's decision): a disk or a snapshot that carries the tag `project=defense-factory`, that nothing uses.
+- **Other work is a list for the owner**: on the page with names and dollars, with no button; and as a file on this Mac, next to the log, with the identifiers. This project changes nothing there.
+- **Approve** covers exactly the leftovers shown. One delete at a time. The tag and the "nothing uses it" state are checked again right before each delete. It stops at the first problem. A delete is sent once; an unknown result goes to a person. A delete cannot be taken back.
+- **Proof**: the account is read again after the deletes. The proof shows each leftover, that AWS says it is gone, the saving a month, and who approved. It is in the log and prints as a PDF.
+- **The rhythm**: the page shows the last check and when the next one is due (7 days later).
+- A tidy-up does not run at the same time as other work on the lab.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
