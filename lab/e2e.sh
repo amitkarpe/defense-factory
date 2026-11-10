@@ -29,7 +29,7 @@ ROOT="$(dirname "$HERE")"
 export AWS_PROFILE="${DF_LAB_PROFILE:-amit}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
 OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}/e2e-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
-say() { echo "$(date -u +%H:%M:%SZ) $*" | tee -a "$OUT/steps.log"; }
+say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
 cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
