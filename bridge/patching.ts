@@ -29,6 +29,21 @@ const digest = (missing: MissingPatch[]) => createHash("sha256").update(patchSet
 /** True while a scan or an install runs. A fix from the Security tab waits for it, and the other way round. */
 export const patchingBusy = () => [...jobs.values()].some((j) => j.state === "running");
 
+/**
+ * Reads the state until Patch Manager shows the new result for every named server. A server reports its
+ * state a few seconds after its command ends, so one read right after the command can still be the old one.
+ */
+async function readAfter(list: Instance[], names: string[], operation: "Scan" | "Install", since: number): Promise<{ servers: PatchState[]; missing: MissingPatch[] } | null> {
+  let last: { servers: PatchState[]; missing: MissingPatch[] } | null = null;
+  for (let tries = 0; tries < 24; tries++) {
+    try { last = await read(list); } catch { /* ask again */ }
+    const fresh = (name: string) => { const s = last?.servers.find((x) => x.server === name); return !!s && s.operation === operation && !!s.at && Date.parse(s.at) >= since - 60_000; };
+    if (last && names.every(fresh)) return last;
+    await new Promise((r) => setTimeout(r, 5000));
+  }
+  return last;
+}
+
 async function read(list: Instance[]): Promise<{ servers: PatchState[]; missing: MissingPatch[] }> {
   const [states, perServer] = await Promise.all([patchStates(list), missingPatches(list)]);
   return { servers: list.map((i) => readPatchState(i.name, states.get(i.name))), missing: mergeMissing(perServer) };
@@ -72,6 +87,7 @@ async function ready(otherWork: () => string | null): Promise<Instance[]> {
 export async function startScan(who: string, approval: Approval, otherWork: () => string | null) {
   const list = await ready(otherWork);
   const snapshot = randomUUID();
+  const since = Date.now();
   const entry = ledger.record({ kind: "patch-scan", mode: "LAB", who, approval, what: `Patch scan on ${plural(list.length, "server")}: ${list.map((i) => i.name).join(", ")}`, outcome: "Started" });
   const id = randomUUID();
   const job: Job = { kind: "scan", state: "running", results: list.map((i) => ({ server: i.name, status: "installing", note: "Scanning" })), entryId: entry.id };
@@ -88,7 +104,8 @@ export async function startScan(who: string, approval: Approval, otherWork: () =
       }));
       const ok = job.results.every((r) => r.status === "installed");
       if (ok) lastScan = { snapshot, at: Date.now() };
-      const { servers } = await read(list).catch(() => ({ servers: [] as PatchState[] }));
+      // The job is done only when Patch Manager shows the new scan of every server: the page reads the state right after.
+      const servers = (await readAfter(list, job.results.filter((r) => r.status === "installed").map((r) => r.server), "Scan", since))?.servers ?? [];
       ledger.patch(entry.id, { outcome: ok ? patchSummary(servers) : `The scan did not complete on ${job.results.filter((r) => r.status !== "installed").map((r) => r.server).join(", ")}.` });
     } catch (e) {
       ledger.patch(entry.id, { outcome: `The scan stopped: ${clean((e as Error).message)}` });
@@ -139,13 +156,7 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
       for (const r of job.results) if (r.status === "installing" || r.status === "waiting") { r.status = r.status === "installing" ? "unknown" : "not-started"; r.note = clean((e as Error).message); }
     }
     // The read-back: what Patch Manager holds for each server now. An install reports its state at the end, so wait for it briefly.
-    let after: PatchState[] = before;
-    for (let tries = 0; tries < 12; tries++) {
-      try { after = (await read(list)).servers; } catch { /* ask again */ }
-      const done = job.results.filter((r) => r.status === "installed").map((r) => r.server);
-      if (done.every((name) => after.find((s) => s.server === name)?.operation === "Install")) break;
-      await new Promise((r) => setTimeout(r, 5000));
-    }
+    const after = (await readAfter(list, job.results.filter((r) => r.status === "installed").map((r) => r.server), "Install", Date.parse(startedAt)))?.servers ?? before;
     const proof: PatchProof = { before, after, results: job.results.map((r) => ({ ...r })), restart, patches: missing.length, startedAt, finishedAt: new Date().toISOString(),
       approver: who, approval, doer: `AWS Systems Manager, AWS document ${PATCH_DOCUMENT} (install, ${restart ? "restart if needed" : "no restart"}, one snapshot for all servers)`,
       reviewer: "Patch state read back from AWS Patch Manager" };
