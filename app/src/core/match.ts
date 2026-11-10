@@ -3,6 +3,7 @@
 // lab (Amazon Inspector and Systems Manager), not from this version maths.
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
+import type { RegisterRow } from "./register.ts";
 
 export interface InstalledPackage { name: string; version: string }
 export interface Server { name: string; os: string; packages: InstalledPackage[] }
@@ -41,6 +42,10 @@ export interface MatchResult {
   scannerBehind?: boolean;
   /** Items that were handled before, with the date and the proof. They start no new task. Lab only. */
   handled?: Handled[];
+  /** What the product register says about rows that no server has a finding for. Lab only, when a register exists. */
+  register?: RegisterRow[];
+  /** Rows for a package that is installed and already on a safe version: "name (CVE-…)". Lab only, with a register. */
+  safe?: string[];
 }
 
 /** Packages whose update needs a restart. A person plans those. */

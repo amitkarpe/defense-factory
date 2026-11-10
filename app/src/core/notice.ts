@@ -1,0 +1,149 @@
+// Every notice gets an answer. This turns the result of a drop into one answer per file (notice),
+// and later into the reply page for the team that sent the notice. Pure: no network, no file system.
+
+import type { AdvisoryItem } from "./advisory.ts";
+import type { LedgerEntry, Proof } from "./ledger.ts";
+import type { MatchResult } from "./match.ts";
+import { splitEntry } from "./register.ts";
+
+/** The four outcomes of Goal 4, plus two that need nothing: already safe, and handled before. */
+export type Outcome = "fix" | "hosted" | "not-ours" | "person" | "safe" | "handled";
+
+export const OUTCOME_LABEL: Record<Outcome, string> = {
+  fix: "Fix", hosted: "Hosted, no action", "not-ours": "Not ours", person: "Needs a person", safe: "Already safe", handled: "Handled before",
+};
+
+export interface NoticeRow {
+  outcome: Outcome;
+  /** The package or product, as the notice named it (for a fix: the fix group). */
+  name: string;
+  cves: string[];
+  /** What it applies to, in plain words. */
+  appliesTo: string;
+  /** For "handled": the log line that holds the earlier proof. */
+  entryId?: string;
+}
+
+/** The answer for one dropped file. */
+export interface NoticeAnswer { file: string; rows: NoticeRow[] }
+
+const ORDER: Outcome[] = ["fix", "person", "hosted", "not-ours", "handled", "safe"];
+const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${names.slice(0, 3).join(", ")} and ${names.length - 3} more`);
+
+/** Where one advisory row ended, read from the match result. The CVE number is the join. */
+function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves"> {
+  const name = item.pkg;
+  const group = match.groups.find((g) => g.cves.includes(item.cve));
+  if (group) {
+    const servers = group.servers.map((s) => s.name);
+    return { outcome: "fix", name: group.pkg, appliesTo: `${servers.length} server${servers.length === 1 ? "" : "s"}: ${list(servers)}. Fix: ${group.pkg} ${group.fixedVersion}${group.restart ? ", with a restart" : ""}.` };
+  }
+  const person = match.needsPerson.filter((p) => p.cves.includes(item.cve));
+  if (person.length) return { outcome: "person", name: person[0].pkg, appliesTo: `${list([...new Set(person.map((p) => p.server))])}: ${person[0].reason}` };
+  const before = match.handled?.find((h) => h.cves.includes(item.cve));
+  if (before) return { outcome: "handled", name: before.pkg, appliesTo: `${before.servers.length} server${before.servers.length === 1 ? "" : "s"}: ${list(before.servers)}.`, entryId: before.entryId };
+  const reg = match.register?.find((r) => r.cves.includes(item.cve) && r.names.includes(name)) ?? match.register?.find((r) => r.cves.includes(item.cve));
+  if (reg) return { outcome: reg.outcome, name: reg.product ?? reg.name, appliesTo: reg.reason };
+  const safe = match.safe?.some((s) => splitEntry(s).cve === item.cve);
+  if (safe) return { outcome: "safe", name, appliesTo: "It is installed, and the version is already safe." };
+  if (match.notHere.some((n) => splitEntry(n).cve === item.cve)) return { outcome: "safe", name, appliesTo: "No server has an open finding for it." };
+  return { outcome: "safe", name, appliesTo: match.alreadyFixed?.length ? "The fixed version is already installed." : "No server has an open finding for it." };
+}
+
+/** One answer per dropped file. Rows of the same package or product with the same outcome become one line. */
+export function answersFor(files: { file: string; items: AdvisoryItem[] }[], match: MatchResult): NoticeAnswer[] {
+  return files.map(({ file, items }) => {
+    const rows = new Map<string, NoticeRow>();
+    for (const item of items) {
+      const r = rowFor(item, match);
+      const key = `${r.outcome}|${r.name.toLowerCase()}`;
+      const open = rows.get(key);
+      if (open) { if (!open.cves.includes(item.cve)) open.cves.push(item.cve); }
+      else rows.set(key, { ...r, cves: [item.cve] });
+    }
+    return { file, rows: [...rows.values()].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || a.name.localeCompare(b.name)) };
+  });
+}
+
+/** How many lines of each outcome a drop has, over all its files. The same line in two files counts once. */
+export function countOutcomes(answers: NoticeAnswer[]): Record<Outcome, number> {
+  const seen = new Set<string>();
+  const n: Record<Outcome, number> = { fix: 0, hosted: 0, "not-ours": 0, person: 0, safe: 0, handled: 0 };
+  for (const a of answers) for (const r of a.rows) {
+    const key = `${r.outcome}|${r.name.toLowerCase()}`;
+    if (!seen.has(key)) { seen.add(key); n[r.outcome] += 1; }
+  }
+  return n;
+}
+
+/** "Fix: 3 · Hosted, no action: 1". Outcomes with nothing are left out. */
+export function showOutcomes(answers: NoticeAnswer[]): string {
+  const n = countOutcomes(answers);
+  return ORDER.filter((o) => n[o] > 0).map((o) => `${OUTCOME_LABEL[o]}: ${n[o]}`).join(" · ");
+}
+
+// ---------- the reply page ----------
+
+export interface ReplyLine extends NoticeRow {
+  /** What was done, in one or two plain sentences. */
+  done: string;
+  /** True when nothing more is expected for this line. */
+  closed: boolean;
+  /** When it was done or confirmed, and by whom. */
+  at?: string;
+  by?: string;
+  /** The proof of the fix, when there is one. */
+  proof?: Proof;
+}
+
+export interface Reply {
+  file: string;
+  receivedAt: string;
+  mode: LedgerEntry["mode"];
+  approval?: LedgerEntry["approval"];
+  lines: ReplyLine[];
+  /** True when every line is closed. */
+  closed: boolean;
+}
+
+/**
+ * The reply for one notice: what we received, what it applies to, and what was done.
+ * It reads only the log: the line of the drop, and the decisions that name that drop.
+ */
+export function replyFor(entries: LedgerEntry[], dropId: string, file: string): Reply | null {
+  const drop = entries.find((e) => e.id === dropId);
+  const answer = drop?.answers?.find((a) => a.file === file);
+  if (!drop || !answer) return null;
+  // Oldest first, so the newest decision is the one that stays.
+  const mine = entries.filter((e) => e.notice === dropId).sort((a, b) => a.at.localeCompare(b.at));
+  const lines = answer.rows.map((row): ReplyLine => {
+    if (row.outcome === "fix") {
+      let line: ReplyLine = { ...row, done: "Waiting for approval. Nothing has run yet.", closed: false };
+      for (const e of mine) {
+        if (e.kind === "declined") line = { ...row, done: `Declined. ${e.outcome}`, closed: false, at: e.at, by: e.who };
+        if (e.kind !== "approved") continue;
+        const results = (e.proof?.results ?? []).filter((r) => r.cves?.some((c) => row.cves.includes(c)) || r.pkg === row.name);
+        if (!e.proof || !results.length) { if (!e.proof) line = { ...row, done: "Approved. The fix is running.", closed: false, at: e.at, by: e.who }; continue; }
+        const fixed = results.filter((r) => r.status === "fixed");
+        const servers = [...new Set(fixed.map((r) => r.server))];
+        const second = e.proof.scanner?.state === "agrees" ? " The scanner agrees." : "";
+        line = fixed.length === results.length
+          ? { ...row, done: `Fixed on ${servers.length} server${servers.length === 1 ? "" : "s"} (${list(servers)}), and the version was read back.${second}`, closed: true, at: e.proof.finishedAt, by: e.who, proof: e.proof }
+          : { ...row, done: `Not fully fixed: ${fixed.length} of ${results.length} confirmed. A person decides the rest.`, closed: false, at: e.proof.finishedAt, by: e.who, proof: e.proof };
+      }
+      return line;
+    }
+    if (row.outcome === "hosted" || row.outcome === "not-ours") {
+      const ok = mine.filter((e) => e.kind === row.outcome).pop();
+      return ok ? { ...row, done: "A person confirmed that no action is needed. Nothing was changed.", closed: true, at: ok.at, by: ok.who }
+        : { ...row, done: "Waiting for a person to confirm that no action is needed.", closed: false };
+    }
+    if (row.outcome === "person") return { ...row, done: "Handed to a person. This tool has not changed anything for it.", closed: false };
+    if (row.outcome === "handled") {
+      const earlier = entries.find((e) => e.id === row.entryId)?.proof ?? drop.proof;
+      return { ...row, done: "Fixed before, by an earlier approved fix. No new task was started.", closed: true, ...(earlier ? { at: earlier.finishedAt, proof: earlier } : {}) };
+    }
+    return { ...row, done: "Nothing to do.", closed: true };
+  });
+  return { file, receivedAt: drop.at, mode: drop.mode, approval: drop.approval, lines, closed: lines.every((l) => l.closed) };
+}

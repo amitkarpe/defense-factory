@@ -48,15 +48,22 @@ In the lab (Goal 4, every notice gets an answer):
 
 - Every row of a dropped notice ends in one of four outcomes: **Fix** (the scanner lists the CVE on a server; the usual loop), **Hosted, no action** (we use the product, the vendor runs and patches it), **Not ours** (we do not use it), or **Needs a person** (we run it, and no fixed command can patch it yet).
 - The scanner decides first. The product register is asked only about a row that has no scanner finding. A row for a package that is installed on a server and already safe is shown as already safe, never as "Not ours".
+- A notice can name a package by another name than the server uses ("curl" is `curl-minimal` on Amazon Linux 2023). The read-only check asks for the name and for what provides the name, in the notice's spelling and in lower case. So an installed package is never called "Not ours"; when it is older than the notice asks for and the scanner is silent, a person looks.
+- "Not ours" rests on the register and on that check, not on the scanner. A scanner finding always wins: when the same notice is dropped again later and the scanner lists the CVE, the row is a fix.
+- A product that has a line in the register is not a package on a server: nothing is asked of any server for it, not even the read-only version check.
+- With no product register file, no row is called "Hosted" or "Not ours". The page then shows such rows as "no open finding in the lab", as before.
 - The product register is one small JSON file: a list of products, each with `name`, optional other names (`also`), optional parts such as libraries (`parts`), who patches it (`patchedBy`: `vendor` or `us`), an `owner` and a short `note`. `vendor` gives "Hosted, no action"; `us` gives "Needs a person", with the owner named. No line gives "Not ours". Linux packages on EC2 are not in the register.
 - The register in Git holds sample products only (`lab/scenarios/product-register.json`). A real list stays outside Git (`~/.config/defense-factory/product-register.json`).
-- "Hosted, no action" and "Not ours" only write a record, after one click. Nothing is sent to any server for them.
+- "Hosted, no action" and "Not ours" only write a record, after one click. Nothing is sent to any server for them. The bridge counts every command it sends; the browser test reads that count before and after each confirm.
 - Every dropped file is untrusted: a size limit, nothing in it runs (no macros, no formulas), only its text or cell values go on.
+- An Excel file (`.xlsx`) is read in the browser: the first sheet, cell values only, as CSV text. Limits: 1 MB, 20 MB unpacked (checked from the file's own table of contents before anything is unpacked), 500 rows, 40 columns. A formula is never worked out. `.xls` and `.xlsm` are not read. The reader is `read-excel-file` (MIT), pinned to one exact version.
+- Many files at once give one list. The same CVE for the same package in two files is one row. Each file still gets its own answer.
+- The reply page: one page per dropped notice, made from the log. It shows when the notice was received, what each item applies to, what was done, who confirmed it and when, and the proof of a fix. It says "Closed" only when every item is closed: a fix read back, a no-action outcome confirmed by a person, or nothing to do. It prints as a PDF. Nothing is sent to the sender; a person sends it.
 
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
-- Excel intake, mailbox intake, and PDFs that are scans (no text). (A notice as plain text, pasted text or a text PDF is read by the AI agent.)
+- Mailbox intake, old Excel files (`.xls`), Excel files with macros (`.xlsm`), and PDFs that are scans (no text). (A notice as plain text, pasted text or a text PDF is read by the AI agent; an `.xlsx` file is read as a table.)
 - A paid knowledge base for the memory. (The "already handled" memory reads the local log since Goal 3.)
 - A live agent sidebar; the 72-hour and 7-day clock.
 - Runs with no Approve.

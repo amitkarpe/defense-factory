@@ -3,15 +3,18 @@
 // Approve runs the two fixed commands from lab/servers.yaml. Start: npm run lab (in app/).
 
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import { readFile } from "node:fs/promises";
+import { readFile, stat } from "node:fs/promises";
+import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
-import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
+import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, versionsOf, type Installed } from "../app/src/core/lab.ts";
 import { handledBefore } from "../app/src/core/memory.ts";
+import { answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
+import { askRegister, parseRegister, registerRows, splitEntry, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -27,16 +30,22 @@ const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);
 /** The longest pause between two looks at the scanner, and how long to go on looking after a fix. */
 const SCANNER_PAUSE_MS = Number(process.env.DF_SCANNER_PAUSE_MS ?? 180_000);
 const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
+/** The product register: what we use, and who patches it. The real list stays outside Git. */
+const REGISTER_FILE = process.env.DF_REGISTER_FILE ?? `${homedir()}/.config/defense-factory/product-register.json`;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
 
 interface AgentNote { file: string; summary: string; rows: number; items: { cve: string; pkg: string }[] }
-interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[] }
+interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[];
+  /** The log line of this drop. Decisions name it, so the reply page can find them. */
+  dropId: string;
+  /** The no-action outcomes a person already confirmed for this drop. */
+  confirmed: Set<string> }
 /** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
 const isTable = (name: string, text: string) => {
-  if (/\.(csv|json)$/i.test(name)) return true;
+  if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
   try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
 };
 interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[] }
@@ -48,25 +57,35 @@ class Refusal extends Error { status: number; constructor(status: number, messag
 
 // ---------- match ----------
 
+/** Reads the product register. Null when there is none: then no row is called "hosted" or "not ours". */
+async function loadRegister(): Promise<Register | null> {
+  try {
+    if ((await stat(REGISTER_FILE)).size > MAX_REGISTER_BYTES) return { products: [], problems: ["The product register is larger than 256 KB. It was not read."] };
+    return parseRegister(await readFile(REGISTER_FILE, "utf8"));
+  } catch { return null; }
+}
+
 async function doMatch(inputs: { name: string; text: string }[]) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
   const problems: string[] = [];
-  const parsed = [];
+  const parsed: ReturnType<typeof parseAdvisory>[] = [];
+  const perFile: { file: string; items: ReturnType<typeof parseAdvisory>["items"] }[] = [];
   const notes: AgentNote[] = [];
+  const read = (name: string, result: ReturnType<typeof parseAdvisory>) => { parsed.push(result); perFile.push({ file: name, items: result.items }); };
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
-    if (isTable(name, text)) { parsed.push(parseAdvisory(text, name)); continue; }
+    if (isTable(name, text)) { read(name, parseAdvisory(text, name)); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
     try {
-      const read = await extract(text, use);
-      parsed.push(parseAdvisory(JSON.stringify(read.rows), name));
-      if (read.dropped) problems.push(`${name}: ${plural(read.dropped, "row")} from the AI reader did not match the text and were dropped`);
-      notes.push({ file: name, summary: read.summary, rows: read.rows.length, items: read.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
+      const found = await extract(text, use);
+      read(name, parseAdvisory(JSON.stringify(found.rows), name));
+      if (found.dropped) problems.push(`${name}: ${plural(found.dropped, "row")} from the AI reader did not match the text and were dropped`);
+      notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
     } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
   }
   const merged = mergeAdvisories(parsed);
@@ -80,7 +99,10 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const want = new Map<string, Set<string>>(servers.map((s) => [s.name, new Set<string>()]));
   for (const g of listed.groups) for (const s of g.servers) for (const p of g.packages ?? []) want.get(s.name)?.add(p.name);
   const silent = new Set(servers.flatMap((s) => merged.items.filter((i) => !findings.some((f) => f.server === s.name && f.cve === i.cve)).map((i) => `${s.name}|${i.pkg}`)));
-  for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg)) want.get(server)?.add(pkg); }
+  // A product in the register is not a package on a server: nothing is asked of any server for it.
+  const register = await loadRegister();
+  const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
+  for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
   let match = dropAlreadyFixed(listed, now);
   const behind = olderThanAdvisory(merged.items, findings, now);
@@ -97,19 +119,30 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       notHere: match.notHere.filter((n) => ![...cvesDone].some((c) => n.endsWith(`(${c})`))),
       alreadyFixed: match.alreadyFixed?.filter((a) => !handled.some((h) => a.startsWith(`${h.pkg} on `))) };
   }
+  // Every row that is left gets an answer: installed and safe, or what the product register says.
+  if (register) {
+    merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
+    // Installed under its own name, or under another package name that provides it ("curl" is curl-minimal here).
+    const installed = (pkg: string) => [...now.values()].some((s) => versionsOf(s, pkg).length > 0);
+    const safe = match.notHere.filter((n) => installed(splitEntry(n).name));
+    match = { ...match, notHere: [], safe, register: registerRows(match.notHere.filter((n) => !safe.includes(n)), register) };
+  }
+  const answers = answersFor(perFile, match);
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
   const matchId = newId();
-  matches.set(matchId, { files, match, used: false, at: Date.now(), notes });
   for (const [id, m] of matches) if (Date.now() - m.at > 6 * 3600_000) matches.delete(id);
   const affected = new Set(match.groups.flatMap((g) => g.servers.map((s) => s.name))).size;
-  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length;
+  // "Already handled" only when nothing is left for a person: no open fix, and no product that we patch by hand.
+  const nothingNew = handled.length > 0 && !match.groups.length && !match.needsPerson.length && !match.register?.some((r) => r.outcome === "person");
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
-  ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
+  const outcomes = showOutcomes(answers);
+  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
     outcome: nothingNew ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}. No new task was started.`
-      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}`,
-    ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
-  return { matchId, files, itemCount: merged.items.length, problems: merged.problems, match, notes };
+      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}`,
+    answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
+  matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set() });
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register };
 }
 
 /**
@@ -202,7 +235,7 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
   m.used = true;
 
   // The decision is on disk before anything is sent to a server.
-  const entry = ledger.record({ kind: "approved", mode: "LAB", who: APPROVER, approval: APPROVAL,
+  const entry = ledger.record({ kind: "approved", mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId,
     what: `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(servers.length, "server")}`, outcome: "Started" });
   const runId = newId();
   const run: Run = { state: "running", results: plan.targets.map((t) => ({ ...t, status: "waiting", checks: 0, note: "" })), servers };
@@ -420,7 +453,27 @@ function decline(body: { matchId?: string; groupIds?: string[]; reason?: string 
   m.used = true;
   const servers = new Set(chosen.flatMap((g) => g.servers.map((s) => s.name))).size;
   const reason = String(body.reason ?? "No reason").slice(0, 80);
-  ledger.record({ kind: "declined", mode: "LAB", who: APPROVER, approval: APPROVAL, what: `${plural(servers, "server")} from ${m.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+  ledger.record({ kind: "declined", mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+  return { ok: true };
+}
+
+/**
+ * A person confirms that the "hosted" or the "not ours" rows of a drop need no action.
+ * It writes one line to the log. It reads nothing from AWS and sends nothing to any server.
+ */
+function confirmAnswer(body: { matchId?: string; outcome?: string }) {
+  const m = matches.get(String(body.matchId ?? ""));
+  if (!m) throw new Refusal(404, "This list is not known any more. Drop the files again.");
+  const outcome = body.outcome === "hosted" || body.outcome === "not-ours" ? body.outcome : null;
+  if (!outcome) throw new Refusal(400, "Only \"hosted\" and \"not ours\" can be confirmed this way.");
+  const rows = (m.match.register ?? []).filter((r) => r.outcome === outcome);
+  if (!rows.length) throw new Refusal(400, "There is nothing of this kind to confirm.");
+  if (m.confirmed.has(outcome)) throw new Refusal(409, "This was already confirmed.");
+  m.confirmed.add(outcome);
+  const what = rows.map((r) => `${r.product ?? r.name} (${r.cves.length === 1 ? r.cves[0] : plural(r.cves.length, "CVE")})`).join(", ");
+  ledger.record({ kind: outcome, mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId, what: `${what} from ${m.files.join(", ")}`.slice(0, 600),
+    outcome: `Confirmed: ${OUTCOME_LABEL[outcome].toLowerCase()}. Nothing was sent to any server.` });
+  log(`answer ${outcome}: confirmed for ${plural(rows.length, "product")}; no command sent`);
   return { ok: true };
 }
 
@@ -443,7 +496,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
   if (!ALLOWED_HOSTS.has(String(req.headers.host))) throw new Refusal(403, "Not allowed.");
   if (req.headers.origin && !ALLOWED_ORIGINS.has(String(req.headers.origin))) throw new Refusal(403, "Not allowed.");
   if (req.method === "GET") {
-    if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION }; }
+    // commandsSent: how many commands this bridge has sent to servers since it started. The tests read it to prove "nothing was sent".
+    if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent() }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 200) };
     if (path === "/api/example") {
@@ -460,6 +514,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
+    if (path === "/api/answers") return confirmAnswer(body);
     if (path === "/api/rollbacks") return startRollback(body);
   }
   throw new Refusal(404, "Not found.");

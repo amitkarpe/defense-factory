@@ -3,9 +3,12 @@
 #
 #   lab up -> page and bridge
 #          -> three sample notices are read (text, pasted, PDF)                      [intake]
+#          -> four notices end in four outcomes; a confirm sends nothing to a server [every notice gets an answer]
+#          -> an Excel file, and three files at once: one list, each CVE once        [intake]
 #          -> a fix that fails on purpose: partial state, roll-back, server b untouched [safe failure]
 #          -> the restart fix, one server at a time                                    [safe failure]
 #          -> the fix from the PDF notice: drop, Approve, fix, read-back, proof, audit [the loop]
+#          -> the reply page for the sender of that notice, closed, with the proof    [reply]
 #          -> versions read back from AWS, independently
 #          -> the same notice again: handled before, no new task                      [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
@@ -20,6 +23,8 @@
 #   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
+#   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
+#   DF_E2E_SKIP_INTAKE=1       do not run the Excel file and the drop of three files
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 set -euo pipefail
@@ -50,7 +55,8 @@ if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
   grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: a bridge is running without test approvals. Stop it first." >&2; exit 1; }
 else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
-  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  # The product register of the test is the sample one from Git. A real list stays outside Git.
+  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null 127.0.0.1:4400/; then
   (cd "$ROOT/app" && exec npx vite --host 127.0.0.1 --port 4400 --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
@@ -90,6 +96,17 @@ if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then
   pw env DF_E2E_NOTICES=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/notices.spec.ts
 fi
 
+if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
+  say "4o  Every notice gets an answer: fix, hosted, not ours, needs a person. Two confirms; nothing is approved"
+  pw env DF_E2E_OUTCOMES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/outcomes.spec.ts
+  say "    $(grep -c 'answer .*no command sent' "$OUT/bridge.log" || true) confirmations in the bridge log, each with no command sent"
+fi
+
+if [ -z "${DF_E2E_SKIP_INTAKE:-}" ]; then
+  say "4x  Intake: an Excel file, then three files at once (CSV, Excel, a mail). Nothing is approved"
+  pw env DF_E2E_INTAKE=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/intake.spec.ts
+fi
+
 if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
@@ -114,7 +131,7 @@ if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
 fi
 
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
-pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab.spec.ts
+pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab.spec.ts
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"

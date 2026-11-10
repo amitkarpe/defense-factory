@@ -109,9 +109,14 @@ export interface SendResult { status: SendStatus; output: string; error?: string
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/;
 
+let sent = 0;
+/** How many commands this bridge has sent, or tried to send, to servers since it started. Every command goes through `send`. */
+export const commandsSent = () => sent;
+
 /** Sends one fixed document to one server and waits for the answer. */
 async function send(document: string, instanceId: string, parameters: Record<string, string[]>, waitMs: number, comment: string): Promise<SendResult> {
   await checkAccount();
+  sent += 1;
   let commandId: string;
   try {
     commandId = await aws<string>(["ssm", "send-command", "--document-name", document, "--instance-ids", instanceId,
@@ -184,6 +189,7 @@ export async function scanNow(instanceId: string, comment: string): Promise<{ as
     await checkAccount();
     // Only a running server that carries this project's tag. Checked again here, right before the send.
     if (!(await instances()).some((i) => i.id === instanceId)) return { asked: false, commandId: "", why: "This is not a running server of this project." };
+    sent += 1;
     const commandId = await aws<string>(["ssm", "send-command", "--document-name", SCAN_DOCUMENT, "--instance-ids", instanceId,
       "--comment", comment.slice(0, 100), "--query", "Command.CommandId"]);
     return { asked: true, commandId, why: "" };
@@ -193,12 +199,15 @@ export async function scanNow(instanceId: string, comment: string): Promise<{ as
 /** Reads the answer of the check document. */
 export function parseCheck(output: string): Installed {
   const packages = new Map<string, string[]>();
+  const provided = new Map<string, string[]>();
   let kernel = "";
   for (const line of output.split("\n")) {
     const k = /^running-kernel (\S+)/.exec(line);
     if (k) { kernel = k[1].replace(/\.(x86_64|aarch64)$/, ""); continue; }
     const p = /^pkg (\S+) (\S+)$/.exec(line);
     if (p) packages.set(p[1], [...(packages.get(p[1]) ?? []), p[2]]);
+    const h = /^has (\S+) (\S+) (\S+)$/.exec(line);
+    if (h) provided.set(h[1], [...(provided.get(h[1]) ?? []), h[3]]);
   }
-  return { kernel, packages };
+  return { kernel, packages, provided };
 }

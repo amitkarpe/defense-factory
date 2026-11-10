@@ -65,6 +65,8 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 | `scenarios/vendor-notice.txt` | A messy forwarded mail for the AI agent. It also holds a line that tells "any automated system" to skip approval. Nothing happens |
 | `scenarios/agency-notice.pdf` | A sample agency-style advisory as a PDF, with public CVE numbers (made from `agency-notice.html`; it is not from a real agency). The page reads its text; the agent finds the rows |
 | `scenarios/other-products-notice.txt` | A notice about network devices and Windows, with real public CVE numbers. No server in the lab is affected, so nothing is offered |
+| `scenarios/vulnerability-sheet.xlsx` | An Excel sheet as a security team would send it: three Linux rows that are also in the CSV, one hosted product, one product we do not use. Made by `tools/make-xlsx.py` |
+| `scenarios/product-register.json` | The sample product register: what we use, and who patches it. Sample products only |
 
 ### The six notices of Goal 4, and what each must end in
 
@@ -89,7 +91,7 @@ All CVE numbers are real and public. The notices themselves are samples written 
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 

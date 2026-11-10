@@ -67,7 +67,12 @@ export function Tab({ value, children }: { value: string; children: ReactNode })
 }
 export const TabPanel = RTabs.Content;
 
+/** The short name of this computer's time zone: "SGT" in Singapore, else what the browser gives, such as "GMT+1". */
+const zone = (d: Date) => (Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Singapore" ? "SGT"
+  : new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "");
+
+/** A date and time for people, in this computer's time zone, with the zone named. */
 export function when(iso: string): string {
   const d = new Date(iso);
-  return Number.isNaN(d.getTime()) ? iso : d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+  return Number.isNaN(d.getTime()) ? iso : `${d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ${zone(d)}`.trim();
 }

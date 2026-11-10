@@ -9,6 +9,8 @@ import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
 import { MAX_PDF_BYTES, isPdf, pdfText } from "../pdf.ts";
+import { countOutcomes, type Outcome } from "../core/notice.ts";
+import type { RegisterRow } from "../core/register.ts";
 
 type Step = "drop" | "review" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -21,12 +23,21 @@ interface Props {
   /** Called after anything that adds a line to the log. */
   onLedger: () => void;
   onOpenProof: (proof: Proof) => void;
+  /** Opens the reply page for one dropped file. */
+  onOpenReply: (dropId: string, file: string) => void;
   onGoAudit: () => void;
 }
 
+/** The four outcomes of a notice, in the order the page shows them. */
+const OUTCOMES: { id: Outcome; icon: string; label: string }[] = [
+  { id: "fix", icon: "🩹", label: "Fix" }, { id: "hosted", icon: "☁️", label: "Hosted, no action" },
+  { id: "not-ours", icon: "🚫", label: "Not ours" }, { id: "person", icon: "🙋", label: "Needs a person" },
+];
+const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.length} CVEs`);
+
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit }: Props) {
+export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit }: Props) {
   const lab = backend.mode === "LAB";
   const [step, setStep] = useState<Step>("drop");
   const [answer, setAnswer] = useState<DropAnswer>(EMPTY);
@@ -42,6 +53,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   const [reason, setReason] = useState("");
   const [over, setOver] = useState(false);
   const [pasted, setPasted] = useState("");
+  /** The no-action outcomes confirmed for the list on screen. */
+  const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
 
   const chosen = useMemo(() => match.groups.filter((g) => picked.has(g.id)), [match, picked]);
@@ -58,6 +71,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
       setAnswer(a);
       setPicked(new Set(safeIds(a)));
       setOpenWhy(new Set());
+      setConfirmed(new Set());
       setDeclining(false);
       setStep("review");
       onLedger();
@@ -79,6 +93,12 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
         else if (text.length > MAX_BYTES) tooBig.push(`${file.name}: the PDF has more than 256 KB of text`);
         else inputs.push({ name: file.name, text });
+      } else if (/\.xlsx$/i.test(file.name)) {
+        // An Excel file: only its cell values go on, as CSV text. Nothing in the file runs.
+        try {
+          const { xlsxToCsv } = await import("../core/xlsx.ts");
+          inputs.push({ name: file.name, text: await xlsxToCsv(await file.arrayBuffer()) });
+        } catch (e) { tooBig.push(`${file.name}: ${(e as Error).message}`); }
       } else if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
       else inputs.push({ name: file.name, text: await file.text() });
     }
@@ -121,6 +141,23 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
     } catch (e) { setError((e as Error).message); }
   }
 
+  async function confirm(outcome: "hosted" | "not-ours") {
+    setError("");
+    try {
+      await backend.confirm!(answer, outcome);
+      setConfirmed((c) => new Set(c).add(outcome));
+      onLedger();
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  /** One reply page per dropped notice, for the team that sent it. */
+  const replyLinks = answer.dropId && (answer.answers ?? []).some((a) => a.rows.length > 0) && (
+    <div className="flex flex-wrap items-center gap-2" data-testid="reply-links">
+      <span className="text-sm text-muted">Reply for the sender:</span>
+      {answer.answers!.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(answer.dropId!, a.file)}>📨 {a.file}</Button>)}
+    </div>
+  );
+
   const problem = error && <p role="alert" className="rounded-2xl bg-warn-bg p-4 font-bold text-warn">⚠️ {error}</p>;
 
   if (step === "drop") {
@@ -151,8 +188,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
           over ? "border-go bg-brand-soft" : "border-line")}>
         <div className="text-6xl leading-none" aria-hidden="true">📄</div>
         <h2 className="text-3xl font-bold">{busy ? "Reading…" : "Drop security files here"}</h2>
-        <p className="text-muted">{lab ? "CSV, JSON, or a notice as text or PDF. Many files at once is fine." : "CSV or JSON. Many files at once is fine."}</p>
-        <input ref={input} id="advisory-files" type="file" multiple accept=".csv,.json,.txt,.eml,.md,.pdf,text/csv,application/json,text/plain,application/pdf" className="hidden"
+        <p className="text-muted">{lab ? "CSV, Excel, JSON, or a notice as text or PDF. Many files at once is fine." : "CSV, Excel or JSON. Many files at once is fine."}</p>
+        <input ref={input} id="advisory-files" type="file" multiple accept=".csv,.json,.xlsx,.txt,.eml,.md,.pdf,text/csv,application/json,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden"
           onChange={(e) => { void readFiles(e.target.files); e.target.value = ""; }} />
         <div className="flex flex-wrap justify-center gap-3">
           {lab
@@ -177,18 +214,39 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   if (step === "review") {
     const nothing = match.groups.length === 0;
     const handled = match.handled ?? [];
-    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0;
+    const allHandled = nothing && handled.length > 0 && match.needsPerson.length === 0 && !match.register?.some((r) => r.outcome === "person");
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
+    // What the product register says about rows with no finding on any server.
+    const reg = (o: RegisterRow["outcome"]) => (match.register ?? []).filter((r) => r.outcome === o);
+    const hosted = reg("hosted"), notOurs = reg("not-ours"), owned = reg("person");
+    const count = answer.answers ? countOutcomes(answer.answers) : null;
+    const people = match.needsPerson.length + owned.length;
+    const title = allHandled ? "♻️ Already handled. Nothing new to do"
+      : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
+      : owned.length ? "🙋 Needs a person"
+      : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
+      : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
+      : hosted.length && notOurs.length && !people ? "No action needed"
+      : "Nothing to fix automatically";
     return (
       <div className="flex flex-col gap-5">
         <div>
-          <h2 className="text-4xl font-bold leading-tight">
-            {allHandled ? "♻️ Already handled. Nothing new to do" : nothing ? "Nothing to fix automatically" : `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`}
-          </h2>
+          <h2 data-testid="review" className="text-4xl font-bold leading-tight">{title}</h2>
           <p className="text-muted">From {files.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
         {problem}
+        {count && answer.register && (
+          <ul data-testid="outcomes" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+            {OUTCOMES.map((o) => (
+              <li key={o.id} data-testid={`outcome-${o.id}`} data-count={count[o.id]}
+                className={cn("flex flex-col rounded-2xl border-2 p-3", count[o.id] ? "border-ink bg-surface" : "border-line bg-surface-2 text-muted")}>
+                <span className="tabular text-3xl font-bold leading-none">{count[o.id]}</span>
+                <span className="mt-1 text-sm font-bold"><span aria-hidden="true">{o.icon}</span> {o.label}</span>
+              </li>
+            ))}
+          </ul>
+        )}
         {answer.notes?.map((n) => (
           <div key={n.file} data-testid="agent-note" className="rounded-3xl bg-surface-2 p-5">
             <p className="font-bold">🤖 The AI agent read {n.file} and found {plural(n.rows, "item")}.</p>
@@ -228,20 +286,36 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         {match.groups.map((g) => <GroupCard key={g.id} group={g} checked={picked.has(g.id)} open={openWhy.has(g.id)}
           onCheck={() => setPicked((s) => toggle(s, g.id))} onWhy={() => setOpenWhy((s) => toggle(s, g.id))} />)}
 
-        {match.needsPerson.length > 0 && (
-          <div className="rounded-3xl bg-warn-bg p-5 text-warn">
-            <p className="font-bold">🙋 Needs a person. Not part of this fix.</p>
+        {people > 0 && (
+          <div data-testid="needs-person" className="rounded-3xl bg-warn-bg p-5 text-warn">
+            <p className="font-bold">🙋 Needs a person. {nothing ? "This tool cannot fix it." : "Not part of this fix."}</p>
             {match.scannerBehind && <p data-testid="scanner-behind">⏳ The scanner may not be finished with these servers. Drop the file again in a few minutes.</p>}
             <ul className="mt-1">
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
+              {owned.map((r) => <li key={r.name}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}</li>)}
             </ul>
           </div>
         )}
+
+        {([["hosted", hosted, "☁️ Hosted, no action", "Confirm: no action"], ["not-ours", notOurs, "🚫 Not ours", "Confirm: not ours"]] as const).map(([id, rows, head, button]) => rows.length > 0 && (
+          <div key={id} data-testid={id} className="flex flex-col gap-2 rounded-3xl border-2 border-line bg-surface p-5">
+            <p className="text-xl font-bold">{head}</p>
+            <ul>
+              {rows.map((r) => <li key={r.name}><b>{r.product ?? r.name}</b> ({cveText(r.cves)}): {r.reason}</li>)}
+            </ul>
+            {confirmed.has(id)
+              ? <p data-testid={`${id}-confirmed`} className="font-bold text-ok">✅ Recorded. Nothing was sent to any server.</p>
+              : backend.confirm && <div><Button onClick={() => void confirm(id)}>{button}</Button> <span className="text-sm text-muted">One click. It only writes a line in Audit.</span></div>}
+          </div>
+        ))}
 
         {(match.alreadyFixed?.length ?? 0) > 0 && (
           <p data-testid="already-fixed" className="rounded-2xl bg-ok-bg p-4 text-ok">
             ✅ Already fixed: {match.alreadyFixed!.join("; ")}. The scanner has not caught up yet.
           </p>
+        )}
+        {(match.safe?.length ?? 0) > 0 && (
+          <p data-testid="safe" className="rounded-2xl bg-ok-bg p-4 text-ok">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
         )}
         {(match.notHere.length > 0 || answer.problems.length > 0) && (
           <details className="text-muted">
@@ -265,6 +339,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
           {!nothing && <Button size="lg" onClick={() => setDeclining(true)}>Decline</Button>}
           <Button variant="quiet" onClick={() => setStep("drop")}>Other files</Button>
         </div>
+        {replyLinks}
         {declining && (
           <div className="flex flex-wrap items-center gap-2">
             <span className="font-bold">Why?</span>
@@ -346,6 +421,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         <Button size="lg" onClick={onGoAudit}>See it in Audit</Button>
         <Button variant="quiet" onClick={() => setStep("drop")}>Start again</Button>
       </div>
+      {replyLinks}
     </div>
   );
 }

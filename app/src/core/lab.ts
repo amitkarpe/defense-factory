@@ -102,7 +102,22 @@ export function matchFindings(items: AdvisoryItem[], findings: Finding[]): Match
 }
 
 /** What a server says is installed right now: the answer of the check command. */
-export interface Installed { kernel: string; packages: Map<string, string[]> }
+export interface Installed {
+  kernel: string; packages: Map<string, string[]>;
+  /** A name from a notice -> the versions of the installed packages that provide it ("curl" is curl-minimal on Amazon Linux 2023). */
+  provided?: Map<string, string[]>;
+}
+
+/** The installed versions for a name from a notice: the package of that name, or else what provides that name. */
+export function versionsOf(now: Installed, name: string): string[] {
+  for (const n of new Set([name, name.toLowerCase()])) {
+    const own = now.packages.get(n) ?? [];
+    if (own.length) return own;
+    const other = now.provided?.get(n) ?? [];
+    if (other.length) return other;
+  }
+  return [];
+}
 
 /** True when every named package is at its fixed version or newer, and, for restart fixes, the running kernel is too. */
 export function isFixed(packages: { name: string; fixed: string }[], restart: boolean, now: Installed): boolean {
@@ -149,7 +164,7 @@ export function olderThanAdvisory(items: AdvisoryItem[], findings: Finding[], no
   for (const item of items) {
     for (const [server, state] of now) {
       if (seen.has(`${server}|${item.cve}`)) continue;
-      const have = state.packages.get(item.pkg) ?? [];
+      const have = versionsOf(state, item.pkg);
       if (!have.length || have.some((v) => compareVersionRelease(parseEvr(v), parseEvr(item.fixedVersion)) >= 0)) continue;
       const key = `${server}|${item.pkg}`;
       const open = out.get(key);
