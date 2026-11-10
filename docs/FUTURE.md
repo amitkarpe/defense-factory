@@ -19,7 +19,7 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 5 | Routine patching: weekly Patch Manager, monthly image refresh | 3 | Weekly patching built in Goal 6 (Issue #21): scan, Approve, install one server at a time, proof, a weekly scan. The monthly image built in Goal 7 (Issue #22): a plain image copy of the patched builder, Approve, replace one server at a time with a check, roll-back, old images deleted. Open: a restart window; a fleet larger than two servers; EC2 Image Builder (needs its own role); an image that is tested before any server uses it |
 | 6 | Critical vulnerability path with management approval | 3 | Recorded |
 | 7 | 72-hour reply and 7-day fix clock on the page | 3 | Recorded |
-| 8 | Compliance and config: AWS Config, Security Hub, GovTech Cloudscape gaps | 3 | Recorded |
+| 8 | Compliance and config: AWS Config, Security Hub, GovTech Cloudscape gaps | 3 | Rule checks built in Goal 9 (Issue #24): Prowler, read-only, from the Mac; three fixed fixes for this project's own resources; Prowler checks again; proof. Open: more fixes (S3, logging); a named rule set (for example CIS); AWS Config and Security Hub (not turned on: Amit's decision); GovTech Cloudscape gaps |
 | 9 | Cost and hygiene: idle servers, old snapshots, tags | 3 | Recorded |
 | 10 | Governance roles on every action: approver, doer, reviewer | 3 | Recorded |
 | 11 | Earned automation: a fix type runs with no Approve after Amit promotes it; first candidate: patches that need no restart | 4 | Recorded |
