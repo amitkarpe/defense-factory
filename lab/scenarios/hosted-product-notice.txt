@@ -1,0 +1,16 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Security advisory - Confluence Data Center and Server (CVE-2023-22515)
+
+Dear customers,
+
+Atlassian has been made aware of a broken access control issue in publicly
+accessible Confluence Data Center and Server instances. We rate it critical.
+
+Affected: Confluence Data Center and Server 8.0.0 and later.
+Fixed in: 8.3.3, 8.4.3 and 8.5.2.
+
+Atlassian Cloud sites are not affected. If your Confluence site is reached
+through an atlassian.net address, Atlassian hosts it and it is not vulnerable.
+
+Please forward this notice to the team that owns Confluence.

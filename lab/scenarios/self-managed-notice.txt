@@ -1,0 +1,14 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: GitLab critical security release - please upgrade now
+
+GitLab has released versions 16.7.2, 16.6.4 and 16.5.6 for GitLab Community
+Edition (CE) and Enterprise Edition (EE).
+
+These versions fix CVE-2023-7028: a password reset email could be sent to an
+unverified email address, which allows an account takeover with no action by
+the user. Severity: critical.
+
+Affected: all self-managed GitLab instances on versions 16.1 to 16.7.1.
+We strongly recommend that all self-managed installations upgrade at once.
+GitLab.com already runs the patched version.
