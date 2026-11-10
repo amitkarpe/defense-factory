@@ -46,7 +46,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 | Rule | Enforced by |
 |---|---|
-| No work, company, GovTech or production account. Personal lab only | Text only. The lab provider must check the account before each run (not built yet) |
+| No work, company, GovTech or production account. Personal lab only | `lab/lab.sh` stops unless the account matches a number kept outside Git. Other AWS use: text only |
 | No account numbers, resource identifiers, secrets or private findings in Git. Use aliases | Manual check before each commit; `.gitignore` for `.env` files |
 | The agent never runs its own commands against AWS. Only fixed, reviewed operations run | The provider interface in `app/src/core/run.ts`. Only a mock provider exists today |
 | No second try of a write with an unknown result. Read AWS first | `runPlan` in `app/src/core/run.ts`, with a test |
