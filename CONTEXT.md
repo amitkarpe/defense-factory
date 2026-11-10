@@ -16,6 +16,7 @@ Status: INITIALIZED
 
 - First intent is ACCEPTED (10 Nov 2026): `intent/0001-project-bootstrap/intent.md`.
 - Goal record: `GOALS.md`, Goal 1 (Phase 1, EC2 servers only).
+- Authority: `POLICY.md` (DRAFT until Amit accepts it). `SPEC.md` holds requirements only.
 - Step 1 is built in `app/`: the page on sample data, with a mock provider. It has not been tried by Amit yet.
 - Lab (profile `amit`, Singapore): read-only inventory done on 10 Nov 2026. No running servers; Inspector on; no patching set up; AgentCore harnesses ready. Details are in the intent.
 - No AWS write, IAM or OIDC change has been made by this project.
