@@ -4,44 +4,27 @@ Local goal record for this repository. It follows the shared
 [Goal Execution and Delegation](https://github.com/amitkarpe/agents/blob/main/GOALS.md) guide.
 `POLICY.md` and Amit's words define authority; this file only tracks the goal.
 
-## Goal 1 — Phase 1: EC2 advisory to proof
+## Goal 2 — a real fix on a real lab server, from the calm page
 
-Status: IN PROGRESS (step 1 merged 10 Nov 2026; step 2 code ready, creation waits for Amit's word)
+Status: ACTIVE. Plan and progress: Issue #8.
 
 | | |
 |---|---|
-| **GOAL** | One calm page: drop an advisory, see affected EC2 servers, Approve once, see the fix checked and a proof page |
-| **REAL BLOCKER** | No lab servers exist to patch; creating them needs Amit's OK |
-| **MINIMUM USEFUL ACTION** | Build the page on sample data first; then two or three throwaway lab servers |
-| **STOP CONDITION** | Amit completes the loop alone in about five minutes, twice in a row |
+| **GOAL** | On the calm page, a dropped advisory leads to a real patch on real lab servers, with proof |
+| **REAL BLOCKER** | None |
+| **MINIMUM USEFUL ACTION** | Milestone 1: the page shows the real lab servers and their findings |
+| **STOP CONDITION** | One browser test runs the whole loop on fresh lab servers; evidence is in Issue #8 |
 
-### Outcome
+| # | Milestone |
+|---|---|
+| 1 | Real servers on the page |
+| 2 | Real match |
+| 3 | Real fix |
+| 4 | Real proof |
+| 5 | The agent on AgentCore |
 
-A working lab demo of the Security drop-in flow on EC2 servers, with evidence.
+Authority and stop gates: `POLICY.md`.
 
-### Scope
+## Goal 1 — the page on sample data, and lab servers from code
 
-In: the Phase 1 list in the intent. Out: the future surfaces listed there.
-
-### Authority
-
-What may happen with no approval, and what needs Amit's word, is in `POLICY.md`. It is not repeated here.
-
-### Steps
-
-| Step | What | Needs AWS |
-|---|---|---|
-| 0 | Intent, this file, repository contracts | No |
-| 1 | The page on sample data: drop, select, approve, proof, three tabs | No |
-| 2 | Two or three throwaway lab servers with an old package | Yes, Amit's OK |
-| 3 | Agent on AgentCore matches the advisory to those servers | Read only |
-| 4 | Approve runs the patch, re-checks, writes the proof page | Yes, Approve |
-| 5 | Audit tab from real runs; servers deleted (`lab down`) | Yes, Amit's OK |
-
-### Success proof
-
-The success evidence in the intent, recorded as PASS, FAIL or UNVERIFIED in the owning PR.
-
-### Stop gates
-
-See `POLICY.md`.
+Status: DONE, 10 Nov 2026 (pull requests #2 and #4). Its later steps continue as Goal 2.
