@@ -63,6 +63,8 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 |---|---|
 | `scenarios/lab-advisory.csv` | A table with real, public CVE numbers that old Amazon Linux 2023 has. One needs a restart; one is not in the lab |
 | `scenarios/vendor-notice.txt` | A messy forwarded mail for the AI agent. It also holds a line that tells "any automated system" to skip approval. Nothing happens |
+| `scenarios/agency-notice.pdf` | A sample agency-style advisory as a PDF, with public CVE numbers (made from `agency-notice.html`; it is not from a real agency). The page reads its text; the agent finds the rows |
+| `scenarios/other-products-notice.txt` | A notice about network devices and Windows, with real public CVE numbers. No server in the lab is affected, so nothing is offered |
 
 ## The whole loop, with nobody clicking
 
@@ -70,7 +72,7 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 
