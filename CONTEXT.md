@@ -31,11 +31,12 @@ Status: INITIALIZED
 - Roadmap (`GOALS.md`): the order is Goals 6, 7, 9, 10, 8, 15, 11, 17, 18, 14, 16, 12, 13, back to back (Amit, 11 Nov 2026, recorded by the manager on each Issue). When a goal closes, the next one starts. Stop at: another account, a secret, public output, a resource this project did not make, USD 5 for one goal, a failed check that cannot be fixed.
 - Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
 - Open follow-up: Codex review was unavailable for pull requests 30 to 36 and 38 to 41 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
-- Blocker: none
+- Goal 6 ([Issue #21](https://github.com/amitkarpe/defense-factory/issues/21)) is done: weekly patching in the Operations tab (`bridge/patching.ts`, `app/src/tabs/Operations.tsx`): a scan by one click, Approve for the exact shown list, the AWS document `AWS-RunPatchBaseline` one server at a time with no restart, a proof, and a weekly scan that the lab stack owns. The lab servers are `t3.small` (2 GiB): with 1 GiB the full patch set ran a server out of memory.
+- Blocker: none for Goal 7. Open with Amit: the Goal 5 spike (stop and delete, or accept the Cohere model agreement). The stack `defense-factory-kb` is still up.
 
 ## Next Action
 
-- Goal 6 ([Issue #21](https://github.com/amitkarpe/defense-factory/issues/21)), weekly patching, milestone 1. After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews of the pull requests merged without one. Times for people are in SGT.
+- Goal 7 ([Issue #22](https://github.com/amitkarpe/defense-factory/issues/22)), a fresh server image every month, milestone 1. Then Goal 9, and the rest of the order. After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews of the pull requests merged without one. Times for people are in SGT.
 
 ## Restart
 
