@@ -66,6 +66,21 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 | `scenarios/agency-notice.pdf` | A sample agency-style advisory as a PDF, with public CVE numbers (made from `agency-notice.html`; it is not from a real agency). The page reads its text; the agent finds the rows |
 | `scenarios/other-products-notice.txt` | A notice about network devices and Windows, with real public CVE numbers. No server in the lab is affected, so nothing is offered |
 
+### The six notices of Goal 4, and what each must end in
+
+Every notice gets one of four outcomes ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19)). The sample product register (Goal 4, milestone 2) says who patches what.
+
+| # | Sample notice | Kind | Must end in |
+|---|---|---|---|
+| 1 | `vendor-notice.txt` | Vendor mail, Linux packages | **Fix** for `openssl`, `curl`, `sudo`. Its `log4j-core` row: **Not ours** |
+| 2 | `agency-notice.pdf` | Agency-style PDF, Linux packages | **Fix** |
+| 3 | `hosted-product-notice.txt` | Vendor notice for Confluence | **Hosted, no action**: the register says the vendor runs and patches it |
+| 4 | `other-products-notice.txt` | Bulletin for network devices and Windows | **Not ours**: not in the register, not on any server |
+| 5 | `self-managed-notice.txt` | Vendor notice for GitLab | **Needs a person**: the register says we run it, and there is no fixed command for it. Owner: Platform team |
+| 6 | `own-tool-notice.txt` | Internal note about a library in our own tool | **Needs a person**: the register lists the library as a part of `ops-report`. Owner: Development team |
+
+All CVE numbers are real and public. The notices themselves are samples written for this test; none is a copy of a real notice.
+
 ## The whole loop, with nobody clicking
 
 ```bash

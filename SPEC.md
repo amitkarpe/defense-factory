@@ -44,6 +44,15 @@ In the lab (Goals 2 and 3):
 - An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
 - Account numbers and resource identifiers never reach the page, the proof or Git. The page shows server names only.
 
+In the lab (Goal 4, every notice gets an answer):
+
+- Every row of a dropped notice ends in one of four outcomes: **Fix** (the scanner lists the CVE on a server; the usual loop), **Hosted, no action** (we use the product, the vendor runs and patches it), **Not ours** (we do not use it), or **Needs a person** (we run it, and no fixed command can patch it yet).
+- The scanner decides first. The product register is asked only about a row that has no scanner finding. A row for a package that is installed on a server and already safe is shown as already safe, never as "Not ours".
+- The product register is one small JSON file: a list of products, each with `name`, optional other names (`also`), optional parts such as libraries (`parts`), who patches it (`patchedBy`: `vendor` or `us`), an `owner` and a short `note`. `vendor` gives "Hosted, no action"; `us` gives "Needs a person", with the owner named. No line gives "Not ours". Linux packages on EC2 are not in the register.
+- The register in Git holds sample products only (`lab/scenarios/product-register.json`). A real list stays outside Git (`~/.config/defense-factory/product-register.json`).
+- "Hosted, no action" and "Not ours" only write a record, after one click. Nothing is sent to any server for them.
+- Every dropped file is untrusted: a size limit, nothing in it runs (no macros, no formulas), only its text or cell values go on.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

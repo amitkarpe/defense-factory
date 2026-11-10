@@ -1,0 +1,14 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+To: Operations
+From: Development team (dependency check, weekly)
+Subject: ops-report - library with known problems
+
+Our own reporting tool "ops-report" is built with the library lodash 4.17.20.
+Two known problems are open for that version:
+
+- CVE-2021-23337: command injection through the template function. High.
+- CVE-2020-28500: slow regular expression (denial of service). Medium.
+
+Both are fixed in lodash 4.17.21. The tool must be rebuilt and released again
+by the Development team. There is nothing to patch on the server itself.
