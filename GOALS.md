@@ -7,7 +7,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). Milestones 1 to 4 are done (11 Nov 2026). Milestone 5 was not part of this run: it waits for Amit.
+**Goal 5: a memory the team can trust.** [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20). Milestones 1 to 4 are done (11 Nov 2026). Milestone 5: the paper comparison is done; the spike waits for Amit's yes or no.
 
 | | |
 |---|---|
@@ -24,7 +24,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 | 2 | Notice-level memory, with no AI | done: pull request 40. 5 of 7 |
 | 3 | Same advice, other words (the AI agent compares; "not sure" goes to a person) | done: pull request 41. 7 of 7; look-alikes kept apart 3 of 3 |
 | 4 | Ask the memory, and move it (search, export, import) | done: pull request 41. 31 of 31 lines moved; the same answers |
-| 5 | Knowledge base: GO or NO-GO, with numbers | not in this run; a spike needs Amit's yes to a new IAM role |
+| 5 | Knowledge base: GO or NO-GO, with numbers | the paper comparison is done ([the comparison](https://github.com/amitkarpe/defense-factory/issues/20#issuecomment-6772842204)): the worker recommends NO-GO for now. A lab spike needs Amit's yes to a new IAM role |
 
 ## Roadmap: the next ten goals
 
