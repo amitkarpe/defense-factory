@@ -6,7 +6,7 @@ Environment: `LAB` (AWS profile `amit`, Region `ap-southeast-1`) and `LOCAL` (th
 
 ## Objective
 
-Security advisories are handled by hand today: finding what is affected, fixing it and proving it. Defense Factory makes this one calm page. Full intent: `intent/0001-project-bootstrap/intent.md`.
+Security advisories are handled by hand today: finding what is affected, fixing it and proving it. Defense Factory makes this one calm page. Full intent: `INTENT.md`.
 
 ## Outcome
 

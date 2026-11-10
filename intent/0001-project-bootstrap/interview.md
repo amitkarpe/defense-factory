@@ -1,6 +1,6 @@
 # Interview record: intent 0001
 
-Amit's answers from the first-intent interview, 10 Nov 2026. The intent (`intent.md`) is the decision. This file keeps the questions, the answers and Amit's words, so nothing said for the future is lost. Future items are tracked in `ROADMAP.md`.
+Amit's answers from the first-intent interview, 10 Nov 2026. The intent (`INTENT.md` in the repository root) is the decision. This file keeps the questions, the answers and Amit's words, so nothing said for the future is lost. Future items are tracked in `docs/FUTURE.md`.
 
 Answers marked 🎤 were dictated. Quotes are Amit's words, lightly cleaned.
 
@@ -72,4 +72,4 @@ Answers marked 🎤 were dictated. Quotes are Amit's words, lightly cleaned.
 ## Research asked for and done
 
 - Similar tools and the risk of approval fatigue; the three looks; how Refine, CopilotKit, Cloudscape and Kumo fit together; what AWS fixes by itself. Shown to Amit as a page and a Decision Studio form. He agreed with the four recommendations.
-- Read-only lab inventory. Summary in `intent.md`, Verified facts.
+- Read-only lab inventory. Summary in `INTENT.md`, Verified facts.

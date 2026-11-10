@@ -14,7 +14,7 @@ Status: INITIALIZED
 
 ## Current Truth
 
-- First intent is ACCEPTED (10 Nov 2026): `intent/0001-project-bootstrap/intent.md`.
+- First intent is ACCEPTED (10 Nov 2026): `INTENT.md`.
 - Authority: `POLICY.md` (ACTIVE). 1000X Single-Agent Autonomy applies in the personal lab only. `SPEC.md` holds requirements only.
 - Goal 1 is done: the page on sample data (`app/`), self-deleting lab servers from code (`lab/`).
 - Goal 2 (Issue #8) is built: a local bridge (`bridge/`) connects the page to the lab. Drop, real match from Amazon Inspector, Approve, real fix through two fixed Systems Manager commands, read-back, proof, and a log on disk. An AI agent on Amazon Bedrock AgentCore reads free-text notices.
@@ -30,7 +30,7 @@ Status: INITIALIZED
 
 ## Next Action
 
-- Amit tries the loop himself. Then pick Goal 3 from `ROADMAP.md`.
+- Amit tries the loop himself. Then pick Goal 3 from `docs/FUTURE.md`.
 
 ## Restart
 
