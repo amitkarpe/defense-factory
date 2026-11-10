@@ -1,10 +1,12 @@
-# Intent: Defense Factory bootstrap
+# Intent: Defense Factory
 
 Status: ACCEPTED
 Owner: Amit Karpe
 Owning issue/PR: the INIT pull request for branch `init/0001-project-bootstrap`
 Acceptance evidence: Amit accepted the restated intent in the owning Claude Code conversation on 10 Nov 2026 ("Yes, I accept"); recorded in pull request #1
 Accepted intent revision: 7179e84e12dcafac6042f05fadf8b09bec8fe30f
+
+The project intent of this repository, accepted by Amit. It moved here from the `intent/0001-project-bootstrap/` folder on 10 Nov 2026 with no change to its content. The interview behind it is in `intent/0001-project-bootstrap/interview.md`. Intent grants no authority; `POLICY.md` does.
 
 ## Originator words
 

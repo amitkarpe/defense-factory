@@ -1,4 +1,4 @@
-# Roadmap
+# Future register
 
 Direction only. Authority is in `POLICY.md`. The active goal is in `GOALS.md`.
 
@@ -8,7 +8,7 @@ Every item Amit asked for is listed here, so nothing is lost. An item moves to a
 
 Phase 1: EC2 servers only. Advisory → affected servers → Approve once → patch → re-check → proof page. See `GOALS.md`.
 
-## Future register
+## The register
 
 | # | Item | Phase | State |
 |---|---|---|---|

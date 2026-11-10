@@ -2,7 +2,7 @@
 
 Status: INITIALIZED
 
-First intent: `intent/0001-project-bootstrap/intent.md` (ACCEPTED, 10 Nov 2026).
+First intent: `INTENT.md` (ACCEPTED, 10 Nov 2026).
 
 Use this file only for first-time repository setup or when Amit explicitly asks to reinitialize the project.
 
@@ -42,7 +42,7 @@ Before finalizing intent, ask whether unresolved uncertainty could materially ch
 For a meaningful new repository, create:
 
 ```text
-intent/0001-project-bootstrap/intent.md
+INTENT.md
 ```
 
 using the format and interview protocol in `intent/README.md`.
@@ -67,11 +67,11 @@ After the first intent is accepted, update only the files that need project-spec
 - `POLICY.md` — authority: allowed with no approval, needs the owner's word, not allowed (with enforcers), stop gates. Required; a minimal file is fine
 - `SPEC.md` — requirements, milestones, proof
 - `ENV.md` — project runtime/tool/cloud dependencies
-- `ROADMAP.md` — only useful future milestones
+- `GOALS.md` — the live goal, plan, questions for the owner, progress
 
 Adopt the agent identity standard of [amitkarpe/agents `IDENTITY.md`](https://github.com/amitkarpe/agents/blob/main/IDENTITY.md): add the one line from its "Adopt it" section to `AGENTS.md` in this first PR (link it; do not copy the file).
 
-Derive a change-specific spec or plan only when the proportional artifact rules in `AI_NATIVE_SDLC.md` require them.
+Derive a change-specific spec or plan only when the proportional artifact rules in `docs/AI_NATIVE_SDLC.md` require them.
 
 Then set this file to:
 

@@ -123,7 +123,7 @@ GitHub Issue/PR remains the normal workflow, authority, coordination, and eviden
 
 ## Project start vs goal start
 
-A **new project** starts in [`INIT.md`](INIT.md) with iterative intent,
+A **new project** starts in [`INIT.md`](../INIT.md) with iterative intent,
 feasibility and owner acceptance before significant implementation. A **new
 Goal** in an **initialized** repository starts from its owning Issue and a preflight
 scaled to risk; tiny local fixes retain the skip rule above. Follow the
@@ -135,7 +135,7 @@ than copying those rules here.
 
 ### New repositories
 
-Use `INIT.md` to turn the originator's rough idea into the first accepted project intent. For meaningful new repositories, create `intent/0001-project-bootstrap/intent.md` during initialization rather than pre-creating an empty template file.
+Use `INIT.md` to turn the originator's rough idea into the first accepted project intent. For meaningful new repositories, create the root `INTENT.md` during initialization rather than pre-creating an empty template file.
 
 Fresh-repo pilot acceptance criteria (not yet proven unless run evidence is linked):
 
