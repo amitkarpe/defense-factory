@@ -36,7 +36,7 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 22 | Work environment | After the demo | Needs its own decision |
 | 23 | Rename and archive `awsops` | After harvest | Needs Amit's word |
 | 24 | A narrow AWS role for the bridge (today it uses the lab profile) | Lab | Recorded, 10 Nov 2026 |
-| 25 | Ask the scanner to look again at once, instead of waiting up to 30 minutes | 1, ongoing | Recorded |
+| 25 | Ask the scanner to look again at once, instead of waiting up to 30 minutes | 1, ongoing | Measured on 10 Nov 2026: agreement came in minutes after a restart fix, and not within 45 minutes after a plain package fix. In Goal 3, Issue #14 |
 | 26 | Show the AI agent's cost in dollars, not only tokens | Page | Recorded |
 | 27 | A fix that fails half-way: show what changed, offer a roll-back | 1, ongoing | Recorded |
 | 28 | Restart fixes one server at a time, with a health check in between | 3 | Recorded |

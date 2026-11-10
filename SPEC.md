@@ -34,6 +34,7 @@ In the lab (Goal 2):
 - The decision is written to the log on disk before anything is sent to a server.
 - Two checks after a fix: the version is read back from the server at once; the scanner's agreement is recorded when it has looked again.
 - A fix already installed is not offered again, even while the scanner still lists it.
+- No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
 - The AI agent has no tools. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
 - An Approve pressed by an agent in a test is recorded as a test approval, never as a human one.
 - Account numbers and resource identifiers never reach the page, the proof or Git. The page shows server names only.

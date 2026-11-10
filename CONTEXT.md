@@ -24,13 +24,13 @@ Status: INITIALIZED
 
 ## Active Work
 
-- Issue: #8 (Goal 2). Evidence per milestone is recorded there.
-- Open: Amit's own five-minute try, twice, is the final acceptance.
-- Blocker: none
+- Goal 2 (Issue #8): built and proven on fresh lab servers; evidence is in the Issue. Open: Amit's own five-minute try, twice.
+- Goal 3 (Issue #14): proposed by the manager session. Not started; it waits for Amit's own word (see `GOALS.md`, Questions for Amit).
+- Blocker: Amit's word on Goal 3
 
 ## Next Action
 
-- Amit tries the loop himself. Then pick Goal 3 from `docs/FUTURE.md`.
+- When Amit says yes to Goal 3: record who approves in `POLICY.md` if he changed that, set `GOALS.md` to Goal 3, and start its milestone 2.
 
 ## Restart
 
