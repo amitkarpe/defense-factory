@@ -24,13 +24,13 @@ Status: INITIALIZED
 
 ## Active Work
 
-- Goal 2 (Issue #8): built and proven on fresh lab servers; evidence is in the Issue. Open: Amit's own five-minute try, twice.
-- Goal 3 (Issue #14): proposed by the manager session. Not started; it waits for Amit's own word (see `GOALS.md`, Questions for Amit).
-- Blocker: Amit's word on Goal 3
+- Goal 3 ([Issue #14](https://github.com/amitkarpe/defense-factory/issues/14)): active, milestone 2. The manager session approves for Amit (`POLICY.md`, "Manager delegation"); the worker reports to the manager.
+- Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
+- Blocker: none
 
 ## Next Action
 
-- When Amit says yes to Goal 3: record who approves in `POLICY.md` if he changed that, set `GOALS.md` to Goal 3, and start its milestone 2.
+- Work Goal 3's milestones in order; one comment on Issue #14 per milestone. Then design the next goal (research, discovery, plan) and send it to the manager.
 
 ## Restart
 
