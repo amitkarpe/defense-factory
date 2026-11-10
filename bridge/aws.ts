@@ -149,11 +149,14 @@ const REFRESH_DOCUMENT = "AWS-RefreshAssociation";
  * Asks one of our own servers to send its software inventory now, so that Amazon Inspector looks
  * again soon and not at its next half-hour collection. It runs, on this server only, the inventory
  * collection that Amazon Inspector already set up for the account. It changes no package, no setting
- * and nothing in that collection. It is sent once; an unknown result is never sent again.
+ * and nothing in that collection: the collection itself is never created, updated or deleted here.
+ * It is sent at most once per server per run. If it fails, the normal wait for the scanner applies; it is never sent again.
  */
 export async function refreshInventory(instanceId: string, comment: string): Promise<{ asked: boolean; commandId: string; why: string }> {
   try {
     await checkAccount();
+    // Only a running server that carries this project's tag. Checked again here, right before the send.
+    if (!(await instances()).some((i) => i.id === instanceId)) return { asked: false, commandId: "", why: "This is not a running server of this project." };
     const association = await aws<string | null>(["ssm", "list-associations", "--association-filter-list",
       `key=AssociationName,value=${INVENTORY_ASSOCIATION}`, "--query", "Associations[0].AssociationId"]);
     if (!association) return { asked: false, commandId: "", why: "The account has no inventory collection for Amazon Inspector." };
