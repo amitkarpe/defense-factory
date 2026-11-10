@@ -172,6 +172,7 @@ function labProvider(ids: Map<string, string>, runId: string): FixProvider {
       let fact = lead ? `Now ${showEvr(lead)}.` : "";
       if (t.restart && now.kernel) fact = `${fact} Running kernel ${now.kernel}.`.trim();
       facts.set(key(t), fact);
+      log(`run ${runId} check ${t.server} ${t.pkg}: ${ok ? "fixed" : "still affected"}. ${fact}`);
       return ok ? "fixed" : "still-affected";
     },
     evidence: (t) => facts.get(key(t)) ?? "",
