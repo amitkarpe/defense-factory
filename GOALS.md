@@ -28,7 +28,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Roadmap: the next ten goals
 
-Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five milestones. For each goal the worker does the research and discovery, writes the plan in the Issue, and runs the goal end to end (`POLICY.md`, "Manager"; KISS, Amit, 10 Nov 2026). **The manager picks the next goal. Goals 7 to 13 are parked until Amit picks them** (label `parked`). Each plan names its lab scope, its cost estimate and the stop gates it touches. The phases are from `INTENT.md`; the items are from `docs/FUTURE.md`. Authority and stop gates: `POLICY.md`.
+Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five milestones. For each goal the worker does the research and discovery, writes the plan in the Issue, and runs the goal end to end (`POLICY.md`, "Manager"; KISS, Amit, 10 Nov 2026). **Order (Amit, 11 Nov 2026, about 01:00 SGT, recorded by the manager on each Issue): Goals 6, 7, 9, 10, 8, 15, 11, 17, 18, 14, 16, 12, 13, back to back.** When a goal closes, the worker starts the next one with no new word. It stops at: another account, a secret, public output, a resource this project did not make, USD 5 for one goal, or a failed check it cannot fix. Then it sends the manager one note. Each plan names its lab scope, its cost estimate and the stop gates it touches. The phases are from `INTENT.md`; the items are from `docs/FUTURE.md`. Authority and stop gates: `POLICY.md`.
 
 | Goal | Issue | Phase | What | State |
 |---|---|---|---|---|
@@ -36,17 +36,22 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 2 | [Issue #8](https://github.com/amitkarpe/defense-factory/issues/8) | 1 | A real fix on a real lab server, from the calm page | done (Amit's own try is open) |
 | 3 | [Issue #14](https://github.com/amitkarpe/defense-factory/issues/14) | 1 | A loop you can trust on a busy day | done |
 | 4 | [Issue #19](https://github.com/amitkarpe/defense-factory/issues/19) | 2 | Every notice gets an answer: fix, hosted (no action), not ours, or needs a person | done |
-| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | milestones 1 to 4 done; milestone 5 waits for Amit (a new IAM role) |
-| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | next: full draft plan; starts when the manager picks it |
-| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | parked: outline |
-| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | parked: outline |
-| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | parked: outline |
-| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | parked: outline |
-| 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | parked: outline |
-| 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | parked: outline |
-| 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | parked: outline |
+| 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | milestones 1 to 4 done; milestone 5: the spike is stopped at a Marketplace agreement for the embeddings model (question with Amit) |
+| 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | queued, number 1 of 13 |
+| 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | queued, number 2 of 13. Plain image copy; no Image Builder, no new role |
+| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | queued, number 5 of 13. A local name pick, no secret |
+| 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | queued, number 3 of 13. Prowler, read-only, from the Mac; no Config, no Security Hub |
+| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | queued, number 4 of 13 |
+| 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | queued, number 7 of 13 |
+| 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
+| 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | queued, number 13 of 13. The demo stays private, in this repository |
+| 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | queued, number 10 of 13 |
+| 15 | [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) | Lab | Lab trust: an audit trail, a narrow role for the bridge, a human sign-in for Approve | queued, number 6 of 13. A local name pick, no secret; CloudTrail event history, no new trail |
+| 16 | [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) | Later surface | S3 buckets | queued, number 11 of 13 |
+| 17 | [Issue #48](https://github.com/amitkarpe/defense-factory/issues/48) | 3 | The loop, more exact: re-check timing per fix type; undo after a restart; batches | queued, number 8 of 13 |
+| 18 | [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49) | 2 | More ways in: emails (.eml files in a folder), scanned PDFs, other product kinds | queued, number 9 of 13. `.eml` files dropped in a folder; no mailbox login |
 
-States: **next**, **active**, **done**, **parked**. Stop gates that only Amit can open are named in each Issue; the ones seen so far: a new IAM role (Goals 5, 7, 8, 12, 13), an account-wide service (Goals 9, 12), anything of other projects (Goals 9, 10), a change to "Approve means apply" (Goal 11), sign-in secrets and public output (Goals 8, 13).
+States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` (wide IAM roles are allowed in the lab; the manager approves in Amit's place). Items 21, 22 and 23 of `docs/FUTURE.md` stay Amit's decisions.
 
 ## Questions for Amit
 

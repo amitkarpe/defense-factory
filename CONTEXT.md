@@ -26,16 +26,16 @@ Status: INITIALIZED
 ## Active Work
 
 - Goal 4 ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19)) is done: every notice ends in fix, hosted (no action), not ours, or needs a person; the product register is read from `DF_REGISTER_FILE` (default `~/.config/defense-factory/product-register.json`; only the sample one is in Git); `.xlsx` files are read in the browser with `read-excel-file` 9.3.14 (MIT, pinned, approved by the manager); every notice has a reply page.
-- Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): milestones 1 to 4 are done. The memory is the log: a notice is compared by its facts; a notice with no CVE number is compared by the AI agent with up to 5 earlier notices (only a clear "same" is used, and the items are checked again); Audit has a search box, an export and an import. Milestone 5 (a knowledge base): the paper comparison is in the Issue ([the comparison](https://github.com/amitkarpe/defense-factory/issues/20#issuecomment-6772842204)), recommendation NO-GO for now. The lab spike needs a new IAM role (Amit's own word) and is not started.
+- Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): milestones 1 to 4 are done. The memory is the log: a notice is compared by its facts; a notice with no CVE number is compared by the AI agent with up to 5 earlier notices (only a clear "same" is used, and the items are checked again); Audit has a search box, an export and an import. Milestone 5 (a knowledge base): the paper comparison is in the Issue ([the comparison](https://github.com/amitkarpe/defense-factory/issues/20#issuecomment-6772842204)), recommendation NO-GO for now. The lab spike: the kit is `lab/kb.sh` and `lab/kb.yaml`; the manager created the stack `defense-factory-kb` (it holds the one new role). The load was refused: the Region has only Cohere embeddings models and the account has no AWS Marketplace agreement for them. The question (stop and delete, or accept the agreement) is with Amit. **If the stack is still up, run `lab/kb.sh down` once the answer is "stop", or after the measurement.**
 - The AI reader is offered no tool: `allowedTools` is `no_tools_allowed` on the harness and in every call (`lab/agent.sh status` checks it). AgentCore offers a `shell` and a file tool by default; keep this setting.
-- Roadmap: Goals 4 to 13 are Issues 19 to 28 (`GOALS.md`). The manager picks the next goal. Goals 7 to 13 (Issues 22 to 28) are parked until Amit picks them.
+- Roadmap (`GOALS.md`): the order is Goals 6, 7, 9, 10, 8, 15, 11, 17, 18, 14, 16, 12, 13, back to back (Amit, 11 Nov 2026, recorded by the manager on each Issue). When a goal closes, the next one starts. Stop at: another account, a secret, public output, a resource this project did not make, USD 5 for one goal, a failed check that cannot be fixed.
 - Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
 - Open follow-up: Codex review was unavailable for pull requests 30 to 36 and 38 to 41 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
 - Blocker: none
 
 ## Next Action
 
-- The worker starts no goal of its own. The manager picks the next goal (Goal 6, Issue #21, has a full draft plan). After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews. Times for people are in SGT.
+- Goal 6 ([Issue #21](https://github.com/amitkarpe/defense-factory/issues/21)), weekly patching, milestone 1. After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews of the pull requests merged without one. Times for people are in SGT.
 
 ## Restart
 

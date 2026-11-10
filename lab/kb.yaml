@@ -1,0 +1,100 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab, SPIKE (Goal 5, milestone 5): one Amazon Bedrock knowledge base over
+  sample notices, to measure it against the local memory. Personal lab only. Sample data only.
+  Delete this stack to remove everything, the role included.
+
+Parameters:
+  EmbeddingModel: { Type: String, Default: cohere.embed-english-v3 }
+  Dimension: { Type: Number, Default: 1024 }
+
+Resources:
+  # The earlier notices, as files. Private; nothing else reads it.
+  NoticesBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "defense-factory-kb-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+
+  VectorBucket:
+    Type: AWS::S3Vectors::VectorBucket
+    Properties:
+      VectorBucketName: defense-factory-kb-vectors
+
+  VectorIndex:
+    Type: AWS::S3Vectors::Index
+    Properties:
+      VectorBucketArn: !GetAtt VectorBucket.VectorBucketArn # !Ref gives the ARN too, and the name field takes no ARN
+      IndexName: defense-factory-notices
+      DataType: float32
+      Dimension: !Ref Dimension
+      DistanceMetric: cosine
+      MetadataConfiguration: { NonFilterableMetadataKeys: [AMAZON_BEDROCK_TEXT, AMAZON_BEDROCK_METADATA] }
+
+  # The one new role. Amazon Bedrock uses it for this knowledge base only:
+  # read one bucket, read and write one vector index, call one embeddings model.
+  KbRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-kb
+      Description: Defense Factory spike. Lets one Amazon Bedrock knowledge base read one bucket, use one vector index and call one embeddings model.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" }
+              ArnLike: { "aws:SourceArn": !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:knowledge-base/*" }
+      Policies:
+        - PolicyName: OneBucketOneIndexOneModel
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource: !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${EmbeddingModel}"
+              - Effect: Allow
+                Action: s3:ListBucket
+                Resource: !GetAtt NoticesBucket.Arn
+                Condition: { StringEquals: { "aws:ResourceAccount": !Ref "AWS::AccountId" } }
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub "${NoticesBucket.Arn}/*"
+                Condition: { StringEquals: { "aws:ResourceAccount": !Ref "AWS::AccountId" } }
+              - Effect: Allow
+                Action: [s3vectors:PutVectors, s3vectors:GetVectors, s3vectors:DeleteVectors, s3vectors:QueryVectors, s3vectors:GetIndex]
+                Resource: !GetAtt VectorIndex.IndexArn
+
+  KnowledgeBase:
+    Type: AWS::Bedrock::KnowledgeBase
+    Properties:
+      Name: defense-factory-notices
+      Description: Defense Factory spike. Sample notices only.
+      RoleArn: !GetAtt KbRole.Arn
+      KnowledgeBaseConfiguration:
+        Type: VECTOR
+        VectorKnowledgeBaseConfiguration:
+          EmbeddingModelArn: !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${EmbeddingModel}"
+      StorageConfiguration:
+        Type: S3_VECTORS
+        S3VectorsConfiguration: { IndexArn: !GetAtt VectorIndex.IndexArn }
+
+  DataSource:
+    Type: AWS::Bedrock::DataSource
+    Properties:
+      Name: defense-factory-notices
+      KnowledgeBaseId: !Ref KnowledgeBase
+      # The stack deletes the vector index itself, so the data source does not have to clean it first.
+      DataDeletionPolicy: RETAIN
+      DataSourceConfiguration:
+        Type: S3
+        S3Configuration: { BucketArn: !GetAtt NoticesBucket.Arn }
+
+Outputs:
+  Bucket: { Value: !Ref NoticesBucket }
+  KnowledgeBaseId: { Value: !Ref KnowledgeBase }
+  DataSourceId: { Value: !GetAtt DataSource.DataSourceId }
+  RoleName: { Value: !Ref KbRole }
