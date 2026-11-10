@@ -188,6 +188,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
         {match.needsPerson.length > 0 && (
           <div className="rounded-3xl bg-warn-bg p-5 text-warn">
             <p className="font-bold">🙋 Needs a person. Not part of this fix.</p>
+            {match.scannerBehind && <p data-testid="scanner-behind">⏳ The scanner may not be finished with these servers. Drop the file again in a few minutes.</p>}
             <ul className="mt-1">
               {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
             </ul>

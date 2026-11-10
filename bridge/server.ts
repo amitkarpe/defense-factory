@@ -5,12 +5,12 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile } from "node:fs/promises";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
-import { dropAlreadyFixed, isFixed, matchFindings, type Installed } from "../app/src/core/lab.ts";
+import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { summarize, type Approval, type Proof, type ScannerCheck } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, runDocument, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, findingsFor, instances, labServers, parseCheck, runDocument, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { agentProblem, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 
@@ -73,7 +73,19 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const cves = [...new Set(merged.items.map((i) => i.cve))];
   const findings = await findingsFor(cves, servers);
   const listed = matchFindings(merged.items, findings);
-  const match = dropAlreadyFixed(listed, await installedNow(listed, servers));
+  // Ask each server what is installed: for the packages in the fix groups, and for every advisory
+  // package the scanner is silent about on that server.
+  const want = new Map<string, Set<string>>(servers.map((s) => [s.name, new Set<string>()]));
+  for (const g of listed.groups) for (const s of g.servers) for (const p of g.packages ?? []) want.get(s.name)?.add(p.name);
+  const silent = new Set(servers.flatMap((s) => merged.items.filter((i) => !findings.some((f) => f.server === s.name && f.cve === i.cve)).map((i) => `${s.name}|${i.pkg}`)));
+  for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg)) want.get(server)?.add(pkg); }
+  const now = await installedNow(want, servers);
+  let match = dropAlreadyFixed(listed, now);
+  const behind = olderThanAdvisory(merged.items, findings, now);
+  if (behind.length) {
+    const named = new Set(behind.flatMap((p) => p.cves.map((c) => `${p.pkg} (${c})`)));
+    match = { ...match, needsPerson: [...match.needsPerson, ...behind], notHere: match.notHere.filter((n) => !named.has(n)), scannerBehind: true };
+  }
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
   const matchId = newId();
   matches.set(matchId, { files, match, used: false, at: Date.now(), notes });
@@ -88,18 +100,12 @@ async function doMatch(inputs: { name: string; text: string }[]) {
  * Asks each affected server what is installed right now (the read-only check command).
  * The scanner can be half an hour behind; this keeps an already fixed server off the list.
  */
-async function installedNow(match: MatchResult, servers: { name: string; id: string }[]): Promise<Map<string, Installed>> {
-  const want = new Map<string, Set<string>>();
-  for (const g of match.groups) for (const s of g.servers) {
-    const set = want.get(s.name) ?? new Set<string>();
-    for (const p of g.packages ?? []) set.add(p.name);
-    want.set(s.name, set);
-  }
+async function installedNow(want: Map<string, Set<string>>, servers: { name: string; id: string }[]): Promise<Map<string, Installed>> {
   const now = new Map<string, Installed>();
   await Promise.all([...want].map(async ([name, set]) => {
     const id = servers.find((s) => s.name === name)?.id;
     const names = [...set];
-    if (!id || !names.length || names.length > 40) return; // too many to ask in one go: keep what the scanner says
+    if (!id || !names.length || names.length > 40) return; // nothing to ask, or too many for one go: keep what the scanner says
     const r = await runDocument(CHECK_DOCUMENT, id, names, false, 45_000, "defense-factory match check");
     if (r.status === "Success") now.set(name, parseCheck(r.output));
   }));

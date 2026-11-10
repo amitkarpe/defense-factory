@@ -136,3 +136,27 @@ export function dropAlreadyFixed(match: MatchResult, now: Map<string, Installed>
   }
   return { ...match, groups, alreadyFixed: done };
 }
+
+/**
+ * A guard against a false "all clear". The scanner needs time on a new server, and its list can be
+ * incomplete. For every advisory row and server where the scanner has no finding, compare the installed
+ * version with the advisory's fixed version. If it is older, a person must look: nothing is offered,
+ * and nothing is called safe.
+ */
+export function olderThanAdvisory(items: AdvisoryItem[], findings: Finding[], now: Map<string, Installed>): PersonItem[] {
+  const seen = new Set(findings.map((f) => `${f.server}|${f.cve}`));
+  const out = new Map<string, PersonItem>();
+  for (const item of items) {
+    for (const [server, state] of now) {
+      if (seen.has(`${server}|${item.cve}`)) continue;
+      const have = state.packages.get(item.pkg) ?? [];
+      if (!have.length || have.some((v) => compareVersionRelease(parseEvr(v), parseEvr(item.fixedVersion)) >= 0)) continue;
+      const key = `${server}|${item.pkg}`;
+      const open = out.get(key);
+      if (open) { if (!open.cves.includes(item.cve)) open.cves.push(item.cve); continue; }
+      out.set(key, { server, pkg: item.pkg, cves: [item.cve],
+        reason: `The scanner shows no finding, but ${showEvr(parseEvr(have[have.length - 1]))} is older than the advisory's ${item.fixedVersion}.` });
+    }
+  }
+  return [...out.values()].sort((a, b) => a.server.localeCompare(b.server) || a.pkg.localeCompare(b.pkg));
+}

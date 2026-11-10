@@ -104,7 +104,7 @@ export type SendStatus = "Success" | "Failed" | "NotSent" | "Unknown";
 export interface SendResult { status: SendStatus; output: string; commandId: string }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/;
+export const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/;
 
 /**
  * Runs one of the two fixed documents on one server and waits for the answer.
