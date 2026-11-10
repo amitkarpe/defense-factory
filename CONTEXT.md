@@ -26,15 +26,16 @@ Status: INITIALIZED
 ## Active Work
 
 - Goal 4 ([Issue #19](https://github.com/amitkarpe/defense-factory/issues/19)) is done: every notice ends in fix, hosted (no action), not ours, or needs a person; the product register is read from `DF_REGISTER_FILE` (default `~/.config/defense-factory/product-register.json`; only the sample one is in Git); `.xlsx` files are read in the browser with `read-excel-file` 9.3.14 (MIT, pinned, approved by the manager); every notice has a reply page.
-- Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): active, milestones 1 to 4. The worker runs the goal end to end and reports to the manager session only for a stop gate, a failure or a closed goal (`POLICY.md`, "Manager"). Milestone 5 needs a new IAM role (Amit's own word) and is not in this run.
+- Goal 5 ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): milestones 1 to 4 are done. The memory is the log: a notice is compared by its facts; a notice with no CVE number is compared by the AI agent with up to 5 earlier notices (only a clear "same" is used, and the items are checked again); Audit has a search box, an export and an import. Milestone 5 (a knowledge base) needs a new IAM role (Amit's own word) and is not started.
+- The AI reader is offered no tool: `allowedTools` is `no_tools_allowed` on the harness and in every call (`lab/agent.sh status` checks it). AgentCore offers a `shell` and a file tool by default; keep this setting.
 - Roadmap: Goals 4 to 13 are Issues 19 to 28 (`GOALS.md`). The manager picks the next goal. Goals 7 to 13 (Issues 22 to 28) are parked until Amit picks them.
 - Goal 2 (Issue #8): built and proven. Open: Amit's own five-minute try, twice. It blocks nothing.
-- Open follow-up: Codex review was unavailable for pull requests 30 to 38 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
+- Open follow-up: Codex review was unavailable for pull requests 30 to 36 and 38 to 41 (weekly limit until about 11 Nov 2026 14:43 SGT). Ask Codex once after the reset; fix any real P0/P1 in a follow-up.
 - Blocker: none
 
 ## Next Action
 
-- Goal 5, milestones 1 to 4, then stop and send the manager one note. One comment on the Issue per milestone. Times for people are in SGT.
+- The worker starts no goal of its own. The manager picks the next goal (Goal 6, Issue #21, has a full draft plan). After about 11 Nov 2026 14:43 SGT: ask Codex once for the reviews. Times for people are in SGT.
 
 ## Restart
 
