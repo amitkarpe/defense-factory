@@ -6,6 +6,8 @@ import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 import { handledBefore } from "./memory.ts";
+import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
+import { readFileSync } from "node:fs";
 import type { LedgerEntry } from "./ledger.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -188,4 +190,57 @@ test("memory: handled before on the same server; a live finding, a new server an
   assert.deepEqual(handledBefore(items, [entry], live, live2).map((h) => h.pkg), ["sudo"]);
   // New servers with the old names were never fixed.
   assert.deepEqual(handledBefore(items, [entry], live.map((s) => ({ ...s, launched: "2026-11-11T09:00:00Z" })), none), []);
+});
+
+test("product register: hosted, needs a person, not ours; the six sample notices end where they must", () => {
+  const register = parseRegister(readFileSync(new URL("../../../lab/scenarios/product-register.json", import.meta.url), "utf8"));
+  assert.deepEqual(register.problems, []);
+  const ask = (name: string) => { const a = askRegister(name, register); return [a.outcome, a.product?.name ?? "", a.product?.owner ?? ""]; };
+  // Names as the AI agent wrote them for the sample notices.
+  assert.deepEqual(ask("confluence data center and server"), ["hosted", "Confluence", "Collaboration team"]);
+  assert.deepEqual(ask("gitlab"), ["person", "GitLab", "Platform team"]);
+  assert.deepEqual(ask("GitLab Community Edition (CE)"), ["person", "GitLab", "Platform team"]);
+  assert.deepEqual(ask("lodash"), ["person", "ops-report", "Development team"]); // a part of our own tool
+  for (const name of ["cisco-ios-xe", "citrix-netscaler-adc-and-gateway", "microsoft-windows-tcp/ip", "log4j-core"]) assert.deepEqual(ask(name), ["not-ours", "", ""]);
+  // Whole words only, and the longest name wins.
+  assert.equal(askRegister("gitlabber", register).outcome, "not-ours");
+  const two = parseRegister(JSON.stringify({ products: [{ name: "GitLab", patchedBy: "us" }, { name: "GitLab Runner", patchedBy: "vendor" }] }));
+  assert.equal(askRegister("gitlab runner 16.2", two).product?.name, "GitLab Runner");
+  assert.match(askRegister("tableau cloud", register).reason, /hosted\. The vendor runs and patches it\. No action is needed\./);
+});
+
+test("product register: a malformed file is refused or skipped line by line, never trusted", () => {
+  assert.deepEqual(parseRegister("{not json").products, []);
+  assert.equal(parseRegister("{not json").problems.length, 1);
+  assert.equal(parseRegister("[1,2]").problems[0], 'The product register has no "products" list.');
+  assert.equal(parseRegister("x".repeat(MAX_REGISTER_BYTES + 1)).problems.length, 1);
+  const r = parseRegister(JSON.stringify({ products: [
+    { name: "Good", patchedBy: "vendor", also: ["ok", 7, "bad;rm -rf"], owner: 5 },
+    { name: "<script>", patchedBy: "us" }, { name: "NoOwner" }, { name: "good", patchedBy: "us" }, null, "text",
+  ] }));
+  assert.deepEqual(r.products.map((p) => [p.name, p.also, p.owner]), [["Good", ["ok"], ""]]);
+  assert.equal(r.problems.length, 5);
+});
+
+test("product register: hosted and not-ours rows give no fix group, no target, and no call to a server", async () => {
+  const register = parseRegister(readFileSync(new URL("../../../lab/scenarios/product-register.json", import.meta.url), "utf8"));
+  const row = (pkg: string, cve: string) => ({ cve, pkg, fixedVersion: "1.0", severity: "critical" as const, title: "", source: "notice" });
+  // The hosted-product notice, the other-products notice and both needs-a-person notices, as rows. The scanner lists none of them.
+  const items = [row("confluence", "CVE-2023-22515"), row("cisco-ios-xe", "CVE-2023-20198"), row("citrix-netscaler-adc", "CVE-2023-4966"),
+    row("gitlab", "CVE-2023-7028"), row("lodash", "CVE-2021-23337"), row("lodash", "CVE-2020-28500")];
+  const match = matchFindings(items, []);
+  assert.deepEqual(match.groups, []);
+  const rows = registerRows(match.notHere, register);
+  assert.deepEqual(rows.map((r) => [r.outcome, r.name, r.cves.length, r.owner ?? ""]), [
+    ["person", "gitlab", 1, "Platform team"], ["person", "lodash", 2, "Development team"],
+    ["hosted", "confluence", 1, "Collaboration team"],
+    ["not-ours", "cisco-ios-xe", 1, ""], ["not-ours", "citrix-netscaler-adc", 1, ""],
+  ]);
+  for (const r of rows) assert.equal("servers" in r || "server" in r, false);
+  // The only way to a server is a plan target. These rows make none, so the provider is never called.
+  const plan = await makePlan(["notice.txt"], match.groups);
+  assert.deepEqual(plan.targets, []);
+  let calls = 0;
+  const results = await runPlan(plan, { mode: "LAB", async apply() { calls++; return "applied"; }, async check() { calls++; return "fixed"; } });
+  assert.deepEqual([results.length, calls], [0, 0]);
 });

@@ -13,17 +13,17 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 |---|---|
 | **GOAL** | Every dropped notice ends in one of four clear outcomes: fix, hosted (no action), not ours, or needs a person. Each has a record and a one-page reply |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: six public sample notices with the expected outcome of each, and the shape of the product register |
+| **MINIMUM USEFUL ACTION** | Milestone 3: the four outcomes on the page, proven in the lab. It starts when the manager says go |
 | **STOP CONDITION** | One `lab/e2e.sh` run on fresh lab servers covers milestones 2 to 5; evidence is in Issue #19; the servers are deleted and the deletion is proved. Cost cap for the goal: USD 2 |
 
 ## Plan
 
 | # | Milestone | State |
 |---|---|---|
-| 1 | Research and discovery, written down: six sample notices, the product register's shape | next |
-| 2 | Product register: what we use, and who patches it | next |
-| 3 | The four outcomes on the page | next |
-| 4 | Excel intake and many notices at once | next |
+| 1 | Research and discovery, written down: six sample notices, the product register's shape | done, [pull request 35](https://github.com/amitkarpe/defense-factory/pull/35) |
+| 2 | Product register: what we use, and who patches it | done; unit-tested, no AWS |
+| 3 | The four outcomes on the page | next; waits for the manager's go |
+| 4 | Excel intake and many notices at once | next; the spreadsheet package waits for the manager's OK |
 | 5 | The reply page for the team that sent the notice | next |
 
 ## Roadmap: the next ten goals
@@ -56,6 +56,7 @@ States: **next**, **active**, **done**. Stop gates that only Amit can open are n
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 10 Nov 2026 — Goal 4, milestones 1 and 2 done, with no AWS: six sample notices with the outcome each must end in; the product register (`app/src/core/register.ts`, sample list in `lab/scenarios/product-register.json`); 16 unit tests pass. Milestones 3 to 5 need the lab.
 - 10 Nov 2026 — Goal 3 done ([Issue #14](https://github.com/amitkarpe/defense-factory/issues/14); pull requests [30](https://github.com/amitkarpe/defense-factory/pull/30), [31](https://github.com/amitkarpe/defense-factory/pull/31), [32](https://github.com/amitkarpe/defense-factory/pull/32), [33](https://github.com/amitkarpe/defense-factory/pull/33)). One full run on fresh lab servers, 21:45 to 22:01 SGT: the scanner agrees 98 seconds after a fix (before: more than 31 minutes); a fix that fails stops the run, shows what changed and rolls back; the same advisory again starts no new task; a notice as text, pasted text or PDF runs the same loop. Servers deleted.
 - 10 Nov 2026 — Roadmap of the next ten goals written (Issues 19 to 28, [pull request 29](https://github.com/amitkarpe/defense-factory/pull/29)). The manager approved Goal 4.
 - 10 Nov 2026 — Goal 3 started. Amit handed approvals to the manager session ([pull request 17](https://github.com/amitkarpe/defense-factory/pull/17)) and confirmed it in the worker session.
