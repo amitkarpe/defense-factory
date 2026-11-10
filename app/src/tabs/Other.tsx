@@ -33,7 +33,17 @@ export function Operations() {
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined" };
 
-export function Audit({ entries, onOpenProof, onClear }: { entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onClear: () => void }) {
+function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
+  if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
+  return (
+    <>
+      <Pill className="bg-brand-soft font-bold">🧪 Lab</Pill>
+      {approval === "TEST" && <Pill className="bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
+    </>
+  );
+}
+
+export function Audit({ entries, onOpenProof, onClear, canClear }: { entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onClear: () => void; canClear: boolean }) {
   const [confirming, setConfirming] = useState(false);
   return (
     <div className="flex flex-col gap-5">
@@ -52,20 +62,21 @@ export function Audit({ entries, onOpenProof, onClear }: { entries: LedgerEntry[
               </div>
               <span>{e.what}</span>
               <span className="text-muted">{e.outcome}</span>
+              {e.agent && <span className="text-sm text-muted">🤖 {e.agent}</span>}
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{e.who}</span>
-                {e.mode === "MOCK" && <Pill className="border border-dashed border-muted text-muted">Sample</Pill>}
+                <OriginPill mode={e.mode} approval={e.approval} />
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
               </div>
             </Card>
           </li>
         ))}
       </ul>
-      {entries.length > 0 && (
+      {canClear && (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           {confirming ? (
             <>
-              <span>Clear this sample log?</span>
+              <span>Clear the sample lines? Lab lines are kept.</span>
               <Button size="sm" onClick={() => { onClear(); setConfirming(false); }}>Yes, clear</Button>
               <Button size="sm" variant="quiet" onClick={() => setConfirming(false)}>No</Button>
             </>
@@ -91,16 +102,32 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">Proof of fix</h2>
           </div>
-          <Pill className="border border-dashed border-muted text-muted">Sample data. Nothing real was changed.</Pill>
+          <div className="flex flex-wrap items-center gap-2">
+            {proof.mode === "LAB" ? <OriginPill mode="LAB" approval={proof.approval} />
+              : <Pill className="border border-dashed border-muted text-muted">Sample data. Nothing real was changed.</Pill>}
+          </div>
         </div>
         <p className="text-2xl font-bold">{sum.fixed} of {sum.total} server{sum.total === 1 ? "" : "s"} fixed and checked again.</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted">Advisory</dt><dd className="font-bold">{proof.plan.files.join(", ")}</dd>
-          <dt className="text-muted">Approved by</dt><dd className="font-bold">Ops engineer (you)</dd>
+          <dt className="text-muted">Approved by</dt><dd className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd>
+          {proof.doer && <><dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd></>}
+          {proof.reviewer && <><dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd></>}
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.plan.createdAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
           <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{proof.plan.digest.slice(0, 16)}</dd>
         </dl>
+        {proof.summary && (
+          <div className="rounded-2xl bg-surface-2 p-4">
+            <p>🤖 {proof.summary}</p>
+            <p className="text-sm text-muted">Written by the AI agent from the facts below. It only reads.</p>
+          </div>
+        )}
+        {proof.scanner && (
+          <p data-testid="scanner" className={proof.scanner.state === "agrees" ? "font-bold text-ok" : "text-muted"}>
+            {proof.scanner.state === "agrees" ? "✅" : proof.scanner.state === "disagrees" ? "⚠️" : "⏳"} Second check: {proof.scanner.note}
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full border-collapse text-left">
             <thead><tr className="text-sm uppercase tracking-wide text-muted">

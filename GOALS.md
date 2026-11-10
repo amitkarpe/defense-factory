@@ -6,13 +6,13 @@ Local goal record for this repository. It follows the shared
 
 ## Goal 2 — a real fix on a real lab server, from the calm page
 
-Status: ACTIVE. Plan and progress: Issue #8.
+Status: BUILT, 10 Nov 2026. Evidence: Issue #8. Open: Amit's own five-minute try.
 
 | | |
 |---|---|
 | **GOAL** | On the calm page, a dropped advisory leads to a real patch on real lab servers, with proof |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: the page shows the real lab servers and their findings |
+| **MINIMUM USEFUL ACTION** | Amit runs `lab/lab.sh up` and `npm run lab`, and tries the loop himself |
 | **STOP CONDITION** | One browser test runs the whole loop on fresh lab servers; evidence is in Issue #8 |
 
 | # | Milestone |

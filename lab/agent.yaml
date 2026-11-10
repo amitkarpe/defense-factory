@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab: the role for the advisory-reader agent. The agent may call
+  one model and nothing else. Personal lab only. Delete this stack to remove the role.
+
+Parameters:
+  HarnessName: { Type: String, Default: defense_factory_advisory_reader }
+  ModelProfile: { Type: String, Default: "global.amazon.nova-2-lite-v1:0" }
+  BaseModel: { Type: String, Default: "amazon.nova-2-lite-v1:0" }
+
+Resources:
+  ReaderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-advisory-reader
+      Description: Lets the Defense Factory advisory-reader agent call one model. No tools, no commands.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock-agentcore.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" }
+              ArnLike:
+                "aws:SourceArn":
+                  - !Sub "arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:harness/${HarnessName}-*"
+                  - !Sub "arn:aws:bedrock-agentcore:${AWS::Region}:${AWS::AccountId}:runtime/harness_${HarnessName}-*"
+      Policies:
+        - PolicyName: OneModelNoTools
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [bedrock:InvokeModel, bedrock:InvokeModelWithResponseStream]
+                Resource:
+                  - !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelProfile}"
+                  - !Sub "arn:aws:bedrock:::foundation-model/${BaseModel}"
+                  - !Sub "arn:aws:bedrock:${AWS::Region}::foundation-model/${BaseModel}"
+              - Effect: Allow
+                Action: bedrock:GetInferenceProfile
+                Resource: !Sub "arn:aws:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/${ModelProfile}"
+              # Belt and braces: even if someone adds tools later, this role cannot run a command.
+              - Effect: Deny
+                Action:
+                  - sts:AssumeRole
+                  - bedrock-agentcore:InvokeGateway
+                  - bedrock-agentcore:InvokeAgentRuntimeCommand
+                  - bedrock-agentcore:InvokeAgentRuntimeCommandShell
+                  - ssm:*
+                  - ec2:*
+                Resource: "*"
+
+Outputs:
+  RoleArn: { Value: !GetAtt ReaderRole.Arn }

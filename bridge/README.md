@@ -1,0 +1,40 @@
+# Bridge
+
+A small local server between the page and the personal lab. It starts with `npm run lab` in `app/`.
+
+```
+page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, Singapore
+```
+
+## What it can do
+
+| Kind | What | Where |
+|---|---|---|
+| Read | Lab servers, Amazon Inspector findings, installed versions | `aws.ts` |
+| Write | Update named packages on a lab server, through one fixed command | `aws.ts`, `lab/servers.yaml` |
+| Read with AI | Turn a free-text notice into rows; write two sentences for the proof | `agent.ts` |
+| Remember | Every drop and decision, one line each, in a file on this Mac | `ledger.ts` |
+
+There is no general "run this command" path. Not for the page, not for the AI agent.
+
+## Safety
+
+| Rule | How |
+|---|---|
+| This Mac only | Listens on 127.0.0.1. Refuses other hosts and other web sites |
+| Personal lab only | Checks the AWS account against a number kept outside Git. Region is fixed |
+| The page cannot change the plan | Approve sends only the names of the ticked groups. The bridge builds the plan from its own copy |
+| Decide first, then act | The decision is written to the log before anything is sent to a server |
+| One write, never repeated | An unknown result goes to a person. Only the check repeats |
+| No identifiers leave | The page sees server names. Account numbers and resource identifiers are removed from every message |
+| The AI agent is a reader | No tools. Its rows are checked like any file. A CVE number that is not in the text is dropped |
+| Test approvals stay test approvals | Started with `DF_APPROVER=test-agent`, every Approve is recorded as a test approval by an agent |
+
+## Files outside Git
+
+| File | Holds |
+|---|---|
+| `~/.config/defense-factory/lab-account` | The expected lab account number |
+| `~/.local/share/defense-factory/ledger.jsonl` | The lab log behind the Audit tab |
+
+The AI agent needs two packages: run `npm install` in this folder once. Without them the bridge still works; free-text notices are refused with a clear message.

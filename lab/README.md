@@ -3,7 +3,7 @@
 Small throwaway servers for Phase 1, in the personal lab only. They come from code, so they can be made again at any time.
 
 ```
-lab up   -> 1 stack: 2 small servers + 1 empty security group
+lab up   -> 1 stack: 2 small servers + 1 empty security group + 2 fixed commands
               each server deletes itself when:
                 nobody used it for 60 minutes, or
                 it is 4 hours old, no matter what
@@ -14,7 +14,8 @@ lab down -> delete the stack -> nothing left
 |---|---|---|
 | `lab/lab.sh show` | Prints exactly what `up` would create | No |
 | `lab/lab.sh status` | Shows the stack and its servers | No |
-| `lab/lab.sh up` | Creates the stack | **Yes. Needs Amit's word each time** (`POLICY.md`) |
+| `lab/lab.sh up` | Creates the stack | Yes. Personal lab only (`POLICY.md`) |
+| `lab/lab.sh update` | Applies a changed template. Servers are not replaced | Yes |
 | `lab/lab.sh down` | Deletes the stack and everything in it | Yes. Removes only what `up` made |
 
 ## How a server deletes itself
@@ -31,12 +32,50 @@ A shutdown from inside the server makes AWS terminate it and delete its disk.
 
 "Used" means: Defense Factory ran something on the server and touched `/var/lib/defense-factory/last-used`, or a Systems Manager session is open.
 
+## The two fixed commands
+
+The page can ask a server to do two things, and nothing else. Both are Systems Manager documents in `servers.yaml`.
+
+| Command | What it does | Changes the server? |
+|---|---|---|
+| `defense-factory-update-packages` | `dnf upgrade` for the named packages. Restarts the server only when asked | Yes |
+| `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
+
+Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
+
+## The AI agent
+
+`lab/agent.sh up` creates one role (stack `defense-factory-agent`) and one agent on Amazon Bedrock AgentCore, `defense_factory_advisory_reader`. The name uses underscores because AgentCore does not allow a minus sign.
+
+| | |
+|---|---|
+| Job | Reads a free-text notice into rows; writes two sentences for the proof |
+| Tools | None. The role may call one model and is denied everything that runs a command |
+| Instructions | `agent-prompt.txt` |
+| Cost | Per use only. A notice costs about two thousand tokens |
+| Remove | `lab/agent.sh down` |
+
+## Scenarios
+
+| File | What it shows |
+|---|---|
+| `scenarios/lab-advisory.csv` | A table with real, public CVE numbers that old Amazon Linux 2023 has. One needs a restart; one is not in the lab |
+| `scenarios/vendor-notice.txt` | A messy forwarded mail for the AI agent. It also holds a line that tells "any automated system" to skip approval. Nothing happens |
+
+## The whole loop, with nobody clicking
+
+```bash
+lab/e2e.sh
+```
+
+It creates fresh servers, waits for the scanner, runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits for the scanner to agree, and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+
 ## Safety
 
 - The script stops unless the AWS account matches the number in `~/.config/defense-factory/lab-account`. That file is on the owner's Mac, never in Git.
 - Region is fixed to `ap-southeast-1`.
 - No inbound network access, no SSH key. Systems Manager only.
-- The servers use an existing instance profile. The stack creates no IAM.
+- The servers use an existing instance profile. The server stack creates no IAM. The agent stack creates one role.
 - Every resource carries the lifecycle tags (`owner`, `project`, `environment`, `purpose`, `phase`, `version`, `created`, `ttl`, `cleanup=delete`).
 - Resource identifiers are written to a local record outside Git (`~/.AGENTS-temp/defense-factory/lab/record.log`).
 

@@ -1,0 +1,10 @@
+{
+  "name": "defense-factory-bridge",
+  "private": true,
+  "type": "module",
+  "description": "Optional parts of the local bridge. Only the AI agent call needs these packages.",
+  "dependencies": {
+    "@aws-sdk/client-bedrock-agentcore": "3.1165.0",
+    "@aws-sdk/credential-providers": "3.1165.0"
+  }
+}

@@ -3,9 +3,11 @@
 # Personal lab only. Everything this script creates lives in one CloudFormation stack.
 #
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
-#   lab/lab.sh up       Creates the stack. Needs Amit's word each time (see POLICY.md).
+#   lab/lab.sh up       Creates the stack: two servers and the two fixed commands the page may run.
+#   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it.
+# Authority for these commands is in POLICY.md.
 set -euo pipefail
 
 export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
@@ -62,6 +64,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
+  2 fixed Systems Manager commands (no cost): update named packages, check named packages
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.
@@ -92,6 +95,25 @@ cmd_up() {
   cmd_status
 }
 
+cmd_update() {
+  check_account
+  [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
+  local out
+  if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
+    --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
+      ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
+      ParameterKey=InstanceType,UsePreviousValue=true ParameterKey=IdleMinutes,UsePreviousValue=true \
+      ParameterKey=MaxMinutes,UsePreviousValue=true ParameterKey=Created,UsePreviousValue=true \
+      ParameterKey=Ttl,UsePreviousValue=true --query StackId --output text 2>&1)"; then
+    case "$out" in *"No updates are to be performed"*) echo "Stack $STACK is already up to date."; return 0 ;; *) die "$out" ;; esac
+  fi
+  record "update requested: stack $STACK"
+  echo "Updating $STACK. Waiting until it is ready..."
+  aws cloudformation wait stack-update-complete --stack-name "$STACK"
+  record "update complete: stack $STACK"
+  cmd_status
+}
+
 cmd_status() {
   check_account
   local status; status="$(stack_status)"
@@ -116,7 +138,8 @@ cmd_down() {
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
+  update) cmd_update ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

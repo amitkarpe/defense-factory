@@ -1,0 +1,138 @@
+// Matching against real findings from the lab (Amazon Inspector), instead of sample servers.
+// The join is the CVE number: a server is affected when the scanner lists that CVE on it.
+
+import type { AdvisoryItem, Severity } from "./advisory.ts";
+import type { FixGroup, MatchResult, PersonItem, Urgency } from "./match.ts";
+import { compareVersionRelease, parseEvr, showEvr } from "./rpm.ts";
+
+/** One scanner finding, reduced to what the page needs. */
+export interface Finding {
+  server: string;
+  cve: string;
+  severity: Severity;
+  packages: { name: string; installed: string; fixed: string }[];
+}
+
+export interface LabServer { name: string; online: boolean; scanned: boolean; findings: number; launched: string }
+
+/** Updates of these packages take effect only after a restart. */
+export const RESTART_PACKAGE = /^(kernel|kernel-.+|microcode_ctl|linux-firmware.*|amd-ucode-firmware|grub2.*|dracut.*)$/;
+
+const RANK: Record<Severity, number> = { critical: 4, high: 3, medium: 2, low: 1, unknown: 0 };
+const urgencyOf = (s: Severity): Urgency => (s === "critical" ? "urgent" : s === "high" || s === "unknown" ? "soon" : "routine");
+
+interface Building {
+  lead: string; top: Severity; cves: Set<string>; restart: boolean;
+  /** package name -> highest fixed version seen */
+  fixed: Map<string, string>;
+  /** server name -> installed version of the lead package */
+  servers: Map<string, string>;
+}
+
+function higher(a: string | undefined, b: string): string {
+  if (!a) return b;
+  return compareVersionRelease(parseEvr(a), parseEvr(b)) >= 0 ? a : b;
+}
+
+/**
+ * Builds the fix groups for the advisory rows that the scanner confirms.
+ * One group per package family. Groups that need a restart are marked, so the
+ * page can show them apart and leave them unticked.
+ */
+export function matchFindings(items: AdvisoryItem[], findings: Finding[]): MatchResult {
+  const byCve = new Map<string, Finding[]>();
+  for (const f of findings) {
+    const list = byCve.get(f.cve);
+    if (list) list.push(f); else byCve.set(f.cve, [f]);
+  }
+
+  const groups = new Map<string, Building>();
+  const notHere = new Set<string>();
+  const noFix = new Map<string, PersonItem>();
+
+  for (const item of items) {
+    const hits = byCve.get(item.cve);
+    if (!hits?.length) { notHere.add(`${item.pkg} (${item.cve})`); continue; }
+    for (const f of hits) {
+      if (!f.packages.length) {
+        // The scanner sees it, but there is nothing to install yet.
+        const key = `${f.server}|${item.pkg.toLowerCase()}`;
+        const open = noFix.get(key);
+        if (open) { if (!open.cves.includes(f.cve)) open.cves.push(f.cve); }
+        else noFix.set(key, { server: f.server, pkg: item.pkg, reason: "No fixed version exists yet.", cves: [f.cve] });
+        continue;
+      }
+      const names = f.packages.map((p) => p.name);
+      // The group is named after the advisory's package when the scanner lists it, else the shortest name.
+      const lead = names.find((n) => n.toLowerCase() === item.pkg.toLowerCase()) ?? [...names].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];
+      let g = groups.get(lead);
+      if (!g) { g = { lead, top: "unknown", cves: new Set(), restart: false, fixed: new Map(), servers: new Map() }; groups.set(lead, g); }
+      g.cves.add(f.cve);
+      const sev = RANK[f.severity] >= RANK[item.severity] ? f.severity : item.severity;
+      if (RANK[sev] > RANK[g.top]) g.top = sev;
+      for (const p of f.packages) {
+        g.fixed.set(p.name, higher(g.fixed.get(p.name), p.fixed));
+        if (RESTART_PACKAGE.test(p.name)) g.restart = true;
+      }
+      const leadPkg = f.packages.find((p) => p.name === lead) ?? f.packages[0];
+      g.servers.set(f.server, leadPkg.installed);
+    }
+  }
+
+  const order: Record<Urgency, number> = { urgent: 0, soon: 1, routine: 2 };
+  const result: FixGroup[] = [...groups.values()].map((g) => {
+    const target = showEvr(parseEvr(g.fixed.get(g.lead) ?? [...g.fixed.values()][0]));
+    const installed = [...new Set(g.servers.values())].map((v) => showEvr(parseEvr(v))).join(" and ");
+    const extra = g.fixed.size > 1 ? ` ${g.fixed.size} related packages are updated together.` : "";
+    return {
+      id: `${g.lead}@${target}`,
+      pkg: g.lead,
+      fixedVersion: target,
+      urgency: urgencyOf(g.top),
+      cves: [...g.cves].sort(),
+      servers: [...g.servers].map(([name, inst]) => ({ name, installed: showEvr(parseEvr(inst)) })).sort((a, b) => a.name.localeCompare(b.name)),
+      why: `${g.lead} ${installed} is installed. The scanner confirms it is affected; the fix is ${target} or newer.${extra}` +
+        (g.restart ? " The fix takes effect after a restart." : ""),
+      restart: g.restart,
+      packages: [...g.fixed].map(([name, fixed]) => ({ name, fixed })).sort((a, b) => a.name.localeCompare(b.name)),
+    };
+  }).sort((a, b) => Number(a.restart) - Number(b.restart) || order[a.urgency] - order[b.urgency] || a.pkg.localeCompare(b.pkg));
+
+  return { groups: result, needsPerson: [...noFix.values()].sort((a, b) => a.server.localeCompare(b.server)), notHere: [...notHere].sort() };
+}
+
+/** What a server says is installed right now: the answer of the check command. */
+export interface Installed { kernel: string; packages: Map<string, string[]> }
+
+/** True when every named package is at its fixed version or newer, and, for restart fixes, the running kernel is too. */
+export function isFixed(packages: { name: string; fixed: string }[], restart: boolean, now: Installed): boolean {
+  for (const p of packages) {
+    const have = now.packages.get(p.name) ?? [];
+    // A package that is not installed any more is not affected any more.
+    if (have.length && !have.some((v) => compareVersionRelease(parseEvr(v), parseEvr(p.fixed)) >= 0)) return false;
+  }
+  if (restart && now.kernel) {
+    const kernel = packages.find((p) => p.name === "kernel");
+    if (kernel && compareVersionRelease(parseEvr(now.kernel), parseEvr(kernel.fixed)) < 0) return false;
+  }
+  return true;
+}
+
+/**
+ * The scanner can be up to half an hour behind. This removes servers that the
+ * scanner still lists but that already have the fixed version installed.
+ * A server we could not ask stays in the list.
+ */
+export function dropAlreadyFixed(match: MatchResult, now: Map<string, Installed>): MatchResult {
+  const done: string[] = [];
+  const groups: FixGroup[] = [];
+  for (const g of match.groups) {
+    const servers = g.servers.filter((s) => {
+      const state = now.get(s.name);
+      return !(state && isFixed(g.packages ?? [{ name: g.pkg, fixed: g.fixedVersion }], !!g.restart, state));
+    });
+    if (servers.length < g.servers.length) done.push(`${g.pkg} on ${g.servers.filter((s) => !servers.includes(s)).map((s) => s.name).join(", ")}`);
+    if (servers.length) groups.push({ ...g, servers });
+  }
+  return { ...match, groups, alreadyFixed: done };
+}

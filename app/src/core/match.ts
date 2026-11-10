@@ -19,6 +19,10 @@ export interface FixGroup {
   servers: { name: string; installed: string }[];
   /** One plain sentence, shown only when the user asks why. */
   why: string;
+  /** True when the fix takes effect only after a restart. Such groups start unticked. */
+  restart?: boolean;
+  /** Every package the fix updates, with its fixed version. Absent on sample data. */
+  packages?: { name: string; fixed: string }[];
 }
 
 export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }
@@ -28,6 +32,8 @@ export interface MatchResult {
   needsPerson: PersonItem[];
   /** Advisory packages that no server has. */
   notHere: string[];
+  /** Fixes that are already installed, although the scanner still lists them. Lab only. */
+  alreadyFixed?: string[];
 }
 
 /** Packages whose update needs a restart. A person plans those. */

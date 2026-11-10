@@ -1,0 +1,111 @@
+// Where the page gets its answers. Two choices with the same shape:
+// sample data inside the browser, or the local bridge to the personal lab.
+
+import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
+import type { LabServer } from "./core/lab.ts";
+import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
+import { makePlan, runPlan, type FixProvider, type Mode, type TargetResult } from "./core/run.ts";
+import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+
+export interface FileInput { name: string; text: string }
+export interface AgentNote { file: string; summary: string; rows: number }
+export interface DropAnswer {
+  files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
+  /** What the AI agent read from free-text files. Absent on sample data. */
+  notes?: AgentNote[];
+}
+
+export interface Backend {
+  mode: Mode;
+  drop(inputs: FileInput[], extraProblems: string[]): Promise<DropAnswer>;
+  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
+  decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
+}
+
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+/** Sample runs pause briefly. */
+const SAMPLE_PAUSE_MS = 700;
+
+export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store): Backend {
+  return {
+    mode: "MOCK",
+    async drop(inputs, extraProblems) {
+      const result = mergeAdvisories(inputs.map((f) => parseAdvisory(f.text, f.name)));
+      result.problems.unshift(...extraProblems);
+      const match = matchAdvisory(result.items, servers);
+      const files = inputs.map((f) => f.name);
+      addEntry(store, { kind: "drop", mode: "MOCK", what: files.join(", ") || "No readable file",
+        outcome: `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected` });
+      return { files, itemCount: result.items.length, problems: result.problems, match };
+    },
+    async approve(answer, chosen, onUpdate) {
+      const plan = await makePlan(answer.files, chosen);
+      const count = countServers(chosen);
+      const entryId = addEntry(store, { kind: "approved", mode: "MOCK",
+        what: `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(count, "server")}`, outcome: "Started" })[0].id;
+      const results = await runPlan(plan, provider(), { pauseMs: SAMPLE_PAUSE_MS, onUpdate });
+      const sum = summarize(results);
+      const proof: Proof = { plan, results, finishedAt: new Date().toISOString(),
+        openItems: [...sum.open, ...answer.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)] };
+      updateEntry(store, entryId, { proof, outcome: sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
+        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need a person` });
+      return proof;
+    },
+    async decline(answer, chosen, reason) {
+      addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+    },
+  };
+}
+
+// ---------- the lab, through the local bridge ----------
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  let res: Response;
+  try {
+    res = await fetch(path, body === undefined ? undefined
+      : { method: "POST", headers: { "content-type": "application/json", "x-defense-factory": "page" }, body: JSON.stringify(body) });
+  } catch { throw new Error("The lab bridge does not answer. Is it running?"); }
+  let data: unknown = null;
+  try { data = await res.json(); } catch { /* handled below */ }
+  if (!res.ok || data === null) throw new Error((data as { error?: string } | null)?.error ?? "The lab bridge does not answer. Is it running?");
+  return data as T;
+}
+
+export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string }
+export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/health").then((h) => (h.ok ? h : null), () => null);
+export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
+export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
+export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
+
+const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+export function labBackend(): Backend {
+  return {
+    mode: "LAB",
+    async drop(inputs, extraProblems) {
+      const answer = await call<DropAnswer>("/api/match", { files: inputs });
+      answer.problems.unshift(...extraProblems);
+      return answer;
+    },
+    async approve(answer, chosen, onUpdate) {
+      // The bridge builds the plan again from its own copy of the list. The page only names the groups.
+      const { runId } = await call<{ runId: string }>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id) });
+      let misses = 0;
+      for (;;) {
+        await wait(2000);
+        try {
+          const run = await call<{ state: string; results: TargetResult[]; proof?: Proof }>(`/api/runs/${runId}`);
+          misses = 0;
+          onUpdate(run.results);
+          if (run.state === "done" && run.proof) return run.proof;
+        } catch (e) {
+          // The run goes on in the bridge even if the page loses it. Never start it again from here.
+          if (++misses >= 30) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
+        }
+      }
+    },
+    async decline(answer, chosen, reason) {
+      await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });
+    },
+  };
+}

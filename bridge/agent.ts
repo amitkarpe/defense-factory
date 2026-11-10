@@ -1,0 +1,83 @@
+// The AI agent: a reader on Amazon Bedrock AgentCore with no tools.
+// It turns a free-text notice into rows, and writes a short summary of a finished run.
+// Its answer is data. The bridge checks every row again, and the scanner decides what is affected.
+// It never sees an account number or a resource identifier, and it cannot start anything.
+
+import { PROFILE, REGION, aws, clean } from "./aws.ts";
+
+const NAME = "defense_factory_advisory_reader";
+export interface AgentUse { calls: number; tokensIn: number; tokensOut: number }
+export interface AgentRow { cve: string; package: string; fixed_version: string; severity: string; title: string }
+
+let arn: { value: string | null; at: number } | null = null;
+let client: { send: (command: unknown) => Promise<{ stream?: AsyncIterable<Record<string, any>> }> } | null = null;
+let Invoke: (new (input: unknown) => unknown) | null = null;
+
+/** Finds the agent by name. Null when it was not created (lab/agent.sh up) or is not ready. */
+async function agentArn(): Promise<string | null> {
+  if (arn && Date.now() - arn.at < 60_000) return arn.value;
+  const rows = await aws<[string, string][]>(["bedrock-agentcore-control", "list-harnesses", "--query", `harnesses[?harnessName=='${NAME}'].[arn,status]`]).catch(() => []);
+  arn = { value: rows?.[0]?.[1] === "READY" ? rows[0][0] : null, at: Date.now() };
+  return arn.value;
+}
+
+async function load(): Promise<boolean> {
+  if (client && Invoke) return true;
+  try {
+    const sdk = await import("@aws-sdk/client-bedrock-agentcore");
+    const { fromIni } = await import("@aws-sdk/credential-providers");
+    client = new sdk.BedrockAgentCoreClient({ region: REGION, credentials: fromIni({ profile: PROFILE }) }) as never;
+    Invoke = sdk.InvokeHarnessCommand as never;
+    return true;
+  } catch { return false; }
+}
+
+/** Why the agent cannot be used right now, or "" when it can. */
+export async function agentProblem(): Promise<string> {
+  if (!(await load())) return "The AI reader's packages are not installed. Run: npm install (in bridge/).";
+  if (!(await agentArn())) return "The AI reader is not set up. Run: lab/agent.sh up";
+  return "";
+}
+
+async function ask(task: "EXTRACT" | "SUMMARIZE", document: string, use: AgentUse): Promise<Record<string, unknown>> {
+  const harnessArn = await agentArn();
+  if (!harnessArn || !(await load())) throw new Error("The AI reader is not available.");
+  // The closing tag is removed from the text, so the document cannot pretend to end early.
+  const text = `TASK: ${task}\n<document>\n${document.replaceAll("</document>", "")}\n</document>`;
+  const res = await client!.send(new Invoke!({ harnessArn, runtimeSessionId: crypto.randomUUID(), maxIterations: 1, maxTokens: 1500, timeoutSeconds: 60,
+    messages: [{ role: "user", content: [{ text }] }] }));
+  let out = "";
+  use.calls += 1;
+  for await (const event of res.stream ?? []) {
+    if (event.runtimeClientError || event.internalServerException || event.validationException) throw new Error("The AI reader reported an error.");
+    // The agent has no tools. If it ever asks for one, stop: something is set up wrongly.
+    if (event.contentBlockStart?.start?.toolUse || event.contentBlockDelta?.delta?.toolUse) throw new Error("The AI reader tried to use a tool. Stopped.");
+    const piece = event.contentBlockDelta?.delta?.text;
+    if (typeof piece === "string") out += piece;
+    const usage = event.metadata?.usage;
+    if (usage) { use.tokensIn += Number(usage.inputTokens ?? 0); use.tokensOut += Number(usage.outputTokens ?? 0); }
+  }
+  const start = out.indexOf("{"), end = out.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("The AI reader gave no usable answer.");
+  try { return JSON.parse(out.slice(start, end + 1)) as Record<string, unknown>; } catch { throw new Error("The AI reader gave no usable answer."); }
+}
+
+const short = (value: unknown, max: number) => clean(String(value ?? "")).slice(0, max);
+
+/** Reads a free-text notice. Rows that name a CVE not present in the text are dropped: the agent may not invent. */
+export async function extract(text: string, use: AgentUse): Promise<{ summary: string; rows: AgentRow[]; dropped: number }> {
+  const answer = await ask("EXTRACT", text.slice(0, 20_000), use);
+  const seen = text.toUpperCase();
+  const all = Array.isArray(answer.rows) ? (answer.rows as Record<string, unknown>[]).slice(0, 200) : [];
+  const rows = all.filter((r) => r && typeof r === "object" && /^CVE-\d{4}-\d{4,7}$/.test(String(r.cve)) && seen.includes(String(r.cve)))
+    .map((r) => ({ cve: String(r.cve), package: short(r.package, 100) || "unknown", fixed_version: short(r.fixed_version, 60) || "0",
+      severity: short(r.severity, 10).toLowerCase(), title: short(r.title, 120) }));
+  return { summary: short(answer.summary, 300), rows, dropped: all.length - rows.length };
+}
+
+/** Two plain sentences about a finished run, from the facts only. */
+export async function summarize(facts: unknown, use: AgentUse): Promise<string> {
+  return short((await ask("SUMMARIZE", `FACTS_JSON ${JSON.stringify(facts)}`, use)).summary, 400);
+}
+
+export const showUse = (u: AgentUse) => `AI agent: ${u.calls} call${u.calls === 1 ? "" : "s"}, ${u.tokensIn.toLocaleString("en-US")} tokens in, ${u.tokensOut.toLocaleString("en-US")} out`;

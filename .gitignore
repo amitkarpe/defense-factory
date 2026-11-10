@@ -10,3 +10,5 @@ __pycache__/
 .AGENTS-temp/
 tmp/
 dist/
+.e2e-results/
+test-results/

@@ -1,15 +1,32 @@
 // The log behind the Audit tab: every drop and every decision leaves a line.
-// Step 1 keeps it in this browser only. A real, durable ledger comes with the lab steps.
+// Sample runs stay in this browser. Lab runs are kept on disk by the bridge (bridge/ledger.ts).
 
 import type { Mode, Plan, TargetResult } from "./run.ts";
 
 export type EntryKind = "drop" | "approved" | "declined";
+
+/** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
+export type Approval = "HUMAN" | "TEST";
+
+/** The second, slower check: does the scanner agree that the finding is gone? */
+export interface ScannerCheck { state: "waiting" | "agrees" | "disagrees" | "not-checked"; at: string; note: string }
 
 export interface Proof {
   plan: Plan;
   results: TargetResult[];
   finishedAt: string;
   openItems: string[];
+  /** The fields below are absent on sample runs. */
+  mode?: Mode;
+  approver?: string;
+  approval?: Approval;
+  /** What made the change. */
+  doer?: string;
+  /** What checked the result. */
+  reviewer?: string;
+  scanner?: ScannerCheck;
+  /** One or two plain sentences written by the AI agent. It reads; it never runs anything. */
+  summary?: string;
 }
 
 export interface LedgerEntry {
@@ -21,6 +38,9 @@ export interface LedgerEntry {
   what: string;
   outcome: string;
   proof?: Proof;
+  approval?: Approval;
+  /** What the AI agent used for this line, when it was used. Example: "AI agent: 1 call, 900 tokens in, 120 out". */
+  agent?: string;
 }
 
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }

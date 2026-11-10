@@ -1,6 +1,11 @@
 # Defense Factory page
 
-Step 1 of `GOALS.md`: the calm page on **sample data**. Nothing here talks to AWS.
+One calm page. It runs in two ways:
+
+| Mode | Started with | What is real |
+|---|---|---|
+| **Sample** | `npm run dev` | The page and its logic. Servers are invented. Nothing talks to AWS |
+| **Lab** | `npm run lab` | Everything. Real lab servers, real scanner findings, real fix |
 
 ```
 drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> proof page
@@ -11,26 +16,32 @@ drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> pro
 ```bash
 cd app
 npm install
-npm run dev
+npm run lab
 ```
 
-Then open http://127.0.0.1:4400. The page listens on this Mac only.
+Then open http://127.0.0.1:4400. The page and the bridge listen on this Mac only. For the lab you also need servers (`lab/lab.sh up`). For free-text notices: `lab/agent.sh up` and `npm install` in `bridge/`.
 
 | Command | What it does |
 |---|---|
-| `npm run dev` | Starts the page |
-| `npm test` | Checks the reading, matching and re-check logic |
+| `npm run dev` | Starts the page on sample data |
+| `npm run lab` | Starts the page and the bridge to the lab |
+| `npm test` | Checks the reading, matching, version and re-check logic |
 | `npm run build` | Type-checks and builds |
+| `npx playwright test e2e/sample.spec.ts` | Browser test of the sample flow |
+| `lab/e2e.sh` (from the repository root) | Browser test of the whole lab loop on fresh servers |
 
-## What is real and what is sample
+The header shows the mode. The switch next to it moves between sample data and the lab.
 
-| Part | State |
-|---|---|
-| Reading CSV and JSON advisories | Real code |
-| Matching, grouping, "needs a person" | Real code, on invented servers (`src/data/sample.ts`) |
-| Approve, Decline, plan fingerprint | Real code |
-| Running the fix and checking again | **Mock provider**. Changes nothing anywhere |
-| Audit log | Kept in this browser only |
+## What is real
+
+| Part | Sample | Lab |
+|---|---|---|
+| Reading CSV and JSON | Real code | Same code, in the bridge |
+| Reading a free-text notice | Not offered | AI agent on Amazon Bedrock AgentCore. It only reads |
+| What is affected | Version maths on invented servers | Amazon Inspector findings, then the installed version is read from the server |
+| Running the fix | Mock. Changes nothing | Systems Manager, one fixed command |
+| Checking again | Mock | Version read back at once; the scanner's agreement follows |
+| Audit log | This browser only | A file on this Mac, kept across restarts |
 
 Advisory columns: `cve, package, fixed_version, severity, title`. Common other names are accepted.
 
@@ -39,10 +50,13 @@ Advisory columns: `cve, package, fixed_version, severity, title`. Common other n
 | Path | Job |
 |---|---|
 | `src/core/advisory.ts` | Reads advisory files |
-| `src/core/match.ts` | Finds affected servers and builds the fix groups |
+| `src/core/match.ts` | Sample mode: finds affected servers by version |
+| `src/core/lab.ts` | Lab mode: builds the fix groups from scanner findings |
+| `src/core/rpm.ts` | Compares package versions the way `rpm` does |
 | `src/core/run.ts` | Runs an approved plan through a provider; holds the re-check rule |
-| `src/core/ledger.ts` | The log behind the Audit tab |
+| `src/core/ledger.ts` | The log lines and the proof |
+| `src/backend.ts` | The two ways the page gets answers: sample or lab |
 | `src/tabs/` | The three tabs and the proof page |
 | `src/ui.tsx` | Small local components in the shadcn/ui style |
-
-The lab steps replace the mock provider and the sample servers. The page itself should not need to change.
+| `e2e/` | Browser tests (they use the Google Chrome on this Mac) |
+| `../bridge/` | The local bridge to the lab. See its README |
