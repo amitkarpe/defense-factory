@@ -7,6 +7,8 @@
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it.
+#   lab/lab.sh fault a 'openssl*'   For the failure test: the next update of these packages fails on server a.
+#   lab/lab.sh fault a clear        Removes that again.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
@@ -64,7 +66,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
-  2 fixed Systems Manager commands (no cost): update named packages, check named packages
+  3 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.
@@ -135,11 +137,31 @@ cmd_down() {
   echo "Stack $STACK: $(stack_status)"
 }
 
+# For the failure test only. It makes the package manager on one lab server refuse the named
+# packages, so the next fix for them fails on purpose. It touches only a server of this stack.
+cmd_fault() {
+  check_account
+  local server="$1" pkg="$2" id line cmd
+  case "$server" in a|b) ;; *) die "Usage: lab/lab.sh fault <a|b> <package pattern|clear>" ;; esac
+  [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9._+*-]{0,80}$ ]] || die "Not a package pattern."
+  id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-$server" \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  [ "$id" != "None" ] || die "Server $STACK-$server is not running."
+  line="sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
+  if [ "$pkg" = "clear" ]; then line="$line; echo fault-cleared"; else line="$line; echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf; echo fault-set"; fi
+  cmd="$(aws ssm send-command --document-name AWS-RunShellScript --instance-ids "$id" --comment "defense-factory lab fault" \
+    --parameters "{\"commands\":[\"$line\"]}" --query Command.CommandId --output text)"
+  aws ssm wait command-executed --command-id "$cmd" --instance-id "$id"
+  record "fault on $STACK-$server: $pkg"
+  echo "$STACK-$server: $(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text)"
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
   update) cmd_update ;;
   status) cmd_status ;;
   down) cmd_down ;;
-  *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  fault) cmd_fault "${2:-}" "${3:-}" ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

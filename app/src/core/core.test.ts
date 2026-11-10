@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
-import { scannerPause, showSeconds, summarize } from "./ledger.ts";
+import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -150,4 +150,22 @@ test("the wait for the scanner starts short, grows, and stays under the cap", ()
   assert.deepEqual([0, 60_000, 240_000, 600_000, 3_600_000].map((ms) => scannerPause(ms)), [30_000, 30_000, 60_000, 150_000, 180_000]);
   assert.equal(scannerPause(0, 50), 50); // a short cap, as the tests use, wins
   assert.deepEqual([40, 89.6, 90, 372].map(showSeconds), ["40 seconds", "90 seconds", "about 2 minutes", "about 6 minutes"]);
+});
+
+test("a fix that does not complete stops the rest; only the confirmed change is offered for roll-back", async () => {
+  const targets = ["sudo", "openssl", "curl"].map((pkg) => ({ server: "s1", pkg, fixedVersion: "2" }));
+  let applies = 0;
+  const p: FixProvider = {
+    mode: "LAB",
+    apply: async (t) => { applies++; return t.pkg === "openssl" ? "failed" : "applied"; },
+    check: async () => "fixed",
+    change: (t) => (t.pkg === "sudo" ? { transaction: 7, packages: [{ name: "sudo", from: "1", to: "2" }] } : undefined),
+  };
+  const results = await runPlan({ createdAt: "", files: [], targets, digest: "" }, p, { sleep: noSleep, stopOnProblem: true });
+  assert.deepEqual(results.map((r) => r.status), ["fixed", "needs-person", "not-started"]);
+  assert.equal(applies, 2); // curl was never sent
+  assert.deepEqual(undosFor(results).map((u) => [u.server, u.pkg, u.transaction, u.state]), [["s1", "sudo", 7, "offered"]]);
+  // A run where everything was confirmed offers nothing; a restart fix is left to a person.
+  assert.deepEqual(undosFor(results.slice(0, 1)), []);
+  assert.deepEqual(undosFor([{ ...results[0], restart: true }, results[1]]), []);
 });

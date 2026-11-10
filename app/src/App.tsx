@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clearLedger, readLedger, type LedgerEntry, type Proof } from "./core/ledger.ts";
 import type { LabServer } from "./core/lab.ts";
 import { mockProvider } from "./core/run.ts";
-import { labBackend, labHealth, labLedger, labServers, sampleBackend, useScannerAnswer, type LabHealth } from "./backend.ts";
+import { labBackend, labHealth, labLedger, labServers, sampleBackend, useProofUpdates, type LabHealth } from "./backend.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
 import { Security } from "./tabs/Security.tsx";
 import { Audit, Operations, ProofPage } from "./tabs/Other.tsx";
@@ -34,7 +34,7 @@ export function App() {
   }, [lab]);
 
   const backend = useMemo(() => (lab ? labBackend() : sampleBackend(SAMPLE_SERVERS, mockProvider, localStorage)), [lab]);
-  useScannerAnswer(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
+  useProofUpdates(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
   const entries = useMemo(() => [...labEntries, ...sampleEntries].sort((a, b) => b.at.localeCompare(a.at)), [labEntries, sampleEntries]);
 
   return (

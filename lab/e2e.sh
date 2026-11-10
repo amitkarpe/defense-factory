@@ -11,6 +11,7 @@
 #   DF_E2E_REUSE=1             use servers that are already running
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
 #   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
+#   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_FILE, DF_E2E_GROUPS, DF_E2E_EXPECT, DF_E2E_AGENT   passed to the browser test (app/e2e/lab.spec.ts)
 set -euo pipefail
 
@@ -61,15 +62,35 @@ done
 [ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
 say "    ready: $(python3 -c 'import json,sys; print(", ".join("%s %d findings" % (x["name"], x["findings"]) for x in json.load(open(sys.argv[1]))["servers"]))' "$OUT/servers.json")"
 
+versions() { # the installed versions on both servers, read from AWS without the bridge
+  local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+    --parameters '{"commands":["echo host $(hostname)","rpm -q sudo openssl curl-minimal kernel","echo running $(uname -r)"]}' --query Command.CommandId --output text)"
+  sleep 8
+  aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,Status,CommandPlugins[0].Output]' --output text \
+    | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g'
+}
+
+if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
+  say "4a  Failure path: the ${DF_E2E_FAIL:-openssl} fix is broken on purpose on server a"
+  versions > "$OUT/failure-before.txt"
+  "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-openssl}*" >> "$OUT/steps.log" 2>&1
+  (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/failure.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
+  "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
+  versions > "$OUT/failure-after.txt"
+  # Independent proof: after the roll-back both servers have the versions they had before, and server b never got an update command.
+  cmp -s <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-before.txt" | sort) <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-after.txt" | sort) \
+    || { echo "STOP: after the roll-back the versions are not the versions from before." >&2; exit 1; }
+  b_id="$(aws ec2 describe-instances --filters Name=tag:Name,Values=defense-factory-lab-b Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output text)"
+  [ "$b_updates" = "0" ] || { echo "STOP: server b got an update command during the failure path." >&2; exit 1; }
+  say "    roll-back proved: versions as before on both servers; update commands sent to server b: $b_updates"
+fi
+
 say "4/7 Browser test: drop, Approve, real fix, read-back, proof, audit"
 (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_SHOTS="$OUT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/lab.spec.ts) 2>&1 | tee -a "$OUT/browser-test.log"
 
 say "5/7 Reading the versions back from AWS, without the bridge"
-cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
-  --parameters '{"commands":["echo host $(hostname)","rpm -q sudo openssl curl-minimal kernel","echo running $(uname -r)"]}' --query Command.CommandId --output text)"
-sleep 8
-aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,Status,CommandPlugins[0].Output]' --output text \
-  | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g' | tee -a "$OUT/readback.txt"
+versions | tee -a "$OUT/readback.txt"
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"

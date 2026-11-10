@@ -1,5 +1,6 @@
 // Every AWS call the bridge can make is in this file. Reads, and the fixed
-// Systems Manager commands that the lab stack defines: update, check, and "scan again now". There is no general
+// Systems Manager commands that the lab stack defines: update, check, undo one update,
+// and "scan again now". There is no general
 // "run this command" path, for the page or for the AI agent.
 
 import { execFile } from "node:child_process";
@@ -14,6 +15,7 @@ const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/de
 const PROJECT = "defense-factory";
 export const UPDATE_DOCUMENT = "defense-factory-update-packages";
 export const CHECK_DOCUMENT = "defense-factory-check-packages";
+export const UNDO_DOCUMENT = "defense-factory-undo-update";
 
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log. */
 export function clean(text: string): string {
@@ -101,22 +103,15 @@ export async function findingsFor(cves: string[], list: Instance[]): Promise<Fin
 }
 
 export type SendStatus = "Success" | "Failed" | "NotSent" | "Unknown";
-export interface SendResult { status: SendStatus; output: string; commandId: string }
+/** `output` is what the server printed. `error` is a short, cleaned reason when the command did not succeed. */
+export interface SendResult { status: SendStatus; output: string; error?: string; commandId: string }
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export const PACKAGE_NAME = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$/;
 
-/**
- * Runs one of the two fixed documents on one server and waits for the answer.
- * "NotSent" means AWS refused the request, so nothing ran. "Unknown" means we
- * cannot tell; the caller must not send the same write again.
- */
-export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHECK_DOCUMENT, instanceId: string,
-  packages: string[], restart: boolean, waitMs: number, comment: string): Promise<SendResult> {
-  if (!packages.length || packages.length > 40 || !packages.every((p) => PACKAGE_NAME.test(p))) return { status: "NotSent", output: "A package name was not valid.", commandId: "" };
+/** Sends one fixed document to one server and waits for the answer. */
+async function send(document: string, instanceId: string, parameters: Record<string, string[]>, waitMs: number, comment: string): Promise<SendResult> {
   await checkAccount();
-  const parameters: Record<string, string[]> = { Packages: [packages.join(" ")] };
-  if (document === UPDATE_DOCUMENT) parameters.Restart = [restart ? "yes" : "no"];
   let commandId: string;
   try {
     commandId = await aws<string>(["ssm", "send-command", "--document-name", document, "--instance-ids", instanceId,
@@ -125,7 +120,7 @@ export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHEC
     const text = (e as Error).message;
     // A clear refusal from AWS means nothing was sent. Anything else (a timeout, a dropped connection) is unknown.
     const refused = /InvalidParameters|InvalidDocument|InvalidInstanceId|AccessDenied|UnsupportedPlatformType|ValidationException|ExpiredToken/.test(text);
-    return { status: refused ? "NotSent" : "Unknown", output: text, commandId: "" };
+    return { status: refused ? "NotSent" : "Unknown", output: "", error: text, commandId: "" };
   }
   const end = Date.now() + waitMs;
   while (Date.now() < end) {
@@ -137,9 +132,42 @@ export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHEC
     } catch { continue; } // not registered yet, or a brief network error: ask again
     const [status, stdout, stderr] = answer;
     if (status === "Success") return { status: "Success", output: stdout, commandId };
-    if (["Failed", "Cancelled", "TimedOut", "Cancelling"].includes(status)) return { status: status === "Failed" ? "Failed" : "Unknown", output: clean(stderr || stdout), commandId };
+    // The server's own output is kept: it says what was installed before the fix stopped.
+    if (["Failed", "Cancelled", "TimedOut", "Cancelling"].includes(status)) return { status: status === "Failed" ? "Failed" : "Unknown", output: stdout, error: clean(stderr || stdout), commandId };
   }
-  return { status: "Unknown", output: "No answer in time.", commandId };
+  return { status: "Unknown", output: "", error: "No answer in time.", commandId };
+}
+
+/**
+ * Runs the update or the check document on one server and waits for the answer.
+ * "NotSent" means AWS refused the request, so nothing ran. "Unknown" means we
+ * cannot tell; the caller must not send the same write again.
+ */
+export async function runDocument(document: typeof UPDATE_DOCUMENT | typeof CHECK_DOCUMENT, instanceId: string,
+  packages: string[], restart: boolean, waitMs: number, comment: string): Promise<SendResult> {
+  if (!packages.length || packages.length > 40 || !packages.every((p) => PACKAGE_NAME.test(p))) return { status: "NotSent", output: "", error: "A package name was not valid.", commandId: "" };
+  const parameters: Record<string, string[]> = { Packages: [packages.join(" ")] };
+  if (document === UPDATE_DOCUMENT) parameters.Restart = [restart ? "yes" : "no"];
+  return send(document, instanceId, parameters, waitMs, comment);
+}
+
+/** Takes back one update on one server, named by the number the server gave it. Same rules as any write: sent once. */
+export async function undoUpdate(instanceId: string, transaction: number, waitMs: number, comment: string): Promise<SendResult> {
+  if (!Number.isInteger(transaction) || transaction < 1 || transaction > 999_999) return { status: "NotSent", output: "", error: "The change number was not valid.", commandId: "" };
+  return send(UNDO_DOCUMENT, instanceId, { Transaction: [String(transaction)] }, waitMs, comment);
+}
+
+/** Reads the answer of the update document: versions before, versions after, and the server's number for the change. */
+export function parseUpdate(output: string): { was: Map<string, string[]>; now: Map<string, string[]>; transaction?: number } {
+  const was = new Map<string, string[]>(), now = new Map<string, string[]>();
+  let transaction: number | undefined;
+  for (const line of output.split("\n")) {
+    const p = /^(was|pkg) (\S+) (\S+)$/.exec(line);
+    if (p) { const m = p[1] === "was" ? was : now; m.set(p[2], [...(m.get(p[2]) ?? []), p[3]]); continue; }
+    const t = /^transaction (\d{1,6})$/.exec(line);
+    if (t) transaction = Number(t[1]);
+  }
+  return { was, now, transaction };
 }
 
 export const SCAN_DOCUMENT = "defense-factory-scan-now";

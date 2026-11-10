@@ -4,9 +4,10 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { summarize, type Proof } from "../core/ledger.ts";
-import { labExample, useScannerAnswer, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
+import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn } from "../ui.tsx";
+import { PartialState } from "./Other.tsx";
 
 type Step = "drop" | "review" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -36,7 +37,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   const [declining, setDeclining] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
-  useScannerAnswer(backend, proof, setProof);
+  useProofUpdates(backend, proof, setProof);
   const [reason, setReason] = useState("");
   const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -235,13 +236,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   }
 
   if (step === "running") {
-    const done = results.filter((r) => r.status === "fixed" || r.status === "not-fixed" || r.status === "needs-person").length;
+    const done = results.filter((r) => r.status === "fixed" || r.status === "not-fixed" || r.status === "needs-person" || r.status === "not-started").length;
     const pct = results.length ? Math.round((done / results.length) * 100) : 0;
     return (
       <div className="flex flex-col gap-5" aria-live="polite">
         <div>
           <h2 className="text-4xl font-bold leading-tight">Fixing…</h2>
-          <p className="text-muted">{lab ? "Real servers. Each fix runs once, then the version is read back up to three times. This takes a few minutes."
+          <p className="text-muted">{lab ? "Real servers, one at a time. Each fix runs once, then the version is read back up to three times. If a fix does not complete, the rest is not started."
             : "Each server is fixed once, then checked again up to three times."}</p>
         </div>
         <div className="h-4 overflow-hidden rounded-full border border-line bg-surface-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
@@ -279,9 +280,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onGoAudit
   return (
     <div className="flex flex-col gap-5">
       <div className={cn("rounded-3xl p-6", allFixed ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
-        <h2 className="text-3xl font-bold">{allFixed ? "✅ Fixed and checked again" : "⚠️ Partly fixed"}</h2>
+        <h2 className="text-3xl font-bold">{allFixed ? "✅ Fixed and checked again" : lab ? "⚠️ Stopped. Not everything was fixed" : "⚠️ Partly fixed"}</h2>
         <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.</p>
       </div>
+      {proof && lab && <PartialState proof={proof} onRollBack={backend.rollBack ? async () => {
+        await backend.rollBack!(proof);
+        const next = await backend.latest?.(proof);
+        if (next) setProof(next);
+        onLedger();
+      } : undefined} />}
       {proof?.scanner && (
         <p data-testid="second-check" className={proof.scanner.state === "agrees" ? "font-bold text-ok" : "text-muted"}>
           {proof.scanner.state === "agrees" ? "✅" : proof.scanner.state === "waiting" ? "⏳" : "🔎"} Second check: {proof.scanner.note}
@@ -310,6 +317,8 @@ function statusText(r: TargetResult): string {
     case "fixed": return "✅ Fixed";
     case "not-fixed": return "⚠️ Not fixed";
     case "needs-person": return "🙋 Needs a person";
+    case "not-started": return "⏸️ Not started";
+    case "rolled-back": return "↩️ Rolled back";
   }
 }
 

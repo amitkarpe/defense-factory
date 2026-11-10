@@ -38,6 +38,6 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 24 | A narrow AWS role for the bridge (today it uses the lab profile) | Lab | Recorded, 10 Nov 2026 |
 | 25 | Ask the scanner to look again at once, instead of waiting up to 30 minutes | 1, ongoing | Measured on 10 Nov 2026: agreement came in minutes after a restart fix, and not within 45 minutes after a plain package fix. In Goal 3, Issue #14 |
 | 26 | Show the AI agent's cost in dollars, not only tokens | Page | Recorded |
-| 27 | A fix that fails half-way: show what changed, offer a roll-back | 1, ongoing | Recorded |
-| 28 | Restart fixes one server at a time, with a health check in between | 3 | Recorded |
+| 27 | A fix that fails half-way: show what changed, offer a roll-back | 1, ongoing | Built in Goal 3 (Issue #14). Open: roll-back of a restart fix; roll-back when the earlier version is no longer in the repository |
+| 28 | Restart fixes one server at a time, with a health check in between | 3 | Built in Goal 3 (Issue #14): every fix runs one server at a time. Open: batches for large fleets |
 | 29 | Human sign-in for Approve, so "who approved" is a real person, not "you" | Before any shared use | Recorded |

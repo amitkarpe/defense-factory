@@ -40,6 +40,7 @@ The page can ask a server to do the things in this table, and nothing else. The 
 |---|---|---|
 | `defense-factory-update-packages` | `dnf upgrade` for the named packages. Restarts the server only when asked | Yes |
 | `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
+| `defense-factory-undo-update` | Takes back one update, named by the number the update command printed (`dnf history undo`). Only after a person asks for the roll-back | Yes |
 | `defense-factory-scan-now` | After a confirmed fix: starts the Amazon Inspector scanner on the server once, now. Amazon Inspector installs that scanner and by itself starts it at boot and every three hours | No |
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
@@ -69,7 +70,7 @@ Package names may hold letters, digits, dot, underscore, plus and minus. AWS ref
 lab/e2e.sh
 ```
 
-It creates fresh servers, waits for the scanner, runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
+It creates fresh servers, waits for the scanner, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit), reads the versions back from AWS on its own, waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
 ## Safety
 
