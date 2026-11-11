@@ -41,6 +41,6 @@ export function secondProblem(people: Person[], first: string, second: string): 
   const who = findPerson(people, second);
   if (!who) return "Pick the manager's name from the people list.";
   if (who.role !== "manager") return "The second approval must come from a manager.";
-  if (who.name === first) return "The second approval must come from another person than the first approval.";
+  if (who.name === first.trim()) return "The second approval must come from another person than the first approval.";
   return "";
 }

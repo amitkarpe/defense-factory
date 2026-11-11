@@ -96,6 +96,8 @@ export function App() {
   // `now` is the tick: the clocks are worked out again every 30 seconds, and after every change of the log, from the time at that moment.
   const clocks = useMemo(() => { void now; return lab ? openClocks(labEntries, new Date()) : []; }, [lab, labEntries, now]);
   const named = lab && !!people?.file;
+  // Lab, and the people list was read, and there is none: every fix, a critical one too, needs one approval (threat model R2).
+  const oneApproval = lab && !!people && !people.file;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-4 py-8">
@@ -112,6 +114,7 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
+          {oneApproval && <Pill data-testid="one-approval-pill" className="bg-warn-bg font-bold text-warn">☝️ One approval only: no people list</Pill>}
           <label className="flex items-center gap-2 text-sm font-bold"><input data-testid="always-why" type="checkbox" className="size-5" checked={alwaysWhy} onChange={(e) => setAlwaysWhy(e.target.checked)} /> Always show why</label>
           {health && !askLab && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => (lab ? choose(false) : setAskLab(true))}>{lab ? "Use sample data" : "Use the lab"}</Button>}
           {/* One confirm on the way to real servers (validation #61/9). The way back to sample data needs none. */}
@@ -142,7 +145,7 @@ export function App() {
           </TabList>
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
-            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named}
+            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named} oneApproval={oneApproval}
               onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }}
               onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>

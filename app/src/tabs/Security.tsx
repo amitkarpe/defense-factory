@@ -14,6 +14,7 @@ import { countOutcomes, personBySource, type Outcome } from "../core/notice.ts";
 import type { RegisterRow } from "../core/register.ts";
 import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
+import { sourceLines } from "../core/source.ts";
 import { typeName } from "../core/earned.ts";
 import { batchPlanText } from "../core/batches.ts";
 import { plural } from "../core/plural.ts";
@@ -39,6 +40,8 @@ interface Props {
   clocks?: Clock[];
   /** True when this Mac has a people list: every action carries a name, and a critical fix needs two approvals. */
   named?: boolean;
+  /** True in the lab when the people list was read and there is none: one person, and one approval for every fix (threat model R2). */
+  oneApproval?: boolean;
 }
 
 /** The four outcomes of a notice, in the order the page shows them. */
@@ -49,7 +52,22 @@ const OUTCOMES: { id: Outcome; icon: string; label: string }[] = [
 const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.length} CVEs`);
 
 
-export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named }: Props) {
+/** The lines of the notice that a "no action" row comes from, so a person confirms it with the words in front of them. */
+function SourceText({ files, names, cves }: { files: FileInput[]; names: string[]; cves: string[] }) {
+  // Worked out once for a row, not at every render: a drop can be several MB, and a tick of a box renders the page again.
+  const key = `${names.join("\u0000")}\u0001${cves.join("\u0000")}`;
+  const lines = useMemo(() => sourceLines(files, names, cves), [files, key]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (lines.length === 0) {
+    return <p data-testid="source-missing" className="mt-1 rounded-xl bg-warn-bg p-2 text-sm font-bold text-warn">⚠️ The notice does not hold this name or number. The reader may have changed it. A person reads the notice before any confirm.</p>;
+  }
+  return (
+    <ul data-testid="source-lines" className="mt-1 flex flex-col gap-1 rounded-xl border border-dashed border-muted p-2 text-sm text-muted">
+      {lines.map((l, i) => <li key={i}><span className="font-bold">📄 {l.file}:</span> <q className="break-words">{l.line}</q></li>)}
+    </ul>
+  );
+}
+
+export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named, oneApproval }: Props) {
   const lab = backend.mode === "LAB";
   // Two approvals for a critical fix (Goal 8): in the lab with a people list (a manager gives the second one),
   // and on sample data (the Team leader gives it, as the sample manager role).
@@ -66,6 +84,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [doubt, setDoubt] = useState(false);
   /** The names of the files dropped last, also those that could not be read. */
   const [dropped, setDropped] = useState<string[]>([]);
+  // The text of the dropped notices: the page shows the lines that a "hosted" or "not ours" row comes from (threat model R5).
+  const [sources, setSources] = useState<FileInput[]>([]);
   /** How the files of the last drop were read: a mail and its attachments, a scan (Goal 18). Not problems. */
   const [intake, setIntake] = useState<string[]>([]);
   /** The mail folder on this Mac (Goal 18): the mail files that wait there. Lab only. */
@@ -103,7 +123,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setBusy(true);
     setError("");
     try {
-      const a = await backend.drop(await inputs, extraProblems, names);
+      const files = await inputs;
+      const a = await backend.drop(files, extraProblems, names);
+      setSources(files);
       setAnswer(a);
       setPicked(new Set(safeIds(a)));
       setOpenWhy(new Set());
@@ -555,6 +577,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <p className="text-xl font-bold">{head}</p>
             <ul>
               {rows.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product ?? r.name}</b> ({cveText(r.cves)}): {r.reason}
+                <SourceText files={sources} names={[r.name, ...r.names]} cves={r.cves} />
                 {r.before && <span data-testid="confirmed-before" className="font-bold text-ok"> ♻️ Confirmed before, on {when(r.before.confirmedAt ?? r.before.at)} ({r.before.file}). No second confirm is needed.</span>}</li>)}
             </ul>
             {rows.every((r) => r.before) ? null : confirmed.has(id)
@@ -587,6 +610,10 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
               {otherProblems.map((p, i) => <li key={i}>{p}</li>)}
             </ul>
           </details>
+        )}
+
+        {!nothing && oneApproval && (
+          <p data-testid="one-approval" className="rounded-2xl bg-warn-bg p-3 font-bold text-warn">☝️ One approval only. This Mac has no people list, so one click approves every fix, a critical one too.</p>
         )}
 
         <div className="flex flex-wrap items-center gap-3 pt-2">
