@@ -2,7 +2,7 @@
 // Same pattern as the rest: prepare (make the image), approve (replace the servers), proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images } from "../backend.ts";
+import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images, opsMode, proofMode } from "../backend.ts";
 import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core/images.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -73,7 +73,7 @@ export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () =
             <p className="text-muted">A fully patched copy of lab server a. New servers start from it.</p>
           </div>
         </div>
-        <OriginPill mode="LAB" />
+        <OriginPill mode={opsMode()} />
       </div>
 
       {!now && !problem && <p className="text-muted">Reading the lab…</p>}
@@ -177,7 +177,7 @@ export function ImageProofPage({ proof, onBack }: { proof: ImageProof; onBack: (
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">{proof.kind === "replace" ? "Proof of the image replace" : "Proof of the image roll-back"}</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2"><OriginPill mode="LAB" approval={proof.approval} /></div>
+          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={proofMode(proof)} approval={proof.approval} /></div>
         </div>
         <p data-testid="image-proof-outcome" className="text-2xl font-bold">{imageOutcome(proof)}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">

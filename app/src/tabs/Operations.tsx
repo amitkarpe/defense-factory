@@ -1,8 +1,8 @@
 // The Operations tab: routine work. Weekly patching (Goal 6), the monthly image (Goal 7, in Images.tsx) and rule checks (Goal 9, in Rules.tsx), cost and tidy-up (Goal 10, in Costs.tsx).
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching } from "../backend.ts";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
+import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode } from "../backend.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -103,7 +103,7 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
             <p className="text-muted">AWS Patch Manager. The approved patches of the AWS default list.</p>
           </div>
         </div>
-        <OriginPill mode="LAB" />
+        <OriginPill mode={opsMode()} />
       </div>
 
       {!now && !problem && <p className="text-muted">Reading the lab…</p>}
@@ -198,47 +198,15 @@ export function Operations({ lab, bridge = false, onLedger, onOpenPatchProof, on
         <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
         <p className="text-muted">Same pattern as Security: prepare, approve, proof.</p>
       </div>
-      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These five run on real lab servers only. To try them, {bridge ? <>press “Use the lab” at the top.</> : <>start the page with <code>npm run lab</code> (it starts the lab bridge too).</>}</p>}
-      {lab ? <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} /> : (
-        <Card className="flex flex-col gap-1">
-          <span className="text-4xl leading-none" aria-hidden="true">🩹</span>
-          <b className="mt-2 text-xl">Weekly patching</b>
-          <span className="text-muted">AWS Patch Manager: scan, approve, install, proof.</span>
-          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
-        </Card>
-      )}
-      {lab ? <MonthlyImage onLedger={afterImages} onOpenProof={onOpenImageProof} reload={patchWork} /> : (
-        <Card className="flex flex-col gap-1">
-          <span className="text-4xl leading-none" aria-hidden="true">🗓️</span>
-          <b className="mt-2 text-xl">Monthly image</b>
-          <span className="text-muted">A fully patched server image: make, approve, replace one server at a time, proof.</span>
-          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
-        </Card>
-      )}
-      {lab ? <RuleChecks onLedger={onLedger} onOpenProof={onOpenRuleProof} /> : (
-        <Card className="flex flex-col gap-1">
-          <span className="text-4xl leading-none" aria-hidden="true">📏</span>
-          <b className="mt-2 text-xl">Rule checks</b>
-          <span className="text-muted">Open ports, encryption, logging: check, approve a fixed fix, proof.</span>
-          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
-        </Card>
-      )}
-      {lab ? <CostTidy onLedger={onLedger} onOpenProof={onOpenTidyProof} /> : (
-        <Card className="flex flex-col gap-1">
-          <span className="text-4xl leading-none" aria-hidden="true">💰</span>
-          <b className="mt-2 text-xl">Cost and tidy-up</b>
-          <span className="text-muted">What costs money for nothing, in dollars: check, approve the tidy-up, proof.</span>
-          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
-        </Card>
-      )}
-      {lab ? <EarnedAutomation onLedger={onLedger} /> : (
-        <Card className="flex flex-col gap-1">
-          <span className="text-4xl leading-none" aria-hidden="true">⚡</span>
-          <b className="mt-2 text-xl">Earned automation</b>
-          <span className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away.</span>
-          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
-        </Card>
-      )}
+      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 Sample data. Nothing real runs. The five cards work on two invented servers, so you can try prepare, approve and proof. For the real lab, {bridge ? <>press “Use the lab” at the top.</> : <>start the page with <code>npm run lab</code> (it starts the lab bridge too).</>}</p>}
+      {/* The cards read again when the page changes between sample data and the lab. */}
+      <Fragment key={String(lab)}>
+        <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} />
+        <MonthlyImage onLedger={afterImages} onOpenProof={onOpenImageProof} reload={patchWork} />
+        <RuleChecks onLedger={onLedger} onOpenProof={onOpenRuleProof} />
+        <CostTidy onLedger={onLedger} onOpenProof={onOpenTidyProof} />
+        <EarnedAutomation onLedger={onLedger} />
+      </Fragment>
     </div>
   );
 }
@@ -260,7 +228,7 @@ export function PatchProofPage({ proof, onBack }: { proof: PatchProof; onBack: (
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">Proof of patching</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2"><OriginPill mode="LAB" approval={proof.approval} /></div>
+          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={proofMode(proof)} approval={proof.approval} /></div>
         </div>
         <p data-testid="patch-proof-outcome" className="text-2xl font-bold">{patchOutcome(proof)}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
