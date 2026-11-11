@@ -122,14 +122,15 @@ export function ecosystemsOf(packages: { name: string; via?: Via }[][]): Map<str
 /**
  * The fixed version for a part and a CVE number from OSV: the highest of the records, and the id of the record that gave it.
  * Only a part that is installed through npm, pip or maven is asked (`ecosystems`). A GHSA record is left out for a CVE whose notice is a GitHub advisory:
- * that notice and the record are one source. No record left: undefined, and the row stays with a person.
+ * that notice and the record are one source. So is any record whose id the notice names (PYSEC-, RUSTSEC-, GO-, OSV-): only a different record confirms it.
+ * No record left: undefined, and the row stays with a person.
  */
-export function osvPick(index: OsvIndex, ecosystems: Map<string, Set<string>>, ghsaNotice: (cve: string) => boolean): (name: string, cve: string) => { fixed: string[]; id: string } | undefined {
+export function osvPick(index: OsvIndex, ecosystems: Map<string, Set<string>>, ghsaNotice: (cve: string) => boolean, named: (cve: string) => readonly string[] = () => []): (name: string, cve: string) => { fixed: string[]; id: string } | undefined {
   return (name, cve) => {
     const lower = name.toLowerCase(), id = cve.toUpperCase();
     const ecos = ecosystems.get(lower);
     if (!ecos) return undefined;
-    const entries = [...ecos].flatMap((e) => index[`${e}|${lower}|${id}`] ?? []).filter((e) => !(ghsaNotice(id) && e.id.startsWith("GHSA-")));
+    const entries = [...ecos].flatMap((e) => index[`${e}|${lower}|${id}`] ?? []).filter((e) => !(ghsaNotice(id) && e.id.startsWith("GHSA-")) && !named(id).includes(e.id));
     if (!entries.length) return undefined;
     const top = highest(entries.map((e) => e.fixed));
     const from = entries.find((e) => e.fixed === top);

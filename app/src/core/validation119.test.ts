@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { CLOCK_SKEW_MS, FEED_OLD_DAYS, newestUpdated, staleDays, staleReason } from "./alas.ts";
 import { closedFixed } from "./inspector.ts";
-import { ghsaIdsIn, mergeAdvisories, parseAdvisory } from "./advisory.ts";
+import { ghsaIdsIn, mergeAdvisories, namedIdsIn, parseAdvisory } from "./advisory.ts";
 import { matchFindings } from "./lab.ts";
 import { osvIndexOf, type OsvFeed } from "./osv.ts";
 import { answersFor } from "./notice.ts";
@@ -227,4 +227,38 @@ test("F4: when the same row comes in two files, the copy that names a GHSA id ke
   assert.deepEqual(mergeAdvisories([plain, named]).items[0].ghsa, [GHSA]);
   assert.deepEqual(mergeAdvisories([named, plain]).items[0].ghsa, [GHSA]);
   assert.equal(mergeAdvisories([plain, plain]).items[0].ghsa, undefined);
+});
+
+// FUTURE row 34: the same rule for every record id family, not only GHSA.
+const PYSEC = "PYSEC-2026-123";
+const rec = (id: string, fixed: string) => ({ id, aliases: ["CVE-2026-1111"], affected: [{ package: { ecosystem: "npm", name: "examplejs" }, ranges: [{ type: "SEMVER", events: [{ introduced: "0" }, { fixed }] }] }] });
+const pysecOnly = only(osvIndexOf({ "CVE-2026-1111": [rec(PYSEC, "4.17.21")] }));
+const csv = (title: string) => `CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,examplejs,0.0.1,High,${title}\n`;
+
+test("row 34: namedIdsIn finds PYSEC, RUSTSEC, GO and OSV ids in any text, in capitals, and ignores near misses", () => {
+  assert.deepEqual(namedIdsIn(`pysec-2026-123, ${PYSEC}, RUSTSEC-2026-0001 go-2026-4321 OSV-2026-77`), [PYSEC, "RUSTSEC-2026-0001", "GO-2026-4321", "OSV-2026-77"]);
+  assert.deepEqual(namedIdsIn("PYSEC-26-1, RUSTSEC-2026-1, GO-2026-1, XPYSEC-2026-1, no id"), []);
+});
+
+test("row 34: a notice that names a PYSEC id cannot be confirmed by that PYSEC record (title, id column or JSON)", () => {
+  assert.deepEqual(outcome(csv(`${PYSEC} pollution`), "notice.csv", pysecOnly), ["person"]);
+  assert.deepEqual(outcome(`CVE,Package,Fixed version,Severity,ID\nCVE-2026-1111,examplejs,0.0.1,High,${PYSEC.toLowerCase()}\n`, "notice.csv", pysecOnly), ["person"]);
+  assert.deepEqual(outcome(JSON.stringify({ items: [{ cve: "CVE-2026-1111", package: "examplejs", fixed_version: "0.0.1", title: `https://osv.dev/vulnerability/${PYSEC}` }] }), "notice.json", pysecOnly), ["person"]);
+});
+
+test("row 34: a different record confirms a notice that names a PYSEC id; a notice that names none is still confirmed by it", () => {
+  const both = only(osvIndexOf({ "CVE-2026-1111": [rec(PYSEC, "4.17.21"), rec("PYSEC-2026-124", "4.17.20")] }));
+  assert.deepEqual(outcome(csv(PYSEC), "notice.csv", both), ["safe"]);
+  assert.deepEqual(outcome(csv("prototype pollution"), "notice.csv", pysecOnly), ["safe"]);
+  assert.deepEqual(outcome(csv(`${PYSEC} and ${GHSA}`), "notice.csv", only(osvIndexOf({ "CVE-2026-1111": [rec(PYSEC, "4.17.21"), rec(GHSA, "4.17.21")] }))), ["person"]); // every record it names is the notice
+});
+
+test("row 34: a PYSEC id named for another CVE does not block this CVE's record, and a repeat in two files keeps the id", () => {
+  const items = parseAdvisory(`CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,examplejs,0.0.1,High,x\nCVE-2026-2222,otherjs,0.0.1,High,${PYSEC}\n`, "n.csv").items;
+  const match = pilotMatch(items, matchFindings(items, []), inv, undefined, TODAY, pysecOnly);
+  assert.equal(answersFor([{ file: "n.csv", items }], match)[0].rows.length, 2);
+  const plain = parseAdvisory(csv("x"), "a.csv"), named = parseAdvisory(csv(PYSEC), "b.csv");
+  assert.deepEqual(mergeAdvisories([plain, named]).items[0].named, [PYSEC]);
+  assert.deepEqual(mergeAdvisories([named, plain]).items[0].named, [PYSEC]);
+  assert.equal(mergeAdvisories([plain, plain]).items[0].named, undefined);
 });

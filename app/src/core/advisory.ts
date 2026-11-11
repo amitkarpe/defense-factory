@@ -17,6 +17,11 @@ export interface AdvisoryItem {
    * A file that names one is a GitHub-advisory notice, so the GHSA record in OSV is the same source and cannot confirm it (validation #119, F4).
    */
   ghsa?: string[];
+  /**
+   * The other advisory record ids that the FILE names (PYSEC-, RUSTSEC-, GO-, OSV-). Not used to match servers.
+   * A record whose id the notice names is the notice itself, so only a different record can confirm it (FUTURE row 34).
+   */
+  named?: string[];
 }
 
 export interface ParseResult {
@@ -36,12 +41,18 @@ const CVE_IN_TEXT = /CVE-\d{4}-\d{4,7}/i;
 /** A GitHub advisory id in free text. The letters are the ones GitHub uses. */
 const GHSA_IN_TEXT = /\bGHSA(?:-[2-9cfghjmpqrvwx]{4}){3}\b/gi;
 const MAX_GHSA = 20;
+/** The other record ids (Python, Rust, Go, OSV's own) in free text: the family, the year and the number. */
+const NAMED_IN_TEXT = /\b(?:PYSEC-\d{4}-\d{1,6}|RUSTSEC-\d{4}-\d{4}|GO-\d{4}-\d{4,6}|OSV-\d{4}-\d{1,6})\b/gi;
 
 /** The GitHub advisory ids that a text names, in the canonical form ("GHSA" in capitals, the rest in lower case). No ids: an empty list. */
 export const ghsaIdsIn = (text: string): string[] =>
   [...new Set((text.match(GHSA_IN_TEXT) ?? []).map((id) => `GHSA${id.slice(4).toLowerCase()}`))].slice(0, MAX_GHSA);
 
-const ALIASES: Record<keyof Omit<AdvisoryItem, "source" | "ecosystem" | "ghsa">, string[]> = {
+/** The other record ids that a text names, in capitals. No ids: an empty list. */
+export const namedIdsIn = (text: string): string[] =>
+  [...new Set((text.match(NAMED_IN_TEXT) ?? []).map((id) => id.toUpperCase()))].slice(0, MAX_GHSA);
+
+const ALIASES: Record<keyof Omit<AdvisoryItem, "source" | "ecosystem" | "ghsa" | "named">, string[]> = {
   cve: ["cve", "cve_id", "cveid", "id", "vulnerability", "vulnerability_id"],
   pkg: ["package", "pkg", "package_name", "name", "software", "component"],
   fixedVersion: ["fixed_version", "fixed", "fix_version", "fixed_in", "patched_version", "upgrade_to"],
@@ -246,11 +257,12 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   const items: AdvisoryItem[] = [];
   const seen = new Set<string>();
   // The ids come from the text of the whole file, not from a column: a GitHub advisory retyped as a table has no ecosystem column but keeps its id.
-  const ghsa = ghsaIdsIn(clean);
+  const ghsa = ghsaIdsIn(clean), named = namedIdsIn(clean);
   for (const { record, label } of records) {
     const item = toItem(record, label, source, problems);
     if (!item) continue;
     if (ghsa.length) item.ghsa = ghsa;
+    if (named.length) item.named = named;
     const key = `${item.cve}|${item.pkg.toLowerCase()}|${item.fixedVersion}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -259,7 +271,7 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   return { items, problems };
 }
 
-/** Joins several files into one result and drops repeats across files. A repeat keeps what either copy knew of GitHub: the ecosystem and the advisory ids. */
+/** Joins several files into one result and drops repeats across files. A repeat keeps what either copy knew of the records: the ecosystem and the advisory ids. */
 export function mergeAdvisories(results: ParseResult[]): ParseResult {
   const items = new Map<string, AdvisoryItem>();
   for (const r of results) {
@@ -268,7 +280,8 @@ export function mergeAdvisories(results: ParseResult[]): ParseResult {
       const had = items.get(key);
       if (!had) { items.set(key, item); continue; }
       const ghsa = [...new Set([...(had.ghsa ?? []), ...(item.ghsa ?? [])])].slice(0, MAX_GHSA);
-      items.set(key, { ...had, ...(had.ecosystem || !item.ecosystem ? {} : { ecosystem: item.ecosystem }), ...(ghsa.length ? { ghsa } : {}) });
+      const named = [...new Set([...(had.named ?? []), ...(item.named ?? [])])].slice(0, MAX_GHSA);
+      items.set(key, { ...had, ...(had.ecosystem || !item.ecosystem ? {} : { ecosystem: item.ecosystem }), ...(ghsa.length ? { ghsa } : {}), ...(named.length ? { named } : {}) });
     }
   }
   return { items: [...items.values()], problems: results.flatMap((r) => r.problems) };
