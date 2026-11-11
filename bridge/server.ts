@@ -8,13 +8,13 @@ import { homedir } from "node:os";
 import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
-import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL } from "../app/src/core/notice.ts";
+import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { scannerPause, showSeconds, summarize, undosFor, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { leftOutOf, leftOutSum, leftOutText, scannerPause, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -52,11 +52,13 @@ const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
 const REGISTER_FILE = process.env.DF_REGISTER_FILE ?? `${homedir()}/.config/defense-factory/product-register.json`;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
 
 interface AgentNote { file: string; summary: string; rows: number; items: { cve: string; pkg: string }[] }
 interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[];
+  /** Rows and files that could not be read, and the answer for each file. They stay open on the proof. */
+  problems?: string[]; answers?: NoticeAnswer[];
   /** The log line of this drop. Decisions name it, so the reply page can find them. */
   dropId: string;
   /** The no-action outcomes a person already confirmed for this drop. */
@@ -187,13 +189,15 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
   const outcomes = showOutcomes(answers);
+  const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
   const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
   const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: files.join(", ") || "No readable file",
     outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
-      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${sameText ? `.${sameText}` : ""}`,
+      : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
+      : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}${sameText ? `.${sameText}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
-  matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set() });
+  matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers });
   return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register };
 }
 
@@ -391,12 +395,11 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     for (const r of run.results) if (!["fixed", "not-fixed", "needs-person", "not-started"].includes(r.status)) { r.status = "needs-person"; r.note = "The run stopped early. This server was not confirmed."; }
   }
   const sum = summarize(run.results);
-  const picked = new Set(chosen.map((g) => g.id));
+  // Every affected item is on the proof: skipped on purpose (by whom), needs a person, or could not be read.
+  const leftOut = leftOutOf(m.match, chosen, m.problems ?? [], names.approver, m.answers ?? []);
   const proof: Proof = {
     plan, results: run.results, finishedAt: new Date().toISOString(),
-    openItems: [...sum.open,
-      ...m.match.groups.filter((g) => !picked.has(g.id)).map((g) => `${g.servers.map((s) => s.name).join(", ")}: ${g.pkg} → ${g.fixedVersion} was not selected${g.restart ? " (needs a restart)" : ""}.`),
-      ...m.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)],
+    openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}),
     mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
     ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),
   };
@@ -427,8 +430,9 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   }
   run.proof = proof;
   run.state = "done";
-  const outcome = sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
-    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`;
+  const rest = leftOutSum(leftOut);
+  const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
+    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
   void confirmWithScanner(entryId, proof, run);
@@ -579,7 +583,7 @@ function decline(body: { matchId?: string; groupIds?: string[]; reason?: string 
   m.used = true;
   const servers = new Set(chosen.flatMap((g) => g.servers.map((s) => s.name))).size;
   const reason = String(body.reason ?? "No reason").slice(0, 80);
-  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}` });
   return { ok: true };
 }
 

@@ -24,6 +24,8 @@ export interface FixGroup {
   restart?: boolean;
   /** Every package the fix updates, with its fixed version. Absent on sample data. */
   packages?: { name: string; fixed: string }[];
+  /** When an earlier fix left this group out on purpose. It is still open. Sample data only. */
+  skippedAt?: string;
   /** Set when the fix is critical (Goal 8): why, in one or two sentences. With a people list it needs two approvals. Lab only. */
   critical?: string;
 }
@@ -131,12 +133,13 @@ export function matchAdvisory(items: AdvisoryItem[], servers: Server[]): MatchRe
 
   const order: Record<Urgency, number> = { urgent: 0, soon: 1, routine: 2 };
   const result: FixGroup[] = [...groups.values()].map(({ top, ...g }) => {
-    const versions = [...new Set(g.servers.map((s) => s.installed))].join(" and ");
+    const list = [...new Set(g.servers.map((s) => s.installed))];
+    const versions = list.join(" and ");
     return {
       ...g,
       urgency: urgencyOf(top),
       servers: g.servers.sort((a, b) => a.name.localeCompare(b.name)),
-      why: `${g.pkg} ${versions} is installed. The advisory says versions below ${g.fixedVersion} are affected.`,
+      why: `${g.pkg} ${versions} ${list.length === 1 ? "is" : "are"} installed. The advisory says versions below ${g.fixedVersion} are affected.`,
     };
   }).sort((a, b) => order[a.urgency] - order[b.urgency] || a.pkg.localeCompare(b.pkg));
 

@@ -197,6 +197,7 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, 
         <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
         <p className="text-muted">Same pattern as Security: prepare, approve, proof.</p>
       </div>
+      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These four run on real lab servers only. To try them, start the page with <code>npm run lab</code>, or press “Use the lab” at the top.</p>}
       {lab ? <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} /> : (
         <Card className="flex flex-col gap-1">
           <span className="text-4xl leading-none" aria-hidden="true">🩹</span>
