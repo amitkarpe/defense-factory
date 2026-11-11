@@ -532,6 +532,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
                   </ul>
                 </li>
               ))}
+              {bySource.length > 1 && (unread.length > 0 || (!couldNotRead && unreadList.length > 0) || unchecked.length > 0) &&
+                <li data-testid="person-source-head" className="mt-2 font-bold">❓ Could not be read or checked</li>}
               {unread.map((a) => <li key={a.file} data-testid="unread"><b>{a.file}</b>: {a.unread}</li>)}
               {!couldNotRead && unreadList.map((p, i) => <li key={`u${i}`} data-testid="unread-row">❓ Could not read: {p}</li>)}
               {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}

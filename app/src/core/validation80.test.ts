@@ -36,6 +36,13 @@ test("#80/1: a line that no file names goes last, under no file name; one file g
   assert.deepEqual(groups.at(-1)!.people.map((p) => p.pkg), ["curl"]);
   assert.equal(personBySource([answers[1]], people, []).length, 1);
   assert.equal(personBySource([], people, owned).length, 1); // no answers (sample data): one plain list, as before
+  // One package in two mails, each with its own CVE: each line goes under the mail with its CVE.
+  const two: NoticeAnswer[] = [
+    { file: "old.eml", rows: [], items: [{ cve: "CVE-2020-8203", pkg: "lodash", fixedVersion: "4.17.19", severity: "high" }] },
+    { file: "new.eml", rows: [], items: [{ cve: "CVE-2021-23337", pkg: "lodash", fixedVersion: "4.17.21", severity: "high" }] }];
+  const l = (cve: string): PersonItem => ({ server: "defense-factory-lab-a", pkg: "lodash", reason: "", cves: [cve] });
+  assert.deepEqual(personBySource(two, [l("CVE-2021-23337"), l("CVE-2020-8203")], []).map((g) => [g.file, g.people.map((p) => p.cves[0])]),
+    [["old.eml", ["CVE-2020-8203"]], ["new.eml", ["CVE-2021-23337"]]]);
   // A product found by its register name, case-insensitive.
   assert.equal(personBySource([{ file: "x.txt", rows: [{ outcome: "person", name: "OPS-REPORT", cves: [], appliesTo: "" }] }], [], owned)[0].file, "x.txt");
 });
