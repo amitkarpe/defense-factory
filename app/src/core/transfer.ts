@@ -16,9 +16,12 @@ export function searchWords(query: string): string[] {
 
 /** Everything in a log line that a person may ask about, as one lower-case text. */
 function textOf(e: LedgerEntry): string {
-  const parts = [e.kind, e.what, e.outcome, e.who];
-  for (const a of e.answers ?? []) { parts.push(a.file, a.summary ?? "", a.sameAs?.file ?? ""); for (const r of a.rows) parts.push(r.name, r.outcome, ...r.cves); for (const i of a.items ?? []) parts.push(i.pkg); }
+  // The day, as a person types it: "11 Nov 2026" and "2026-11-11".
+  const day = Number.isNaN(Date.parse(e.at)) ? "" : new Date(e.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  const parts = [e.kind, e.what, e.outcome, e.who, day, e.at.slice(0, 10)];
+  for (const a of e.answers ?? []) { parts.push(a.file, a.summary ?? "", a.sameAs?.file ?? ""); for (const r of a.rows) parts.push(r.name, r.outcome, ...r.cves); for (const i of a.items ?? []) parts.push(i.pkg, i.cve); }
   for (const r of e.proof?.results ?? []) parts.push(r.server, r.pkg, r.status, ...(r.cves ?? []));
+  for (const l of e.proof?.leftOut ?? []) parts.push(l.kind, l.what, ...l.servers, ...l.cves);
   parts.push(...(e.proof?.plan.files ?? []));
   return parts.join(" ").toLowerCase();
 }
@@ -54,6 +57,8 @@ function proofOk(p: unknown): boolean {
   if (!isRecord(p) || !isRecord(p.plan) || !isText(p.plan.digest, 100) || !isText(p.plan.createdAt, 40) || !isList(p.plan.files) || !isList(p.plan.targets)) return false;
   if (!isText(p.finishedAt, 40) || !isList(p.openItems) || !p.openItems.every((o) => isText(o, 2000))) return false;
   if (p.undo !== undefined && !(isList(p.undo) && p.undo.every((u) => isRecord(u) && isText(u.server, 100) && isText(u.state, 20) && isList(u.packages)))) return false;
+  if (p.leftOut !== undefined && !(isList(p.leftOut) && p.leftOut.length <= 2000 && p.leftOut.every((l) => isRecord(l) && ["skipped", "person", "unread"].includes(String(l.kind))
+    && isText(l.what, 2000) && isText(l.note, 2000) && isList(l.servers) && l.servers.every((x) => isText(x, 100)) && isCves(l.cves) && (l.by === undefined || isText(l.by, 200))))) return false;
   if (p.scanner !== undefined && !(isRecord(p.scanner) && isText(p.scanner.state, 20) && isText(p.scanner.note, 2000))) return false;
   return isList(p.results) && p.results.length <= 2000 && p.results.every((r) => isRecord(r) && isText(r.server, 100) && isText(r.pkg, 120) && isText(r.fixedVersion, 80)
     && isText(r.status, 20) && isText(r.note, 2000) && typeof r.checks === "number" && (r.cves === undefined || isCves(r.cves))

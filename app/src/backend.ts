@@ -12,7 +12,8 @@ import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type Plan, type TargetResult } from "./core/run.ts";
 import type { Person } from "./core/people.ts";
 import type { Trail } from "./core/trail.ts";
-import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+import { addEntry, leftOutOf, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 
 export interface FileInput { name: string; text: string }
@@ -45,13 +46,13 @@ export interface Backend {
   latest?(proof: Proof): Promise<Proof | null>;
   /** Takes back the confirmed changes of a fix that stopped half-way. Lab only. */
   rollBack?(proof: Proof): Promise<void>;
-  /** The proof behind a log line, for "handled before". Lab only. */
+  /** The proof behind a log line, for "handled before". */
   proofById?(entryId: string): Promise<Proof | null>;
   /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
   confirm?(answer: DropAnswer, outcome: "hosted" | "not-ours"): Promise<void>;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 /** Sample runs pause briefly. */
 const SAMPLE_PAUSE_MS = 700;
 
@@ -59,12 +60,19 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
   return {
     mode: "MOCK",
     async drop(inputs, extraProblems) {
-      const result = mergeAdvisories(inputs.map((f) => parseAdvisory(f.text, f.name)));
+      const perFile = inputs.map((f) => parseAdvisory(f.text, f.name));
+      const result = mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
-      const match = matchAdvisory(result.items, servers);
+      // Memory: what an earlier sample fix already confirmed stays off the list.
+      const match = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
       const files = inputs.map((f) => f.name);
+      const unread = unreadRows(result.problems).length;
+      const handled = match.handled?.length ?? 0;
       addEntry(store, { kind: "drop", mode: "MOCK", what: files.join(", ") || "No readable file",
-        outcome: `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected` });
+        outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
+          : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
+        // The items of each file, so that a search by CVE number or package finds this drop.
+        answers: inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
       return { files, itemCount: result.items.length, problems: result.problems, match };
     },
     async approve(answer, chosen, onUpdate) {
@@ -74,15 +82,17 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
         what: `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(count, "server")}`, outcome: "Started" })[0].id;
       const results = await runPlan(plan, provider(), { pauseMs: SAMPLE_PAUSE_MS, onUpdate });
       const sum = summarize(results);
-      const proof: Proof = { plan, results, finishedAt: new Date().toISOString(),
-        openItems: [...sum.open, ...answer.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)] };
-      updateEntry(store, entryId, { proof, outcome: sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
-        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need a person` });
+      const leftOut = leftOutOf(answer.match, chosen, answer.problems, OPERATOR);
+      const proof: Proof = { plan, results, finishedAt: new Date().toISOString(), openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}) };
+      const rest = leftOutSum(leftOut);
+      updateEntry(store, entryId, { proof, outcome: (sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
+        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "") });
       return proof;
     },
     async decline(answer, chosen, reason) {
-      addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+      addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}` });
     },
+    proofById: async (entryId) => readLedger(store).find((e) => e.id === entryId)?.proof ?? null,
   };
 }
 

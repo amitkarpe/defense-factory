@@ -38,6 +38,34 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
 }
 
 /**
+ * Memory on sample data. The sample servers are invented and a sample fix changes nothing, so their versions never move.
+ * A server counts as handled for a group when an earlier sample fix confirmed that same package and version on it.
+ * The rest of the group stays on the list, ticked as usual. A skipped group was never fixed, so it stays open.
+ */
+export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): MatchResult {
+  const done = new Map<string, { at: string; entryId: string }>();
+  const skipped = new Map<string, string>();
+  for (const e of [...entries].sort((a, b) => a.at.localeCompare(b.at))) {
+    if (e.kind !== "approved" || e.mode !== "MOCK" || !e.proof) continue;
+    for (const r of e.proof.results) if (r.status === "fixed") done.set(`${r.server}|${r.pkg.toLowerCase()}|${r.fixedVersion}`, { at: e.proof.finishedAt, entryId: e.id });
+    for (const l of e.proof.leftOut ?? []) if (l.kind === "skipped") skipped.set(l.what.toLowerCase(), e.proof.finishedAt);
+  }
+  const handled: Handled[] = [];
+  const groups = match.groups.flatMap((g) => {
+    const before = g.servers.map((s) => ({ s, d: done.get(`${s.name}|${g.pkg.toLowerCase()}|${g.fixedVersion}`) }));
+    const fixed = before.filter((b) => b.d);
+    for (const id of new Set(fixed.map((b) => b.d!.entryId))) {
+      const mine = fixed.filter((b) => b.d!.entryId === id);
+      handled.push({ pkg: g.pkg, cves: g.cves, servers: mine.map((b) => b.s.name), at: mine[0].d!.at, entryId: id });
+    }
+    const open = before.filter((b) => !b.d).map((b) => b.s);
+    const skippedAt = skipped.get(`${g.pkg} → ${g.fixedVersion}`.toLowerCase());
+    return open.length ? [{ ...g, servers: open, ...(skippedAt ? { skippedAt } : {}) }] : [];
+  });
+  return { ...match, groups, ...(handled.length ? { handled: handled.sort((a, b) => b.at.localeCompare(a.at) || a.pkg.localeCompare(b.pkg)) } : {}) };
+}
+
+/**
  * Notice-level memory, with no AI: has an earlier notice already had this CVE with the same outcome?
  * It is asked only about rows that the scanner and the servers are silent about, so it cannot hide a
  * live finding or an old installed package. The join is the CVE number and the outcome; names differ

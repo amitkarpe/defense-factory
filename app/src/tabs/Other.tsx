@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import type { LedgerEntry, Proof } from "../core/ledger.ts";
+import type { LeftOut, LedgerEntry, Proof } from "../core/ledger.ts";
 import type { PatchProof } from "../core/patching.ts";
 import type { ImageProof } from "../core/images.ts";
 import type { RuleProof } from "../core/rules.ts";
@@ -7,7 +7,7 @@ import type { TidyProof } from "../core/costs.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
-import { summarize } from "../core/ledger.ts";
+import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
@@ -205,6 +205,9 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
 
 export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void }) {
   const sum = summarize(proof.results);
+  // The left-out items have their own block above; "Still open" shows the rest.
+  const shown = new Set((proof.leftOut ?? []).map(leftOutText));
+  const rest = proof.openItems.filter((o) => !shown.has(o));
   const result: Record<string, string> = { fixed: "✅ Fixed", "not-fixed": "⚠️ Not fixed", "needs-person": "🙋 Needs a person", "not-started": "⏸️ Not started", "rolled-back": "↩️ Rolled back" };
   return (
     <div className="flex flex-col gap-5">
@@ -224,6 +227,7 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
           </div>
         </div>
         <p className="text-2xl font-bold">{sum.fixed} of {sum.total} server{sum.total === 1 ? "" : "s"} fixed and checked again.</p>
+        <LeftOutBlock items={proof.leftOut ?? []} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted">Advisory</dt><dd className="font-bold">{proof.plan.files.join(", ")}</dd>
           <dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd>
@@ -263,7 +267,7 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
               {proof.results.map((r) => (
                 <tr key={`${r.server}-${r.pkg}`}>
                   <td className="border-b border-line py-2 pr-4 font-bold">{r.server}</td>
-                  <td className="border-b border-line py-2 pr-4">{r.pkg} → {r.fixedVersion}</td>
+                  <td className="border-b border-line py-2 pr-4">{r.pkg} → {r.fixedVersion}{r.cves?.length ? <span data-testid="proof-cves" className="block text-sm text-muted">{r.cves.join(", ")}</span> : null}</td>
                   <td className="border-b border-line py-2 pr-4 whitespace-nowrap">{result[r.status] ?? r.status}</td>
                   <td className="border-b border-line py-2 text-muted">{r.note}</td>
                 </tr>
@@ -272,13 +276,49 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
           </table>
         </div>
         <PartialState proof={proof} />
-        {proof.openItems.length > 0 && (
+        {rest.length > 0 && (
           <div>
             <p className="font-bold">🙋 Still open</p>
-            <ul className="list-disc pl-6">{proof.openItems.map((o) => <li key={o}>{o}</li>)}</ul>
+            <ul className="list-disc pl-6">{rest.map((o) => <li key={o}>{o}</li>)}</ul>
           </div>
         )}
       </Card>
+    </div>
+  );
+}
+
+const LEFT_OUT: Record<LeftOut["kind"], { icon: string; head: string }> = {
+  skipped: { icon: "⏭️", head: "Skipped on purpose" }, person: { icon: "🙋", head: "Needs a person" }, unread: { icon: "❓", head: "Could not read" },
+};
+
+/**
+ * Every affected item that this fix did not close, so the proof tells the whole advisory: skipped on purpose (by whom),
+ * needs a person, or could not be read. With a row that needs a person or could not be read, the proof says it is not complete.
+ */
+function LeftOutBlock({ items }: { items: LeftOut[] }) {
+  if (!items.length) return null;
+  const open = items.some((l) => l.kind !== "skipped");
+  return (
+    <div data-testid="proof-left-out" className={`flex flex-col gap-2 rounded-2xl border-2 p-4 ${open ? "border-warn" : "border-line"}`}>
+      <b>{open ? "⚠️ Not complete. Some items are still open:" : "Not part of this fix:"}</b>
+      {(["skipped", "person", "unread"] as const).map((kind) => {
+        const mine = items.filter((l) => l.kind === kind);
+        if (!mine.length) return null;
+        return (
+          <div key={kind} data-testid={`left-out-${kind}`}>
+            <p className="font-bold">{LEFT_OUT[kind].icon} {LEFT_OUT[kind].head}: {mine.length}</p>
+            <ul className="list-disc pl-6">
+              {mine.map((l, i) => (
+                <li key={i}>
+                  <b>{l.what}</b>{l.servers.length ? ` on ${l.servers.length} server${l.servers.length === 1 ? "" : "s"} (${l.servers.join(", ")})` : ""}
+                  {l.kind === "skipped" && l.by ? `, by ${l.by}` : ""}. {l.note.startsWith("Could not be read") ? "A person reads it." : l.note}
+                  {l.cves.length > 0 && <span className="block text-sm text-muted">{l.cves.join(", ")}</span>}
+                </li>
+              ))}
+            </ul>
+          </div>
+        );
+      })}
     </div>
   );
 }

@@ -1,9 +1,9 @@
 import { useMemo, useRef, useState } from "react";
-import { MAX_BYTES } from "../core/advisory.ts";
+import { COLUMN_HELP, MAX_BYTES } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
-import { summarize, type Proof } from "../core/ledger.ts";
+import { summarize, unreadRows, type Proof } from "../core/ledger.ts";
 import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type PendingFix } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
@@ -41,7 +41,7 @@ const OUTCOMES: { id: Outcome; icon: string; label: string }[] = [
 ];
 const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.length} CVEs`);
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 
 export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, clocks, named }: Props) {
   const lab = backend.mode === "LAB";
@@ -53,6 +53,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [openWhy, setOpenWhy] = useState<Set<string>>(new Set());
   const [declining, setDeclining] = useState(false);
+  /** "Already handled" was pressed, but the log does not show the chosen groups as fixed: ask once more. */
+  const [doubt, setDoubt] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
   useProofUpdates(backend, proof, setProof);
@@ -82,6 +84,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       setOpenWhy(new Set());
       setConfirmed(new Set());
       setDeclining(false);
+      setDoubt(false);
       setStep("review");
       onLedger();
     } catch (e) { setError((e as Error).message); }
@@ -259,7 +262,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         <div className="text-6xl leading-none" aria-hidden="true">📄</div>
         <h2 className="text-3xl font-bold">{busy ? "Reading…" : "Drop security files here"}</h2>
         <p className="text-muted">{lab ? "CSV, Excel, JSON, or a notice as text or PDF. Many files at once is fine." : "CSV, Excel or JSON. Many files at once is fine."}</p>
-        <input ref={input} id="advisory-files" type="file" multiple accept=".csv,.json,.xlsx,.txt,.eml,.md,.pdf,text/csv,application/json,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" className="hidden"
+        <input ref={input} id="advisory-files" type="file" multiple accept={lab ? ".csv,.json,.xlsx,.txt,.eml,.md,.pdf,text/csv,application/json,text/plain,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : ".csv,.json,.xlsx,text/csv,application/json,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"} className="hidden"
           onChange={(e) => { void readFiles(e.target.files); e.target.value = ""; }} />
         <div className="flex flex-wrap justify-center gap-3">
           {lab
@@ -298,10 +302,16 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     // Notices that could not be read into rows: a person reads them.
     const unread = (answer.answers ?? []).filter((a) => a.unread);
     const sameAs = (answer.answers ?? []).filter((a) => a.sameAs);
-    const people = match.needsPerson.length + owned.length + unchecked.length + unread.length;
-    const title = allHandled ? "♻️ Already handled. Nothing new to do"
+    // Rows and files that could not be read. Each one is an open item for a person, never an all-clear.
+    const unreadList = unreadRows(answer.problems);
+    const otherProblems = answer.problems.filter((p) => !unreadList.includes(p));
+    // Nothing at all could be read from the files: say so in red, with the reason open.
+    const couldNotRead = answer.itemCount === 0 && unreadList.length > 0 && !(answer.notes?.length) && !unread.length && !sameAs.length;
+    const people = match.needsPerson.length + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
+    const title = couldNotRead ? `❌ Could not read ${files.length > 1 ? "these files" : "this file"}`
+      : allHandled && !unreadList.length ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
-      : owned.length || unchecked.length || unread.length ? "🙋 Needs a person"
+      : owned.length || unchecked.length || unread.length || unreadList.length ? "🙋 Needs a person"
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
@@ -310,10 +320,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     return (
       <div className="flex flex-col gap-5">
         <div>
-          <h2 data-testid="review" className="text-4xl font-bold leading-tight">{title}</h2>
+          <h2 data-testid="review" className={cn("text-4xl font-bold leading-tight", couldNotRead && "text-crit")}>{title}</h2>
           <p className="text-muted">From {files.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
         {problem}
+        {couldNotRead && (
+          <div data-testid="could-not-read" role="alert" className="flex flex-col gap-2 rounded-3xl border-2 border-crit bg-crit-bg p-5 text-crit">
+            <p className="font-bold">🙋 Nothing was read, so nothing was checked. This is not an all-clear: a person reads {files.length > 1 ? "these files" : "this file"}.</p>
+            <ul className="list-disc pl-6">{unreadList.map((p, i) => <li key={i}>{p}</li>)}</ul>
+            <p className="text-sm">{COLUMN_HELP} {lab ? "A notice as text or PDF is read by the AI agent." : "A notice as text or PDF is read in the lab only."}</p>
+          </div>
+        )}
         {count && answer.register && (
           <ul data-testid="outcomes" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {OUTCOMES.map((o) => (
@@ -380,6 +397,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
               {owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
                 {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
               {unread.map((a) => <li key={a.file} data-testid="unread"><b>{a.file}</b>: {a.unread}</li>)}
+              {!couldNotRead && unreadList.map((p, i) => <li key={`u${i}`} data-testid="unread-row">❓ Could not read: {p}</li>)}
               {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}
             </ul>
           </div>
@@ -406,15 +424,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         {(match.safe?.length ?? 0) > 0 && (
           <p data-testid="safe" className="rounded-2xl bg-ok-bg p-4 text-ok">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
         )}
-        {(match.notHere.length > 0 || answer.problems.length > 0) && (
+        {(match.notHere.length > 0 || otherProblems.length > 0) && (
           <details className="text-muted">
             <summary className="cursor-pointer">
               {[match.notHere.length ? (lab ? `${plural(match.notHere.length, "item")} with no open finding in the lab` : `${plural(match.notHere.length, "package")} not in your lab`) : "",
-                answer.problems.length ? `${plural(answer.problems.length, "row")} could not be read` : ""].filter(Boolean).join(" · ")}
+                otherProblems.length ? plural(otherProblems.length, "note") : ""].filter(Boolean).join(" · ")}
             </summary>
             <ul className="mt-2 list-disc pl-6 text-sm">
               {match.notHere.map((p) => <li key={p}>{lab ? "The scanner has no open finding for" : "Not installed anywhere:"} {p}</li>)}
-              {answer.problems.map((p, i) => <li key={i}>{p}</li>)}
+              {otherProblems.map((p, i) => <li key={i}>{p}</li>)}
             </ul>
           </details>
         )}
@@ -429,11 +447,22 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <Button variant="quiet" onClick={() => setStep("drop")}>Other files</Button>
         </div>
         {replyLinks}
-        {declining && (
-          <div className="flex flex-wrap items-center gap-2">
+        {declining && !doubt && (
+          <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} data-testid="decline-reasons" className="flex flex-wrap items-center gap-2">
             <span className="font-bold">Why?</span>
-            {REASONS.map((r) => <Button key={r} onClick={() => void decline(r)}>{r}</Button>)}
+            {/* "Already handled" is checked against the log: the groups on this list are not fixed there. */}
+            {REASONS.map((r) => <Button key={r} onClick={() => (r === "Already handled" && chosen.length ? setDoubt(true) : void decline(r))}>{r}</Button>)}
             <Button variant="quiet" onClick={() => setDeclining(false)}>Cancel</Button>
+          </div>
+        )}
+        {declining && doubt && (
+          <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} data-testid="handled-doubt" className="flex flex-col gap-2 rounded-3xl bg-warn-bg p-5 text-warn">
+            <p className="font-bold">⚠️ The log does not show {chosen.length === 1 ? "this" : "these"} as fixed:</p>
+            <ul className="list-disc pl-6">{chosen.map((g) => <li key={g.id}>{g.pkg} → {g.fixedVersion} on {plural(g.servers.length, "server")}{g.skippedAt ? `. Skipped on purpose on ${when(g.skippedAt)}` : ""}</li>)}</ul>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button onClick={() => void decline("Already handled, not shown as fixed in the log")}>Save “Already handled” anyway</Button>
+              <Button variant="quiet" onClick={() => { setDoubt(false); setDeclining(false); }}>Cancel</Button>
+            </div>
           </div>
         )}
       </div>
@@ -575,6 +604,7 @@ function GroupCard({ group, checked, open, onCheck, onWhy, two }: { group: FixGr
         <button type="button" onClick={onCheck} className="min-w-0 flex-1 text-left">
           <span className="block text-2xl font-bold">{group.pkg} → {group.fixedVersion}</span>
           <span className="block text-muted">{plural(group.servers.length, "server")}{group.restart ? ". Not ticked: the server restarts." : ""}</span>
+          {group.skippedAt && <span data-testid={`skipped-before-${group.pkg}`} className="block text-sm font-bold text-warn">⏭️ Skipped on purpose on {when(group.skippedAt)}. Still open.</span>}
         </button>
         {group.critical && <Pill data-testid={`critical-${group.pkg}`} className="bg-crit-bg text-crit">🚨 Critical</Pill>}
         {group.restart && <Pill className="bg-warn-bg text-warn">🔁 Needs a restart</Pill>}

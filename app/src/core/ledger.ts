@@ -3,6 +3,7 @@
 
 import type { Change, Mode, Plan, TargetResult } from "./run.ts";
 import type { NoticeAnswer } from "./notice.ts";
+import type { FixGroup, MatchResult } from "./match.ts";
 import type { PatchProof } from "./patching.ts";
 import type { ImageProof } from "./images.ts";
 import type { RuleProof } from "./rules.ts";
@@ -69,11 +70,55 @@ export function undosFor(results: TargetResult[]): Undo[] {
     .reverse(); // the newest change goes back first
 }
 
+/**
+ * An affected item that this fix did not close. Every one is on the proof, so an auditor sees the whole advisory:
+ * "skipped": a person left it out on purpose (by whom). "person": this tool cannot fix it. "unread": a row or a file could not be read.
+ */
+export interface LeftOut { kind: "skipped" | "person" | "unread"; what: string; servers: string[]; cves: string[]; note: string; by?: string }
+
+/** The problems that are rows or files we could not read. A problem of the product register is not an advisory row. */
+export const unreadRows = (problems: string[]): string[] => problems.filter((p) => !p.startsWith("Product register:"));
+
+/** Everything in the dropped files that the chosen fix leaves open. Same on sample data and in the lab. */
+export function leftOutOf(match: MatchResult, chosen: FixGroup[], problems: string[], by: string, answers: NoticeAnswer[] = []): LeftOut[] {
+  const picked = new Set(chosen.map((g) => g.id));
+  return [
+    ...match.groups.filter((g) => !picked.has(g.id)).map((g): LeftOut => ({ kind: "skipped", what: `${g.pkg} → ${g.fixedVersion}`, servers: g.servers.map((s) => s.name), cves: g.cves, by,
+      note: g.restart ? "Not chosen: it needs a restart." : "Not chosen." })),
+    ...match.needsPerson.map((p): LeftOut => ({ kind: "person", what: p.pkg, servers: [p.server], cves: p.cves, note: p.reason })),
+    ...(match.register ?? []).filter((r) => r.outcome === "person").map((r): LeftOut => ({ kind: "person", what: r.product ?? r.name, servers: [], cves: r.cves, note: r.reason })),
+    ...(match.unchecked ?? []).map((u): LeftOut => ({ kind: "person", what: u, servers: [], cves: [], note: "Could not be checked, because no lab server answered." })),
+    ...answers.filter((a) => a.unread).map((a): LeftOut => ({ kind: "unread", what: a.file, servers: [], cves: [], note: a.unread! })),
+    ...unreadRows(problems).map((p): LeftOut => ({ kind: "unread", what: p, servers: [], cves: [], note: "Could not be read. A person reads it." })),
+  ];
+}
+
+const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** One line for the "Still open" list. */
+export function leftOutText(l: LeftOut): string {
+  const where = l.servers.length ? `${l.servers.join(", ")}: ` : "";
+  if (l.kind === "skipped") return `${where}${l.what} skipped on purpose${l.by ? ` by ${l.by}` : ""}. ${l.note}`;
+  if (l.kind === "unread") return `Could not read: ${l.what}${l.note.startsWith("Could not be read") ? "" : `. ${l.note}`}`;
+  return `${where}${l.what}. ${l.note}`;
+}
+
+/** A short sum for the Audit line: "Skipped on purpose: lodash (2 servers). Could not read: 1 row". Empty when nothing is left out. */
+export function leftOutSum(items: LeftOut[]): string {
+  const skipped = items.filter((l) => l.kind === "skipped");
+  const person = items.filter((l) => l.kind === "person").length;
+  const unread = items.filter((l) => l.kind === "unread").length;
+  return [skipped.length ? `Skipped on purpose: ${skipped.map((l) => `${l.what.split(" → ")[0]} (${count(l.servers.length, "server")})`).join(", ")}` : "",
+    person ? `Needs a person: ${count(person, "item")}` : "", unread ? `Could not read: ${count(unread, "row")}` : ""].filter(Boolean).join(". ");
+}
+
 export interface Proof {
   plan: Plan;
   results: TargetResult[];
   finishedAt: string;
   openItems: string[];
+  /** Every affected item that this fix did not close: skipped on purpose, needs a person, or could not be read. */
+  leftOut?: LeftOut[];
   /** The fields below are absent on sample runs. */
   mode?: Mode;
   approver?: string;
