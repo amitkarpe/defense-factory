@@ -117,6 +117,9 @@ export interface LedgerEntry {
   tidy?: TidyProof;
   /** The AWS session this line's work ran as, when the bridge worked as its own role (Goal 15). With people: the picked name. */
   awsSession?: string;
+  /** With `awsSession`: when the request behind this line began, and when its work ended (the first change of the line). */
+  began?: string;
+  ended?: string;
   /** AWS's own record of this line (CloudTrail event history), kept once the time of the action is over. */
   trail?: Trail;
   /** On a decision: the id of the drop line it belongs to. */

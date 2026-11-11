@@ -53,16 +53,20 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string): 
 }
 
 /**
- * The time to look at for one log line: from just before the line to just after its work ended.
+ * The time to look at for one log line: from the start of its request to the end of its work.
+ * The line may be written before the work (an approval) or after it (a check), so both ends come from the log:
+ * `began`, and the latest of the line's own time, its first change (`ended`) and the end time in its proof.
  * `final` is true when the work ended more than 15 minutes ago: AWS's history has caught up by then.
  */
 export function trailWindow(entry: LedgerEntry, now = new Date()): { from: Date; to: Date; final: boolean } {
   const at = Date.parse(entry.at);
-  const ends = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt]
+  const began = entry.began ? Date.parse(entry.began) : at - 30_000;
+  const proofEnd = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt]
     .map((t) => (t ? Date.parse(t) : NaN)).filter((t) => !Number.isNaN(t));
-  // A line with no proof is one request: a few minutes are enough. A line whose work is not done yet: until now.
-  const end = ends.length ? Math.max(...ends) : entry.outcome === "Started" ? now.getTime() : at + 3 * 60_000;
-  return { from: new Date(at - 30_000), to: new Date(Math.min(now.getTime(), end + 2 * 60_000)), final: now.getTime() - end > 15 * 60_000 };
+  const end = Math.max(at, entry.ended ? Date.parse(entry.ended) : at, ...proofEnd);
+  // A fix asks the scanner to look again right after its proof is written: a few seconds more for a line with a proof.
+  const slack = proofEnd.length ? 5000 : 1000;
+  return { from: new Date(began - 2000), to: new Date(Math.min(now.getTime(), end + slack)), final: now.getTime() - end > 15 * 60_000 };
 }
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;

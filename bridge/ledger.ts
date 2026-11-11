@@ -5,7 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { LedgerEntry } from "../app/src/core/ledger.ts";
-import { sessionForLog } from "./identity.ts";
+import { beganForLog, sessionForLog } from "./identity.ts";
 
 export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${homedir()}/.local/share/defense-factory/ledger.jsonl`;
 
@@ -19,8 +19,11 @@ function write(line: Line): void {
 export function record(entry: Omit<LedgerEntry, "id" | "at">): LedgerEntry {
   const at = new Date().toISOString();
   // The name of the AWS session this line's work runs as (Goal 15). AWS's own record can then be found by this name.
+  // `began` is when the request began: the line itself may be written before or after the work.
   const awsSession = sessionForLog();
-  const full: LedgerEntry = { ...entry, at, id: `${at}-${Math.random().toString(36).slice(2, 8)}`, ...(awsSession ? { awsSession } : {}) };
+  const began = beganForLog();
+  const full: LedgerEntry = { ...entry, at, id: `${at}-${Math.random().toString(36).slice(2, 8)}`,
+    ...(awsSession ? { awsSession, ...(began ? { began: new Date(began).toISOString() } : {}) } : {}) };
   write({ type: "entry", entry: full });
   return full;
 }
@@ -31,7 +34,8 @@ export function append(entries: LedgerEntry[]): void {
 }
 
 export function patch(id: string, change: Partial<LedgerEntry>): void {
-  write({ type: "patch", id, patch: change });
+  // The first change of a line marks the end of its work (`ended`). Keeping AWS's own record is not work.
+  write({ type: "patch", id, patch: "trail" in change ? change : { ...change, ended: new Date().toISOString() } });
 }
 
 /** All entries, newest first. A damaged line is skipped, not fatal. */
@@ -44,7 +48,10 @@ export function readAll(): LedgerEntry[] {
     try {
       const line = JSON.parse(raw) as Line;
       if (line.type === "entry") byId.set(line.entry.id, line.entry);
-      else if (line.type === "patch" && byId.has(line.id)) byId.set(line.id, { ...byId.get(line.id)!, ...line.patch });
+      else if (line.type === "patch" && byId.has(line.id)) {
+        const now = byId.get(line.id)!;
+        byId.set(line.id, { ...now, ...line.patch, ...(now.ended ? { ended: now.ended } : {}) }); // the first `ended` stays
+      }
     } catch { /* skip */ }
   }
   return [...byId.values()].sort((a, b) => b.at.localeCompare(a.at));

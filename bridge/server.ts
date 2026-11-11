@@ -694,7 +694,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     const body = await readBody(req);
     const sender = await actorOf(req);
     // The work of this request runs in AWS under a session with the sender's name (Goal 15).
-    return actor.run(sender, () => session.run(sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), async () => {
+    return actor.run(sender, () => session.run({ name: sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), began: Date.now() }, async () => {
     await awsEnv();
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);

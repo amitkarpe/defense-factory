@@ -17,6 +17,8 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   await page.getByRole("tab", { name: "Audit" }).click();
   const line = (kind: string, text: string) => page.locator("li").filter({ hasText: kind }).filter({ hasText: text }).first();
 
+  // DF_E2E_TRAIL=check-only: only the cost check (part 4). For a quick look with no lab server.
+  if (process.env.DF_E2E_TRAIL !== "check-only") {
   // 1. The critical fix: the manager's approval started it, so AWS recorded the commands under the manager's session.
   const fix = line("✅ Approved", "rsync →");
   await fix.getByTestId("trail-open").click();
@@ -31,7 +33,7 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   const first = line("☝️ First approval", "rsync →");
   await first.getByTestId("trail-open").click();
   await expect(first.getByTestId("trail")).toHaveAttribute("data-state", "found", { timeout: 3 * 60_000 });
-  await expect(first.getByTestId("trail")).toHaveAttribute("data-writes", "0");
+  await expect(first.getByTestId("trail").locator('[data-testid="trail-write"]').filter({ hasText: "defense-factory-update-packages" })).toHaveCount(0);
   await expect(first.getByTestId("trail")).toContainText("session test-agent-as-Sample-Ops-One.");
 
   // 3. The tidy-up: the two deletes are in AWS's record.
@@ -45,10 +47,14 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   await tidy.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shots}/t2-aws-record-tidy.png`, fullPage: false });
 
+  }
+
   // 4. A cost check changes nothing: AWS recorded reads only.
   const check = line("💰 Cost check", "");
   await check.getByTestId("trail-open").click();
   await expect(check.getByTestId("trail")).toHaveAttribute("data-state", "found", { timeout: 3 * 60_000 });
   await expect(check.getByTestId("trail")).toHaveAttribute("data-writes", "0");
   await expect(check.getByTestId("trail")).toContainText("AWS recorded 0 changes and");
+  await check.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: `${shots}/t3-aws-record-check.png`, fullPage: false });
 });

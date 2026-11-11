@@ -795,14 +795,17 @@ test("AWS's own record: the events of one session of the bridge role; changes in
   assert.equal(reads, 1);
   assert.doesNotMatch(JSON.stringify(writes), /123456789012|i-0123/); // no account number, no identifier
 
-  const line: LedgerEntry = { id: "a", at: "2026-11-11T00:08:58.000Z", kind: "approved", mode: "LAB", who: "x", what: "rsync", outcome: "Started" };
-  const running = trailWindow(line, new Date("2026-11-11T00:10:00Z")); // the work is not done: look until now
-  assert.deepEqual([running.from.toISOString(), running.to.toISOString(), running.final], ["2026-11-11T00:08:28.000Z", "2026-11-11T00:10:00.000Z", false]);
-  const done: LedgerEntry = { ...line, outcome: "2 of 2 servers fixed and checked",
+  // An approval: the line is written before the work. The window runs from the start of the request to the end in the proof.
+  const line: LedgerEntry = { id: "a", at: "2026-11-11T00:08:58.000Z", began: "2026-11-11T00:08:56.000Z", kind: "approved", mode: "LAB", who: "x", what: "rsync", outcome: "Started" };
+  const running = trailWindow(line, new Date("2026-11-11T00:08:58.500Z")); // the work is not done: until now
+  assert.deepEqual([running.from.toISOString(), running.to.toISOString(), running.final], ["2026-11-11T00:08:54.000Z", "2026-11-11T00:08:58.500Z", false]);
+  const done: LedgerEntry = { ...line, outcome: "2 of 2 servers fixed and checked", ended: "2026-11-11T00:10:21.000Z",
     proof: { plan: { createdAt: line.at, files: [], targets: [], digest: "d" }, results: [], finishedAt: "2026-11-11T00:10:20.000Z", openItems: [] } };
   const later = trailWindow(done, new Date("2026-11-11T00:40:00Z"));
-  assert.deepEqual([later.to.toISOString(), later.final], ["2026-11-11T00:12:20.000Z", true]);
-  assert.equal(trailWindow({ ...line, kind: "cost-check", outcome: "x" }, new Date("2026-11-11T02:00:00Z")).to.toISOString(), "2026-11-11T00:13:58.000Z"); // one request: a few minutes
+  assert.deepEqual([later.to.toISOString(), later.final], ["2026-11-11T00:10:26.000Z", true]);
+  // A check: the line is written after the work, and nothing follows. The next action of the same person stays outside.
+  const check = trailWindow({ ...line, kind: "cost-check", outcome: "x", began: "2026-11-11T00:08:50.000Z" }, new Date("2026-11-11T02:00:00Z"));
+  assert.deepEqual([check.from.toISOString(), check.to.toISOString()], ["2026-11-11T00:08:48.000Z", "2026-11-11T00:08:59.000Z"]);
 
   assert.equal(trailSummary({ state: "found", writes, reads, role: "defense-factory-bridge", session: "Asha-Rao" }),
     "AWS recorded 2 changes and 1 read-only call by the role defense-factory-bridge, session Asha-Rao. 1 change failed.");

@@ -17,9 +17,11 @@ export const OWN_SESSION = "defense-factory-bridge";
 /** Set DF_BRIDGE_ROLE=off to work as the lab profile even when the role exists. */
 const USE_ROLE = process.env.DF_BRIDGE_ROLE !== "off";
 
-/** The session name of the request that is being served. Work that a request starts keeps the name. */
-export const session = new AsyncLocalStorage<string>();
-export const sessionNow = (): string => session.getStore() ?? OWN_SESSION;
+/** The session name of the request that is being served, and when the request began. Work that a request starts keeps both. */
+export const session = new AsyncLocalStorage<{ name: string; began: number }>();
+export const sessionNow = (): string => session.getStore()?.name ?? OWN_SESSION;
+/** When the request that is being served began. AWS's own record of a log line is looked up from this moment. */
+export const beganForLog = (): number | undefined => session.getStore()?.began;
 
 /** A session name that AWS accepts, made from a person's name: "Sample Ops One" -> "Sample-Ops-One". */
 export function sessionName(name: string, test: boolean): string {
