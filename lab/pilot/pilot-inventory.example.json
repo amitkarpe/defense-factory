@@ -1,0 +1,15 @@
+{
+  "note": "INVENTED example for the pilot. Servers and products are made up. A real inventory stays outside Git: set DF_PILOT_INVENTORY to its path.",
+  "servers": [
+    { "name": "pilot-web-1", "os": "Amazon Linux 2023", "packages": [{ "name": "openssl", "version": "3.0.5" }, { "name": "curl", "version": "8.5.0" }] },
+    { "name": "pilot-web-2", "os": "Amazon Linux 2023", "packages": [{ "name": "openssl", "version": "3.0.5" }] },
+    { "name": "pilot-app-1", "os": "Amazon Linux 2023", "packages": [{ "name": "openssl", "version": "3.0.9" }, { "name": "lodash", "version": "4.17.20", "via": "npm" }] },
+    { "name": "pilot-db-1", "os": "Amazon Linux 2023", "packages": [{ "name": "kernel", "version": "5.15.148" }] }
+  ],
+  "register": {
+    "products": [
+      { "name": "Confluence", "also": ["Atlassian Confluence"], "patchedBy": "vendor", "owner": "Collaboration team", "note": "Cloud edition. The vendor runs and patches it." },
+      { "name": "GitLab", "also": ["GitLab CE", "GitLab EE"], "patchedBy": "us", "owner": "Platform team", "version": "16.5.3", "note": "Self-managed. The version is what we run." }
+    ]
+  }
+}
