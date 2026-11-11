@@ -1,0 +1,48 @@
+From: Sample Agency Desk <advisories@agency.example>
+To: Sample Ops One <ops@company.example>
+Subject: SAMPLE advisory 2026-052: table attached
+Date: Tue, 10 Nov 2026 09:15:00 +0800
+Message-ID: <sample-2026-052@agency.example>
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_sample_mixed"
+
+This is a multi-part message in MIME format.
+--=_sample_mixed
+Content-Type: multipart/alternative; boundary="=_sample_alt"
+
+--=_sample_alt
+Content-Type: text/plain; charset=utf-8
+Content-Transfer-Encoding: quoted-printable
+
+SAMPLE NOTICE FOR TESTING. Not issued by any agency. Public CVE numbers on=
+ly.
+
+Dear system owners,
+
+the affected package and its first fixed version are in the attached table=
+.
+Please update within 14 days =E2=80=93 and keep the proof.
+
+--=_sample_alt
+Content-Type: text/html; charset=utf-8
+
+<html><body><p>SAMPLE NOTICE FOR TESTING.</p><p>The affected package and its first fixed version are in the attached table.</p></body></html>
+--=_sample_alt--
+
+--=_sample_mixed
+Content-Type: text/csv; name="advisory-2026-052.csv"
+Content-Disposition: attachment; filename="advisory-2026-052.csv"
+Content-Transfer-Encoding: base64
+
+Y3ZlLHBhY2thZ2UsZml4ZWRfdmVyc2lvbixzZXZlcml0eSx0aXRsZQpDVkUtMjAyNi00OTgzOSxq
+cSwxLjguMS02MC5hbXpuMjAyMyxoaWdoLGpxIGZsYXcgKG5vIHJlc3RhcnQgbmVlZGVkKQo=
+
+--=_sample_mixed
+Content-Type: image/png
+Content-Disposition: inline; filename="logo.png"
+Content-Transfer-Encoding: base64
+
+iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6
+kgAAAABJRU5ErkJggg==
+
+--=_sample_mixed--

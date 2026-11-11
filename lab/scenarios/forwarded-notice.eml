@@ -1,0 +1,32 @@
+From: Sample Manager <manager@company.example>
+To: Sample Ops One <ops@company.example>
+Subject: Fwd: npm package lodash: command injection
+Date: Tue, 10 Nov 2026 08:05:00 +0800
+MIME-Version: 1.0
+Content-Type: multipart/mixed; boundary="=_sample_fwd"
+
+--=_sample_fwd
+Content-Type: text/plain; charset=utf-8
+
+Please check if this is ours.
+
+--=_sample_fwd
+Content-Type: message/rfc822
+Content-Disposition: attachment; filename="original.eml"
+
+From: Sample Vendor Security <security@vendor.example>
+To: Sample Manager <manager@company.example>
+Subject: npm package lodash: command injection
+Date: Mon, 9 Nov 2026 17:40:00 +0800
+MIME-Version: 1.0
+Content-Type: text/plain; charset=utf-8
+
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+The npm package lodash before version 4.17.21 has a command injection
+problem in its template function: CVE-2021-23337. Severity: high.
+
+What to do: update lodash to 4.17.21 in every application that uses it, and
+make a new build.
+
+--=_sample_fwd--

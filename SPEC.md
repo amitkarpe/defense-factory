@@ -166,6 +166,20 @@ In the lab (Goal 17, the loop, more exact: learned timing, batches, and a roll-b
 - **Snapshots do not stay.** They are deleted when the fix completed with no roll-back offer, and when the roll-back is done. `lab/lab.sh down` deletes any that are left. A run that stopped with an open offer keeps its snapshots until then.
 - Lab only. The health check knows systemd services, not an application's own health. Batches are proven on four servers.
 
+In the lab (Goal 18, more ways in: mail files, scanned PDFs, other product kinds):
+
+- **A mail file (`.eml`)** is read in the page, by a small bounded reader (`app/src/core/eml.ts`): the subject, the sender, the words, and the attachments. Plain text wins over the HTML copy of the same words; HTML is turned into plain words and nothing in it runs. A forwarded mail inside a mail counts too. Limits: 8 MB for a mail, 5 MB and 10 files for attachments.
+- **Each attachment goes the same way as a dropped file**: a table (CSV, Excel, JSON), a PDF, or text. Its name on the page is "mail › attachment". Other kinds (pictures, signatures, archives) are not read, and the page names them. The words of the mail go on when they name a CVE, or when no attachment could be used.
+- **The mail folder.** A person saves a mail as a file into one folder on this Mac (`~/.config/defense-factory/inbox`, or the folder that `DF_INBOX_DIR` names). The page shows how many mail files wait there; one click reads up to five of them like a drop. A mail that was read moves to the folder "read" inside it; nothing is deleted. There is no mailbox login, no password and no token.
+- **A scanned PDF.** When a PDF has no text in it, the page sends it to the local bridge, and the bridge reads the pages with the text recognition that is built into macOS (`bridge/ocr.swift`). Nothing leaves the Mac. Limits: 5 MB, 30 pages, 2 minutes. The page says that the file was a scan, and asks the person to check the numbers against the original. On sample data, with no bridge, a scan is "could not be read", as before.
+- **Other product kinds** (GitLab, MongoDB, Docker, an npm package inside our own tool). The product register can hold the version that we run, also for a part (`"version"`, and `"parts": [{ "name", "version" }]`). A vendor fixes several release lines at once; the bridge takes the fixed version of each line from the sentence of the notice that names them. The answer for the row:
+  - our release line has a fixed version, and we are below it: **needs a person**, with both versions;
+  - we are at or above it, or above every fixed version: **no action**, shown as "already safe", with the reason and "the version comes from the product register";
+  - our release line has no fixed version, and we are between two lines: **needs a person**, with the next fixed version;
+  - we are older than every fixed version of several lines, or a version is missing: **needs a person**, who checks.
+- The register's version is what a person wrote; this tool does not log in to GitLab, MongoDB or Docker to read it. There is still no fixed command for these products: the outcome is an answer and a record, not a fix.
+- The same loop after that: the scanner match, Approve, the fixed command, the read-back, the proof. The proof names the file as "mail › attachment".
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

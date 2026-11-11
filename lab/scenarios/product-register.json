@@ -1,9 +1,11 @@
 {
   "note": "SAMPLE products for testing. A real list stays outside Git: ~/.config/defense-factory/product-register.json",
   "products": [
-    { "name": "Confluence", "also": ["Atlassian Confluence"], "patchedBy": "vendor", "owner": "Collaboration team", "note": "Cloud edition. The vendor runs and patches it." },
-    { "name": "Tableau", "also": ["Tableau Cloud"], "patchedBy": "vendor", "owner": "Data team", "note": "Hosted by the vendor." },
-    { "name": "GitLab", "also": ["GitLab CE", "GitLab EE"], "patchedBy": "us", "owner": "Platform team", "note": "Self-managed. No fixed command yet." },
-    { "name": "ops-report", "parts": ["lodash"], "patchedBy": "us", "owner": "Development team", "note": "Our own reporting tool. A fix means a new build." }
+    {"name": "Confluence", "also": ["Atlassian Confluence"], "patchedBy": "vendor", "owner": "Collaboration team", "note": "Cloud edition. The vendor runs and patches it."},
+    {"name": "Tableau", "also": ["Tableau Cloud"], "patchedBy": "vendor", "owner": "Data team", "note": "Hosted by the vendor."},
+    {"name": "GitLab", "also": ["GitLab CE", "GitLab EE"], "patchedBy": "us", "owner": "Platform team", "note": "Self-managed. No fixed command yet. The version is what we run.", "version": "16.5.3"},
+    {"name": "ops-report", "parts": [{"name": "lodash", "version": "4.17.20"}], "patchedBy": "us", "owner": "Development team", "note": "Our own reporting tool. A fix means a new build."},
+    {"name": "MongoDB", "also": ["MongoDB Server", "MongoDB Enterprise Server"], "patchedBy": "us", "owner": "Data platform team", "version": "7.0.8", "note": "Self-managed replica set."},
+    {"name": "Docker Engine", "also": ["Docker", "Moby"], "patchedBy": "us", "owner": "Platform team", "version": "24.0.9", "note": "On the build hosts."}
   ]
 }

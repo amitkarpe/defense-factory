@@ -64,6 +64,8 @@ export interface MatchResult {
   handled?: Handled[];
   /** What the product register says about rows that no server has a finding for. Lab only, when a register exists. */
   register?: RegisterRow[];
+  /** Products that we run, where the register's version is at or above the fixed version of the notice (Goal 18). No action. */
+  current?: RegisterRow[];
   /** Rows for a package that is installed and already on a safe version: "name (CVE-…)". Lab only, with a register. */
   safe?: string[];
   /** Rows that could not be checked on the servers (none online, or one did not answer): "name (CVE-…)". Never called "not ours". */

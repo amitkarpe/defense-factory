@@ -9,6 +9,7 @@ import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAd
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
+import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
@@ -17,6 +18,8 @@ import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Targe
 import { afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import { OcrRefusal, readScan } from "./ocr.ts";
+import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
@@ -105,6 +108,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   };
   const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
+  // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
+  const fixedBy = new Map<string, string[]>();
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
@@ -122,6 +127,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
       // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
       const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
+      for (const r of found.rows) fixedBy.set(`${r.package}|${r.cve}`, fixedIn(text, r.fixed_version));
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -179,7 +185,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
-    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
+    const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
+    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf) };
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
     match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
   }
@@ -889,7 +896,7 @@ const beforeTidy = () => securityWork() ?? (patchingBusy() ? PATCHING : imagesBu
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
-  for await (const chunk of req) { size += (chunk as Buffer).length; if (size > 6 * 1024 * 1024) throw new Refusal(413, "Too much data."); chunks.push(chunk as Buffer); }
+  for await (const chunk of req) { size += (chunk as Buffer).length; if (size > 8 * 1024 * 1024) throw new Refusal(413, "Too much data."); chunks.push(chunk as Buffer); }
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>; } catch { throw new Refusal(400, "The request could not be read."); }
 }
 
@@ -917,6 +924,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/earned") return earnedNow();
+    if (path === "/api/inbox") return inboxNow();
     if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
@@ -954,6 +962,15 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/replied") return replied(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
+    // The mail folder (Goal 18): read one mail file; after the drop, move the mails that were read into "read".
+    if (path === "/api/inbox/read" || path === "/api/inbox/done") {
+      try {
+        if (path === "/api/inbox/read") return await inboxRead(body);
+        const r = await inboxDone(body); log(`mail folder: ${plural(r.moved, "mail file")} read and moved to "read"`); return r;
+      } catch (e) { if (e instanceof InboxRefusal) throw new Refusal(e.status, e.message); throw e; }
+    }
+    // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
+    if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120));
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);

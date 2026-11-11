@@ -20,6 +20,9 @@
 #             learned scanner timing; a planted unhealthy server stops a wget fix, its package roll-back fails (the earlier
 #             version is gone), the snapshot takes the server back; a kernel fix that restarted a server goes back to
 #             its snapshot; read-back from AWS; no snapshot left; the two servers deleted                 [the loop, more exact]
+#          -> more ways in: a mail file from the mail folder (a forwarded notice); one drop of a mail with a table attached,
+#             a scanned PDF (read on this Mac) and notices for GitLab, MongoDB and Docker, each with the right outcome;
+#             the jq fix from the table in the mail, read back from AWS                                  [more ways in]
 #          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
@@ -47,6 +50,7 @@
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
 #   DF_E2E_SKIP_EARNED=1       do not run earned automation (it needs the scanner's agreement on the main fix)
+#   DF_E2E_SKIP_WAYS=1         do not run the mail folder and the mixed drop (a mail, a scanned PDF, other product kinds)
 #   DF_E2E_SKIP_LOOP=1         do not run the four-server step (batches, learned timing, the roll-back to the snapshot; about 30 minutes)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
@@ -84,7 +88,9 @@ if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
 else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
   # The product register of the test is the sample one from Git. A real list stays outside Git.
-  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  # The mail folder of the test (Goal 18) is a folder in the evidence folder. It is empty until its step.
+  mkdir -p "$OUT/inbox"
+  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null 127.0.0.1:4400/; then
   (cd "$ROOT/app" && VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port 4400 --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
@@ -290,6 +296,29 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
   say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=defense-factory-lab-c,defense-factory-lab-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
+fi
+
+if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
+  say "6m  More ways in: the mail folder (a forwarded mail); one mixed drop (a mail with a table attached, a scanned PDF, GitLab, MongoDB and Docker notices); the jq fix from the mail"
+  [ -d "$OUT/inbox" ] || { echo "STOP: the bridge of this run has no mail folder (it was started before this run)." >&2; exit 1; }
+  jq_now() { # the installed jq on both servers, read from AWS without the bridge
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+      --parameters '{"commands":["rpm -q jq"]}' --query Command.CommandId --output text)"
+    sleep 8
+    aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^jq-' | sort
+  }
+  jq_now > "$OUT/ways-before.txt"
+  # 1. The mail folder: one mail file, saved there the way a person saves a mail. No mailbox login.
+  cp "$HERE/scenarios/forwarded-notice.eml" "$OUT/inbox/"
+  pw env DF_E2E_WAYS=folder DF_E2E_SHOTS="$OUT" npx playwright test e2e/ways.spec.ts
+  [ -z "$(find "$OUT/inbox" -maxdepth 1 -name '*.eml')" ] && [ "$(find "$OUT/inbox/read" -name '*forwarded-notice.eml' | wc -l | tr -d ' ')" = "1" ] \
+    || { echo "STOP: the mail that was read is not in the folder 'read'." >&2; exit 1; }
+  # 2. One drop of five files.
+  pw env DF_E2E_WAYS=mixed DF_E2E_SHOTS="$OUT" npx playwright test e2e/ways.spec.ts
+  jq_now > "$OUT/ways-after.txt"
+  [ "$(wc -l < "$OUT/ways-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/ways-before.txt" "$OUT/ways-after.txt" || { echo "STOP: jq was not updated on both servers." >&2; exit 1; }
+  say "    the mail that was read is in the folder 'read'; read back from AWS, without the bridge: jq before $(sort -u "$OUT/ways-before.txt" | tr '\n' ' '), after $(sort -u "$OUT/ways-after.txt" | tr '\n' ' ')"
+  say "    bridge log: $(grep -c 'scan read: ' "$OUT/bridge.log" || true) scan read on this Mac; $(grep -c 'mail folder: ' "$OUT/bridge.log" || true) mail folder read"
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
