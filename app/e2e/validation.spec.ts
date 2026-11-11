@@ -116,7 +116,7 @@ test("#57/2: an unreadable file shows a red 'Could not read', the reason open, t
   const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 0x49, 0x48, 0x44, 0x52, 0xff, 0xd8]);
   const files: [string, Buffer, string][] = [
     ["empty.csv", Buffer.from(""), "the file is empty"],
-    ["notice.txt", Buffer.from("Patch OpenSSH now. CVE-2024-6387 is used by attackers."), "the first line must name the columns"],
+    ["notice.txt", Buffer.from("Patch OpenSSH now. CVE-2024-6387 is used by attackers."), "a notice as text is read in the lab only"],
     ["scanner-export.csv", Buffer.from("Vulnerability ID,Product,Patched In\nCVE-2023-38545,curl,8.4.0\n"), "no column for package and fixed_version"],
     ["broken.json", Buffer.from('{"items": ['), "this is not valid JSON"],
     ["photo.png", png, "this is not a text file"],
@@ -126,7 +126,9 @@ test("#57/2: an unreadable file shows a red 'Could not read', the reason open, t
     await expect(page.getByTestId("review")).toHaveText("❌ Could not read this file");
     const box = page.getByTestId("could-not-read");
     await expect(box).toContainText(`${name}: ${why}`);
-    await expect(box).toContainText("Columns we read: cve, package, fixed_version, severity, title.");
+    // #64: the column hint only where the columns were the problem.
+    if (name === "scanner-export.csv") await expect(box).toContainText("Columns we read: cve, package, fixed_version, severity, title.");
+    else await expect(page.getByTestId("column-help")).toHaveCount(0);
     await expect(box).toContainText("This is not an all-clear");
     await page.getByRole("button", { name: "Other files" }).click();
   }

@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { MAX_BYTES, NOT_TEXT, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
+import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
@@ -64,11 +64,6 @@ interface Match { files: string[]; match: MatchResult; used: boolean; at: number
   dropId: string;
   /** The no-action outcomes a person already confirmed for this drop. */
   confirmed: Set<string> }
-/** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
-const isTable = (name: string, text: string) => {
-  if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
-  try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
-};
 interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();
@@ -86,9 +81,13 @@ async function loadRegister(): Promise<Register | null> {
   } catch { return null; }
 }
 
-async function doMatch(inputs: { name: string; text: string }[]) {
+/** Short strings from the page: the reasons for files it could not open, and the names of every file dropped. */
+const fromPage = (list: unknown, max: number): string[] => (Array.isArray(list) ? list.slice(0, 20).map((x) => clean(String(x)).slice(0, max)).filter(Boolean) : []);
+
+async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = []) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
-  const problems: string[] = [];
+  // A file the page could not open (a broken Excel file, a macro file) is an open item in the log too (validation #61/14).
+  const problems: string[] = [...pageProblems];
   const parsed: ReturnType<typeof parseAdvisory>[] = [];
   const perFile: Parameters<typeof answersFor>[0] = [];
   const notes: AgentNote[] = [];
@@ -103,7 +102,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
     // A picture or another binary file is refused here, as in sample mode: it never goes to the AI agent, and no tokens are spent.
     if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text or PDF`); continue; }
-    if (isTable(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
+    if (isTableFile(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
@@ -190,7 +189,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // Also not when a "hosted" or "not ours" row still waits for its first confirm.
   const confirmedBefore = (match.register ?? []).filter((r) => r.outcome !== "person" && r.before);
   const nothingNew = (handled.length > 0 || confirmedBefore.length > 0) && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length
-    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread);
+    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread)
+    && !unreadRows(merged.problems).length; // a file or row that could not be read is never "already handled"
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
@@ -199,7 +199,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
   const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
-  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: files.join(", ") || "No readable file",
+  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: (dropped.length ? dropped : files).join(", ") || "No readable file",
     outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
       : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}${sameText ? `.${sameText}` : ""}`,
@@ -800,7 +800,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/replied") return replied(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
-    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
+    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120));
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);

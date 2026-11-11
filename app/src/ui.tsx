@@ -46,8 +46,10 @@ export function Pill({ className, ...props }: ComponentProps<"span">) {
 export function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
   return (
     <RCheckbox.Root checked={checked} onCheckedChange={(v) => onChange(v === true)} aria-label={label}
-      className={cn("flex size-8 shrink-0 items-center justify-center rounded-lg border-2 text-xl leading-none transition-colors",
-        checked ? "border-go bg-go text-on-go" : "border-line bg-surface")}>
+      // No fade: on a phone a tap leaves focus on the box, and a fading fill looked ticked after an untick (validation #57/8).
+      // The look follows the box's own state, in the same update as aria-checked.
+      className="flex size-8 shrink-0 items-center justify-center rounded-lg border-2 text-xl leading-none [-webkit-tap-highlight-color:transparent]
+        data-[state=checked]:border-go data-[state=checked]:bg-go data-[state=checked]:text-on-go data-[state=unchecked]:border-line data-[state=unchecked]:bg-surface">
       <RCheckbox.Indicator>✓</RCheckbox.Indicator>
     </RCheckbox.Root>
   );

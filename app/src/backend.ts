@@ -1,7 +1,7 @@
 // Where the page gets its answers. Two choices with the same shape:
 // sample data inside the browser, or the local bridge to the personal lab.
 
-import { mergeAdvisories, parseAdvisory } from "./core/advisory.ts";
+import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
@@ -37,7 +37,8 @@ export interface PendingFix { pendingId: string; plan: Plan; first: string; mana
 
 export interface Backend {
   mode: Mode;
-  drop(inputs: FileInput[], extraProblems: string[]): Promise<DropAnswer>;
+  /** `names` are all the files that were dropped, also those the page could not open: the log names them. */
+  drop(inputs: FileInput[], extraProblems: string[], names?: string[]): Promise<DropAnswer>;
   /** Lab, with a people list: a critical fix comes back as a PendingFix. It waits for a manager, and nothing has run. */
   approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof | PendingFix>;
   /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
@@ -64,8 +65,10 @@ const SAMPLE_PAUSE_MS = 700;
 export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store): Backend {
   return {
     mode: "MOCK",
-    async drop(inputs, extraProblems) {
-      const perFile = inputs.map((f) => parseAdvisory(f.text, f.name));
+    async drop(inputs, extraProblems, names = []) {
+      // Sample data reads tables only: the real reason comes first for a picture or a text notice (validation #64).
+      const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT}`] }
+        : isTableFile(f.name, f.text) ? parseAdvisory(f.text, f.name) : { items: [], problems: [`${f.name}: ${TEXT_IN_LAB}`] }));
       const result = mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
@@ -73,7 +76,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const files = inputs.map((f) => f.name);
       const unread = unreadRows(result.problems).length;
       const handled = match.handled?.length ?? 0;
-      addEntry(store, { kind: "drop", mode: "MOCK", what: files.join(", ") || "No readable file",
+      addEntry(store, { kind: "drop", mode: "MOCK", what: (names.length ? names : files).join(", ") || "No readable file",
         outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
@@ -219,9 +222,11 @@ async function follow(runId: string, onUpdate: (results: TargetResult[]) => void
 export function labBackend(): Backend {
   return {
     mode: "LAB",
-    async drop(inputs, extraProblems) {
-      const answer = await call<DropAnswer>("/api/match", { files: inputs });
-      answer.problems.unshift(...extraProblems);
+    async drop(inputs, extraProblems, names = []) {
+      // The bridge puts the page's reasons first in the answer and in the log line.
+      const answer = await call<DropAnswer>("/api/match", { files: inputs, problems: extraProblems, names });
+      // A bridge from older code does not send them back: the page's reasons are never lost.
+      answer.problems.unshift(...extraProblems.filter((p) => !answer.problems.includes(p)));
       return answer;
     },
     async approve(answer, chosen, onUpdate) {
