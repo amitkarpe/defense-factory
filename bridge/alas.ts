@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { parseUpdateinfo, type AlasFeed, type AlasIndex } from "../app/src/core/alas.ts";
+import { parseAlas, type AlasFeed } from "../app/src/core/alas.ts";
 
 /** The cache file. DF_ALAS_FILE overrides it. */
 export const alasFile = (env: NodeJS.ProcessEnv = process.env): string => env.DF_ALAS_FILE || join(homedir(), ".AGENTS-temp", "defense-factory", "alas", "updateinfo.xml.gz");
@@ -29,7 +29,7 @@ export function loadAlas(file = alasFile()): AlasFeed | null {
     const raw = readFileSync(file);
     const xml = (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw, { maxOutputLength: MAX_OPEN }) : raw).toString("utf8");
     if (!xml.includes("<updates")) return null;
-    const feed: AlasFeed = { index: parseUpdateinfo(xml), fetchedAt: new Date(info.mtimeMs).toISOString() };
+    const feed: AlasFeed = { ...parseAlas(xml), fetchedAt: new Date(info.mtimeMs).toISOString() };
     cached = { file, mtime: info.mtimeMs, feed };
     return feed;
   } catch {
@@ -38,7 +38,9 @@ export function loadAlas(file = alasFile()): AlasFeed | null {
 }
 
 /** Only the entries for these CVE numbers: small enough to send to the pilot page. */
-export function alasFor(index: AlasIndex, cves: string[]): AlasIndex {
+export function alasFor(feed: AlasFeed, cves: string[]): Pick<AlasFeed, "index" | "advisory"> {
   const want = new Set(cves.map((c) => c.toUpperCase()));
-  return Object.fromEntries(Object.entries(index).filter(([key]) => want.has(key.slice(key.lastIndexOf("|") + 1))));
+  const only = <T>(all: Record<string, T> | undefined): Record<string, T> =>
+    Object.fromEntries(Object.entries(all ?? {}).filter(([key]) => want.has(key.slice(key.lastIndexOf("|") + 1))));
+  return { index: only(feed.index), advisory: only(feed.advisory) };
 }

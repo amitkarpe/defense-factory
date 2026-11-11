@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { AdvisoryText } from "./AdvisoryText.tsx";
 import { COLUMN_HELP, MAX_BYTES, isColumnProblem, looksBinary } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
@@ -596,7 +597,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <div className="flex flex-col gap-1 rounded-2xl bg-ok-bg p-4 text-ok">
             <p data-testid="safe">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
             {/* For Ops: which source closed each row, what is installed, how old the feed is. */}
-            {Object.entries(match.safeBecause ?? {}).map(([cve, why]) => <p key={cve} data-testid="safe-source" className="text-sm">{cve}: {why}</p>)}
+            {Object.entries(match.safeBecause ?? {}).map(([cve, why]) => <p key={cve} data-testid="safe-source" className="text-sm">{cve}: <AdvisoryText text={why} /></p>)}
           </div>
         )}
         {(match.current?.length ?? 0) > 0 && (

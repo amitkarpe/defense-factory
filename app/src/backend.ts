@@ -100,9 +100,10 @@ export async function loadPilotAlas(cves: string[], fetcher: typeof fetch = fetc
   try {
     const res = await fetcher(`/pilot-alas.json?cve=${ids.join(",")}`, { cache: "no-store" });
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return undefined;
-    const body = await res.json() as { fetchedAt?: unknown; index?: unknown };
+    const body = await res.json() as { fetchedAt?: unknown; index?: unknown; advisory?: unknown };
     const ok = typeof body?.fetchedAt === "string" && !Number.isNaN(Date.parse(body.fetchedAt)) && !!body.index && typeof body.index === "object" && !Array.isArray(body.index);
-    return ok ? { fetchedAt: body.fetchedAt as string, index: body.index as AlasFeed["index"] } : undefined;
+    const advisory = body.advisory && typeof body.advisory === "object" && !Array.isArray(body.advisory) ? body.advisory as Record<string, string> : undefined;
+    return ok ? { fetchedAt: body.fetchedAt as string, index: body.index as AlasFeed["index"], ...(advisory ? { advisory } : {}) } : undefined;
   } catch { return undefined; }
 }
 
