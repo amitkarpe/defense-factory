@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Defense Factory. The AWS role of the local bridge. Only this account can take it. No IAM user and no access key.
+
+Resources:
+  BridgeRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-bridge
+      Description: The local bridge of Defense Factory works as this role. The name of the session is the person on the page.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+      # Wide on purpose (POLICY.md, "Wide IAM roles in the lab"). It cannot create users, roles or access keys.
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/PowerUserAccess"
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/SecurityAudit"
+      Policies:
+        - PolicyName: pass-a-role-to-a-lab-server
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: "*"
+                Condition:
+                  StringEquals:
+                    "iam:PassedToService": ec2.amazonaws.com
+      Tags:
+        - { Key: project, Value: defense-factory }
+        - { Key: owner, Value: amit }
+        - { Key: environment, Value: lab }
+
+Outputs:
+  RoleName:
+    Value: !Ref BridgeRole

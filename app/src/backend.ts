@@ -11,6 +11,7 @@ import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Serv
 import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type Plan, type TargetResult } from "./core/run.ts";
 import type { Person } from "./core/people.ts";
+import type { Trail } from "./core/trail.ts";
 import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 
@@ -104,11 +105,13 @@ async function call<T>(path: string, body?: unknown, as?: string): Promise<T> {
   return data as T;
 }
 
-export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string; commandsSent?: number }
+export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string; commandsSent?: number; /** The AWS role the bridge works as, or null when it works as the lab user. */ role?: string | null }
 export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/health").then((h) => (h.ok ? h : null), () => null);
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
 export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
 export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
+/** AWS's own record of one log line (Goal 15): CloudTrail event history. Read-only. */
+export const labTrail = (entryId: string): Promise<Trail> => call<Trail>(`/api/trail?entry=${encodeURIComponent(entryId)}`);
 /** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator. */
 export interface PeopleList { file: boolean; people: Person[]; problems: string[] }
 export const labPeople = (): Promise<PeopleList> => call<PeopleList>("/api/people").catch(() => ({ file: false, people: [], problems: [] }));

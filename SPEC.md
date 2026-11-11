@@ -131,6 +131,15 @@ In the lab (Goal 8, the critical path, the clock and names, in the Security tab)
 - **The clock** of a critical notice starts when the notice is dropped. **Reply: 72 hours.** It stops when a person clicks "The reply was sent" on the reply page; that writes one log line, and this tool sends nothing. **Fix: 7 days.** It stops when every row of the notice is closed. The Security tab lists the open critical notices with both clocks; the reply page shows the same clock. A clock that is over is red.
 - A lab test approval stays a test approval: the name is written as "TEST approval by agent, as (name)".
 
+In the lab (Goal 15, lab trust: the bridge role and AWS's own record):
+
+- **The bridge works as its own AWS role**, `defense-factory-bridge` (owner's decision: a role is allowed and may be wide; no access key). `lab/bridge-role.sh up` makes it, as one stack. Only this account can take the role. It is wide on purpose (the AWS policies PowerUserAccess and SecurityAudit, and "pass a role to a server"); it cannot create users, roles or access keys.
+- The bridge takes the role with the lab profile. The keys of the role last one hour, stay in memory, and are taken again when needed. They are never written to a file or a log. When the role is not there, the bridge works as the lab profile, as before; `/api/health` says which.
+- **The person on the page is the name of the AWS session.** The work that a request starts runs under a session with the picked name (with a people list), or `ops-engineer`, or `test-agent` in a lab test. The log line holds that name.
+- **AWS's own record, on the Audit tab**: one click on a line reads AWS CloudTrail event history for that session and that time. The page shows each change (time, call, what it was about) and counts the read-only calls. It shows names only. Event history is free, AWS keeps it for 90 days, and no trail is created (owner's decision). The bridge only reads it.
+- When the action is more than 15 minutes old, its record is kept in the log, so it does not end after 90 days.
+- Limits, said plainly: event history is a few minutes behind; two actions of the same person at the same time share their read-only calls; a line from before the role has no session name and no record by name.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

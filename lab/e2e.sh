@@ -39,6 +39,7 @@
 #   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
 #   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
+#   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -64,6 +65,10 @@ elif [ -n "${DF_E2E_REUSE:-}" ]; then
 else
   echo "STOP: lab servers already exist. Run lab/lab.sh down first, or set DF_E2E_REUSE=1." >&2; exit 1
 fi
+
+# The bridge works as its own AWS role (Goal 15). The role is the bridge's lasting identity: it is created once and kept.
+"$HERE/bridge-role.sh" up >> "$OUT/steps.log" 2>&1
+START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 say "2/7 Starting the bridge (test approvals) and the page"
 if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
@@ -235,6 +240,19 @@ if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
 fi
 curl -fs 127.0.0.1:4400/api/ledger > "$OUT/ledger.json" || true
+
+if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
+  say "6t  AWS's own record (Audit tab): the events of the critical fix, of its first approval, of the tidy-up and of a cost check"
+  pw env DF_E2E_TRAIL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/trail.spec.ts
+  say "    read back from AWS CloudTrail, without the bridge:"
+  if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
+    python3 "$HERE/tools/trail-readback.py" test-agent-as-Sample-Manager "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
+  fi
+  python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
+  if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
+    python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
+  fi
+fi
 
 if [ -z "${DF_E2E_KEEP:-}" ]; then
   say "7/7 Deleting the lab servers"
