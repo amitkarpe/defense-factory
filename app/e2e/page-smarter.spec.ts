@@ -44,6 +44,8 @@ test("the Audit filter: by kind and by person, newest 25 first, Show more adds 2
   await expect(page.getByTestId("audit-line")).toHaveCount(25); // 30 lines of this kind, back to the first page
   await page.getByTestId("audit-who").selectOption("Ana");
   await expect(page.getByTestId("audit-line")).toHaveCount(10); // cost-check is odd i; Ana is i % 3 === 0 -> i = 3, 9, ... 57 = 10 lines
+  // A line's full label matches the lines only, never a filter option (the lab specs count lines this way).
+  await expect(page.getByText("💰 Cost check")).toHaveCount(10);
   await page.screenshot({ path: "../.e2e-results/g14-audit-filter.png" });
   await page.getByTestId("audit-kind").selectOption("patch-scan");
   await page.getByTestId("audit-who").selectOption("Ben");
