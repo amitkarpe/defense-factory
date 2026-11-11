@@ -135,7 +135,7 @@ export function htmlToText(html: string): string {
     .replace(/[ \t]+/g, " ").replace(/ ?\n ?/g, "\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
-interface Walk { texts: string[]; htmls: string[]; files: MailFile[]; skipped: string[]; parts: number }
+interface Walk { texts: string[]; htmls: string[]; files: MailFile[]; skipped: string[]; parts: number; alt?: boolean }
 
 function decodeBody(body: string, encoding: string): Uint8Array {
   const kind = encoding.trim().toLowerCase();
@@ -153,7 +153,7 @@ function walk(raw: string, depth: number, out: Walk): void {
     const boundary = params.get("boundary");
     if (!boundary) return;
     const pieces = body.split(new RegExp(`(?:^|\\r?\\n)--${boundary.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:--)?[ \\t]*(?:\\r?\\n|$)`));
-    const inner: Walk = type === "multipart/alternative" ? { texts: [], htmls: [], files: out.files, skipped: out.skipped, parts: out.parts } : out;
+    const inner: Walk = type === "multipart/alternative" ? { texts: [], htmls: [], files: out.files, skipped: out.skipped, parts: out.parts, alt: true } : out;
     for (const piece of pieces.slice(1)) if (piece.trim()) walk(piece, depth + 1, inner);
     if (inner !== out) { // the same words twice: the plain text wins, the HTML is used only when there is no plain text
       out.parts = inner.parts;
@@ -175,7 +175,8 @@ function walk(raw: string, depth: number, out: Walk): void {
     return;
   }
   const words = decodeText(bytes, params.get("charset") ?? "utf-8");
-  if (type === "text/html") out.htmls.push(htmlToText(words)); else out.texts.push(words.replace(/\r\n/g, "\n").trim());
+  // Plain text and HTML are copies of each other only inside multipart/alternative; elsewhere both are different parts of the mail.
+  if (type === "text/html") (out.alt ? out.htmls : out.texts).push(htmlToText(words)); else out.texts.push(words.replace(/\r\n/g, "\n").trim());
 }
 
 function addFile(out: Walk, name: string, bytes: Uint8Array): void {
@@ -196,7 +197,7 @@ export function parseMail(raw: Uint8Array | string, depth = 0): Mail {
   const subject = decodeWords(headers.get("subject")).slice(0, 300);
   const from = decodeWords(headers.get("from")).slice(0, 200);
   const date = headers.get("date").slice(0, 80);
-  const body = (out.texts.length ? out.texts : out.htmls).filter(Boolean).join("\n\n");
+  const body = out.texts.filter(Boolean).join("\n\n");
   const head = [subject && `Subject: ${subject}`, from && `From: ${from}`, date && `Date: ${date}`].filter(Boolean).join("\n");
   return { subject, from, date, text: [head, body].filter(Boolean).join("\n\n").slice(0, MAX_TEXT), files: out.files, skipped: out.skipped };
 }

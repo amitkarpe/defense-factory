@@ -109,3 +109,10 @@ test("a long attachment name in pieces (RFC 2231) is joined, and mails nested to
   assert.doesNotThrow(() => parseMail(deep));
   assert.ok(htmlToText("<script>".repeat(50000) + "x".repeat(100000)).length < 10);
 });
+
+test("an HTML advisory in a mixed mail is kept when a plain footer is there too", () => {
+  const raw = ["Subject: x", "MIME-Version: 1.0", 'Content-Type: multipart/mixed; boundary="B"', "", "--B", "Content-Type: text/html", "", "<p>CVE-2024-1111 in jq</p>", "--B", "Content-Type: text/plain", "", "Footer text", "--B--", ""].join("\r\n");
+  const t = parseMail(raw).text;
+  assert.match(t, /CVE-2024-1111/);
+  assert.match(t, /Footer text/);
+});

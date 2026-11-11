@@ -171,10 +171,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       }
       const mail = parseMail(bytes);
       const before = inputs.length;
-      for (const f of mail.files) await readOne(`${label.slice(0, 50)} › ${f.name.slice(-60)}`, new File([f.bytes as BlobPart], f.name), inputs, problems, notes, false);
+      // The bridge takes 20 inputs at most: one place is kept for the words of the mail, and what does not fit is told, not dropped silently.
+      const room = Math.max(0, 20 - 1 - inputs.length);
+      for (const f of mail.files.slice(0, room)) await readOne(`${label.slice(0, 50)} › ${f.name.slice(-60)}`, new File([f.bytes as BlobPart], f.name), inputs, problems, notes, false);
+      if (mail.files.length > room) mail.skipped.push(`${mail.files.length - room} attachment${mail.files.length - room === 1 ? "" : "s"} (at most 20 files are read in one go; drop the mail again)`);
       const attached = inputs.length - before;
       // The words of the mail go on when they name a CVE, or when no attachment could be used.
-      if (mail.text && (/CVE-\d{4}-\d{4,7}/i.test(mail.text) || !attached)) inputs.splice(before, 0, { name: label, text: mail.text.slice(0, MAX_BYTES) });
+      if (mail.text && inputs.length < 20 && (/CVE-\d{4}-\d{4,7}/i.test(mail.text) || !attached)) inputs.splice(before, 0, { name: label, text: mail.text.slice(0, MAX_BYTES) });
       notes.push(`✉️ ${label}: ${mail.subject ? `"${mail.subject}"` : "a mail"}${mail.from ? ` from ${mail.from}` : ""}. ${attached ? `${attached} attachment${attached === 1 ? " was" : "s were"} read.` : "No attachment was read."}`
         + (mail.skipped.length ? ` Not read: ${mail.skipped.join("; ")}.` : ""));
     } else if (file.size > MAX_BYTES) problems.push(`${label}: the file is larger than 256 KB`);

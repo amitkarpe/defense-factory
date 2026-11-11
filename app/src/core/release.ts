@@ -38,6 +38,9 @@ export function fixedIn(text: string, first: string): string[] {
   return out.slice(0, 12);
 }
 
+/** 7.0.6-rc1, 2.0.0-beta.2: a release before the final one. The register tells us the number but not the order, so a person checks. */
+export const isPrerelease = (version: string): boolean => /[-.\s](alpha|beta|rc|pre|preview|snapshot|dev|nightly|canary)/i.test(version);
+
 export type Verdict =
   | { state: "affected"; fixed: string; why: string }
   | { state: "current"; fixed: string; why: string }
@@ -52,6 +55,11 @@ export type Verdict =
  * - We are between two lines, and our line has no fixed version: affected. The way out is a fixed release line.
  */
 export function verdictFor(ours: string, fixed: string[]): Verdict {
+  const v = rawVerdict(ours, fixed);
+  return v.state === "current" && isPrerelease(ours) ? { state: "unknown", why: `${ours} is a prerelease; it can be older than the fixed version ${v.fixed}. A person checks.` } : v;
+}
+
+function rawVerdict(ours: string, fixed: string[]): Verdict {
   const mine = releaseOf(ours);
   if (!mine) return { state: "unknown", why: "The register has no version number for it." };
   const lines = fixed.map((f) => ({ text: f, release: releaseOf(f) })).filter((f): f is { text: string; release: number[] } => !!f.release && f.text !== "0")

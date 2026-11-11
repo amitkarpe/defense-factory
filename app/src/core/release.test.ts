@@ -102,3 +102,8 @@ test("a current product is its own list, and its notice row says 'safe' with the
 test("a date in the same sentence is not a fixed version", () => {
   assert.deepEqual(fixedIn("GitLab fixed 16.5.6 on 2024.11.05.", "16.5.6"), ["16.5.6"]);
 });
+
+test("a prerelease is never called current: a person checks", () => {
+  assert.equal(verdictFor("7.0.6-rc1", ["7.0.6"]).state, "unknown");
+  assert.equal(verdictFor("7.0.7", ["7.0.6"]).state, "current");
+});
