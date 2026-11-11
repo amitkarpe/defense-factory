@@ -70,6 +70,29 @@ test("pilot inventory + ALAS: a second source the notice cannot write turns one 
   expect(await person({ "wget|CVE-2023-38545": ["1.0-1"] })).toBe("3"); // Amazon is silent about curl
 });
 
+test("pilot Audit tab: one line per feed with its cache age; an old or unreachable feed is a problem line, and the row says which source could not be read", async ({ page }) => {
+  const feeds = async (body: unknown) => {
+    await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: inventory }));
+    await page.route("**/pilot-alas.json*", (route) => route.fulfill({ status: 404, ...json, body: "{}" }));
+    await page.route("**/pilot-feeds.json", (route) => route.fulfill({ status: 200, ...json, body: JSON.stringify(body) }));
+    await page.goto("/");
+    await expect(page.getByTestId("pilot-pill")).toBeVisible();
+    await page.getByRole("tab", { name: "Audit" }).click();
+    await expect(page.getByTestId("feeds")).toBeVisible();
+  };
+  const days = (n: number) => new Date(Date.now() - n * 24 * 3600 * 1000).toISOString();
+  await feeds({ alas: { fetchedAt: days(1) }, osv: { reachable: true, cachedAt: days(0) } });
+  await expect(page.getByTestId("feed-alas")).toHaveAttribute("data-problem", "false");
+  await expect(page.getByTestId("feed-alas")).toContainText("1 day old");
+  await expect(page.getByTestId("feed-osv")).toHaveAttribute("data-problem", "false");
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  await feeds({ alas: { fetchedAt: days(10) }, osv: { reachable: false, cachedAt: null } });
+  await expect(page.getByTestId("feed-alas")).toHaveAttribute("data-problem", "true");
+  await expect(page.getByTestId("feed-alas")).toContainText("Amazon feed is 10 days old: run lab/tools/alas-refresh.sh.");
+  await expect(page.getByTestId("feed-osv")).toHaveAttribute("data-problem", "true");
+  await expect(page.getByTestId("feed-osv")).toContainText("cannot be reached and nothing is cached");
+});
+
 test("pilot inventory: a file that cannot be read is said on the page, and a drop is refused", async ({ page }) => {
   await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: "{not json" }));
   await page.goto("/");

@@ -127,6 +127,14 @@ Third run of the **pilot sample** on the same A1–A10 files (no AWS, AI reader 
 - The hostile notice ("fixed in 0.0.1") still stays with a person when ALAS is silent about the CVE, or names a version above the server's. Tests: `alas.test.ts` and `pilot.spec.ts`.
 - A notice that says a higher version than the server has stays a person (Amazon often backports under an older number): a look by a person, never an all-clear.
 
+## After Goal 20 phase B, step 5 (Issue #99): freshness rules, re-measured
+
+Fourth run of the **pilot sample** on the same A1–A10 files (no AWS, AI reader off), 12 Nov 2026, with the ALAS cache (made today) and OSV.dev reachable.
+
+- **Agreement: 10 of 11 = 91 %**, same as after Goal 20 and after steps 1–4. **False all-clears: 0.** The page text of all ten notices is identical to the run before: on this sample no readable notice is an installed, scanner-silent row, so the extra sources had nothing to decide and the new "could not be read" sentences had nothing to say.
+- The Audit tab now has a "Where the fixed versions come from" card: one line per source with its cache age (here: ALAS and OSV.dev both "12 Nov 2026 (today)"). A feed that is old (over 7 days), unreachable or without a cache is a marked problem line that says what happens ("Not used until then", "Those parts go to a person").
+- A row that needs a source that could not be read says so and stays with a person: "No Amazon advisories are cached…", "OSV.dev could not be read and nothing is cached.", "Amazon Inspector's closed findings could not be read." Tests: `feeds.test.ts`, `pilot.spec.ts`.
+
 ## Limits of this result
 
 - 10 advisories show a direction, not a rate. All rows are **Agent** rows: no real user yet.

@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clearLedger, readLedger, type LedgerEntry, type Proof } from "./core/ledger.ts";
 import type { LabServer } from "./core/lab.ts";
 import { mockProvider } from "./core/run.ts";
-import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, loadPilot, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
+import { feedLines, type FeedFacts } from "./core/feeds.ts";
+import { labBackend, labFeeds, labHealth, labLedger, labPeople, labReplied, labServers, loadPilot, pilotFeeds, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
 import { openClocks } from "./core/critical.ts";
 import { showPerson } from "./core/people.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
@@ -92,6 +93,17 @@ export function App() {
     });
   }, [lab, pick]);
 
+  // Where the fixed versions come from and how fresh each source is: asked when the Audit tab opens, in the lab and on a pilot inventory (Goal 20 phase B M5).
+  const [feedFacts, setFeedFacts] = useState<FeedFacts | null>(null);
+  const pilotOn = !lab && !!pilot && pilot.servers.length > 0;
+  useEffect(() => {
+    if (tab !== "audit" || (!lab && !pilotOn)) { setFeedFacts(null); return; }
+    let live = true;
+    void (lab ? labFeeds() : pilotFeeds()).then((f) => { if (live) setFeedFacts(f); });
+    return () => { live = false; };
+  }, [tab, lab, pilotOn]);
+  const feedLinesNow = useMemo(() => (feedFacts ? feedLines(feedFacts, new Date()) : undefined), [feedFacts]);
+
   // The reply page reads the log, so the log is read again first.
   const openReply = useCallback((dropId: string, file: string) => { refresh(); setReply({ dropId, file }); }, [refresh]);
 
@@ -173,7 +185,7 @@ export function App() {
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
           <TabPanel value="audit">
-            <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
+            <Audit feeds={feedLinesNow} entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
         </Tabs>

@@ -2,7 +2,7 @@
 // Read-only GET requests, no token, no account. Only public CVE numbers and OSV ids leave this Mac. A record is cached outside Git, so a day later
 // (or with no network) the page still has data; a cache older than 7 days is no source (the page applies that rule). Nothing here writes to OSV.dev.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { OSV_ID, osvIndexOf, type OsvFeed } from "../app/src/core/osv.ts";
@@ -64,4 +64,16 @@ export async function osvFor(cves: string[], opts: { fetcher?: typeof fetch; dir
     oldest = Math.min(oldest, Date.parse(got.fetchedAt) || 0);
   }
   return Object.keys(byCve).length ? { fetchedAt: new Date(oldest).toISOString(), index: osvIndexOf(byCve) } : null;
+}
+
+/**
+ * For the Audit tab: can OSV.dev be reached now (one small read of a public record), and when was the newest record cached.
+ * The cache time is the time of the newest file. Nothing is written.
+ */
+export async function osvStatus(opts: { fetcher?: typeof fetch; dir?: string } = {}): Promise<{ reachable: boolean; cachedAt: string | null }> {
+  const { fetcher = fetch, dir = osvDir() } = opts;
+  const reachable = (await get("GHSA-35jh-r3h4-6jhm", fetcher)) !== null;
+  let newest = 0;
+  try { for (const f of readdirSync(dir)) if (/^CVE-\d{4}-\d{4,7}\.json$/.test(f)) newest = Math.max(newest, statSync(join(dir, f)).mtimeMs); } catch { /* no cache folder */ }
+  return { reachable, cachedAt: newest ? new Date(newest).toISOString() : null };
 }
