@@ -32,13 +32,15 @@ import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promote
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
+import { LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
 import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
 import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
 import { plural } from "../app/src/core/plural.ts";
 
-const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
-const PAGE_PORT = Number(process.env.DF_PAGE_PORT ?? 4400);
+// Goal 19: the ports of this lab (lab/labs.json; worker1: 4401 and 4400). DF_BRIDGE_PORT and DF_PAGE_PORT still win.
+const PORT = LAB.bridge;
+const PAGE_PORT = LAB.page;
 /** Set only by an agent running a lab test. Such approvals are never counted as a human approval. */
 const APPROVAL: Approval = process.env.DF_APPROVER === "test-agent" ? "TEST" : "HUMAN";
 const APPROVER = APPROVAL === "TEST" ? TEST_ACTOR : "Ops engineer (you)";
@@ -48,7 +50,7 @@ const actor = new AsyncLocalStorage<Actor>();
 const who = (): string => actor.getStore()?.who ?? APPROVER;
 /** The names on a fix. `second`, `why` and `receivedAt` are set on a critical fix with two approvals. */
 interface RunNames { approver: string; second?: string; why?: string[]; receivedAt?: string; /** Set on a fix that starts with no Approve (Goal 11). */ auto?: AutoRun }
-const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages";
+const DOER = `AWS Systems Manager, fixed command ${UPDATE_DOCUMENT}`;
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
 const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);

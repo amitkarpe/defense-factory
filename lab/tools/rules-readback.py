@@ -6,9 +6,11 @@
 
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names and counts only.
 """
-import json, subprocess, sys
+import json, os, subprocess, sys
 
-STACK = "defense-factory-lab"
+# The lab of this run (Goal 19): lab/e2e.sh exports both. Default: the lab worker1.
+LAB = os.environ.get("DF_LAB_NAME", "worker1")
+STACK = os.environ.get("DF_LAB_STACK", f"defense-factory-lab-{LAB}")
 
 
 def aws(*args):
@@ -43,7 +45,8 @@ def main():
     print(f"    this project's security group: {inbound} inbound rules")
     ok = ok and inbound == 0
     for s in aws("cloudformation", "describe-stacks", "--query", "Stacks[].{name:StackName,tags:Tags,on:EnableTerminationProtection}"):
-        if ours(s["tags"]):
+        # Only this lab's own stack (Goal 19): the stack of another lab that runs at the same time is not ours to judge.
+        if ours(s["tags"]) and s["name"] == STACK:
             print(f"    stack {s['name']}: termination protection {'on' if s['on'] else 'OFF'}")
             ok = ok and s["on"]
     for i in aws("ec2", "describe-instances", "--filters", f"Name=tag:aws:cloudformation:stack-name,Values={STACK}", "Name=instance-state-name,Values=running",

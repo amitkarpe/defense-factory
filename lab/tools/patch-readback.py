@@ -7,9 +7,12 @@ The file holds what the page showed after the install: {server name: {"missing":
 Also reads the weekly scan that the stack owns, and runs it once to show that it works (a scan changes nothing).
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names only.
 """
-import json, subprocess, sys, time
+import json, os, subprocess, sys, time
 
-SCHEDULE = "defense-factory-weekly-patch-scan"
+# The lab of this run (Goal 19): lab/e2e.sh exports both. Default: the lab worker1.
+LAB = os.environ.get("DF_LAB_NAME", "worker1")
+STACK = os.environ.get("DF_LAB_STACK", f"defense-factory-lab-{LAB}")
+SCHEDULE = f"{STACK}-weekly-patch-scan"
 
 
 def aws(*args):
@@ -19,7 +22,7 @@ def aws(*args):
 
 def main():
     page = json.load(open(sys.argv[1]))
-    rows = aws("ec2", "describe-instances", "--filters", "Name=tag:aws:cloudformation:stack-name,Values=defense-factory-lab",
+    rows = aws("ec2", "describe-instances", "--filters", f"Name=tag:aws:cloudformation:stack-name,Values={STACK}",
                "Name=instance-state-name,Values=running", "--query", "Reservations[].Instances[].[InstanceId,Tags[?Key==`Name`]|[0].Value]")
     name_of = dict(rows)
     states = aws("ssm", "describe-instance-patch-states", "--instance-ids", *name_of, "--query", "InstancePatchStates")

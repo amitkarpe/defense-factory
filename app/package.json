@@ -3,11 +3,12 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite --host 127.0.0.1 --port 4400 --strictPort",
+    "dev": "vite",
     "bridge": "node ../bridge/server.ts",
-    "lab": "sh -c 'node ../bridge/server.ts & B=$!; trap \"kill $B\" EXIT INT TERM; VITE_DF_MODE=lab vite --host 127.0.0.1 --port 4400 --strictPort'",
+    "lab": "sh -c 'node ../bridge/server.ts & B=$!; trap \"kill $B\" EXIT INT TERM; VITE_DF_MODE=lab vite'",
     "build": "tsc --noEmit && vite build",
-    "test": "node --test src/core/*.test.ts"
+    "test": "node --test src/core/*.test.ts",
+    "ci": "sh ../ci.sh"
   },
   "dependencies": {
     "@fontsource/atkinson-hyperlegible": "^5.2.6",

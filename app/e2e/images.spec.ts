@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { server } from "./lab-names.ts";
 import { writeFileSync } from "node:fs";
 import { savePdf } from "./helpers.ts";
 
@@ -8,7 +9,7 @@ import { savePdf } from "./helpers.ts";
 // lab/e2e.sh reads AWS back between the two. Every click here is pressed by an agent: a TEST approval.
 const shots = process.env.DF_E2E_SHOTS ?? "test-results";
 const part = process.env.DF_E2E_IMAGES ?? "";
-const A = "defense-factory-lab-a", B = "defense-factory-lab-b";
+const A = server("a"), B = server("b");
 const LONG = 35 * 60_000;
 
 test.skip(!part, "lab only: set DF_E2E_IMAGES=replace or rollback");

@@ -18,7 +18,34 @@ lab down -> delete the stack -> nothing left
 | `lab/lab.sh update` | Applies a changed template. Servers are not replaced | Yes |
 | `lab/lab.sh servers 4` | Adds two more servers (c and d), for a fix that runs in batches. `servers 2` deletes them again | Yes |
 | `lab/lab.sh fault <server> ...` | For tests only: plants a fault on one lab server, or clears it (see the head of `lab.sh`) | Yes, on that server |
-| `lab/lab.sh down` | Deletes the stack and everything in it, then this project's images and snapshots that are left | Yes. Removes only what this project made |
+| `lab/lab.sh down` | Deletes the stack and everything in it, then this lab's images and snapshots that are left, and frees this lab's lock | Yes. Removes only what this lab made |
+| `lab/lab.sh janitor` | Deletes the lab stacks of this project whose TTL is over (of any lab), and what each one left. Reads back | Yes. Only expired stacks named `defense-factory-lab-<name>` with this project's tag |
+| `lab/lab.sh unlock` | Frees this lab's lock after a run that stopped half-way (only when its stack is gone) | No |
+
+## Parallel labs: one stack per worker (Goal 19)
+
+Tests break servers on purpose, so each worker has its own lab stack. Nobody waits for a lab lock.
+
+```
+DF_LAB_NAME=worker1   ->  stack defense-factory-lab-worker1   servers …-worker1-a, -b   page 4400  bridge 4401
+DF_LAB_NAME=validator ->  stack defense-factory-lab-validator servers …-validator-a, -b page 4410  bridge 4411
+DF_LAB_NAME=fixer     ->  stack defense-factory-lab-fixer     servers …-fixer-a, -b     page 4420  bridge 4421
+DF_LAB_NAME=main      ->  stack defense-factory-lab-main      (soak after a merge)      page 4430  bridge 4431
+```
+
+| Rule | How |
+|---|---|
+| One variable | `DF_LAB_NAME` (default `worker1`). `lab/labs.json` holds the names and ports. `lab.sh`, `e2e.sh`, the bridge, the page and the browser tests all read it through `app/src/core/labname.ts` (`lab/tools/lab-name.ts` for the shell) |
+| Own names only | Stack `defense-factory-lab-<name>`; servers, security group, the five fixed commands and the weekly scan start with the stack name. Images, snapshots and leftovers carry the tag `Lab=<name>` |
+| Own queries only | Every query and delete keeps to its own stack (`aws:cloudformation:stack-name`) or its own `Lab` tag. Another worker's servers are never listed, changed or deleted. The janitor is the one exception, and it deletes only stacks whose TTL is over |
+| Tags | `Owner`, `Lab` and `TTL` on the stack (CloudFormation passes them to the servers and the security group). TTL is 3 hours (`DF_LAB_TTL_HOURS` for a longer run), or the servers' own end (4 hours, `DF_LAB_MAX_MINUTES`) when that is later, so a janitor never deletes servers that may still be in use |
+| At most 4 stacks | `lab.sh up` refuses a 5th lab stack in the account, before it creates anything |
+| One lock per lab | `up` takes `~/.AGENTS-temp/defense-factory/locks/<name>.lock`; `down` frees it. Two runs with one name cannot start; two names never block each other. There is no account-wide `lab.lock` any more |
+| Own evidence and log | Evidence in `~/.AGENTS-temp/defense-factory/lab/<name>/`. The default lab keeps the owner's log; another lab's bridge keeps its own (`~/.local/share/defense-factory/labs/<name>/`) |
+| Own AWS record | The AWS session name carries the lab (`test-agent@validator`), so AWS's own record of one lab never shows the other's calls |
+| Shared, on purpose | The bridge role, the AI agent and the knowledge base spike stay one per account: one IAM role each, and no lab adds IAM |
+
+Another name works with both ports given: `DF_LAB_NAME=soak DF_PAGE_PORT=4440 DF_BRIDGE_PORT=4441`. The stack of the time before Goal 19 (`defense-factory-lab`) is known to the janitor: it deletes it when its `ttl` is over. Once that stack is gone, the janitor also deletes the images, snapshots and leftovers of this project that have no `Lab` tag (made before Goal 19). The 4-stack cap has no account-wide lock: two `up` runs at the same second can both pass.
 
 ## How a server deletes itself
 
@@ -36,7 +63,7 @@ A shutdown from inside the server makes AWS terminate it and delete its disk.
 
 ## The fixed commands
 
-The page can ask a server to do the things in this table, and nothing else. The `defense-factory-` ones are Systems Manager documents in `servers.yaml`.
+The page can ask a server to do the things in this table, and nothing else. The `defense-factory-` ones are Systems Manager documents in `servers.yaml`. Each lab stack has its own copy, named after the stack: `defense-factory-lab-worker1-update-packages`, and so on.
 
 | Command | What it does | Changes the server? |
 |---|---|---|
@@ -65,7 +92,7 @@ Rule checks need Prowler on the Mac: `uv tool install --python 3.12 prowler` (Pr
 
 Cost and tidy-up needs leftovers of this project for its test: `lab/lab.sh leftovers plant` makes one 1 GiB disk that no server uses and one snapshot of it, both with this project's tags (about USD 0.15 a month until they are deleted). `lab/lab.sh leftovers clear` deletes them; `lab/lab.sh down` does too. The cost check itself needs no lab server.
 
-The bridge has its own AWS role: `lab/bridge-role.sh up` makes it once (one stack, `defense-factory-bridge`; only this account can take the role; no user, no access key), `lab/bridge-role.sh status` shows it, `lab/bridge-role.sh down` deletes it. With the role, AWS's own record (CloudTrail event history) shows the person on the page as the name of the session, and the Audit tab can show that record for each line. Without the role the bridge works as the lab profile. `lab/e2e.sh` makes the role when it is not there, and keeps it.
+The bridge has its own AWS role: `lab/bridge-role.sh up` makes it once (one stack, `defense-factory-bridge`; only this account can take the role; no user, no access key), `lab/bridge-role.sh status` shows it, `lab/bridge-role.sh down` deletes it. With the role, AWS's own record (CloudTrail event history) shows the person on the page as the name of the session, and the Audit tab can show that record for each line. Without the role the bridge works as the lab profile. `lab/e2e.sh` makes the role when it is not there, and keeps it. Two labs may run `up` at the same second (Goal 19): `up` takes a short lock on this Mac (`~/.AGENTS-temp/defense-factory/locks/bridge-role.lock`; a lock whose process is gone, or older than 15 minutes, is taken over), and skips the deploy when the stack is already complete with the same template (its `template-hash` tag).
 
 A fix runs in batches: the first server alone, then two at a time. After each batch every server of it gets a health check; a server that is not healthy stops the run. Right before its fix, each server gets a snapshot of its disk. With it, a restart fix can be undone, and so can a package change whose earlier version is gone: the page offers "the whole server back to the snapshot". The snapshots are deleted when no roll-back can use them. The scanner's timing is learned from the log, per fix type; the card "Earned automation" shows it. The sample notices for the test are `lab/scenarios/loop-batches-notice.csv`, `loop-gone-notice.csv` and `loop-restart-notice.csv`.
 
@@ -77,7 +104,7 @@ The critical path needs a people list: names with the role `ops` or `manager`, i
 
 A server that starts from the image is a new server: it gets its own idle timer and its own maximum age. `lab/lab.sh down` deletes the stack, then this project's images and snapshots; `lab/lab.sh images` counts what is left.
 
-The stack also owns one schedule, `defense-factory-weekly-patch-scan`: a scan only, every Monday at 10:00 SGT, for its own two servers. It is deleted with the stack. An install never runs from a schedule. The approved list is the AWS default one for Amazon Linux 2023; this project changes no patch list and touches no schedule of another project.
+The stack also owns one schedule, `<stack>-weekly-patch-scan`: a scan only, every Monday at 10:00 SGT, for its own two servers. It is deleted with the stack. An install never runs from a schedule. The approved list is the AWS default one for Amazon Linux 2023; this project changes no patch list and touches no schedule of another project.
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 

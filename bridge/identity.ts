@@ -7,13 +7,15 @@ import { execFile } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { readFile } from "node:fs/promises";
 import { homedir } from "node:os";
+import { labSession } from "../app/src/core/labname.ts";
+import { LAB } from "./lab.ts";
 
 export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
 export const REGION = "ap-southeast-1";
 export const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/defense-factory/lab-account`;
 export const ROLE = "defense-factory-bridge";
 /** The session of work that no person started: the bridge's own reads. */
-export const OWN_SESSION = "defense-factory-bridge";
+export const OWN_SESSION = labSession("defense-factory-bridge", LAB);
 /** Set DF_BRIDGE_ROLE=off to work as the lab profile even when the role exists. */
 const USE_ROLE = process.env.DF_BRIDGE_ROLE !== "off";
 
@@ -27,7 +29,8 @@ export const beganForLog = (): number | undefined => session.getStore()?.began;
 export function sessionName(name: string, test: boolean): string {
   const plain = name.normalize("NFKD").replace(/[^A-Za-z0-9 _.-]/g, "").trim().replace(/\s+/g, "-");
   const full = `${test ? "test-agent" : ""}${test && plain ? "-as-" : ""}${plain || (test ? "" : "ops-engineer")}`;
-  return full.slice(0, 64);
+  // Goal 19: the lab is part of the name ("test-agent@worker1"), so AWS's own record of two labs at once never mixes.
+  return labSession(full, LAB);
 }
 
 interface Keys { id: string; secret: string; token: string; until: number }

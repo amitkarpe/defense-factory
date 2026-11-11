@@ -15,6 +15,7 @@ import type { Approval } from "../app/src/core/ledger.ts";
 import { checkAccount, clean, costsRaw, deleteLeftoverDisk, deleteLeftoverSnapshot } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
+import { LAB } from "./lab.ts";
 
 /** The last check stays on this Mac, next to the log, outside Git. */
 const DIR = process.env.DF_COSTS_DIR ?? join(dirname(ledger.LEDGER_FILE), "costs");
@@ -47,7 +48,7 @@ function lastCheck(): Check | null {
 /** Reads the lab account now and keeps the result. Read-only. */
 async function check(): Promise<Check> {
   const raw = await costsRaw();
-  const made: Check = { at: new Date().toISOString(), waste: findWaste(raw), gaps: tagGaps(raw) };
+  const made: Check = { at: new Date().toISOString(), waste: findWaste(raw, new Date(), LAB.name), gaps: tagGaps(raw) };
   last = made;
   mkdirSync(DIR, { recursive: true });
   writeFileSync(LAST, JSON.stringify(made));

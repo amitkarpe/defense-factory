@@ -20,8 +20,11 @@ MODEL="${DF_AGENT_MODEL:-global.amazon.nova-2-lite-v1:0}"
 # This name matches no tool, so the reader is offered none. The bridge sends the same list with every call.
 NO_TOOLS="no_tools_allowed"
 ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
-EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}"
+# Shared by every lab (Goal 19): the AI reader and its role stay one per account, so no lab adds IAM. Only the evidence folder follows DF_LAB_NAME.
 HERE="$(cd "$(dirname "$0")" && pwd)"
+LAB="$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^LAB=//p')"
+[ -n "$LAB" ] || exit 1
+EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 record() { mkdir -p "$EVIDENCE_DIR"; echo "$(date -u +%FT%TZ) agent $*" >> "$EVIDENCE_DIR/record.log"; }

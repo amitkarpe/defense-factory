@@ -6,6 +6,8 @@ A small local server between the page and the personal lab. It starts with `npm 
 page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, Singapore
 ```
 
+The ports and names are the lab `worker1` (the default). Another worker sets `DF_LAB_NAME` (for example `validator`): its page, bridge, stack, fixed commands, tags and log come from `lab/labs.json`, and the bridge reads, changes and deletes only what has its own `Lab` tag or stack (Goal 19).
+
 ## What it can do
 
 | Kind | What | Where |
@@ -46,7 +48,7 @@ There is no general "run this command" path. Not for the page, not for the AI ag
 | The agent's "same advice" is only a reading | For a notice with no CVE number, the agent may say it is the same advice as one of at most five earlier notices. The items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden. Anything but a clear "same" goes to a person |
 | An imported memory file is untrusted | Every line is checked; lines are marked as imported; a line that is already there is skipped. Imported lines cannot hide a live finding |
 | A confirm is only a record | "Hosted" and "Not ours" write one log line. `/api/health` shows how many commands the bridge has sent to servers; the test reads it before and after the click |
-| The mail folder is outside Git | `DF_INBOX_DIR`, default `~/.config/defense-factory/inbox`. No mailbox login, no secret. Only sample mail files are in Git |
+| The mail folder is outside Git | `DF_INBOX_DIR`, default `~/.config/defense-factory/inbox` (the lab `worker1`; another lab: `…/labs/<name>/inbox`). No mailbox login, no secret. Only sample mail files are in Git |
 | The register is outside Git | `DF_REGISTER_FILE`, default `~/.config/defense-factory/product-register.json`. Only the sample register is in Git |
 | Test approvals stay test approvals | Started with `DF_APPROVER=test-agent`, every Approve is recorded as a test approval by an agent |
 

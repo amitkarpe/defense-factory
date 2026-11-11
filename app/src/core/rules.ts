@@ -53,7 +53,7 @@ export function fixFor(rule: string, kind: string): FixId | undefined {
  * Reads the findings file of Prowler (its JSON-OCSF output). A finding that cannot be read is skipped.
  * A server that is already deleted is left out: Prowler still lists it for a while.
  */
-export function readProwler(raw: unknown): RuleFinding[] {
+export function readProwler(raw: unknown, lab?: string): RuleFinding[] {
   if (!Array.isArray(raw)) return [];
   const out: RuleFinding[] = [];
   for (const item of raw) {
@@ -65,7 +65,8 @@ export function readProwler(raw: unknown): RuleFinding[] {
     const kind = text(resource.type, 80);
     if (kind === "AwsEc2Instance" && ["terminated", "shutting-down"].includes(text(meta.state, 20))) continue;
     const labels = (Array.isArray(resource.labels) ? resource.labels : []).filter((l): l is string => typeof l === "string");
-    const ours = labels.includes(OWN_TAG);
+    // In the lab, only this lab's resources are ours (Goal 19): another lab's security group or stack never gets a fix from here.
+    const ours = labels.includes(OWN_TAG) && (!lab || labels.includes(`Lab:${lab}`));
     const nameTag = labels.find((l) => l.startsWith("Name:"))?.slice(5);
     const severity = text(f.severity, 20).toLowerCase();
     const fix = ours && status === "FAIL" ? fixFor(rule, kind) : undefined;

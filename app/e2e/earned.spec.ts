@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { server } from "./lab-names.ts";
 import { drop, savePdf } from "./helpers.ts";
 
 // Earned automation in the lab (Goal 11). Runs only when asked: DF_E2E_EARNED=1, with lab servers, the bridge started with
@@ -74,7 +75,7 @@ test("lab: earned automation. A clean record, a promotion, a fix with no Approve
   await drop(page, bind);
   await expect(banner).toBeVisible({ timeout: 3 * 60_000 });
   await expect(page.getByRole("heading", { name: "Stopped. Not everything was fixed" })).toBeVisible({ timeout: 20 * 60_000 });
-  await expect(page.getByTestId("partial-state")).toContainText("defense-factory-lab-b: not touched.");
+  await expect(page.getByTestId("partial-state")).toContainText(`${server("b")}: not touched.`);
   await page.screenshot({ path: `${shots}/e5-failed.png`, fullPage: true });
 
   // 7. That one failure ended the promotion at once. The bridge wrote the line by itself; the count is 0 again.

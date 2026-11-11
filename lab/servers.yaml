@@ -2,6 +2,7 @@ AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Defense Factory lab: small throwaway servers that delete themselves.
   Personal lab only. Delete this stack to remove everything it made.
+  One stack per worker (Goal 19): every name below starts with the stack name, so two labs never share one.
 
 Parameters:
   VpcId: { Type: "AWS::EC2::VPC::Id" }
@@ -33,7 +34,7 @@ Resources:
     Properties:
       GroupDescription: Defense Factory lab servers. No inbound access.
       VpcId: !Ref VpcId
-      Tags: [{ Key: Name, Value: defense-factory-lab-no-inbound }]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-no-inbound" }]
 
   ServerTemplate:
     Type: AWS::EC2::LaunchTemplate
@@ -101,7 +102,7 @@ Resources:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       ImageId: !If [OwnImageA, !Ref ImageA, !Ref ImageId]
       PropagateTagsToVolumeOnCreation: true
-      Tags: [{ Key: Name, Value: defense-factory-lab-a }]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-a" }]
 
   ServerB:
     Type: AWS::EC2::Instance
@@ -109,7 +110,7 @@ Resources:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       ImageId: !If [OwnImageB, !Ref ImageB, !Ref ImageId]
       PropagateTagsToVolumeOnCreation: true
-      Tags: [{ Key: Name, Value: defense-factory-lab-b }]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-b" }]
 
   ServerC:
     Type: AWS::EC2::Instance
@@ -117,7 +118,7 @@ Resources:
     Properties:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
-      Tags: [{ Key: Name, Value: defense-factory-lab-c }]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-c" }]
 
   ServerD:
     Type: AWS::EC2::Instance
@@ -125,14 +126,14 @@ Resources:
     Properties:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
-      Tags: [{ Key: Name, Value: defense-factory-lab-d }]
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-d" }]
 
   # The only two things the page can ask a server to do. Fixed and reviewed here;
   # the page and the AI agent cannot send any other command.
   UpdatePackages:
     Type: AWS::SSM::Document
     Properties:
-      Name: defense-factory-update-packages
+      Name: !Sub "${AWS::StackName}-update-packages"
       DocumentType: Command
       DocumentFormat: YAML
       TargetType: /AWS::EC2::Instance
@@ -170,7 +171,7 @@ Resources:
   UndoUpdate:
     Type: AWS::SSM::Document
     Properties:
-      Name: defense-factory-undo-update
+      Name: !Sub "${AWS::StackName}-undo-update"
       DocumentType: Command
       DocumentFormat: YAML
       TargetType: /AWS::EC2::Instance
@@ -197,7 +198,7 @@ Resources:
   CheckPackages:
     Type: AWS::SSM::Document
     Properties:
-      Name: defense-factory-check-packages
+      Name: !Sub "${AWS::StackName}-check-packages"
       DocumentType: Command
       DocumentFormat: YAML
       TargetType: /AWS::EC2::Instance
@@ -226,7 +227,7 @@ Resources:
   Health:
     Type: AWS::SSM::Document
     Properties:
-      Name: defense-factory-health
+      Name: !Sub "${AWS::StackName}-health"
       DocumentType: Command
       DocumentFormat: YAML
       TargetType: /AWS::EC2::Instance
@@ -250,7 +251,7 @@ Resources:
   ScanNow:
     Type: AWS::SSM::Document
     Properties:
-      Name: defense-factory-scan-now
+      Name: !Sub "${AWS::StackName}-scan-now"
       DocumentType: Command
       DocumentFormat: YAML
       TargetType: /AWS::EC2::Instance
@@ -274,7 +275,7 @@ Resources:
   WeeklyPatchScan:
     Type: AWS::SSM::Association
     Properties:
-      AssociationName: defense-factory-weekly-patch-scan
+      AssociationName: !Sub "${AWS::StackName}-weekly-patch-scan"
       Name: AWS-RunPatchBaseline
       Targets: [{ Key: InstanceIds, Values: [!Ref ServerA, !Ref ServerB] }]
       Parameters: { Operation: [Scan], RebootOption: [NoReboot] }
@@ -284,7 +285,7 @@ Resources:
 Outputs:
   Servers:
     Description: Names of the lab servers
-    Value: defense-factory-lab-a, defense-factory-lab-b
+    Value: !Sub "${AWS::StackName}-a, ${AWS::StackName}-b"
   EndOfLife:
     Description: Each server deletes itself by this time at the latest
     Value: !Ref Ttl

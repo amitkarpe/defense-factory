@@ -52,3 +52,9 @@ export async function savePdf(page: Page, path: string): Promise<void> {
   await page.pdf({ path, format: "A4", printBackground: true });
   await page.emulateMedia({ media: "screen" });
 }
+
+/** The Audit tab shows the newest 25 lines; this opens all of them (a spec that looks for an older line needs it). */
+export async function showAllAudit(page: Page): Promise<void> {
+  const more = page.getByTestId("audit-more");
+  while (await more.count()) await more.click();
+}

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { server } from "./lab-names.ts";
 import { dropUntilScannerReady } from "./helpers.ts";
 
 // The failure path on real lab servers, on purpose: one fix fails on the first server.
@@ -40,7 +41,7 @@ test("lab: a fix fails half-way; partial state, second server untouched, roll-ba
   const state = page.getByTestId("partial-state");
   await expect(state).toContainText(new RegExp(`✅ ${ok}\\S* \\S+ → .*changed and checked\\.`));
   await expect(state).toContainText(new RegExp(`⚠️ ${fail}: `));
-  await expect(state).toContainText("defense-factory-lab-b: not touched.");
+  await expect(state).toContainText(`${server("b")}: not touched.`);
   await page.screenshot({ path: `${shots}/f2-stopped-partial-state.png`, fullPage: true });
 
   // The roll-back: asked once, run once, read back.
