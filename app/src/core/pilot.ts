@@ -52,7 +52,9 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const osvStale = osv ? staleDays(osv.fetchedAt, today) : undefined;
   // "A GitHub-advisory notice" is told by what the notice says, not by its file type: an ecosystem, or a GHSA id anywhere in the file (a retyped CSV has no ecosystem column).
   const ghsaNotice = (cve: string) => items.some((i) => i.cve.toUpperCase() === cve && (i.ecosystem || i.ghsa?.length));
-  const fromOsv = osv && osvStale === undefined ? osvPick(osv.index, ecosystems, ghsaNotice) : undefined;
+  // A record whose id the notice names is the notice too (FUTURE row 34): only a different record can confirm it.
+  const namedBy = (cve: string) => items.filter((i) => i.cve.toUpperCase() === cve).flatMap((i) => i.named ?? []);
+  const fromOsv = osv && osvStale === undefined ? osvPick(osv.index, ecosystems, ghsaNotice, namedBy) : undefined;
   const parts = (name: string) => ecosystems.has(name.toLowerCase());
   const base = otherFixedOf(() => [], alas);
   const otherFixed = (name: string, cve: string) => (parts(name) ? fromOsv?.(name, cve)?.fixed ?? [] : base(name, cve));
