@@ -2,7 +2,7 @@
 // The inventory is the one source for "what is installed" and for "what the register says". It is a table that a person brought,
 // so every answer names where it came from, and a row that nothing in the inventory can answer goes to a person.
 
-import { alasAdvisoryOf, alasFixedOf, noteStaleFeed, otherFixedOf, safeBecause, staleDays, type AlasFeed } from "./alas.ts";
+import { NO_ALAS_REASON, NO_OSV_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, staleDays, type AlasFeed } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import { versionsOf, type Installed } from "./lab.ts";
@@ -55,7 +55,9 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const agrees = readBackAgrees(now, otherFixed, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   /** A safe row says which source closed it, what is installed and how old the feed is. */
   const because = <T extends MatchResult>(m0: T): T => {
-    const m = noteStaleFeed(noteStaleFeed(m0, stale, undefined, (n) => !parts(n)), osvStale, osvStaleReason, parts);
+    // A source that is old says how old; a source that could not be read at all says that. Either way a person checks, and the row says why.
+    const noAlas = al2023 && !feed ? NO_ALAS_REASON : undefined, noOsv = !osv ? NO_OSV_REASON : undefined;
+    const m = noteRows(noteRows(noteStaleFeed(noteStaleFeed(m0, stale, undefined, (n) => !parts(n)), osvStale, osvStaleReason, parts), noAlas, (n) => !parts(n)), noOsv, parts);
     if (!m.safe?.length) return m;
     const mine = m.safe.filter((e) => parts(splitEntry(e).name)), rest = m.safe.filter((e) => !parts(splitEntry(e).name));
     const own = osv && fromOsv ? osvBecause(mine, (n) => [...now.values()].flatMap((s) => versionsOf(s, n)), fromOsv, osv.fetchedAt) : {};

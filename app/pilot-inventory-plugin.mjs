@@ -3,13 +3,15 @@
 // This server hands it to the page on loopback only. It is not a bridge: no AWS call, no model call, no other file.
 import { readFileSync, statSync } from "node:fs";
 import { alasFor, loadAlas } from "../bridge/alas.ts";
-import { osvFor } from "../bridge/osv.ts";
+import { osvFor, osvStatus } from "../bridge/osv.ts";
 
 export const PILOT_URL = "/pilot-inventory.json";
 /** The Amazon Linux advisories for the CVE numbers of a notice (?cve=A,B). Read from the cache file that lab/tools/alas-refresh.sh makes. */
 export const ALAS_URL = "/pilot-alas.json";
 /** The OSV.dev data for the CVE numbers of the npm, pip and maven parts of a notice (?cve=A,B). Read-only, no token; cached outside Git. */
 export const OSV_URL = "/pilot-osv.json";
+/** How fresh the sources are, for the Audit tab: the age of the ALAS cache, and whether OSV.dev answers and how old its cache is. */
+export const FEEDS_URL = "/pilot-feeds.json";
 const MAX_CVES = 200;
 const MAX_OSV_CVES = 40;
 export const MAX_PILOT_BYTES = 256 * 1024;
@@ -19,7 +21,7 @@ const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 export function pilotHandler(env = process.env) {
   return async (req, res, next) => {
     const [path, query = ""] = (req.url ?? "").split("?");
-    if (path !== PILOT_URL && path !== ALAS_URL && path !== OSV_URL) { next(); return; }
+    if (path !== PILOT_URL && path !== ALAS_URL && path !== OSV_URL && path !== FEEDS_URL) { next(); return; }
     const send = (status, body, type = "application/json; charset=utf-8") => {
       res.statusCode = status;
       res.setHeader("Content-Type", type);
@@ -36,6 +38,10 @@ export function pilotHandler(env = process.env) {
       const feed = loadAlas();
       if (!feed) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
       send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, ...alasFor(feed, cves) }));
+      return;
+    }
+    if (path === FEEDS_URL) {
+      send(200, JSON.stringify({ alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, osv: await osvStatus() }));
       return;
     }
     if (path === OSV_URL) {

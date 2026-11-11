@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
-import { alasAdvisoryOf, alasFixedOf, noteStaleFeed, otherFixedOf, safeBecause, staleDays } from "../app/src/core/alas.ts";
+import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, staleDays } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
@@ -204,7 +204,9 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const alas = feed && stale === undefined ? alasFixedOf(feed.index) : undefined;
   // The findings that Amazon Inspector closed keep the fixed version of the package: a source after every server is patched, and one that needs no cache file.
   // Older than 7 days, or any failure of the call: no source.
-  const closed = closedFixedOf(closedFixed(cves.length ? await closedFindingsFor(cves, servers).catch(() => []) : []));
+  let inspectorFailed = false;
+  const closed = closedFixedOf(closedFixed(cves.length ? await closedFindingsFor(cves, servers).catch(() => { inspectorFailed = true; return []; }) : []));
+  if (cves.length) inspectorLast = { ok: !inspectorFailed, at: new Date().toISOString() };
   const agrees = readBackAgrees(now, otherFixedOf(scannerFixed, alas, closed));
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
@@ -218,6 +220,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
   match = noteStaleFeed(match, stale);
+  // A source that could not be read at all says so on the rows it could have decided.
+  match = noteRows(noteRows(match, feed ? undefined : NO_ALAS_REASON), inspectorFailed ? NO_INSPECTOR_REASON : undefined);
   // A safe row says which source closed it, what is installed and how old the feed is, for Ops.
   if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory), closed) };
   // A notice that says "no action is needed for EC2" is one source (Goal 20): it never clears a package that a server has.
@@ -959,6 +963,9 @@ async function actorOf(req: IncomingMessage): Promise<Actor> {
 const fromThisPage = (req: IncomingMessage): boolean =>
   ALLOWED_HOSTS.has(String(req.headers.host)) && (!req.headers.origin || ALLOWED_ORIGINS.has(String(req.headers.origin)));
 
+/** The last time the closed findings of Amazon Inspector were asked for, and if that worked. Shown in Audit. Not asked on its own: no extra AWS call. */
+let inspectorLast: { ok: boolean; at: string } | null = null;
+
 async function route(req: IncomingMessage): Promise<unknown> {
   const url = new URL(req.url ?? "/", "http://local");
   const path = url.pathname;
@@ -970,6 +977,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/earned") return earnedNow();
+    // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
+    if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, inspector: inspectorLast ?? { ok: null } };
     if (path === "/api/inbox") return inboxNow();
     if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };

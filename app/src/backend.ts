@@ -19,6 +19,7 @@ import { parseInventory, type Inventory } from "./core/inventory.ts";
 import { pilotMatch } from "./core/pilot.ts";
 import type { AlasFeed } from "./core/alas.ts";
 import { ecosystemsOf, type OsvFeed } from "./core/osv.ts";
+import type { FeedFacts } from "./core/feeds.ts";
 import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
@@ -117,6 +118,19 @@ function partCves(items: { pkg: string; cve: string }[], inv: { servers: { packa
   const parts = ecosystemsOf(inv.servers.map((s) => s.packages));
   return items.filter((i) => parts.has(i.pkg.toLowerCase())).map((i) => i.cve);
 }
+
+/** How fresh the sources of the pilot page are (the age of the ALAS cache, OSV.dev reachable and its cache age), or null when the pilot server does not answer. */
+export async function pilotFeeds(fetcher: typeof fetch = fetch): Promise<FeedFacts | null> {
+  try {
+    const res = await fetcher("/pilot-feeds.json", { cache: "no-store" });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
+    const b = await res.json() as FeedFacts;
+    return b && typeof b === "object" ? { ...(b.alas ? { alas: { fetchedAt: typeof b.alas.fetchedAt === "string" ? b.alas.fetchedAt : null } } : {}), ...(b.osv ? { osv: { reachable: b.osv.reachable === true, cachedAt: typeof b.osv.cachedAt === "string" ? b.osv.cachedAt : null } } : {}) } : null;
+  } catch { return null; }
+}
+
+/** The same for the lab bridge: the ALAS cache age and the last ask of Amazon Inspector's closed findings. */
+export const labFeeds = (): Promise<FeedFacts | null> => call<FeedFacts>("/api/feeds").then((f) => f, () => null);
 
 export async function loadPilotOsv(cves: string[], fetcher: typeof fetch = fetch): Promise<OsvFeed | undefined> {
   const ids = [...new Set(cves.filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)))];

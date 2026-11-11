@@ -143,14 +143,21 @@ export function staleDays(fetchedAt: string, today = new Date()): number | undef
 /** The sentence a person reads when the feed was left out because it is old. */
 export const staleReason = (days: number): string => `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`;
 
-/**
- * Adds that sentence to every "one source only" row (installed, scanner silent): a fresh feed could have decided it. Other rows are not touched.
- * `say` is the sentence and `only` picks the rows it is for (the feed's own kind of part); the defaults are the Amazon feed and every row.
- */
-export function noteStaleFeed<T extends { register?: RegisterRow[] }>(match: T, days: number | undefined, say: (days: number) => string = staleReason, only: (name: string) => boolean = () => true): T {
-  if (days === undefined || !match.register) return match;
-  return { ...match, register: match.register.map((r) => (r.outcome === "person" && r.reason.startsWith("One source only.") && only(r.name) ? { ...r, reason: `${r.reason} ${say(days)}` } : r)) };
+/** Adds a sentence to every "one source only" row (installed, scanner silent) that `only` accepts: a source that worked could have decided it. Other rows are not touched. */
+export function noteRows<T extends { register?: RegisterRow[] }>(match: T, sentence: string | undefined, only: (name: string) => boolean = () => true): T {
+  if (!sentence || !match.register) return match;
+  return { ...match, register: match.register.map((r) => (r.outcome === "person" && r.reason.startsWith("One source only.") && only(r.name) ? { ...r, reason: `${r.reason} ${sentence}` } : r)) };
 }
+
+/** The same for a feed that is too old: `days` is how old, `say` the sentence (default: the Amazon feed), `only` the rows it is for. */
+export function noteStaleFeed<T extends { register?: RegisterRow[] }>(match: T, days: number | undefined, say: (days: number) => string = staleReason, only: (name: string) => boolean = () => true): T {
+  return days === undefined ? match : noteRows(match, say(days), only);
+}
+
+/** The sentence a person reads when a source could not be read at all (no cache file, no network, a failed call). */
+export const NO_ALAS_REASON = "No Amazon advisories are cached: run lab/tools/alas-refresh.sh.";
+export const NO_OSV_REASON = "OSV.dev could not be read and nothing is cached.";
+export const NO_INSPECTOR_REASON = "Amazon Inspector's closed findings could not be read.";
 const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" });
 
 /**

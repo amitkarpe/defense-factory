@@ -72,7 +72,7 @@ Every AWS call is an `aws` command line call in `bridge/*.ts` (plus one SDK call
 | Today | The page and the bridge run on a personal Mac, bound to `127.0.0.1` only. The bridge calls AWS with the engineer's own command line profile |
 | For DEV | A device that the agency allows to reach its GCC account: hardened, and checked by SEED ([policy-check.md](policy-check.md), section 1). A personal laptop: **Unknown — ask the GCC tenant manager** |
 | Extra software on that device | Node.js, the AWS command line and Prowler (Python). Scanned PDFs are read with the text recognition built into macOS (`bridge/ocr.swift`), so that part works on a Mac only. Each needs the agency's approval for the device: **Unknown — ask the agency ICT security officer** |
-| Network | The device must reach AWS endpoints (and the npm registry at install time, or a private mirror). In a private-only office network this needs its own check |
+| Network | The device must reach AWS endpoints (and the npm registry at install time, or a private mirror). In a private-only office network this needs its own check. For the second source of fixed versions it also needs outbound access to `api.osv.dev` (npm, pip and maven parts) and `cdn.amazonlinux.com` (Amazon Linux advisories), **or a copied cache** (`lab/tools/alas-refresh.sh` on another machine, and the OSV cache folder). Without one of them the Audit tab says the feed is old or unreachable, and those rows stay with a person |
 | Better shape for DEV | A small **hosted** internal service in the DEV account (so it is a registered system with a security plan), not a laptop tool. That is a redesign, not a setting |
 
 ## 4. Who owns and patches the tool

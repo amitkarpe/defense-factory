@@ -6,6 +6,7 @@ import type { RuleProof } from "../core/rules.ts";
 import type { TidyProof } from "../core/costs.ts";
 import { AUDIT_PAGE, filterLog, namesOn, searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
+import type { FeedLine } from "../core/feeds.ts";
 import type { Trail } from "../core/trail.ts";
 import { afterRollback, leftOutText, NO_APPROVAL, OPERATOR, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
@@ -44,10 +45,12 @@ export function OriginPill({ mode, approval }: { mode?: string; approval?: strin
   );
 }
 
-export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof, onOpenReply, onClear, canClear, lab, onChanged }: {
+export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof, onOpenReply, onClear, canClear, lab, onChanged, feeds }: {
   entries: LedgerEntry[]; onOpenProof: (p: Proof) => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void; onOpenTidyProof: (p: TidyProof) => void; onOpenReply: (dropId: string, file: string) => void; onClear: () => void; canClear: boolean;
   /** True when the lab bridge answers: the memory can then be exported and imported. */
   lab?: boolean; onChanged?: () => void;
+  /** One line per source of the fixed version: how old it is, or that it cannot be read. */
+  feeds?: FeedLine[];
 }) {
   const [confirming, setConfirming] = useState(false);
   const [query, setQuery] = useState("");
@@ -97,6 +100,14 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
         <h2 className="text-4xl font-bold leading-tight">Who approved what</h2>
         <p className="text-muted">Every drop and every decision leaves a line here.</p>
       </div>
+      {feeds && feeds.length > 0 && (
+        <Card data-testid="feeds" className="flex flex-col gap-1 text-sm">
+          <h3 className="font-bold">Where the fixed versions come from</h3>
+          <ul className="flex flex-col gap-1">
+            {feeds.map((f) => <li key={f.id} data-testid={`feed-${f.id}`} data-problem={f.problem} className={f.problem ? "font-bold" : "text-muted"}>{f.problem ? "⚠️ " : "✓ "}{f.text}</li>)}
+          </ul>
+        </Card>
+      )}
       <div className="flex flex-col gap-2">
         <label htmlFor="memory-search" className="font-bold">🔎 Ask the memory</label>
         <input id="memory-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value.slice(0, 200)); setShown(AUDIT_PAGE); }}
