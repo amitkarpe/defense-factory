@@ -223,26 +223,28 @@ const COUNTED = /\b(\d+|no|zero|one|two|three|four|five|six|seven|eight|nine|ten
 const OPEN_WORDS = /\b(open|remain|remains|remaining|left|unresolved|outstanding|pending)\b/i;
 
 /**
- * True when the AI summary of a proof gives no wrong number of open items. A sentence that counts items and speaks of
- * them as open must count all `open` items of the proof; a summary that gives no number is fine (validation #64/5).
+ * True when the AI summary of a proof gives no wrong number of open items (validation #64/5). In a sentence that speaks
+ * of open items, the count nearest before the open word ("four items remain open") must be all `open` items of the proof.
+ * A breakdown after it ("two skipped, two need a person") and a summary that gives no number are fine.
  */
 export function summaryCountOk(summary: string, open: number): boolean {
   for (const sentence of summary.split(/(?<=[.!?])\s+/)) {
-    if (!OPEN_WORDS.test(sentence)) continue;
-    for (const m of sentence.matchAll(COUNTED)) {
-      const word = m[1].toLowerCase();
-      const n = /^\d+$/.test(word) ? Number(word) : word === "zero" ? 0 : NUMBER_WORDS.indexOf(word);
-      if (n !== open) return false;
-    }
+    const at = sentence.search(OPEN_WORDS);
+    if (at < 0) continue;
+    const counts = [...sentence.matchAll(COUNTED)];
+    const m = counts.filter((c) => c.index! < at).pop() ?? counts[0];
+    if (!m) continue;
+    const word = m[1].toLowerCase();
+    const n = /^\d+$/.test(word) ? Number(word) : word === "zero" ? 0 : NUMBER_WORDS.indexOf(word);
+    if (n !== open) return false;
   }
   return true;
 }
 
 /** The open items of a proof by kind, for the AI summary: it copies these numbers and does not count by itself. */
-export function openCounts(openItems: string[], leftOut: LeftOut[] = []): { still_open_total: number; skipped_on_purpose: number; needs_a_person: number; could_not_read: number; not_fixed: number } {
+export function openCounts(notFixed: string[], leftOut: LeftOut[] = []): { still_open_total: number; not_fixed: number; skipped_on_purpose: number; needs_a_person: number; could_not_read: number } {
   const kind = (k: LeftOut["kind"]) => leftOut.filter((l) => l.kind === k).length;
-  return { still_open_total: openItems.length, skipped_on_purpose: kind("skipped"), needs_a_person: kind("person"), could_not_read: kind("unread"),
-    not_fixed: openItems.length - leftOut.length };
+  return { still_open_total: notFixed.length + leftOut.length, not_fixed: notFixed.length, skipped_on_purpose: kind("skipped"), needs_a_person: kind("person"), could_not_read: kind("unread") };
 }
 
 export function summarize(results: TargetResult[]): { fixed: number; total: number; open: string[] } {

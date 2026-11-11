@@ -445,7 +445,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   if (!(await agentProblem())) {
     try {
-      const text = await agentSummary({ advisory: plan.files, servers_fixed: sum.fixed, servers_total: sum.total, ...openCounts(proof.openItems, leftOut),
+      const text = await agentSummary({ advisory: plan.files, servers_fixed: sum.fixed, servers_total: sum.total, ...openCounts(sum.open, leftOut),
         results: run.results.map((r) => ({ server: r.server, package: r.pkg, result: r.status, note: r.note })), still_open: proof.openItems }, use);
       // A summary that counts the open items wrongly is left out: the proof lists them itself (validation #64/5).
       if (summaryCountOk(text, proof.openItems.length)) proof.summary = text;

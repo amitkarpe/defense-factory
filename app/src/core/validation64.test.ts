@@ -19,10 +19,13 @@ test("#64/5: an AI summary with a wrong number of open items is left out; the ri
   assert.equal(summaryCountOk("Two servers were fully fixed. Some items are still open.", 4), true);
   assert.equal(summaryCountOk("Both servers were fixed and no items remain open.", 0), true);
   assert.equal(summaryCountOk("Both servers were fixed and no items remain open.", 3), false);
+  // A breakdown after the open count is fine; a "no …" before it is not the open count.
+  assert.equal(summaryCountOk("Four items remain open: two packages skipped on purpose and two problems that need a person.", 4), true);
+  assert.equal(summaryCountOk("There were no new items, and 4 items remain open.", 4), true);
   // A count of other things, or in a sentence that does not speak of open items, is not checked.
   assert.equal(summaryCountOk("Two servers were fixed. Two packages were updated on each.", 4), true);
 
   const left = (kind: LeftOut["kind"]): LeftOut => ({ kind, what: "x", servers: [], cves: [], note: "" });
-  assert.deepEqual(openCounts(["a", "b", "c", "d", "e"], [left("skipped"), left("skipped"), left("person"), left("person")]),
-    { still_open_total: 5, skipped_on_purpose: 2, needs_a_person: 2, could_not_read: 0, not_fixed: 1 });
+  assert.deepEqual(openCounts(["lab-b: curl. Not fixed."], [left("skipped"), left("skipped"), left("person"), left("person")]),
+    { still_open_total: 5, not_fixed: 1, skipped_on_purpose: 2, needs_a_person: 2, could_not_read: 0 });
 });
