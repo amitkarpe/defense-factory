@@ -2,7 +2,7 @@
 // Prowler reads the lab account. Fixes run only on this project's own resources. The rest is report only.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode } from "../backend.ts";
+import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode } from "../backend.ts";
 import { FIX, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -193,7 +193,7 @@ export function RuleProofPage({ proof, onBack }: { proof: RuleProof; onBack: () 
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">Proof of the rule fixes</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={opsMode()} approval={proof.approval} /></div>
+          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={proofMode(proof)} approval={proof.approval} /></div>
         </div>
         <p data-testid="rule-proof-outcome" className="text-2xl font-bold">{ruleOutcome(proof)}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">

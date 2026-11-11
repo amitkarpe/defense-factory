@@ -2,7 +2,7 @@
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode } from "../backend.ts";
+import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode } from "../backend.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -228,7 +228,7 @@ export function PatchProofPage({ proof, onBack }: { proof: PatchProof; onBack: (
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">Proof of patching</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={opsMode()} approval={proof.approval} /></div>
+          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={proofMode(proof)} approval={proof.approval} /></div>
         </div>
         <p data-testid="patch-proof-outcome" className="text-2xl font-bold">{patchOutcome(proof)}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">

@@ -16,7 +16,7 @@ const store: Store = {
   setItem: (k, v) => { try { localStorage.setItem(k, v); } catch { /* the cards still work */ } },
   removeItem: (k) => { try { localStorage.removeItem(k); } catch { /* nothing to remove */ } },
 };
-const DOER = "Sample data. Nothing real ran.";
+export const DOER = "Sample data. Nothing real ran.";
 const REVIEWER = "Sample data. The read-back is invented.";
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -36,8 +36,8 @@ interface Sample {
 
 /** Ten invented patches. The first six are security patches. Server b misses the first eight, server a all ten. */
 const CATALOG: (Omit<MissingPatch, "servers"> & { onB: boolean })[] = [
-  ["sample-openssl", "3.0.9-1", "Critical", true, "CVE-2026-0101"], ["sample-kernel", "6.1.50-2", "Important", true, "CVE-2026-0102"], ["sample-curl", "8.4.0-1", "Important", true, "CVE-2026-0103"],
-  ["sample-glibc", "2.34-3", "Important", true, "CVE-2026-0104"], ["sample-sudo", "1.9.15-1", "Moderate", true, "CVE-2026-0105"], ["sample-zlib", "1.2.13-2", "Moderate", true, "CVE-2026-0106"],
+  ["sample-openssl", "3.0.9-1", "Critical", true, "SAMPLE-CVE-1"], ["sample-kernel", "6.1.50-2", "Important", true, "SAMPLE-CVE-2"], ["sample-curl", "8.4.0-1", "Important", true, "SAMPLE-CVE-3"],
+  ["sample-glibc", "2.34-3", "Important", true, "SAMPLE-CVE-4"], ["sample-sudo", "1.9.15-1", "Moderate", true, "SAMPLE-CVE-5"], ["sample-zlib", "1.2.13-2", "Moderate", true, "SAMPLE-CVE-6"],
   ["sample-bash", "5.2.15-1", "", false, ""], ["sample-tzdata", "2026b-1", "", false, ""], ["sample-vim", "9.0.1-1", "", false, ""], ["sample-less", "633-2", "", false, ""],
 ].map(([name, version, severity, security, cve], i) => ({ name: name as string, version: version as string, severity: severity as string, security: security as boolean, cves: cve ? [cve as string] : [], onB: i < 8 }));
 const BASE_INSTALLED = 120;
@@ -65,7 +65,7 @@ function fresh(): Sample {
 }
 let S = fresh();
 /** Back to the start: the sample log was cleared. */
-export const resetSampleOps = (): void => { S = fresh(); jobs.clear(); };
+export const resetSampleOps = (): void => { S = fresh(); jobs.clear(); kindOf.clear(); };
 
 // ---------- jobs: a job shows "running" on the first look and is done on the second ----------
 

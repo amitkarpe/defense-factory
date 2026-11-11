@@ -17,7 +17,7 @@ import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 import type { FixType, TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
-import { sampleOps } from "./sampleOps.ts";
+import { DOER as SAMPLE_DOER, sampleOps } from "./sampleOps.ts";
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
@@ -157,6 +157,8 @@ let opsSample = false;
 export const setOpsSample = (on: boolean): void => { opsSample = on; };
 /** The origin of what the Operations cards show: MOCK on sample data, LAB in the lab. */
 export const opsMode = (): Mode => (opsSample ? "MOCK" : "LAB");
+/** The origin of a saved proof: from the proof itself, so it never changes when the page changes between sample data and the lab. */
+export const proofMode = (proof: { doer: string }): Mode => (proof.doer === SAMPLE_DOER ? "MOCK" : "LAB");
 const ops = <A extends unknown[], T>(sample: (...a: A) => T | Promise<T>, real: (...a: A) => Promise<T>) =>
   (...a: A): Promise<T> => (opsSample ? Promise.resolve().then(() => sample(...a)) : real(...a));
 
