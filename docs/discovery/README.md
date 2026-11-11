@@ -14,5 +14,6 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [path-to-dev.md](path-to-dev.md) | What office DEV would need: account, narrow IAM role, device, owner, review. Verdict: runbook and report first | Read by Amit; updated by agents |
 | [pilot-plan.md](pilot-plan.md) | Read-only pilot on about 10 past advisories: protocol, measures, data rules, success and stop criteria | Amit brings the advisories; agent and Amit run it |
 | [pilot-result.md](pilot-result.md) | One-page result template for the pilot: the four numbers and the decision | Agent fills the numbers; Amit decides |
+| [lessons-from-earlier-repos.md](lessons-from-earlier-repos.md) | What awsops and agentCore2 reached and why they stopped, and the lessons for Goal 20 | Read by Amit; updated by agents |
 
 Keep names of people and account numbers out of these files: use roles.
