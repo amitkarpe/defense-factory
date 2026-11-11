@@ -84,8 +84,8 @@ test("#61/10: a dropped file line in Audit has no approval badge; an approval li
   await page.route("**/api/**", (route) => {
     const path = new URL(route.request().url()).pathname;
     const entries = [
-      { id: "a", at, kind: "approved", mode: "LAB", approval: "TEST", who: "test-agent", what: "approved-line.csv", outcome: "2 of 2 servers fixed and checked" },
-      { id: "d", at, kind: "drop", mode: "LAB", approval: "TEST", who: "test-agent", what: "dropped-line.csv", outcome: "1 item read" },
+      { id: "a", at, kind: "approved", mode: "LAB", approval: "TEST", who: "TEST approval by agent", what: "approved-line.csv", outcome: "2 of 2 servers fixed and checked" },
+      { id: "d", at, kind: "drop", mode: "LAB", approval: "TEST", who: "TEST approval by agent", what: "dropped-line.csv", outcome: "1 item read" },
     ];
     const body: Record<string, unknown> = {
       "/api/health": { ok: true, approval: "TEST", approver: "test-agent", region: "lab" },
@@ -99,5 +99,8 @@ test("#61/10: a dropped file line in Audit has no approval badge; an approval li
   const card = (what: string) => page.getByRole("tabpanel", { name: /Audit/ }).locator("li").filter({ hasText: what });
   await expect(card("approved-line.csv").getByText("Test approval by agent. Not a human approval.")).toBeVisible();
   await expect(card("dropped-line.csv").getByText("🧪 Lab")).toBeVisible();
-  await expect(card("dropped-line.csv").getByText("Test approval by agent")).toHaveCount(0);
+  // The bridge names the actor of a lab test "TEST approval by agent". On a drop line that name must not show either (cycle 4 and 5).
+  await expect(card("dropped-line.csv").getByText(/approval by agent/i)).toHaveCount(0);
+  await expect(card("dropped-line.csv").getByTestId("audit-line-who")).toHaveText("Test agent");
+  await expect(card("approved-line.csv").getByTestId("audit-line-who")).toHaveText("TEST approval by agent");
 });

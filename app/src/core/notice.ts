@@ -146,7 +146,8 @@ export function countOutcomes(answers: NoticeAnswer[]): Record<Outcome, number> 
   const seen = new Set<string>();
   const n: Record<Outcome, number> = { fix: 0, hosted: 0, "not-ours": 0, person: 0, safe: 0, handled: 0 };
   for (const a of answers) for (const r of a.rows) {
-    const key = `${r.outcome}|${r.name.toLowerCase()}`;
+    // A notice that could not be read is one item of its own: two such notices are two items, not one "whole notice" (validation #80/2).
+    const key = a.unread ? `unread|${a.file}` : `${r.outcome}|${r.name.toLowerCase()}`;
     if (!seen.has(key)) { seen.add(key); n[r.outcome] += 1; }
   }
   return n;

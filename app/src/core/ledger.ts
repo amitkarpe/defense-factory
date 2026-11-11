@@ -185,6 +185,10 @@ export interface Proof {
   batches?: Batch[];
   /** The servers whose disk has a snapshot from just before the fix (Goal 17). A roll-back can use it. Names only. */
   snapshots?: string[];
+  /** How many servers got a disk snapshot right before the fix (validation #75/5). Absent on older proofs. */
+  snapshotsTaken?: number;
+  /** How many of those snapshots were deleted again. Absent while they are kept for a roll-back. */
+  snapshotsDeleted?: number;
   /** Set when the fix started with no Approve (Goal 11): the promotion that allowed it. `approver` is then the person who dropped the notice. */
   auto?: AutoRun;
 }
@@ -232,6 +236,34 @@ export interface Store { getItem(key: string): string | null; setItem(key: strin
 
 const KEY = "defense-factory.ledger.v1";
 export const OPERATOR = "Ops engineer (you)";
+
+/**
+ * One line for the proof: the disk snapshots from before the fix, and what became of them (validation #75/5).
+ * Empty when none was taken, and on a proof from before this line existed.
+ */
+export function snapshotLine(p: Pick<Proof, "snapshotsTaken" | "snapshotsDeleted" | "undo">): string {
+  const taken = p.snapshotsTaken ?? 0;
+  if (!taken) return "";
+  const head = `📸 Before the fix, a snapshot of the disk was taken on ${plural(taken, "server")}.`;
+  if (p.snapshotsDeleted === undefined) return `${head} ${taken === 1 ? "It is" : "They are"} kept while a roll-back is open.`;
+  if (p.snapshotsDeleted < taken) return `${head} ${p.snapshotsDeleted} of ${taken} ${p.snapshotsDeleted === 1 ? "was" : "were"} deleted. A person checks the rest; the cost check lists them.`;
+  const why = (p.undo ?? []).some((u) => u.state === "done") ? "The roll-back is done" : "No roll-back was needed";
+  return `${head} ${why}, so ${taken === 1 ? "it was" : "they were"} deleted.`;
+}
+
+/** Lines that record no approval: reading files, and checks that change nothing. */
+export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
+/** The name the bridge gives the actor of a lab test. With a people list: "TEST approval by agent, as <person>". */
+export const TEST_ACTOR = "TEST approval by agent";
+/**
+ * The name on an Audit line. In a lab test the bridge names the actor TEST_ACTOR (or "…, as <person>").
+ * A line with no approval must not say "approval" (validation #61/10): it shows the person, or "Test agent".
+ */
+export function whoShown(e: Pick<LedgerEntry, "kind" | "who">): string {
+  if (!NO_APPROVAL.has(e.kind)) return e.who;
+  if (e.who === TEST_ACTOR) return "Test agent";
+  return e.who.startsWith(`${TEST_ACTOR}, as `) ? e.who.slice(TEST_ACTOR.length + 5) : e.who;
+}
 
 export function readLedger(store: Store): LedgerEntry[] {
   try {
@@ -294,6 +326,10 @@ export function summaryCountOk(summary: string, open: number, servers?: { open: 
     const m = nearest(fixedAt);
     const between = m ? sentence.slice(m.index! + m[0].length, fixedAt) : "";
     if (m && isServer(m) && !/[;,:]/.test(between) && between.length <= 24 && countOf(m[1].toLowerCase()) !== servers.fixed) return false;
+    // A count right after the verb is its object: "The fix patched three servers", "wget was fixed on two servers" (Codex on PR 78).
+    const verbEnd = fixedAt + FIXED_WORDS.exec(sentence)![0].length;
+    const object = counts.find((c) => c.index! >= verbEnd);
+    if (object && isServer(object) && /^\s+(?:on\s+)?(?:all\s+)?$/i.test(sentence.slice(verbEnd, object.index!)) && countOf(object[1].toLowerCase()) !== servers.fixed) return false;
   }
   return true;
 }
