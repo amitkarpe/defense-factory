@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clearLedger, readLedger, type LedgerEntry, type Proof } from "./core/ledger.ts";
 import type { LabServer } from "./core/lab.ts";
 import { mockProvider } from "./core/run.ts";
-import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, sampleBackend, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
+import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
 import { openClocks } from "./core/critical.ts";
 import { showPerson } from "./core/people.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
+import { resetSampleOps } from "./sampleOps.ts";
 import { Security } from "./tabs/Security.tsx";
 import { Audit, ProofPage } from "./tabs/Other.tsx";
 import { Operations, PatchProofPage } from "./tabs/Operations.tsx";
@@ -50,6 +51,7 @@ export function App() {
   };
   const [servers, setServers] = useState<LabServer[] | null>(null);
   const lab = useLab && health !== null;
+  setOpsSample(!lab); // the Operations cards answer from invented data unless the lab is on screen (Issue #77)
   // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
   const [people, setPeople] = useState<PeopleList | null>(null);
   const [me, setMe] = useState("");
@@ -139,12 +141,12 @@ export function App() {
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
             <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named}
               onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }}
-              onClearSample={lab ? undefined : () => { clearLedger(localStorage); refresh(); }} />
+              onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
           <TabPanel value="audit">
             <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
-              onClear={() => { clearLedger(localStorage); refresh(); }} />
+              onClear={() => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
         </Tabs>
       </div>

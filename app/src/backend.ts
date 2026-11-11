@@ -17,6 +17,7 @@ import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 import type { FixType, TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
+import { sampleOps } from "./sampleOps.ts";
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
@@ -148,6 +149,17 @@ export const labReplied = (dropId: string, file: string): Promise<void> => call(
 export const labExport = (): Promise<unknown> => call<unknown>("/api/memory/export");
 export const labImport = (file: unknown): Promise<{ added: number; skipped: number; refused: number }> => call("/api/memory/import", { file });
 
+/**
+ * The Operations cards call the functions below. In the lab they go to the bridge. On sample data (Issue #77) the page answers from invented data:
+ * `setOpsSample` is set by the page, from the same choice that picks the Security tab's backend.
+ */
+let opsSample = false;
+export const setOpsSample = (on: boolean): void => { opsSample = on; };
+/** The origin of what the Operations cards show: MOCK on sample data, LAB in the lab. */
+export const opsMode = (): Mode => (opsSample ? "MOCK" : "LAB");
+const ops = <A extends unknown[], T>(sample: (...a: A) => T | Promise<T>, real: (...a: A) => Promise<T>) =>
+  (...a: A): Promise<T> => (opsSample ? Promise.resolve().then(() => sample(...a)) : real(...a));
+
 /** Weekly patching (Operations tab). Reads, a scan on request, and the install after Approve. */
 export interface Patching {
   servers: PatchState[]; missing: MissingPatch[]; patches: number; set: string; summary: string;
@@ -156,10 +168,10 @@ export interface Patching {
   job?: { id: string; kind: "scan" | "install" };
 }
 export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
-export const labPatching = (): Promise<Patching> => call<Patching>("/api/patching");
-export const labPatchScan = (): Promise<{ jobId: string }> => call("/api/patching/scan", {});
-export const labPatchInstall = (set: string, restart: boolean): Promise<{ jobId: string }> => call("/api/patching/install", { set, restart });
-export const labPatchJob = (id: string): Promise<PatchJob> => call<PatchJob>(`/api/patching/jobs/${id}`);
+export const labPatching = ops(sampleOps.patching, () => call<Patching>("/api/patching"));
+export const labPatchScan = ops(sampleOps.patchScan, () => call<{ jobId: string }>("/api/patching/scan", {}));
+export const labPatchInstall = ops(sampleOps.patchInstall, (set: string, restart: boolean) => call<{ jobId: string }>("/api/patching/install", { set, restart }));
+export const labPatchJob = ops(sampleOps.patchJob, (id: string) => call<PatchJob>(`/api/patching/jobs/${id}`));
 
 /** The monthly image (Operations tab). Reads; one click makes an image; Approve replaces the servers; roll-back; delete old images. */
 export interface Images {
@@ -168,12 +180,12 @@ export interface Images {
   job?: { id: string; kind: ImageJob["kind"] };
 }
 export interface ImageJob { kind: "make" | "replace" | "roll-back" | "delete"; state: "running" | "done"; note: string; results: ReplaceResult[]; proof?: ImageProof; outcome?: string; ok?: boolean; entryId: string }
-export const labImages = (): Promise<Images> => call<Images>("/api/images");
-export const labImageMake = (): Promise<{ jobId: string }> => call("/api/images/make", {});
-export const labImageReplace = (image: string): Promise<{ jobId: string }> => call("/api/images/replace", { image });
-export const labImageRollback = (): Promise<{ jobId: string }> => call("/api/images/rollback", {});
-export const labImageDelete = (): Promise<{ jobId: string }> => call("/api/images/delete", {});
-export const labImageJob = (id: string): Promise<ImageJob> => call<ImageJob>(`/api/images/jobs/${id}`);
+export const labImages = ops(sampleOps.images, () => call<Images>("/api/images"));
+export const labImageMake = ops(sampleOps.imageMake, () => call<{ jobId: string }>("/api/images/make", {}));
+export const labImageReplace = ops(sampleOps.imageReplace, (image: string) => call<{ jobId: string }>("/api/images/replace", { image }));
+export const labImageRollback = ops(sampleOps.imageRollback, () => call<{ jobId: string }>("/api/images/rollback", {}));
+export const labImageDelete = ops(sampleOps.imageDelete, () => call<{ jobId: string }>("/api/images/delete", {}));
+export const labImageJob = ops(sampleOps.imageJob, (id: string) => call<ImageJob>(`/api/images/jobs/${id}`));
 
 /** Rule checks (Operations tab). Prowler reads the lab account; Approve runs fixed fixes on this project's own resources. */
 export interface Rules {
@@ -182,10 +194,10 @@ export interface Rules {
   rest?: { rule: string; title: string; severity: RuleSeverity; service: string; count: number }[]; restRules?: number; fresh?: boolean;
 }
 export interface RuleJob { kind: "check" | "fix"; state: "running" | "done"; note: string; results: RuleFixResult[]; proof?: RuleProof; outcome?: string; ok?: boolean; entryId: string }
-export const labRules = (): Promise<Rules> => call<Rules>("/api/rules");
-export const labRuleCheck = (): Promise<{ jobId: string }> => call("/api/rules/check", {});
-export const labRuleFix = (set: string, fixes: FixId[]): Promise<{ jobId: string }> => call("/api/rules/fix", { set, fixes });
-export const labRuleJob = (id: string): Promise<RuleJob> => call<RuleJob>(`/api/rules/jobs/${id}`);
+export const labRules = ops(sampleOps.rules, () => call<Rules>("/api/rules"));
+export const labRuleCheck = ops(sampleOps.ruleCheck, () => call<{ jobId: string }>("/api/rules/check", {}));
+export const labRuleFix = ops(sampleOps.ruleFix, (set: string, fixes: FixId[]) => call<{ jobId: string }>("/api/rules/fix", { set, fixes }));
+export const labRuleJob = ops(sampleOps.ruleJob, (id: string) => call<RuleJob>(`/api/rules/jobs/${id}`));
 
 /** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */
 export type ShownWaste = Omit<Waste, "ref">;
@@ -195,16 +207,16 @@ export interface Costs {
   gaps?: { kind: string; missing: number; of: number }[]; fresh?: boolean; listFile?: string;
 }
 export interface CostJob { state: "running" | "done"; results: TidyResult[]; proof?: TidyProof; outcome?: string; ok?: boolean; entryId: string }
-export const labCosts = (): Promise<Costs> => call<Costs>("/api/costs");
-export const labCostCheck = (): Promise<Costs> => call<Costs>("/api/costs/check", {});
-export const labTidy = (set: string): Promise<{ jobId: string }> => call("/api/costs/tidy", { set });
-export const labCostJob = (id: string): Promise<CostJob> => call<CostJob>(`/api/costs/jobs/${id}`);
+export const labCosts = ops(sampleOps.costs, () => call<Costs>("/api/costs"));
+export const labCostCheck = ops(sampleOps.costCheck, () => call<Costs>("/api/costs/check", {}));
+export const labTidy = ops(sampleOps.tidy, (set: string) => call<{ jobId: string }>("/api/costs/tidy", { set }));
+export const labCostJob = ops(sampleOps.costJob, (id: string) => call<CostJob>(`/api/costs/jobs/${id}`));
 
 /** Earned automation (Operations tab): the record of each fix type, and who may promote. */
 export interface Earned { types: TypeRecord[]; /** Learned scanner timing per fix type (Goal 17). */ timings: Timing[]; rule: { fixes: number; runs: number }; defaultLimit: number; maxLimit: number; named: boolean; managers: string[] }
-export const labEarned = (): Promise<Earned> => call<Earned>("/api/earned");
-export const labPromote = (type: FixType, limit: number): Promise<void> => call("/api/earned/promote", { type, limit }).then(() => undefined);
-export const labDemote = (type: FixType): Promise<void> => call("/api/earned/demote", { type }).then(() => undefined);
+export const labEarned = ops(sampleOps.earned, () => call<Earned>("/api/earned"));
+export const labPromote = ops(sampleOps.promote, (type: FixType, limit: number) => call("/api/earned/promote", { type, limit }).then(() => undefined));
+export const labDemote = ops(sampleOps.demote, (type: FixType) => call("/api/earned/demote", { type }).then(() => undefined));
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */
