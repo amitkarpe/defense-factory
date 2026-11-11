@@ -34,9 +34,10 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const now = installedFrom(inv);
   const fixedOf = (name: string, cve: string) => items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
   const names = inv.servers.map((s) => s.name);
-  // The inventory is a source of its own: a person read the installed versions, the notice did not. A row is safe only when the notice names a
-  // fixed version and every installed copy is at or above one of them. Anything else is one source only, and a person checks (Issue #99).
-  const agrees = readBackAgrees(now, fixedOf, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
+  // The inventory gives the installed versions, but an inventory has no scanner and no fixed version of its own: the notice is the only source of the fixed
+  // version here, so nothing that the scanner would be silent about is called safe. A person checks (Issue #99). More sources: docs/FUTURE.md, row 32.
+  const noOtherSource = (): string[] => [];
+  const agrees = readBackAgrees(now, noOtherSource, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   if (inv.register) {
     return { ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) };
   }

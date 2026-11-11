@@ -51,13 +51,13 @@ export const MAX_KEPT_ITEMS = 60;
  * Sorts the rows that the scanner is silent about ("name (CVE-…)").
  * - In the product register: what the register says (hosted, or ours to patch by hand).
  * - Installed on a server, under this name or another one: "already safe" only when a second source agrees (`agrees`).
- *   The scanner is silent here, and the fixed version comes from the notice alone. A notice that is wrong, or made to fool the page
+ *   The scanner is silent here, and the fixed version usually comes from the notice alone. A notice that is wrong, or made to fool the page
  *   ("fixed in 0.0.1"), would otherwise close the row. So with one source only, a person checks (threat model R5, Issue #99).
  * - Not in the register and not installed on any server: not ours. This needs an answer from every online
  *   server. With no server online, or a server that did not answer, nothing is called "not ours": a person checks.
  * `canBePackage` says if a name could be a package on a server at all ("microsoft-windows-tcp/ip" cannot).
- * `agrees` says that a source other than the notice and the silent scanner confirms the row is safe: the version that was read back from the
- * server itself is at or above the notice's fixed version (`readBackAgrees`). Without `agrees` nothing installed is called safe.
+ * `agrees` says that a source other than the notice confirms the row is safe: a fixed version that the notice did not write, and the version read back
+ * from the server itself at or above it (`readBackAgrees`). Without `agrees` nothing installed is called safe.
  */
 export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean,
   fixedOf?: (name: string, cve: string) => string[], agrees?: (name: string, cve: string) => boolean):
@@ -76,14 +76,16 @@ export function answerSilent(notHere: string[], register: Register, servers: str
 }
 
 /**
- * The second source for a row that the scanner is silent about: the installed version, read back from the server (or from a person's inventory),
- * is at or above a fixed version that the notice names. No fixed version in the notice, nothing installed, or one installed copy below it: no.
- * `atLeast(have, fixed)` compares two versions; the default reads them as package versions of a Linux server.
+ * The second source for a row that the scanner is silent about. Safe needs two things that the notice did not write:
+ * (1) a fixed version from a source other than the notice (`otherFixedOf`: the scanner's own finding for that CVE, the product register, release-line data), and
+ * (2) the installed version, read back from the server (or from a person's inventory), at or above it.
+ * The notice's own fixed version never counts, even when the read-back is above it: a notice that says "fixed in 0.0.1" would then close every row (Issue #99).
+ * No other source, nothing installed, or one installed copy below it: no. `atLeast(have, fixed)` compares two versions; the default reads them as Linux package versions.
  */
-export function readBackAgrees(now: Map<string, Installed>, fixedOf: (name: string, cve: string) => string[],
+export function readBackAgrees(now: Map<string, Installed>, otherFixedOf: (name: string, cve: string) => string[],
   atLeast: (have: string, fixed: string) => boolean = (have, fixed) => compareVersionRelease(parseEvr(have), parseEvr(fixed)) >= 0): (name: string, cve: string) => boolean {
   return (name, cve) => {
-    const fixed = fixedOf(name, cve);
+    const fixed = otherFixedOf(name, cve);
     const have = [...now.values()].flatMap((s) => versionsOf(s, name));
     return fixed.length > 0 && have.length > 0 && have.every((v) => fixed.some((f) => atLeast(v, f)));
   };

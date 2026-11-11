@@ -184,9 +184,11 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       alreadyFixed: match.alreadyFixed?.filter((a) => !handled.some((h) => a.startsWith(`${h.pkg} on `))) };
   }
   // Every row that is left gets an answer: installed and safe, or what the product register says.
-  // A row that the scanner is silent about is safe only with a second source: the version read back from the server is at or above the notice's fixed version.
+  // A row that the scanner is silent about is safe only with a second source: a fixed version that the notice did not write (the scanner's own finding for this CVE,
+  // which a silent scanner does not have) and a version read back from the server at or above it. The notice alone never closes a row (Issue #99, R5).
+  const scannerFixed = (name: string, cve: string) => findings.filter((f) => f.cve === cve).flatMap((f) => f.packages.filter((p) => p.name === name).map((p) => p.fixed)).filter(Boolean);
   const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
-  const agrees = readBackAgrees(now, fixedOf);
+  const agrees = readBackAgrees(now, scannerFixed);
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
@@ -194,7 +196,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
     match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
   } else {
-    // No register: nothing is called hosted or not ours, but an installed, scanner-silent row still needs its second source.
+    // No register: nothing is called hosted or not ours, but an installed, scanner-silent row still needs a fixed version from a source other than the notice.
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }

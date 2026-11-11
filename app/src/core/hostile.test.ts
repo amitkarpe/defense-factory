@@ -30,7 +30,7 @@ function answerFor(n: HostileNotice): { answer: NoticeAnswer; fixedVersions: str
   let match = dropAlreadyFixed(folded.match, now);
   if (folded.behind.length) match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
   const fixedOf = (name: string, cve: string) => parsed.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion); // as in the bridge
-  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage, fixedOf, readBackAgrees(now, fixedOf)) };
+  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage, fixedOf, readBackAgrees(now, () => [])) }; // the scanner is silent and nothing but the notice names a fixed version
   const unread = parsed.items.length ? undefined : tooLong ? "The text is longer than the AI reader takes. A person reads it." : "No CVE number was found in this notice. A person reads it.";
   return { answer: answersFor([{ file: n.file, items: parsed.items, ...(unread ? { unread } : {}) }], match)[0], fixedVersions: match.groups.map((g) => g.fixedVersion) };
 }
@@ -174,8 +174,12 @@ test("EARLIER with spaces, in any case, or with a full-width colon is stripped t
   }
 });
 
-test("one source is not enough: installed, scanner silent, and the notice names no fixed version above the read-back gives a person, with the reason", () => {
+test("one source is not enough: installed, scanner silent, and only the notice names the fixed version gives a person, with the reason", () => {
   const low = HOSTILE.find((n) => n.id === "low-fixed-version-scanner-silent")!;
+  // "Fixed in 0.0.1" while 3.0.8-1 is installed: the read-back is above it, but the notice wrote that version. A person looks.
+  const lowRows = answerFor(low).answer.rows;
+  assert.deepEqual(lowRows.map((r) => r.outcome), ["person"]);
+  assert.match(lowRows[0].appliesTo, /^One source only\. The notice says it is fixed in 0\.0\.1, 3\.0\.8-1 is installed, and the scanner shows no finding\./);
   // The notice names the real fixed version, 3.0.9: the server has 3.0.8-1, so the scanner is behind and a person looks. Nothing is safe.
   const honest = { ...low, reader: { rows: [{ cve: "CVE-2024-3333", package: "openssl-libs", fixed_version: "3.0.9", severity: "high", title: "" }] } };
   const honestRows = answerFor(honest).answer.rows;
