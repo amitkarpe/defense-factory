@@ -24,7 +24,7 @@ import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startS
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
-import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
+import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
@@ -124,7 +124,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
     try {
-      const found = await extract(text, use);
+      const found = await extract(text, use, name);
       if (found.dropped) problems.push(`${name}: ${plural(found.dropped, "row")} from the AI reader did not match the text and were dropped`);
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
       // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
@@ -134,7 +134,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
       const earlier = earlierNotices(log0);
-      const said = earlier.length ? await compare(text, earlier, use).catch((): Compared => ({ match: "not-sure", index: -1, reason: "" })) : null;
+      const said = earlier.length ? await compare(text, earlier, use, name).catch((): Compared => ({ match: "not-sure", index: -1, reason: "" })) : null;
       if (said?.match === "same") {
         const old = earlier[said.index];
         log(`match ${name}: the AI agent reads it as the same advice as ${old.file}`);
@@ -920,12 +920,14 @@ async function actorOf(req: IncomingMessage): Promise<Actor> {
   return { who: APPROVAL === "TEST" ? `${TEST_ACTOR}, as ${showPerson(person)}` : showPerson(person), person };
 }
 
+/** Only this Mac's own page may talk to the bridge: the same rule for every route, the live agent feed included. */
+const fromThisPage = (req: IncomingMessage): boolean =>
+  ALLOWED_HOSTS.has(String(req.headers.host)) && (!req.headers.origin || ALLOWED_ORIGINS.has(String(req.headers.origin)));
+
 async function route(req: IncomingMessage): Promise<unknown> {
   const url = new URL(req.url ?? "/", "http://local");
   const path = url.pathname;
-  // Only this Mac's own page may talk to the bridge.
-  if (!ALLOWED_HOSTS.has(String(req.headers.host))) throw new Refusal(403, "Not allowed.");
-  if (req.headers.origin && !ALLOWED_ORIGINS.has(String(req.headers.origin))) throw new Refusal(403, "Not allowed.");
+  if (!fromThisPage(req)) throw new Refusal(403, "Not allowed.");
   if (req.method === "GET") {
     // commandsSent: how many commands this bridge has sent to servers since it started. The tests read it to prove "nothing was sent".
     if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent(), role: (await identityNow())?.role ?? null }; }
@@ -1002,7 +1004,28 @@ async function route(req: IncomingMessage): Promise<unknown> {
   throw new Refusal(404, "Not found.");
 }
 
+/**
+ * The live steps of the AI agent for the sidebar (Goal 14), as server-sent events. Watch only: GET, no body, nothing can be started here.
+ * The same host and origin rule as every other route (fromThisPage).
+ */
+function agentEvents(req: IncomingMessage, res: ServerResponse): void {
+  if (!fromThisPage(req)) {
+    res.writeHead(403, { "content-type": "application/json" }); res.end(JSON.stringify({ error: "Not allowed." })); return;
+  }
+  res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
+  // Send the headers and a first line now: without it the page gets nothing, and says "Connecting", until the first event or heartbeat.
+  res.flushHeaders();
+  res.write("retry: 3000\n\n");
+  // The SSE id lets a reconnecting page say what it has seen (Last-Event-ID), so no step shows twice.
+  const send = (n: number, e: unknown) => res.write(`id: ${n}\ndata: ${JSON.stringify(e)}\n\n`);
+  const feed = watchAgent(send, Number(req.headers["last-event-id"]) || 0);
+  feed.recent.forEach((r) => send(r.seq, r.e));
+  const beat = setInterval(() => res.write(": still here\n\n"), 25_000);
+  req.on("close", () => { clearInterval(beat); feed.stop(); });
+}
+
 const server = createServer((req: IncomingMessage, res: ServerResponse) => {
+  if (req.method === "GET" && req.url === "/api/agent/events") return agentEvents(req, res);
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {

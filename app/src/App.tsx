@@ -21,6 +21,7 @@ import type { TidyProof } from "./core/costs.ts";
 import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 import { setAlwaysWhy, useAlwaysWhy } from "./why.ts";
+import { AgentSidebar } from "./tabs/AgentSidebar.tsx";
 
 /**
  * Lab or sample is a deliberate choice, never a surprise. `npm run lab` starts the page in the lab;
@@ -60,6 +61,7 @@ export function App() {
   // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
   const [people, setPeople] = useState<PeopleList | null>(null);
   const alwaysWhy = useAlwaysWhy();
+  const [agentOpen, setAgentOpen] = useState(false);
   const [me, setMe] = useState("");
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
@@ -128,6 +130,7 @@ export function App() {
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
           {oneApproval && <Pill data-testid="one-approval-pill" className="bg-warn-bg font-bold text-warn">☝️ One approval only: no people list</Pill>}
+          <Button size="sm" variant="quiet" data-testid="agent-open" aria-expanded={agentOpen} aria-label="Agent steps" onClick={() => setAgentOpen(!agentOpen)}>🤖<span className="hidden sm:inline"> Agent steps</span></Button>
           <label className="flex items-center gap-2 text-sm font-bold"><input data-testid="always-why" type="checkbox" className="size-5" checked={alwaysWhy} onChange={(e) => setAlwaysWhy(e.target.checked)} /> Always show why</label>
           {health && !askLab && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => (lab ? choose(false) : setAskLab(true))}>{lab ? "Use sample data" : "Use the lab"}</Button>}
           {/* One confirm on the way to real servers (validation #61/9). The way back to sample data needs none. */}
@@ -175,6 +178,7 @@ export function App() {
           </TabPanel>
         </Tabs>
       </div>
+      <AgentSidebar open={agentOpen} onClose={() => setAgentOpen(false)} lab={lab} />
     </div>
   );
 }
