@@ -94,7 +94,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
           <select aria-label="Kind of line" data-testid="audit-kind" value={kind} onChange={narrow(setKind)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
             <option value="">All kinds</option>
             {/* The option has no emoji: a test or a reader that looks for a log line by its full label finds the line only, not the filter. */}
-            {kinds.map((k) => <option key={k} value={k}>{KIND[k].replace(/^\S+\s+/, "")}</option>)}
+            {kinds.map((k) => <option key={k} value={k}>{KIND[k].replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\uFE0F\u200D]*\s+/u, "")}</option>)}
           </select>
           <select aria-label="Person" data-testid="audit-who" value={who} onChange={narrow(setWho)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
             <option value="">Everyone</option>
