@@ -1,0 +1,2 @@
+vuln_id,component,patched_in
+CVE-2022-3602,openssl,3.0.7

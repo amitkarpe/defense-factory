@@ -5,7 +5,8 @@ import type { ImageProof } from "../core/images.ts";
 import type { RuleProof } from "../core/rules.ts";
 import type { TidyProof } from "../core/costs.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
-import { labExport, labImport } from "../backend.ts";
+import { labExport, labImport, labTrail } from "../backend.ts";
+import type { Trail } from "../core/trail.ts";
 import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -105,6 +106,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
                 {e.tidy && <Button size="sm" data-testid="cost-proof-from-audit" onClick={() => onOpenTidyProof(e.tidy!)}>Open proof</Button>}
                 {e.answers?.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(e.id, a.file)}>📨 Reply: {a.file}</Button>)}
               </div>
+              {lab && <AwsRecord entry={e} />}
             </Card>
           </li>
         ))}
@@ -330,5 +332,51 @@ function Roles({ entry: e }: { entry: LedgerEntry }) {
     <span data-testid="audit-roles" className="text-sm text-muted">
       👤 Approved by <b>{p.approver}</b>{second ? <> · 👥 Management approval by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
     </span>
+  );
+}
+
+/** AWS's own record of a log line (Goal 15): what CloudTrail event history says about it. Read on request; it changes nothing. */
+function AwsRecord({ entry }: { entry: LedgerEntry }) {
+  const [trail, setTrail] = useState<Trail | null>(entry.trail ?? null);
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  // Only for a line of this Mac whose work ran as the bridge role: such a line has the name of its AWS session.
+  if (entry.mode !== "LAB" || entry.imported || !entry.awsSession) return null;
+  async function read() {
+    setOpen(true);
+    if (trail?.final) return;
+    setBusy(true);
+    setError("");
+    try { setTrail(await labTrail(entry.id)); } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+  return (
+    <div className="flex flex-col gap-2" data-testid="trail-box">
+      <div>
+        <Button size="sm" variant="quiet" data-testid="trail-open" disabled={busy} onClick={() => (open && trail?.final ? setOpen(false) : void read())}>
+          🛰️ {busy ? "Asking AWS…" : open && trail?.final ? "Hide AWS's own record" : open ? "AWS's own record: read again" : "AWS's own record"}
+        </Button>
+      </div>
+      {open && error && <p role="alert" className="text-sm font-bold text-warn">⚠️ {error}</p>}
+      {open && trail && !busy && (
+        <div data-testid="trail" data-state={trail.state} data-writes={trail.writes.length} className="rounded-2xl bg-surface-2 p-4 text-sm">
+          <p className="font-bold">{trail.note}</p>
+          {trail.writes.length > 0 && (
+            <table className="mt-2 w-full text-left">
+              <thead><tr className="text-muted"><th className="pr-3">Time</th><th className="pr-3">Call</th><th>About</th></tr></thead>
+              <tbody>
+                {trail.writes.map((w, i) => (
+                  <tr key={`${w.at}-${w.name}-${i}`} data-testid="trail-write" data-name={w.name} className="border-t border-line">
+                    <td className="tabular pr-3">{when(w.at)}</td><td className="pr-3 font-bold">{w.service}: {w.name}{w.failed ? ` (failed: ${w.failed})` : ""}</td><td>{w.detail}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+          <p className="mt-2 text-muted">From AWS CloudTrail event history, which AWS keeps for 90 days. This page only reads it.{trail.final ? " This record is now kept in the log." : ""}</p>
+        </div>
+      )}
+    </div>
   );
 }

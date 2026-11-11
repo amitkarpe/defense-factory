@@ -8,6 +8,7 @@ import type { PatchProof } from "./patching.ts";
 import type { ImageProof } from "./images.ts";
 import type { RuleProof } from "./rules.ts";
 import type { TidyProof } from "./costs.ts";
+import type { Trail } from "./trail.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -159,6 +160,13 @@ export interface LedgerEntry {
   rules?: RuleProof;
   /** On a "tidied" line: what was deleted, the read-back, and the money saved each month. */
   tidy?: TidyProof;
+  /** The AWS session this line's work ran as, when the bridge worked as its own role (Goal 15). With people: the picked name. */
+  awsSession?: string;
+  /** With `awsSession`: when the request behind this line began, and when its work ended (the first change of the line). */
+  began?: string;
+  ended?: string;
+  /** AWS's own record of this line (CloudTrail event history), kept once the time of the action is over. */
+  trail?: Trail;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */

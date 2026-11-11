@@ -4,6 +4,7 @@
 // It never sees an account number or a resource identifier, and it cannot start anything.
 
 import { PROFILE, REGION, aws, clean } from "./aws.ts";
+import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
 
 const NAME = "defense_factory_advisory_reader";
@@ -29,7 +30,7 @@ async function load(): Promise<boolean> {
   try {
     const sdk = await import("@aws-sdk/client-bedrock-agentcore");
     const { fromIni } = await import("@aws-sdk/credential-providers");
-    client = new sdk.BedrockAgentCoreClient({ region: REGION, credentials: fromIni({ profile: PROFILE }) }) as never;
+    client = new sdk.BedrockAgentCoreClient({ region: REGION, credentials: async () => (await sdkKeys()) ?? fromIni({ profile: PROFILE })() }) as never;
     Invoke = sdk.InvokeHarnessCommand as never;
     return true;
   } catch { return false; }

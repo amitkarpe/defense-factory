@@ -1,0 +1,3 @@
+vuln_id,component,patched_in,risk
+CVE-2022-3602,openssl,3.0.7,High
+CVE-2023-38545,curl,8.4.0,Critical

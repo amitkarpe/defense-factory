@@ -1,0 +1,7 @@
+Dear team,
+
+Please patch CVE-2024-6387 (OpenSSH "regreSSHion") on all Linux servers before Friday.
+The fix is in openssh 9.8p1.
+
+Thanks,
+Sample Security Desk
