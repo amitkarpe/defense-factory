@@ -15,7 +15,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
@@ -41,7 +41,7 @@ const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
 const PAGE_PORT = Number(process.env.DF_PAGE_PORT ?? 4400);
 /** Set only by an agent running a lab test. Such approvals are never counted as a human approval. */
 const APPROVAL: Approval = process.env.DF_APPROVER === "test-agent" ? "TEST" : "HUMAN";
-const APPROVER = APPROVAL === "TEST" ? "TEST approval by agent" : "Ops engineer (you)";
+const APPROVER = APPROVAL === "TEST" ? TEST_ACTOR : "Ops engineer (you)";
 /** Who acts in this request (Goal 8). With a people list: the name picked on the page. Without one: the unnamed operator, as before. */
 interface Actor { who: string; person?: Person }
 const actor = new AsyncLocalStorage<Actor>();
@@ -115,7 +115,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     const text = String(f?.text ?? "");
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
     // A picture or another binary file is refused here, as in sample mode: it never goes to the AI agent, and no tokens are spent.
-    if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text or PDF`); continue; }
+    if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text, as a PDF or as a mail file (.eml)`); continue; }
     if (isTableFile(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     if (text.length > AGENT_TEXT_LIMIT) { problems.push(`${name}: the text is longer than ${AGENT_TEXT_LIMIT.toLocaleString("en-GB")} characters, more than the AI agent reads. A person reads it, or splits it`); continue; }
@@ -474,9 +474,12 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const undo = undosFor(run.results, sickServers, run.snapshots ?? []);
   if (undo.length) proof.undo = undo;
   // The snapshots are kept only while a roll-back can use them. A fix that completed needs none: they are deleted now.
+  // The proof says how many were taken and what became of them (validation #75/5).
+  let deleting: Promise<number> | undefined;
   if (run.snapshots?.length) {
+    proof.snapshotsTaken = run.snapshots.length;
     if (undo.length) proof.snapshots = [...run.snapshots].sort();
-    else void deleteSnapshotsBefore(entryId).then((n) => log(`run ${runId}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; no roll-back is open`));
+    else deleting = deleteSnapshotsBefore(entryId).then((n) => { log(`run ${runId}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; no roll-back is open`); return n; });
   }
   // Ask the scanner on each fully fixed server once to look again now; by itself it looks only every three hours.
   // After a restart it looks again by itself, so a server whose last fix was a restart fix is not asked.
@@ -499,6 +502,8 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   const text = await summaryOf(proof, use, `run ${runId}`);
   if (text) proof.summary = text;
+  // The deletes ran next to the scanner request and the summary. Their count goes on the proof before it is written.
+  if (deleting) proof.snapshotsDeleted = await deleting;
   run.proof = proof;
   run.state = "done";
   const rest = leftOutSum(leftOut);
@@ -808,12 +813,14 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const more = (after?.undo ?? []).filter((u) => u.how === "snapshot" && u.state === "offered");
   const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}`
     : more.length ? `The roll-back did not complete. ${plural(more.length, "server")} can go back to the snapshot taken before the fix` : "The roll-back did not complete. A person decides";
-  ledger.patch(lineId, { outcome, ...(after ? { proof: after } : {}) });
-  // The snapshots are kept only while a roll-back can still use them.
+  // The snapshots are kept only while a roll-back can still use them. The proof then says that they were deleted (validation #75/5).
   if (done && after?.snapshots?.length && !after.undo?.some((u) => u.state === "offered")) {
     const n = await deleteSnapshotsBefore(entryId);
     log(`${tag}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; the roll-back is done`);
+    // A second roll-back of one run finds nothing left to delete: the count only grows.
+    after = patchProof(entryId, (p) => (p.snapshotsTaken ? { ...p, snapshotsDeleted: Math.min(p.snapshotsTaken, (p.snapshotsDeleted ?? 0) + n) } : p)) ?? after;
   }
+  ledger.patch(lineId, { outcome, ...(after ? { proof: after } : {}) });
   log(`${tag} finished: ${outcome}`);
 }
 
@@ -908,7 +915,7 @@ async function actorOf(req: IncomingMessage): Promise<Actor> {
   try { name = decodeURIComponent(String(req.headers["x-df-person"] ?? "")).slice(0, 80); } catch { /* not a name */ }
   const person = findPerson(list.people, name);
   if (!person) throw new Refusal(400, list.people.length ? "Pick your name at the top of the page first." : `The people list cannot be used. ${list.problems[0] ?? "It has no names."}`);
-  return { who: APPROVAL === "TEST" ? `TEST approval by agent, as ${showPerson(person)}` : showPerson(person), person };
+  return { who: APPROVAL === "TEST" ? `${TEST_ACTOR}, as ${showPerson(person)}` : showPerson(person), person };
 }
 
 async function route(req: IncomingMessage): Promise<unknown> {

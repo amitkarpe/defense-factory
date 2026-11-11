@@ -201,3 +201,14 @@ export function parseMail(raw: Uint8Array | string, depth = 0): Mail {
   const head = [subject && `Subject: ${subject}`, from && `From: ${from}`, date && `Date: ${date}`].filter(Boolean).join("\n");
   return { subject, from, date, text: [head, body].filter(Boolean).join("\n\n").slice(0, MAX_TEXT), files: out.files, skipped: out.skipped };
 }
+
+/**
+ * The note of one mail on the page: how many attachments were read, how many could not be read, and what was left out.
+ * An attachment that is not text (a damaged file) counts as "could not be read", never as "was read" (validation #80/3).
+ */
+export function mailNote(label: string, mail: Pick<Mail, "subject" | "from" | "skipped">, read: number, failed: number): string {
+  const n = (count: number, verb: [string, string]) => `${count} attachment${count === 1 ? ` ${verb[0]}` : `s ${verb[1]}`}`;
+  const parts = [read ? `${n(read, ["was", "were"])} read.` : "", failed ? `${n(failed, ["could", "could"])} not be read.` : ""].filter(Boolean);
+  return `✉️ ${label}: ${mail.subject ? `"${mail.subject}"` : "a mail"}${mail.from ? ` from ${mail.from}` : ""}. ${parts.join(" ") || "No attachment was read."}`
+    + (mail.skipped.length ? ` Not read: ${mail.skipped.join("; ")}.` : "");
+}

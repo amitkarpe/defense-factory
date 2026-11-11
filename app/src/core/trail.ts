@@ -51,6 +51,12 @@ export const CHECK_DOCUMENTS = new Set(["defense-factory-check-packages", "defen
 export const CHECK_KINDS = new Set<LedgerEntry["kind"]>(["patch-scan", "rule-check", "cost-check"]);
 
 /**
+ * The health check after a fix (lab/servers.yaml: "Changes nothing"). A send of it is a read-only call too (validation #75/4).
+ * The name is defense-factory-health, or defense-factory-lab-<name>-health for a named lab (Goal 19).
+ */
+export const HEALTH_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-health$/;
+
+/**
  * The events of one session of the bridge role: the changes in full, the reads as a count.
  * `check`: the line is a check (CHECK_KINDS). A send that AWS refused stays in the list, so its failure shows.
  */
@@ -61,6 +67,7 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string, c
     let full: { eventTime?: string; eventName?: string; eventSource?: string; readOnly?: boolean; errorCode?: string; userIdentity?: { type?: string; arn?: string }; requestParameters?: Record<string, unknown> | null };
     try { full = JSON.parse(r.CloudTrailEvent ?? "") as typeof full; } catch { continue; }
     if (full.userIdentity?.type !== "AssumedRole" || !String(full.userIdentity.arn ?? "").endsWith(`:assumed-role/${role}/${sessionName}`)) continue;
+    if (full.eventName === "SendCommand" && !full.errorCode && HEALTH_DOCUMENT.test(String(full.requestParameters?.documentName ?? ""))) { reads += 1; continue; }
     if (full.readOnly !== false) { reads += 1; continue; }
     if (full.eventName === "SendCommand" && !full.errorCode && (check || CHECK_DOCUMENTS.has(String(full.requestParameters?.documentName ?? "")))) { reads += 1; continue; }
     writes.push({ at: String(full.eventTime ?? ""), name: safe(full.eventName), service: safe(String(full.eventSource ?? "").replace(/\.amazonaws\.com$/, "")),

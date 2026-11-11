@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { COLUMN_HELP, MAX_BYTES, isColumnProblem } from "../core/advisory.ts";
+import { COLUMN_HELP, MAX_BYTES, isColumnProblem, looksBinary } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
@@ -163,7 +163,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       } catch (e) { problems.push(`${label}: ${(e as Error).message}`); }
     } else if (top && /\.eml$/i.test(file.name)) {
       // A mail file (Goal 18): its words, and each attachment as a file of its own.
-      const { MAX_EML_BYTES, looksLikeMail, parseMail } = await import("../core/eml.ts");
+      const { MAX_EML_BYTES, looksLikeMail, mailNote, parseMail } = await import("../core/eml.ts");
       if (file.size > MAX_EML_BYTES) { problems.push(`${label}: the mail is larger than 8 MB`); return; }
       const bytes = new Uint8Array(await file.arrayBuffer());
       if (!looksLikeMail(new TextDecoder("latin1").decode(bytes.subarray(0, 16_384)))) {
@@ -171,16 +171,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         return;
       }
       const mail = parseMail(bytes);
-      const before = inputs.length;
+      const before = inputs.length, problemsBefore = problems.length;
       // The bridge takes 20 inputs at most: one place is kept for the words of the mail, and what does not fit is told, not dropped silently.
       const room = Math.max(0, 20 - 1 - inputs.length);
       for (const f of mail.files.slice(0, room)) await readOne(`${label.slice(0, 50)} › ${f.name.slice(-60)}`, new File([f.bytes as BlobPart], f.name), inputs, problems, notes, false);
       if (mail.files.length > room) mail.skipped.push(`${mail.files.length - room} attachment${mail.files.length - room === 1 ? "" : "s"} (at most 20 files are read in one go; drop the mail again)`);
-      const attached = inputs.length - before;
+      // An attachment that is not text, or that gave a problem, could not be read: the note must not say it was (validation #80/3).
+      const binary = inputs.slice(before).filter((i) => looksBinary(i.text)).length, refused = problems.length - problemsBefore;
+      const usable = inputs.length - before - binary;
       // The words of the mail go on when they name a CVE, or when no attachment could be used.
-      if (mail.text && inputs.length < 20 && (/CVE-\d{4}-\d{4,7}/i.test(mail.text) || !attached)) inputs.splice(before, 0, { name: label, text: mail.text.slice(0, MAX_BYTES) });
-      notes.push(`✉️ ${label}: ${mail.subject ? `"${mail.subject}"` : "a mail"}${mail.from ? ` from ${mail.from}` : ""}. ${attached ? `${attached} attachment${attached === 1 ? " was" : "s were"} read.` : "No attachment was read."}`
-        + (mail.skipped.length ? ` Not read: ${mail.skipped.join("; ")}.` : ""));
+      if (mail.text && inputs.length < 20 && (/CVE-\d{4}-\d{4,7}/i.test(mail.text) || !usable)) inputs.splice(before, 0, { name: label, text: mail.text.slice(0, MAX_BYTES) });
+      notes.push(mailNote(label, mail, usable, binary + refused));
     } else if (file.size > MAX_BYTES) problems.push(`${label}: the file is larger than 256 KB`);
     else inputs.push({ name: label, text: await file.text() });
   }
@@ -418,7 +419,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const bySource = personBySource(answer.answers ?? [], match.needsPerson, owned);
     const people = personItems(match.needsPerson) + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
     // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
-    const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
+    // A notice that could not be read is in the count already (its row "The whole notice"), so it is not added again (validation #80/2).
+    const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unreadList.length : 0);
     // Every file that was dropped, also those the page could not open.
     const shownFiles = dropped.length ? dropped : files;
     const title = couldNotRead ? `❌ Could not read ${shownFiles.length > 1 ? "these files" : "this file"}`

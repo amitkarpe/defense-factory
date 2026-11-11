@@ -7,7 +7,7 @@ import type { TidyProof } from "../core/costs.ts";
 import { AUDIT_PAGE, filterLog, searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
-import { afterRollback, leftOutText, summarize } from "../core/ledger.ts";
+import { afterRollback, leftOutText, NO_APPROVAL, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { batchLines } from "../core/batches.ts";
@@ -20,9 +20,6 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved",
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
   promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
-
-/** Lines that record no approval: reading files, and checks that change nothing. */
-const NO_APPROVAL = new Set<LedgerEntry["kind"]>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
 
 /** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
@@ -124,7 +121,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
               <Roles entry={e} />
               {e.agent && <span className="text-sm text-muted">🤖 {e.agent}</span>}
               <div className="mt-1 flex flex-wrap items-center gap-2">
-                <span className="text-sm text-muted">{e.who}</span>
+                <span data-testid="audit-line-who" className="text-sm text-muted">{whoShown(e)}</span>
                 {/* The approval badge only on a line that carries an approval: a dropped file or a check has none (validation #61/10). */}
                 <OriginPill mode={e.mode} approval={NO_APPROVAL.has(e.kind) ? undefined : e.approval} />
                 {e.imported && <Pill data-testid="imported" className="border border-dashed border-muted text-muted">Imported {when(e.imported)}</Pill>}
@@ -292,6 +289,7 @@ export function ProofPage({ proof: given, onBack }: { proof: Proof; onBack: () =
             </ol>
           </div>
         )}
+        {snapshotLine(proof) && <p data-testid="proof-snapshots" className="text-sm text-muted">{snapshotLine(proof)}</p>}
         {proof.auto && (
           <div data-testid="proof-auto" className="flex flex-col gap-1 rounded-2xl border-2 border-go p-4">
             <b>⚡ This fix started with no Approve.</b>
