@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
 import { alasAdvisoryOf, alasFixedOf, noteStaleFeed, otherFixedOf, safeBecause, staleDays } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
@@ -19,7 +20,7 @@ import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
@@ -201,7 +202,10 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // A feed older than 7 days is no source (a stale cache can miss the advisory that finishes a fix): the rows stay with a person and say so.
   const stale = feed ? staleDays(feed.fetchedAt) : undefined;
   const alas = feed && stale === undefined ? alasFixedOf(feed.index) : undefined;
-  const agrees = readBackAgrees(now, otherFixedOf(scannerFixed, alas));
+  // The findings that Amazon Inspector closed keep the fixed version of the package: a source after every server is patched, and one that needs no cache file.
+  // Older than 7 days, or any failure of the call: no source.
+  const closed = closedFixedOf(closedFixed(cves.length ? await closedFindingsFor(cves, servers).catch(() => []) : []));
+  const agrees = readBackAgrees(now, otherFixedOf(scannerFixed, alas, closed));
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
@@ -215,7 +219,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   }
   match = noteStaleFeed(match, stale);
   // A safe row says which source closed it, what is installed and how old the feed is, for Ops.
-  if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory)) };
+  if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory), closed) };
   // A notice that says "no action is needed for EC2" is one source (Goal 20): it never clears a package that a server has.
   // Installed and the scanner silent: a person, with the quote. Not installed anywhere: "no action". A live finding wins. It covers the CVE numbers the sentence names, or all of the notice's.
   if (noActionBy.size) {
