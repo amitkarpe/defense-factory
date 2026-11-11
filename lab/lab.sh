@@ -10,7 +10,9 @@
 #   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
 #   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
-#   lab/lab.sh fault a clear        Removes that again.
+#   lab/lab.sh fault b unhealthy    For the health-check test: the next package change on server b makes one service fail.
+#   lab/lab.sh fault b gone sudo    For the snapshot test: the installed version of sudo cannot be installed again, so an undo of its update fails.
+#   lab/lab.sh fault a clear        Removes every planted fault again.
 #   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
 #   lab/lab.sh rule-fault clear     Removes that again.
 #   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
@@ -179,18 +181,32 @@ delete_images() {
 # packages, so the next fix for them fails on purpose. It touches only a server of this stack.
 cmd_fault() {
   check_account
-  local server="$1" pkg="$2" id line cmd
-  case "$server" in a|b) ;; *) die "Usage: lab/lab.sh fault <a|b> <package pattern|clear>" ;; esac
+  local server="$1" pkg="$2" name="${3:-}" id cmd params
+  local unit=/etc/systemd/system/df-planted-fault
+  case "$server" in a|b|c|d) ;; *) die "Usage: lab/lab.sh fault <a|b|c|d> <package pattern|unhealthy|gone <package>|clear>" ;; esac
   [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9._+*-]{0,80}$ ]] || die "Not a package pattern."
   id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-$server" \
     Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
   [ "$id" != "None" ] || die "Server $STACK-$server is not running."
-  line="sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
-  if [ "$pkg" = "clear" ]; then line="$line; echo fault-cleared"; else line="$line; echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf; echo fault-set"; fi
+  local -a cmds=("set -f")
+  case "$pkg" in
+    clear) # every planted fault goes away
+      cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf" "systemctl stop df-planted-fault.path 2>/dev/null || true" "systemctl reset-failed df-planted-fault.service 2>/dev/null || true"
+        "rm -f $unit.service $unit.path" "systemctl daemon-reload" "echo fault-cleared") ;;
+    unhealthy) # the next package change on this server makes one service fail. The fix itself works.
+      cmds+=("echo [Service] > $unit.service" "echo Type=oneshot >> $unit.service" "echo ExecStart=/bin/false >> $unit.service"
+        "echo [Path] > $unit.path" "echo PathChanged=/var/log/dnf.rpm.log >> $unit.path"
+        "systemctl daemon-reload" "systemctl start df-planted-fault.path" "echo fault-set") ;;
+    gone) # the version of this package that is installed now cannot be installed again: a later undo of its update fails
+      [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$ ]] || die "Usage: lab/lab.sh fault <server> gone <package>"
+      cmds+=("v=\$(rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}' $name)" "echo excludepkgs=\${v}* >> /etc/dnf/dnf.conf" "echo fault-set") ;;
+    *) cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf" "echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf" "echo fault-set") ;;
+  esac
+  params="$(python3 -c 'import json,sys; print(json.dumps({"commands": sys.argv[1:]}))' "${cmds[@]}")"
   cmd="$(aws ssm send-command --document-name AWS-RunShellScript --instance-ids "$id" --comment "defense-factory lab fault" \
-    --parameters "{\"commands\":[\"$line\"]}" --query Command.CommandId --output text)"
+    --parameters "$params" --query Command.CommandId --output text)"
   aws ssm wait command-executed --command-id "$cmd" --instance-id "$id"
-  record "fault on $STACK-$server: $pkg"
+  record "fault on $STACK-$server: $pkg $name"
   echo "$STACK-$server: $(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text)"
 }
 
@@ -252,8 +268,8 @@ case "${1:-}" in
   status) cmd_status ;;
   down) cmd_down ;;
   images) cmd_images ;;
-  fault) cmd_fault "${2:-}" "${3:-}" ;;
+  fault) cmd_fault "${2:-}" "${3:-}" "${4:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
-  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
