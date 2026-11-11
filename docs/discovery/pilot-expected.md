@@ -40,7 +40,7 @@ Totals: **11 rows**: 4 Fix, 2 Needs a person, 4 Not ours, 1 Hosted, no action.
 
 **These are estimates by step, not a stopwatch of a person.** The agent is not a fair timer for a person's work. The method below is how an L1 engineer does it today: read the mail, open the link, check the installed version on each server (one Run Command to all lab servers), decide, write a note. Waiting time is not counted.
 
-| ID | Read | Find the fix | Check servers or owners | Decide and note | **Total (min)** |
+| ID | Read | Find the fix | Check servers or owners | Decide and note | **Total (min, agent estimate)** |
 |---|---|---|---|---|---|
 | A1 | 2 | 1 | 4 | 3 | **10** |
 | A2 | 1 | 2 (open the link) | 4 | 3 | **10** |
@@ -53,6 +53,6 @@ Totals: **11 rows**: 4 Fix, 2 Needs a person, 4 Not ours, 1 Hosted, no action.
 | A9 | 4 (11 lines) | 0 | 2 | 2 | **8** |
 | A10 | 5 (read carefully: who is affected) | 0 | 3 (do we run KVM hosts?) | 1 | **9** |
 
-Median **10 minutes**; worst **15**; total **102 minutes** for 10 advisories.
+Agent estimate: median **10 minutes**; worst **15**; total **102 minutes** for 10 advisories. The label stays "agent estimate" until Amit or Ops re-times A1, A6 and A10.
 
 **To make "today" real:** Amit or an Ops person re-times **A1, A6 and A10** with a stopwatch, from a blank start, and writes the minutes into `pilot-result.md` as "re-timed". Those three cover a server fix, an own-tool library and a careful "no action".
