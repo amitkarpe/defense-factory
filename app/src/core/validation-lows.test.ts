@@ -2,17 +2,28 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { howFixed } from "./match.ts";
+import { batchesOf, batchPlanText } from "./batches.ts";
 import { snapshotLine, summaryCountOk, whoShown, type Undo } from "./ledger.ts";
 import { readEvents } from "./trail.ts";
 import { mailNote } from "./eml.ts";
 import { answersFor, countOutcomes, showOutcomes } from "./notice.ts";
 import type { MatchResult } from "./match.ts";
 
-test("#75/3: the fix row says batches, not one server at a time", () => {
+test("#75/3 and #91: the fix row says batches and names no number; the plan is counted from the real batches", () => {
   const row = howFixed("wget", undefined, true);
-  assert.equal(row, "AWS Systems Manager runs the fixed update command (dnf) in batches: the first server alone, then 2 at a time, then reads the version back.");
+  assert.equal(row, "AWS Systems Manager runs the fixed update command (dnf) in batches, with a health check after each, then reads the version back.");
+  assert.doesNotMatch(row, /\d|one server at a time|at a time/); // a fixed "2 at a time" was wrong for 2 servers (1 + 1)
   assert.doesNotMatch(howFixed("kernel", undefined, true, true), /one server at a time/);
   assert.match(howFixed("kernel", undefined, true, true), /It restarts each server, then reads the version back\.$/);
+  // The plan comes from batchesOf: the same batches that the run does.
+  for (const n of [2, 3, 4, 5, 6]) {
+    const sizes = batchesOf(Array.from({ length: n })).map((b) => b.length);
+    const text = batchPlanText(n);
+    if (n <= 2) assert.match(text, /one after the other/);
+    else assert.ok(text.includes(`${n} servers in ${sizes.length} batches: the first server alone, then ${sizes.slice(1).map((k) => `${k} server${k === 1 ? "" : "s"}`).join(", then ")},`), text);
+  }
+  assert.equal(batchPlanText(3), "3 servers in 2 batches: the first server alone, then 2 servers, with a health check after each batch");
+  assert.equal(batchPlanText(4), "4 servers in 3 batches: the first server alone, then 2 servers, then 1 server, with a health check after each batch");
 });
 
 test("#75/4: a send of the health check is a read-only call, for the old name and for a named lab", () => {

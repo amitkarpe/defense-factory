@@ -617,6 +617,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <p data-testid="one-approval" className="rounded-2xl bg-warn-bg p-3 font-bold text-warn">☝️ One approval only. This Mac has no people list, so one click approves every fix, a critical one too.</p>
         )}
 
+        {!nothing && lab && serverCount > 1 && <p data-testid="batch-plan" className="text-muted">🧩 The plan for the ticked servers: {batchPlanText(serverCount)}.</p>}
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {!nothing && (
             <Button variant="go" size="lg" disabled={serverCount === 0 || busy} onClick={() => void approve()}>

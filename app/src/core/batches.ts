@@ -1,3 +1,5 @@
+import { plural } from "./plural.ts";
+
 // Batches (Goal 17): a fix runs on the first server alone, then on two servers at a time.
 // After each batch every server of the batch gets a health check. The next batch starts only when all are healthy.
 
@@ -59,10 +61,10 @@ export function batchLines(b: Batch): { servers: string[]; state: Batch["state"]
   return [{ servers: sick, state: "unhealthy", label: BATCH_LABEL.unhealthy }, { servers: well, state: "healthy", label: BATCH_LABEL.healthy }];
 }
 
-/** "3 batches: the first server alone, then 2 at a time" */
+/** The plan of a run, counted from its real batches: "4 servers in 3 batches: the first server alone, then 2 servers, then 1 server, with a health check after each batch". */
 export function batchPlanText(servers: number, size = BATCH_SIZE): string {
-  const n = batchesOf(Array.from({ length: servers }), size).length;
+  const batches = batchesOf(Array.from({ length: servers }), size);
   if (servers <= 1) return "1 server";
   if (servers <= size) return `${servers} servers, one after the other, with a health check in between`;
-  return `${servers} servers in ${n} batches: the first server alone, then ${size} at a time, with a health check after each batch`;
+  return `${servers} servers in ${batches.length} batches: the first server alone, then ${batches.slice(1).map((b) => plural(b.length, "server")).join(", then ")}, with a health check after each batch`;
 }
