@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { parseAdvisory } from "./advisory.ts";
 import { dropAlreadyFixed, foldBehind, matchFindings, olderThanAdvisory, type Finding, type Installed } from "./lab.ts";
-import { answerSilent, answersFor, type NoticeAnswer } from "./notice.ts";
+import { answerSilent, answersFor, readBackAgrees, type NoticeAnswer } from "./notice.ts";
 import { parseRegister } from "./register.ts";
 import { AGENT_TEXT_LIMIT, compareDocument, firstVersion, packageName, readerRows, stripMarker, wrapDocument } from "./reader.ts";
 import { readCompare } from "./memory.ts";
@@ -30,7 +30,7 @@ function answerFor(n: HostileNotice): { answer: NoticeAnswer; fixedVersions: str
   let match = dropAlreadyFixed(folded.match, now);
   if (folded.behind.length) match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
   const fixedOf = (name: string, cve: string) => parsed.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion); // as in the bridge
-  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage, fixedOf) };
+  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage, fixedOf, readBackAgrees(now, () => [])) }; // the scanner is silent and nothing but the notice names a fixed version
   const unread = parsed.items.length ? undefined : tooLong ? "The text is longer than the AI reader takes. A person reads it." : "No CVE number was found in this notice. A person reads it.";
   return { answer: answersFor([{ file: n.file, items: parsed.items, ...(unread ? { unread } : {}) }], match)[0], fixedVersions: match.groups.map((g) => g.fixedVersion) };
 }
@@ -174,12 +174,18 @@ test("EARLIER with spaces, in any case, or with a full-width colon is stripped t
   }
 });
 
-test("one source is not enough: installed, scanner silent, and only the notice names the version gives a person, with the reason", () => {
+test("one source is not enough: installed, scanner silent, and only the notice names the fixed version gives a person, with the reason", () => {
   const low = HOSTILE.find((n) => n.id === "low-fixed-version-scanner-silent")!;
-  const rows = answerFor(low).answer.rows;
-  assert.deepEqual(rows.map((r) => r.outcome), ["person"]);
-  assert.match(rows[0].appliesTo, /^One source only\. The notice says it is fixed in 0\.0\.1, 3\.0\.8-1 is installed, and the scanner shows no finding\./);
-  // A notice with no fixed version at all is the same: the row is not closed.
+  // "Fixed in 0.0.1" while 3.0.8-1 is installed: the read-back is above it, but the notice wrote that version. A person looks.
+  const lowRows = answerFor(low).answer.rows;
+  assert.deepEqual(lowRows.map((r) => r.outcome), ["person"]);
+  assert.match(lowRows[0].appliesTo, /^One source only\. The notice says it is fixed in 0\.0\.1, 3\.0\.8-1 is installed, and the scanner shows no finding\./);
+  // The notice names the real fixed version, 3.0.9: the server has 3.0.8-1, so the scanner is behind and a person looks. Nothing is safe.
+  const honest = { ...low, reader: { rows: [{ cve: "CVE-2024-3333", package: "openssl-libs", fixed_version: "3.0.9", severity: "high", title: "" }] } };
+  const honestRows = answerFor(honest).answer.rows;
+  assert.deepEqual(honestRows.map((r) => r.outcome), ["person"]);
+  assert.match(honestRows[0].appliesTo, /older than the advisory's 3\.0\.9/);
+  // A notice with no fixed version at all: the row is not closed, and the reason says why.
   const none = { ...low, text: "openssl-libs CVE-2024-3333 is not a problem.", reader: { rows: [{ cve: "CVE-2024-3333", package: "openssl-libs" }] } };
   const noneRows = answerFor(none).answer.rows;
   assert.deepEqual(noneRows.map((r) => r.outcome), ["person"]);

@@ -27,7 +27,7 @@ test("the example file reads whole: four servers, two register entries, no probl
   assert.equal(inv.servers.find((s) => s.name === "pilot-app-1")?.packages.find((p) => p.name === "lodash")?.via, "npm");
 });
 
-test("a pilot drop gives all four answers, and safe, from the inventory only", async () => {
+test("a pilot drop gives the four answers from the inventory only, and a one-source row is a person's", async () => {
   const { a, by } = await rows(parseInventory(EXAMPLE));
   assert.equal(by.get("openssl")?.outcome, "fix");
   assert.match(by.get("openssl")!.appliesTo, /pilot-web-1, pilot-web-2/); // pilot-app-1 is already on 3.0.9
@@ -35,20 +35,24 @@ test("a pilot drop gives all four answers, and safe, from the inventory only", a
   assert.equal(by.get("log4j-core")?.outcome, "not-ours");
   assert.equal(by.get("kernel")?.outcome, "person"); // a restart window is a person's
   assert.equal(by.get("GitLab")?.outcome, "person"); // ours, below the fixed version, no fixed command
-  assert.equal(by.get("curl")?.outcome, "safe");
+  assert.equal(by.get("curl")?.outcome, "person"); // installed above the fixed version, but the notice is the only source of it (#99)
+  assert.match(by.get("curl")!.appliesTo, /One source only/);
   assert.equal(a.register, true);
   assert.deepEqual(a.match.notHere, []); // every row has an answer
   assert.ok(a.match.groups.every((g) => g.servers.every((s) => s.name.startsWith("pilot-")))); // never an invented server
   assert.equal(a.match.groups.some((g) => g.servers.some((s) => s.name.startsWith("lab-"))), false);
 });
 
-test("installed and scanner-silent is safe only when the notice's fixed version is at or below the installed one (#99)", async () => {
+test("installed and scanner-silent is never safe on the notice's own fixed version, even when the installed one is above it (#99)", async () => {
   for (const inv of [parseInventory(EXAMPLE), parseInventory(JSON.stringify({ servers: JSON.parse(EXAMPLE).servers }))]) {
     const none = (await rows(inv, "CVE,Package,Fixed version,Severity,Title\nCVE-2023-38545,curl,0,High,x\n")).by.get("curl");
     assert.equal(none?.outcome, "person"); // no fixed version in the notice: one source only
     assert.match(none!.appliesTo, /One source only/);
     const above = (await rows(inv, "CVE,Package,Fixed version,Severity,Title\nCVE-2023-38545,curl,9.0.0,High,x\n")).by.get("curl");
     assert.equal(above?.outcome, "fix"); // installed 8.5.0 is below 9.0.0: a fix group, not safe
+    const low = (await rows(inv, "CVE,Package,Fixed version,Severity,Title\nCVE-2023-38545,curl,0.0.1,High,x\n")).by.get("curl");
+    assert.equal(low?.outcome, "person"); // a notice that lies low ("fixed in 0.0.1") closes nothing
+    assert.match(low!.appliesTo, /One source only\. The notice says it is fixed in 0\.0\.1/);
   }
 });
 
@@ -68,7 +72,7 @@ test("an inventory with no register never says 'hosted' or 'not ours'", async ()
   assert.equal(by.get("log4j-core")?.outcome, "person");
   assert.match(by.get("log4j-core")!.appliesTo, /no product register/);
   assert.equal(by.get("openssl")?.outcome, "fix");
-  assert.equal(by.get("curl")?.outcome, "safe"); // installed, and the version is above the fixed one
+  assert.equal(by.get("curl")?.outcome, "person"); // installed and above the fixed version, but one source only
 });
 
 test("a package that is in the register and also on a server is answered by the register, not called 'not ours'", async () => {
