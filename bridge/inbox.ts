@@ -6,8 +6,12 @@
 import { lstat, mkdir, readdir, readFile, rename } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { labDataDir } from "../app/src/core/labname.ts";
+import { DEFAULT_LAB, LAB } from "./lab.ts";
 
-export const INBOX_DIR = process.env.DF_INBOX_DIR ?? join(homedir(), ".config", "defense-factory", "inbox");
+// Goal 19: the default lab keeps the owner's folder; another lab's bridge reads its own (labs/<name>/inbox), so two bridges
+// on one Mac never take each other's mail.
+export const INBOX_DIR = process.env.DF_INBOX_DIR ?? join(labDataDir(LAB, { default: DEFAULT_LAB }, join(homedir(), ".config", "defense-factory")), "inbox");
 const MAX_MAIL_BYTES = 8 * 1024 * 1024;
 /** One click reads at most this many mail files; the rest stay for the next click. */
 export const MAX_MAILS = 5;
