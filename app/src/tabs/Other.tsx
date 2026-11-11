@@ -11,7 +11,7 @@ import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { BATCH_LABEL } from "../core/batches.ts";
-import { Button, Card, Pill, when } from "../ui.tsx";
+import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
   hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved",
@@ -24,12 +24,13 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
 /** Lines that record no approval: reading files, and checks that change nothing. */
 const NO_APPROVAL = new Set<LedgerEntry["kind"]>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
 
+/** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
   return (
     <>
       <Pill className="bg-brand-soft font-bold">🧪 Lab</Pill>
-      {approval === "TEST" && <Pill className="bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
+      {approval === "TEST" && <Pill className="whitespace-normal bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
     </>
   );
 }
@@ -395,12 +396,12 @@ function AwsRecord({ entry }: { entry: LedgerEntry }) {
         <div data-testid="trail" data-state={trail.state} data-writes={trail.writes.length} className="rounded-2xl bg-surface-2 p-4 text-sm">
           <p className="font-bold">{trail.note}</p>
           {trail.writes.length > 0 && (
-            <table className="mt-2 w-full text-left">
-              <thead><tr className="text-muted"><th className="pr-3">Time</th><th className="pr-3">Call</th><th>About</th></tr></thead>
-              <tbody>
+            <table className={`mt-2 w-full text-left ${PHONE.table}`}>
+              <thead className={PHONE.head}><tr className="text-muted"><th className="pr-3">Time</th><th className="pr-3">Call</th><th>About</th></tr></thead>
+              <tbody className={PHONE.body}>
                 {trail.writes.map((w, i) => (
-                  <tr key={`${w.at}-${w.name}-${i}`} data-testid="trail-write" data-name={w.name} className="border-t border-line">
-                    <td className="tabular pr-3">{when(w.at)}</td><td className="pr-3 font-bold">{w.service}: {w.name}{w.failed ? ` (failed: ${w.failed})` : ""}</td><td>{w.detail}</td>
+                  <tr key={`${w.at}-${w.name}-${i}`} data-testid="trail-write" data-name={w.name} className={`border-t border-line ${PHONE.row}`}>
+                    <td data-label="Time" className={`tabular pr-3 ${PHONE.cell}`}>{when(w.at)}</td><td data-label="Call" className={`pr-3 font-bold ${PHONE.cell}`}>{w.service}: {w.name}{w.failed ? ` (failed: ${w.failed})` : ""}</td><td data-label="About" className={PHONE.cell}>{w.detail}</td>
                   </tr>
                 ))}
               </tbody>

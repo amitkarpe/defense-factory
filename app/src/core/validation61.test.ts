@@ -7,7 +7,7 @@ import { parseAdvisory } from "./advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Finding, type Installed } from "./lab.ts";
 import { leftOutOf, leftOutSum, leftOutText, summarize, unreadRows } from "./ledger.ts";
 import { makePlan, runPlan, type FixProvider } from "./run.ts";
-import { trailSummary } from "./trail.ts";
+import { readEvents, trailSummary } from "./trail.ts";
 
 const row = (cve: string, pkg: string, fixedVersion: string): AdvisoryItem => ({ cve, pkg, fixedVersion, severity: "high", title: "", source: "lab-advisory.csv" });
 const installed = (version: string): Installed => ({ kernel: "", packages: new Map([["openssl", [version]], ["openssl-libs", [version]]]) });
@@ -123,4 +123,18 @@ test("#61/7: a CSV with only the column names is not an all-clear", () => {
   assert.equal(r.items.length, 0);
   assert.deepEqual(unreadRows(r.problems), ["header-only.csv: no rows in this file, only the column names"]);
   assert.deepEqual(parseAdvisory("[]", "empty.json").problems, ["empty.json: no items in this file"]);
+});
+
+test("#64/4: a send of a check document that changes nothing counts as a read-only call, not a change", () => {
+  const send = (doc: string) => ({ CloudTrailEvent: JSON.stringify({ eventTime: "2026-11-11T00:09:39Z", eventName: "SendCommand", eventSource: "ssm.amazonaws.com", readOnly: false,
+    userIdentity: { type: "AssumedRole", arn: "arn:aws:sts::1:assumed-role/defense-factory-bridge/s" }, requestParameters: { documentName: doc } }) });
+  const { writes, reads } = readEvents([send("defense-factory-check-packages"), send("defense-factory-scan-now"), send("defense-factory-update-packages")], "defense-factory-bridge", "s");
+  assert.deepEqual(writes.map((w) => w.detail), ["defense-factory-update-packages"]);
+  assert.equal(reads, 2);
+  // A patch scan line: its AWS-RunPatchBaseline send (Operation=Scan, hidden by AWS) is a read too.
+  assert.deepEqual(readEvents([send("AWS-RunPatchBaseline")], "defense-factory-bridge", "s", true), { writes: [], reads: 1 });
+  assert.equal(readEvents([send("AWS-RunPatchBaseline")], "defense-factory-bridge", "s").writes.length, 1);
+  // A check send that AWS refused stays in the list, so its failure shows.
+  const refused = { CloudTrailEvent: JSON.stringify({ ...JSON.parse(send("defense-factory-check-packages").CloudTrailEvent), errorCode: "AccessDenied" }) };
+  assert.deepEqual(readEvents([refused], "defense-factory-bridge", "s").writes.map((w) => w.failed), ["AccessDenied"]);
 });

@@ -14,7 +14,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, showSeconds, snapshotFallback, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -492,8 +492,11 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   if (!(await agentProblem())) {
     try {
-      proof.summary = await agentSummary({ advisory: plan.files, servers_fixed: sum.fixed, servers_total: sum.total,
+      const text = await agentSummary({ advisory: plan.files, servers_fixed: sum.fixed, servers_total: sum.total, ...openCounts(sum.open, leftOut),
         results: run.results.map((r) => ({ server: r.server, package: r.pkg, result: r.status, note: r.note })), still_open: proof.openItems }, use);
+      // A summary that counts the open items wrongly is left out: the proof lists them itself (validation #64/5).
+      if (summaryCountOk(text, proof.openItems.length)) proof.summary = text;
+      else log(`run ${runId} summary left out: it gives a wrong number of open items (${proof.openItems.length} open)`);
     } catch (e) { log(`run ${runId} summary skipped: ${(e as Error).message}`); }
   }
   run.proof = proof;

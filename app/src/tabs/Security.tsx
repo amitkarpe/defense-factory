@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { COLUMN_HELP, MAX_BYTES, isColumnProblem } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
-import { countServers, type FixGroup } from "../core/match.ts";
+import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { summarize, unreadRows, type Proof } from "../core/ledger.ts";
 import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type PendingFix } from "../backend.ts";
@@ -335,7 +335,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const otherProblems = answer.problems.filter((p) => !unreadList.includes(p));
     // Nothing at all could be read from the files: say so in red, with the reason open.
     const couldNotRead = answer.itemCount === 0 && unreadList.length > 0 && !(answer.notes?.length) && !unread.length && !sameAs.length;
-    const people = match.needsPerson.length + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
+    const people = personItems(match.needsPerson) + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
     // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
     const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
     // Every file that was dropped, also those the page could not open.
