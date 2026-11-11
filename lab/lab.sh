@@ -12,6 +12,8 @@
 #   lab/lab.sh fault a clear        Removes that again.
 #   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
 #   lab/lab.sh rule-fault clear     Removes that again.
+#   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
+#   lab/lab.sh leftovers clear      Deletes those again.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
@@ -133,7 +135,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; cmd_leftovers clear; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -143,6 +145,7 @@ cmd_down() {
   record "down complete: stack $STACK"
   echo "Stack $STACK: $(stack_status)"
   delete_images
+  cmd_leftovers clear
 }
 
 # The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.
@@ -212,6 +215,33 @@ cmd_rule_fault() {
   echo "Inbound rules on the security group of $STACK: $(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --query 'length(SecurityGroupRules[?!IsEgress])' --output text)"
 }
 
+# For the tidy-up test only (Goal 10). It plants two leftovers of this project, so that the cost card has
+# something real to show and to delete: a 1 GiB disk that no server uses, and a snapshot of it that no image uses.
+# Both carry this project's tags and the purpose "tidy-up-test". They cost about USD 0.15 a month until deleted.
+LEFTOVER_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=tidy-up-test")
+cmd_leftovers() {
+  check_account
+  local tags zone disk snap id
+  case "${1:-}" in
+    plant)
+      [ "$(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text)" = "0" ] || die "Leftovers are already planted. Run 'leftovers clear' first."
+      tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)}"
+      zone="$(aws ec2 describe-availability-zones --query 'AvailabilityZones[0].ZoneName' --output text)"
+      disk="$(aws ec2 create-volume --availability-zone "$zone" --size 1 --volume-type gp3 --encrypted \
+        --tag-specifications "ResourceType=volume,Tags=[{Key=Name,Value=defense-factory-leftover-disk},$tags]" --query VolumeId --output text)"
+      aws ec2 wait volume-available --volume-ids "$disk"
+      snap="$(aws ec2 create-snapshot --volume-id "$disk" --description "Defense Factory tidy-up test. Delete it." \
+        --tag-specifications "ResourceType=snapshot,Tags=[{Key=Name,Value=defense-factory-leftover-snapshot},$tags]" --query SnapshotId --output text)"
+      aws ec2 wait snapshot-completed --snapshot-ids "$snap"
+      record "leftovers planted: $disk $snap" ;;
+    clear)
+      for id in $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do aws ec2 delete-snapshot --snapshot-id "$id"; record "leftover snapshot deleted: $id"; done
+      for id in $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$id"; record "leftover disk deleted: $id"; done ;;
+    *) die "Usage: lab/lab.sh leftovers <plant|clear>" ;;
+  esac
+  echo "Planted leftovers of this project: $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text) disks, $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Snapshots)' --output text) snapshots"
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -221,5 +251,6 @@ case "${1:-}" in
   images) cmd_images ;;
   fault) cmd_fault "${2:-}" "${3:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
-  *) sed -n '2,15p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  leftovers) cmd_leftovers "${2:-}" ;;
+  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

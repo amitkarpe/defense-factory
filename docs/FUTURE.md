@@ -20,7 +20,7 @@ Phase 1: EC2 servers only. Advisory → affected servers → Approve once → pa
 | 6 | Critical vulnerability path with management approval | 3 | Recorded |
 | 7 | 72-hour reply and 7-day fix clock on the page | 3 | Recorded |
 | 8 | Compliance and config: AWS Config, Security Hub, GovTech Cloudscape gaps | 3 | Rule checks built in Goal 9 (Issue #24): Prowler, read-only, from the Mac; three fixed fixes for this project's own resources; Prowler checks again; proof. Open: more fixes (S3, logging); a named rule set (for example CIS); AWS Config and Security Hub (not turned on: Amit's decision); GovTech Cloudscape gaps |
-| 9 | Cost and hygiene: idle servers, old snapshots, tags | 3 | Recorded |
+| 9 | Cost and hygiene: idle servers, old snapshots, tags | 3 | Cost and tidy-up built in Goal 10 (Issue #25): a read-only cost check of the lab account in dollars a month (unused disks, snapshots, stopped servers, addresses, old images, missing tags); one Approve deletes this project's own disk and snapshot leftovers; AWS read back; proof. Other work is a list for the owner. Open: "idle" by CPU use for a running server; the real bill (AWS Cost Explorer); Lightsail, NAT gateways, load balancers and S3; a fix that adds missing tags |
 | 10 | Governance roles on every action: approver, doer, reviewer | 3 | Recorded |
 | 11 | Earned automation: a fix type runs with no Approve after Amit promotes it; first candidate: patches that need no restart | 4 | Recorded |
 | 12 | Reuse AWS built-in fixes before building our own | 4 | First use in Goal 6 (Issue #21): the AWS document `AWS-RunPatchBaseline` and the AWS default patch list, as they are |

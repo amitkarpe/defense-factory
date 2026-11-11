@@ -7,18 +7,18 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 10: cost and tidy-up.** [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25). Active since 11 Nov 2026. Amit's decision (recorded by the manager on the Issue): a report for the whole lab account; delete only what this project made. Old lab leftovers stay a list for Amit.
+**Goal 8: the critical path, the clock and real names.** [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23). Active since 11 Nov 2026. Amit's decision (recorded by the manager on the Issue): a local name pick, no secret, no identity service.
 
 | | |
 |---|---|
-| **GOAL** | The Operations tab shows what costs money for nothing, in dollars; one Approve deletes this project's own leftovers; the proof shows the saving |
+| **GOAL** | A critical notice needs a second, management approval before the fix; the page shows the 72-hour reply and 7-day fix clock; every audit line and proof names approver, doer and reviewer |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: a read-only list with dollars a month, and the 5-milestone plan in the Issue |
-| **STOP CONDITION** | The five milestones are merged; one lab run with planted leftovers of this project; evidence in Issue #25; everything deleted. Then Goal 8 starts |
+| **MINIMUM USEFUL ACTION** | Milestone 1: what counts as critical and the clock rules, then the refined plan in the Issue |
+| **STOP CONDITION** | The five milestones are merged; one lab run with a critical sample notice; evidence in Issue #23; everything deleted. Then Goal 15 starts |
 
 ## Plan
 
-The five milestones are in [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
+The five milestones are in [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
 
 ## Roadmap: the next ten goals
 
@@ -33,9 +33,9 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | done. The knowledge-base spike was measured and deleted: the local memory stays (recorded by the manager on the Issue) |
 | 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | done |
 | 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | done |
-| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | queued, number 5 of 13. A local name pick, no secret |
+| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | active. A local name pick, no secret |
 | 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | done |
-| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | active |
+| 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | done |
 | 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | queued, number 7 of 13 |
 | 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
 | 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | queued, number 13 of 13. The demo stays private, in this repository |
@@ -55,6 +55,7 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 11 Nov 2026 — Goal 10 done ([Issue #25](https://github.com/amitkarpe/defense-factory/issues/25); [pull request 53](https://github.com/amitkarpe/defense-factory/pull/53)): cost and tidy-up in the Operations tab. One full run on fresh lab servers, 06:58 to 07:54 SGT: 15 browser tests passed; the cost check read the lab account in seconds and showed 4 things that look unused (up to USD 5.78 a month), 2 of them planted leftovers of this project (USD 0.15 a month); one Approve deleted both; AWS read back: gone; other work read back unchanged. Deleted and read back at 07:54 SGT.
 - 11 Nov 2026 — Goal 9 done ([Issue #24](https://github.com/amitkarpe/defense-factory/issues/24); [pull request 52](https://github.com/amitkarpe/defense-factory/pull/52)): rule checks in the Operations tab. Prowler 5.48.0 on the Mac, read-only. One full run on fresh lab servers, 05:54 to 06:49 SGT: 14 browser tests passed; a full check in 5 minutes (484 failed findings, 18 on this project's resources); one Approve made 4 changes on this project's resources (1 open inbound rule removed, termination protection on, detailed monitoring on for 2 servers); Prowler checked again in 20 seconds: 5 of 5 approved findings pass; other work read back unchanged. Deleted and read back at 06:50 SGT.
 - 11 Nov 2026 — Goal 7 done ([Issue #22](https://github.com/amitkarpe/defense-factory/issues/22); [pull request 51](https://github.com/amitkarpe/defense-factory/pull/51)): the monthly image in the Operations tab. One full run on fresh lab servers, 04:23 to 05:12 SGT: 13 browser tests passed; two images of the patched builder (6 and 3 minutes); after one Approve both servers were replaced from the newest image, one at a time (about 2.5 minutes each), each new server checked: 0 missing, 0 waiting for a restart; the old image deleted; a roll-back to the base image; AWS read back after each part. Deleted and read back at 05:12 SGT: stack, 0 images, 0 snapshots.
 - 11 Nov 2026 — Goal 5 done ([Issue #20](https://github.com/amitkarpe/defense-factory/issues/20)): the manager ran the knowledge-base spike (05:04 SGT): the knowledge base finds 7 of 7 repeats but keeps 0 of 3 look-alikes apart (2 of 3 with the best score limit). The local memory stays. Everything of the spike is deleted.
