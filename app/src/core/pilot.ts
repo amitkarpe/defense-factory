@@ -6,7 +6,7 @@ import { NO_ALAS_REASON, NO_OSV_REASON, alasAdvisoryOf, alasFixedOf, noteRows, n
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import { versionsOf, type Installed } from "./lab.ts";
-import { compareVersions, type MatchResult } from "./match.ts";
+import { compareVersions, groupCovers, personCovers, type MatchResult } from "./match.ts";
 import { answerInstalled, answerSilent, readBackAgrees } from "./notice.ts";
 import { ecosystemsOf, osvBecause, osvPick, osvStaleReason, type OsvFeed } from "./osv.ts";
 import { splitEntry, type RegisterRow } from "./register.ts";
@@ -31,8 +31,11 @@ export function installedFrom(inv: Pick<Inventory, "servers">): Map<string, Inst
  * With no register in the inventory nothing is called "hosted" or "not ours": a row that no server has goes to a person.
  */
 export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<Inventory, "servers" | "register">, feed?: AlasFeed, today = new Date(), osv?: OsvFeed): MatchResult {
-  const held = new Set([...match.groups.flatMap((g) => g.cves), ...match.needsPerson.flatMap((p) => p.cves), ...(match.handled ?? []).flatMap((h) => h.cves)]);
-  const entries = [...new Set(items.filter((i) => !held.has(i.cve)).map((i) => `${i.pkg} (${i.cve})`))];
+  // A row is held when a fix group or a person item has its PACKAGE and its CVE number. One CVE number can name two packages: the second must get its own answer,
+  // not vanish into the line of the first (Issue #119, F2). Handled-before rows exist only in the lab, where the scanner names the packages: by CVE number.
+  const handled = new Set((match.handled ?? []).flatMap((h) => h.cves));
+  const held = (i: AdvisoryItem) => match.groups.some((g) => groupCovers(g, i)) || match.needsPerson.some((p) => personCovers(p, i)) || handled.has(i.cve);
+  const entries = [...new Set(items.filter((i) => !held(i)).map((i) => `${i.pkg} (${i.cve})`))];
   const now = installedFrom(inv);
   const fixedOf = (name: string, cve: string) => items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
   const names = inv.servers.map((s) => s.name);

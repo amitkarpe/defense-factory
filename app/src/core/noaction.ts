@@ -18,7 +18,15 @@ const NOT_AFFECTED = /\bnot\s+affected\b/i;
 /** The sentences of a notice, cut after a full stop or at a blank line. A line that is wrapped stays in its sentence. */
 const sentences = (text: string): string[] => text.split(/(?<=[.!?])\s+|\r?\n\s*\r?\n/).map((s) => s.trim()).filter(Boolean);
 
-const said = (words: string): NoActionSaid => ({ quote: clean(words).slice(0, 300), cves: [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])] });
+const cvesOf = (words: string): string[] => [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])];
+/**
+ * The quote and the CVE numbers it covers. A sentence with no CVE number of its own takes the numbers of the sentence before it when that one is about
+ * the service in use ("EC2 is not affected by CVE-A. No action is required for EC2." covers CVE-A only, not the whole notice: Issue #119, F8).
+ */
+const said = (words: string, before = ""): NoActionSaid => {
+  const own = cvesOf(words);
+  return { quote: clean(words).slice(0, 300), cves: own.length ? own : SERVICE_IN_USE.test(before) || NOT_AFFECTED.test(before) ? cvesOf(before) : [] };
+};
 
 /** The quoted words, and the CVE numbers they name. With none named, the sentence is about the whole notice. */
 export interface NoActionSaid { quote: string; cves: string[] }
@@ -33,7 +41,7 @@ export function noActionNotice(text: string): NoActionSaid | null {
   for (let i = 0; i < all.length; i++) {
     const s = all[i];
     if (!NO_ACTION.test(s) || CONDITION.test(s)) continue;
-    if (SERVICE_IN_USE.test(s)) return said(s);
+    if (SERVICE_IN_USE.test(s)) return said(s, all[i - 1]);
     if (OTHER_SERVICE.test(s)) continue;
     const before = all[i - 1] ?? "";
     if (SERVICE_IN_USE.test(before) && NOT_AFFECTED.test(before) && !CONDITION.test(before)) return said(`${before} ${s}`);

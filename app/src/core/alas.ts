@@ -3,7 +3,7 @@
 // Pure: no network, no file system. The feed is the public `updateinfo.xml` of the Amazon Linux 2023 repository; `lab/tools/alas-refresh.sh` fetches it.
 // The feed is data, not instructions: this only reads two kinds of tag (reference, package) and changes nothing.
 
-import { compareVersionRelease, parseEvr } from "./rpm.ts";
+import { compareVersionRelease, parseEvr, stricter } from "./rpm.ts";
 import { versionsOf, type Installed } from "./lab.ts";
 import type { RegisterRow } from "./register.ts";
 
@@ -93,19 +93,21 @@ export type FixedFrom = "live" | "closed" | "alas";
 
 /**
  * The fixed version from a source other than the notice, and which source gave it. The notice is never one of them.
- * Only a LIVE scanner finding answers alone. A closed Inspector finding can be older than a later re-fix, and ALAS can name that later one,
- * so with both the HIGHEST version wins (a tie goes to the closed finding) and the row names the source that gave it.
+ * Only a LIVE scanner finding answers alone. A closed Inspector finding can be older than a later re-fix, and ALAS is the source that names that later one,
+ * so a closed finding counts only WHEN there is a fresh ALAS (`alas` given: a stale or missing cache is passed as undefined). Then the HIGHEST version of the two
+ * wins, and the row names the source that gave it. On a tie of unequal strings the one with a release wins, and a full tie goes to the closed finding (Issue #119, F5, F7).
  */
 export function pickFixed(scanner: FixedOf, alas?: FixedOf, closed?: FixedOf): (name: string, cve: string) => { fixed: string[]; from: FixedFrom } | undefined {
-  const top = (versions: string[]) => versions.reduce((a, b) => (compareVersionRelease(parseEvr(b), parseEvr(a)) > 0 ? b : a));
+  const top = (versions: string[]) => versions.reduce((a, b) => stricter(a, b));
   return (name, cve) => {
     const live = scanner(name, cve);
     if (live.length) return { fixed: live, from: "live" };
-    const done = closed?.(name, cve) ?? [], feed = alas?.(name, cve) ?? [];
+    const done = alas ? closed?.(name, cve) ?? [] : [], feed = alas?.(name, cve) ?? [];
     if (!done.length && !feed.length) return undefined;
     if (!feed.length) return { fixed: done, from: "closed" };
     if (!done.length) return { fixed: feed, from: "alas" };
-    return compareVersionRelease(parseEvr(top(feed)), parseEvr(top(done))) > 0 ? { fixed: [top(feed)], from: "alas" } : { fixed: [top(done)], from: "closed" };
+    const d = top(done), f = top(feed);
+    return stricter(d, f) === d ? { fixed: [d], from: "closed" } : { fixed: [f], from: "alas" };
   };
 }
 

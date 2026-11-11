@@ -41,50 +41,68 @@ function highest(versions: string[]): string | undefined {
 }
 
 /**
- * The entries of ONE OSV record for a CVE number. The record must be this CVE (its id or an alias). A part counts only when every range of it
- * has a fixed event: a range that is still open (no fix yet) means a version above the fix of another range can still be affected, so no source.
- * Several ranges (one fix per branch): the highest fix, so a server on an older branch is not called safe.
+ * What ONE OSV record says about the packages for a CVE number: the entries that have a fix, and the keys that are still OPEN.
+ * The record must be this CVE (its id or an alias). A package is open when ANY block of the record for it has no fixed event (a range that is still open, or no
+ * range at all, or fixes that cannot be compared): a version above the fix of another block can still be affected, so the package has no source (Issue #119, F1).
+ * Several ranges or blocks with a fix each (one fix per branch): the highest fix, so a server on an older branch is not called safe.
  */
-export function osvEntries(cve: string, record: unknown): { key: string; entry: OsvEntry }[] {
+export function osvScan(cve: string, record: unknown): { entries: { key: string; entry: OsvEntry }[]; open: string[] } {
   const rec = obj(record);
   const id = text(rec?.id);
   const want = cve.toUpperCase();
-  if (!rec || !OSV_ID.test(id)) return [];
-  if (![id, ...list(rec.aliases).map(text)].some((a) => a.toUpperCase() === want)) return [];
-  const out: { key: string; entry: OsvEntry }[] = [];
+  const none = { entries: [], open: [] };
+  if (!rec || !OSV_ID.test(id)) return none;
+  if (![id, ...list(rec.aliases).map(text)].some((a) => a.toUpperCase() === want)) return none;
+  const fixed = new Map<string, string[]>(), open = new Set<string>();
   for (const a of list(rec.affected).slice(0, MAX_AFFECTED)) {
     const affected = obj(a), pkg = obj(affected?.package);
     const ecosystem = text(pkg?.ecosystem), name = text(pkg?.name);
     if (!affected || !OSV_ECOSYSTEMS.has(ecosystem) || !NAME.test(name)) continue;
+    const key = `${ecosystem}|${name.toLowerCase()}|${want}`;
     const ranges = list(affected.ranges).map(obj).filter((r): r is Record<string, unknown> => !!r && (r.type === "ECOSYSTEM" || r.type === "SEMVER"));
-    if (!ranges.length) continue;
     const fixes: string[] = [];
-    let open = false;
+    let isOpen = !ranges.length;
     for (const r of ranges) {
       const found = list(r.events).map(obj).map((e) => text(e?.fixed)).filter(Boolean);
-      if (!found.length || found.some((f) => !VERSION.test(f))) { open = true; break; }
+      if (!found.length || found.some((f) => !VERSION.test(f))) { isOpen = true; break; }
       const top = highest(found);
-      if (!top) { open = true; break; }
+      if (!top) { isOpen = true; break; }
       fixes.push(top);
     }
-    const fixed = open ? undefined : highest(fixes);
-    if (fixed) out.push({ key: `${ecosystem}|${name.toLowerCase()}|${want}`, entry: { fixed, id } });
+    const top = isOpen ? undefined : highest(fixes);
+    if (top) fixed.set(key, [...(fixed.get(key) ?? []), top]); else open.add(key);
   }
-  return out;
+  const entries: { key: string; entry: OsvEntry }[] = [];
+  for (const [key, versions] of fixed) {
+    const top = open.has(key) ? undefined : highest(versions);
+    if (top) entries.push({ key, entry: { fixed: top, id } });
+    else open.add(key);
+  }
+  return { entries, open: [...open] };
 }
 
-/** The index of the records that OSV.dev gave for each CVE number. */
+/** The entries of ONE OSV record (see `osvScan`). A package that the record leaves open has none. */
+export const osvEntries = (cve: string, record: unknown): { key: string; entry: OsvEntry }[] => osvScan(cve, record).entries;
+
+/**
+ * The index of the records that OSV.dev gave for each CVE number. A package that ANY record leaves open (no fix, or an open block) has no entry at all:
+ * one record that says "still affected" is not outvoted by another that names a fix.
+ */
 export function osvIndexOf(byCve: Record<string, unknown[]>): OsvIndex {
   const index: OsvIndex = {};
+  const open = new Set<string>();
   for (const [cve, records] of Object.entries(byCve)) {
     if (!CVE.test(cve)) continue;
     for (const record of records) {
-      for (const { key, entry } of osvEntries(cve, record)) {
+      const scan = osvScan(cve, record);
+      scan.open.forEach((k) => open.add(k));
+      for (const { key, entry } of scan.entries) {
         const entries = index[key] ?? (index[key] = []);
         if (!entries.some((e) => e.id === entry.id)) entries.push(entry);
       }
     }
   }
+  for (const key of open) delete index[key];
   return index;
 }
 

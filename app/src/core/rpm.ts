@@ -69,6 +69,18 @@ export function compareVersionRelease(a: Evr, b: Evr): -1 | 0 | 1 {
   return rpmvercmp(a.release, b.release);
 }
 
+/**
+ * The stricter of two fixed versions: the one a server must be at or above. The higher one wins. On a tie of different strings the one WITH a release wins:
+ * a fixed version with no release ("1.9.15") asks for less than "1.9.15-1.amzn2023.0.3", because the comparison ignores a missing release (Issue #119, F7).
+ * Equal strings, or a tie with the same shape: `a` (the first argument stays, so a caller picks which source wins a tie).
+ */
+export function stricter(a: string, b: string): string {
+  const x = parseEvr(a), y = parseEvr(b);
+  const c = compareVersionRelease(x, y);
+  if (c !== 0) return c > 0 ? a : b;
+  return !x.release && y.release ? b : a;
+}
+
 export function showEvr(e: Evr): string {
   return e.release ? `${e.version}-${e.release}` : e.version;
 }

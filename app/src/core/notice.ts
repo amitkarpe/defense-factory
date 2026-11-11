@@ -4,7 +4,7 @@
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { LedgerEntry, Proof } from "./ledger.ts";
 import type { CriticalCve } from "./critical.ts";
-import type { MatchResult, PersonItem } from "./match.ts";
+import { groupCovers, personCovers, type MatchResult, type PersonItem } from "./match.ts";
 import { versionsOf, type Installed } from "./lab.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "./rpm.ts";
 import { askRegister, registerRows, splitEntry, type Register, type RegisterRow } from "./register.ts";
@@ -133,12 +133,12 @@ const list = (names: string[]) => (names.length <= 3 ? names.join(", ") : `${nam
 /** Where one advisory row ended, read from the match result. The CVE number is the join. */
 function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves"> {
   const name = item.pkg;
-  const group = match.groups.find((g) => g.cves.includes(item.cve));
+  const group = match.groups.find((g) => groupCovers(g, item));
   if (group) {
     const servers = group.servers.map((s) => s.name);
     return { outcome: "fix", name: group.pkg, appliesTo: `${servers.length} server${servers.length === 1 ? "" : "s"}: ${list(servers)}. Fix: ${group.pkg} ${group.fixedVersion}${group.restart ? ", with a restart" : ""}.` };
   }
-  const person = match.needsPerson.filter((p) => p.cves.includes(item.cve));
+  const person = match.needsPerson.filter((p) => personCovers(p, item));
   if (person.length) return { outcome: "person", name: person[0].pkg, appliesTo: `${list([...new Set(person.map((p) => p.server))])}: ${person[0].reason}` };
   const before = match.handled?.find((h) => h.cves.includes(item.cve));
   if (before) return { outcome: "handled", name: before.pkg, appliesTo: `${before.servers.length} server${before.servers.length === 1 ? "" : "s"}: ${list(before.servers)}.`, entryId: before.entryId };

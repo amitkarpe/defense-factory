@@ -3,7 +3,7 @@
 // patched there is no active finding left, and the notice alone is one source. A closed finding is written by Amazon Inspector, not by the notice,
 // so it can be the other source. Pure: no network, no file system. The bridge asks Amazon Inspector (read-only) and gives the rows here.
 
-import { compareVersionRelease, parseEvr } from "./rpm.ts";
+import { stricter } from "./rpm.ts";
 import { staleDays } from "./alas.ts";
 
 /** One closed finding of one server: the CVE number, when Amazon Inspector last changed it, and the packages with the version that fixes each. */
@@ -27,7 +27,7 @@ export function closedFixed(rows: ClosedFinding[], today = new Date()): ClosedFi
       if (!name || !FIXED.test(fixed)) continue;
       const key = `${name}|${row.cve.toUpperCase()}`;
       const had = best.get(key);
-      if (had === undefined || compareVersionRelease(parseEvr(fixed), parseEvr(had)) > 0) best.set(key, fixed);
+      if (had === undefined || stricter(had, fixed) !== had) best.set(key, fixed);
     }
   }
   return Object.fromEntries([...best].map(([key, fixed]) => [key, [fixed]]));
