@@ -144,8 +144,8 @@ Resources:
         parameters:
           Packages:
             type: String
-            description: Package names, separated by one space. Letters, digits, dot, underscore, plus and minus only.
-            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+ -]{0,900}$"
+            description: Package names, separated by one space, 40 at most, 81 characters each. Each name starts with a letter or digit, then letters, digits, dot, underscore, plus and minus only (so no option such as --allowerasing).
+            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}( [A-Za-z0-9][A-Za-z0-9._+-]{0,80}){0,39}$"
           Restart:
             type: String
             description: Restart the server after the update, for fixes that need it.
@@ -209,8 +209,8 @@ Resources:
         parameters:
           Packages:
             type: String
-            description: Package names, separated by one space. Letters, digits, dot, underscore, plus and minus only.
-            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+ -]{0,900}$"
+            description: Package names, separated by one space, 40 at most, 81 characters each. Each name starts with a letter or digit, then letters, digits, dot, underscore, plus and minus only (so no option such as --allowerasing).
+            allowedPattern: "^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}( [A-Za-z0-9][A-Za-z0-9._+-]{0,80}){0,39}$"
         mainSteps:
           - action: aws:runShellScript
             name: check
