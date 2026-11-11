@@ -10,8 +10,8 @@
 #   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
 #   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
-#   lab/lab.sh fault b unhealthy    For the health-check test: the next package change on server b makes one service fail.
-#   lab/lab.sh fault b gone sudo    For the snapshot test: the installed version of sudo cannot be installed again, so an undo of its update fails.
+#   lab/lab.sh fault b unhealthy    For the health-check test: after the next package change on server b one service fails, also after a restart.
+#   lab/lab.sh fault c gone sudo    For the snapshot test: after the next update of sudo on server c, its earlier version cannot be installed again.
 #   lab/lab.sh fault a clear        Removes every planted fault again.
 #   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
 #   lab/lab.sh rule-fault clear     Removes that again.
@@ -188,18 +188,27 @@ cmd_fault() {
   id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-$server" \
     Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
   [ "$id" != "None" ] || die "Server $STACK-$server is not running."
+  local gone=/etc/systemd/system/df-planted-gone bin=/usr/local/sbin/df-planted
+  # A planted fault is a small check that a timer runs every 5 seconds. It looks at the packages on the server, so it also holds after a restart.
+  local timer="printf '%s\\n' '[Timer]' 'OnCalendar=*:*:0/5' 'AccuracySec=1s' '[Install]' 'WantedBy=timers.target'"
   local -a cmds=("set -f")
   case "$pkg" in
     clear) # every planted fault goes away
-      cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf" "systemctl stop df-planted-fault.path 2>/dev/null || true" "systemctl reset-failed df-planted-fault.service 2>/dev/null || true"
-        "rm -f $unit.service $unit.path" "systemctl daemon-reload" "echo fault-cleared") ;;
-    unhealthy) # the next package change on this server makes one service fail. The fix itself works.
-      cmds+=("echo [Service] > $unit.service" "echo Type=oneshot >> $unit.service" "echo ExecStart=/bin/false >> $unit.service"
-        "echo [Path] > $unit.path" "echo PathChanged=/var/log/dnf.rpm.log >> $unit.path"
-        "systemctl daemon-reload" "systemctl start df-planted-fault.path" "echo fault-set") ;;
-    gone) # the version of this package that is installed now cannot be installed again: a later undo of its update fails
+      cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
+        "systemctl disable --now df-planted-fault.timer df-planted-gone.timer 2>/dev/null || true"
+        "rm -f $unit.service $unit.timer $gone.service $gone.timer $bin-fault $bin-gone /etc/df-planted-fault.mark" "systemctl daemon-reload"
+        "systemctl reset-failed 'df-planted-*' 2>/dev/null || true" "sync" "echo fault-cleared") ;;
+    unhealthy) # The fix itself works. But after the next package change on this server one service fails, also after a restart.
+      cmds+=("rpm -qa --last | head -1 > /etc/df-planted-fault.mark"
+        "printf '%s\\n' '#!/bin/sh' '[ \"\$(rpm -qa --last | head -1)\" = \"\$(cat /etc/df-planted-fault.mark)\" ]' > $bin-fault" "chmod 755 $bin-fault"
+        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: fails after a package change' '[Service]' 'Type=oneshot' 'ExecStart=$bin-fault' > $unit.service"
+        "$timer > $unit.timer" "systemctl daemon-reload" "systemctl enable --now df-planted-fault.timer" "sync" "echo fault-set") ;;
+    gone) # After the next change of this package, the version that is installed now cannot be installed again: an undo of its update fails.
       [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$ ]] || die "Usage: lab/lab.sh fault <server> gone <package>"
-      cmds+=("v=\$(rpm -q --qf '%{NAME}-%{VERSION}-%{RELEASE}' $name)" "echo excludepkgs=\${v}* >> /etc/dnf/dnf.conf" "echo fault-set") ;;
+      cmds+=("q='%{NAME}-%{VERSION}-%{RELEASE}'" "v=\$(rpm -q --qf \$q $name)"
+        "printf '%s\\n' '#!/bin/sh' \"[ \\\"\\\$(rpm -q --qf \$q $name)\\\" = \\\"\$v\\\" ] || grep -q ^excludepkgs= /etc/dnf/dnf.conf || echo \\\"excludepkgs=\$v*\\\" >> /etc/dnf/dnf.conf\" > $bin-gone" "chmod 755 $bin-gone"
+        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: the earlier version of a package is gone' '[Service]' 'Type=oneshot' 'ExecStart=$bin-gone' > $gone.service"
+        "$timer > $gone.timer" "systemctl daemon-reload" "systemctl enable --now df-planted-gone.timer" "sync" "cat $bin-gone" "echo fault-set") ;;
     *) cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf" "echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf" "echo fault-set") ;;
   esac
   params="$(python3 -c 'import json,sys; print(json.dumps({"commands": sys.argv[1:]}))' "${cmds[@]}")"
