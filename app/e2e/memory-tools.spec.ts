@@ -18,7 +18,7 @@ test("lab: a question finds what was done; the memory exports to one file and im
   await page.getByRole("tab", { name: "Audit" }).click();
   const box = page.locator("#memory-search");
   const result = page.getByTestId("search-result");
-  const cards = page.getByRole("listitem").filter({ has: page.getByText(/Ops engineer|TEST approval by agent/) });
+  const cards = page.getByRole("listitem").filter({ has: page.getByText(/ops engineer|TEST approval by agent/i) });
 
   // 1. A question in plain words. The filler words are dropped; the product name is searched.
   await box.fill("What did we do about Confluence?");

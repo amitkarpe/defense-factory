@@ -53,3 +53,10 @@ test("#77: the sample Earned record says it is invented, and names no scanner; t
   assert.equal(recordText(rec), "6 fixes in a row from 2 runs, each read back from the server and confirmed by the scanner.");
   assert.equal(recordText({ streak: 0 } as TypeRecord, true), "No fix of this type yet.");
 });
+
+test("sample data names its people by role: the L1 ops engineer acts at the page, the Manager promotes (Amit, for the demo films)", () => {
+  assert.equal(OPERATOR, "L1 ops engineer (you)");
+  assert.equal(SAMPLE_MANAGER, "Manager");
+  // The rule stays: the person at the page is not the one who promotes.
+  assert.notEqual(OPERATOR, SAMPLE_MANAGER);
+});

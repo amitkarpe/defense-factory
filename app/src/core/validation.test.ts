@@ -62,11 +62,11 @@ test("#56/2, #56/3, #56/4: a group skipped on purpose is on the proof, with who 
   const proof = await backend.approve(a, chosen, () => undefined);
   assert.ok(!("pendingId" in proof));
   const skipped = proof.leftOut!.filter((l) => l.kind === "skipped");
-  assert.deepEqual(skipped.map((l) => [l.what, l.servers, l.cves, l.by]), [["lodash → 4.17.21", ["lab-app-1", "lab-app-2"], ["CVE-2020-28500"], "Ops engineer (you)"]]);
+  assert.deepEqual(skipped.map((l) => [l.what, l.servers, l.cves, l.by]), [["lodash → 4.17.21", ["lab-app-1", "lab-app-2"], ["CVE-2020-28500"], "L1 ops engineer (you)"]]);
   // The kernel item needs a person: it is open too.
   assert.deepEqual(proof.leftOut!.filter((l) => l.kind === "person").map((l) => l.what), ["kernel"]);
   // "Still open" on the result names the skipped group, not only the kernel item.
-  assert.ok(proof.openItems.some((o) => o.includes("lodash → 4.17.21 skipped on purpose by Ops engineer (you)")));
+  assert.ok(proof.openItems.some((o) => o.includes("lodash → 4.17.21 skipped on purpose by L1 ops engineer (you)")));
   // CVE numbers are on every row of the proof.
   assert.ok(proof.results.every((r) => r.cves?.length));
   assert.match(readLedger(store)[0].outcome, /Skipped on purpose: lodash \(2 servers\)\. Needs a person: 1 item/);

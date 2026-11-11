@@ -61,11 +61,11 @@ test("#56/2, #56/3, #56/4, #56/5: a skipped group is on the result, the proof an
   await page.getByRole("checkbox", { name: /Include lodash / }).click();
   await page.getByRole("button", { name: "Approve fix on 5 servers" }).click();
   await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
-  await expect(page.getByText("lab-app-1, lab-app-2: lodash → 4.17.21 skipped on purpose by Ops engineer (you). Not chosen.")).toBeVisible();
+  await expect(page.getByText("lab-app-1, lab-app-2: lodash → 4.17.21 skipped on purpose by L1 ops engineer (you). Not chosen.")).toBeVisible();
   await page.getByRole("button", { name: "Open the proof page" }).click();
   const left = page.getByTestId("proof-left-out");
   await expect(left).toContainText("⚠️ Not complete. Some items are still open:");
-  await expect(page.getByTestId("left-out-skipped")).toContainText("lodash → 4.17.21 on 2 servers (lab-app-1, lab-app-2), by Ops engineer (you)");
+  await expect(page.getByTestId("left-out-skipped")).toContainText("lodash → 4.17.21 on 2 servers (lab-app-1, lab-app-2), by L1 ops engineer (you)");
   await expect(page.getByTestId("left-out-skipped")).toContainText("CVE-2020-28500");
   await expect(page.getByTestId("left-out-person")).toContainText("kernel");
   await expect(page.getByTestId("proof-cves").first()).toContainText("CVE-");
