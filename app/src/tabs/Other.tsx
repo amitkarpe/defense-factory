@@ -9,6 +9,7 @@ import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
 import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
+import { typeName } from "../core/earned.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -16,7 +17,8 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "image-made": "📸 Image made", "image-replace": "🔁 Servers replaced: approved", "image-rollback": "↩️ Image roll-back approved", "image-deleted": "🗑️ Old images deleted",
   "rule-check": "📏 Rule check", "rule-fix": "🔧 Rule fixes approved",
   "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved",
-  "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent" };
+  "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
+  promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
 
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
@@ -88,7 +90,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
           <li key={e.id}>
             <Card className="flex flex-col gap-1 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <b className="text-xl">{KIND[e.kind]}</b>
+                <b className="text-xl">{e.auto ? "⚡ Ran with no Approve" : KIND[e.kind]}</b>
                 <span className="tabular text-sm text-muted">{when(e.at)}</span>
               </div>
               <span>{e.what}</span>
@@ -230,14 +232,24 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
         <LeftOutBlock items={proof.leftOut ?? []} />
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted">Advisory</dt><dd className="font-bold">{proof.plan.files.join(", ")}</dd>
-          <dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd>
+          {proof.auto
+            ? <><dt className="text-muted">Approved by</dt><dd data-testid="proof-approver" className="font-bold">Nobody. No Approve: promoted fix type</dd>
+              <dt className="text-muted">Notice dropped by</dt><dd className="font-bold">{proof.approver}</dd></>
+            : <><dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd></>}
           {proof.secondApprover && <><dt className="text-muted">Management approval</dt><dd data-testid="proof-second" className="font-bold">{proof.secondApprover}</dd></>}
           {proof.doer && <><dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd></>}
           {proof.reviewer && <><dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd></>}
-          <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.plan.createdAt)}</dd>
+          <dt className="text-muted">{proof.auto ? "Started" : "Approved"}</dt><dd className="tabular font-bold">{when(proof.plan.createdAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
           <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{proof.plan.digest.slice(0, 16)}</dd>
         </dl>
+        {proof.auto && (
+          <div data-testid="proof-auto" className="flex flex-col gap-1 rounded-2xl border-2 border-go p-4">
+            <b>⚡ This fix started with no Approve.</b>
+            <p className="text-sm">Its fix type, “{typeName(proof.auto.type)}”, was promoted by <b>{proof.auto.promotedBy}</b> on {when(proof.auto.promotedAt)}, after a clean record. A fix of a promoted type starts when its notice is dropped.</p>
+            <p className="text-sm text-muted">The same fixed command, read-back and scanner check as an approved fix. A fix that does not hold ends the promotion at once.</p>
+          </div>
+        )}
         {proof.critical && (
           <div data-testid="proof-critical" className="flex flex-col gap-1 rounded-2xl border-2 border-crit p-4">
             <b>🚨 A critical fix: two approvals.</b>
@@ -330,7 +342,7 @@ function Roles({ entry: e }: { entry: LedgerEntry }) {
   const second = e.proof?.secondApprover;
   return (
     <span data-testid="audit-roles" className="text-sm text-muted">
-      👤 Approved by <b>{p.approver}</b>{second ? <> · 👥 Management approval by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
+      {e.proof?.auto ? <>⚡ No Approve. Notice dropped by <b>{p.approver}</b> · ⭐ Fix type promoted by <b>{e.proof.auto.promotedBy}</b></> : <>👤 Approved by <b>{p.approver}</b></>}{second ? <> · 👥 Management approval by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
     </span>
   );
 }

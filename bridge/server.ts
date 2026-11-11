@@ -23,6 +23,7 @@ import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from 
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
@@ -40,7 +41,7 @@ interface Actor { who: string; person?: Person }
 const actor = new AsyncLocalStorage<Actor>();
 const who = (): string => actor.getStore()?.who ?? APPROVER;
 /** The names on a fix. `second`, `why` and `receivedAt` are set on a critical fix with two approvals. */
-interface RunNames { approver: string; second?: string; why?: string[]; receivedAt?: string }
+interface RunNames { approver: string; second?: string; why?: string[]; receivedAt?: string; /** Set on a fix that starts with no Approve (Goal 11). */ auto?: AutoRun }
 const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages";
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
@@ -197,8 +198,11 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}${sameText ? `.${sameText}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
-  matches.set(matchId, { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers });
-  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register };
+  const m: Match = { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers };
+  matches.set(matchId, m);
+  // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
+  const auto = await autoStart(m);
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(auto ? { auto } : {}) };
 }
 
 /**
@@ -300,11 +304,11 @@ const whatOf = (chosen: FixGroup[], servers: string[]) => `${chosen.map((g) => `
 /** Writes the approval to the log, then starts the fix. */
 function begin(m: Match, chosen: FixGroup[], plan: Plan, ids: Map<string, string>, servers: string[], names: RunNames) {
   // The decision is on disk before anything is sent to a server.
-  const entry = ledger.record({ kind: "approved", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: whatOf(chosen, servers), outcome: "Started" });
+  const entry = ledger.record({ kind: "approved", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: whatOf(chosen, servers), outcome: "Started", ...(names.auto ? { auto: names.auto } : {}) });
   const runId = newId();
   const run: Run = { state: "running", results: plan.targets.map((t) => ({ ...t, status: "waiting", checks: 0, note: "" })), servers };
   runs.set(runId, run);
-  log(`run ${runId} started: ${entry.what} (${APPROVAL})`);
+  log(`run ${runId} started: ${entry.what} (${names.auto ? `no Approve: promoted fix type ${names.auto.type}` : APPROVAL})`);
   void finishRun(runId, run, plan, m, chosen, ids, entry.id, names);
   return { runId, plan };
 }
@@ -402,6 +406,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}),
     mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
     ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),
+    ...(names.auto ? { auto: names.auto } : {}),
   };
   const undo = undosFor(run.results);
   if (undo.length) proof.undo = undo;
@@ -435,6 +440,8 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
+  const broken = [...new Set(run.results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map(typeOf))];
+  demoteAfter(broken, `A fix of this type did not complete (${whatOf(chosen, run.servers)}).`);
   void confirmWithScanner(entryId, proof, run);
 }
 
@@ -473,6 +480,7 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
+  demoteAfter([...new Set(proof.results.filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
   save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
 }
 
@@ -484,6 +492,86 @@ function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undef
   const next = change(now);
   if (next !== now) ledger.patch(entryId, { proof: next });
   return next;
+}
+
+// ---------- earned automation (Goal 11) ----------
+
+/** The record of each fix type, and what the page needs to show the card. Reads the log only. */
+async function earnedNow() {
+  const list = await loadPeople();
+  return { types: earnedRecord(ledger.readAll()), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
+    named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
+}
+
+/**
+ * Promotes a fix type: from now on a fix of this type starts with no Approve. Only with a clean record.
+ * With a people list only a manager can do it. It writes one log line; nothing is sent to a server.
+ */
+async function promote(body: { type?: string; limit?: unknown }) {
+  const rec = earnedRecord(ledger.readAll()).find((t) => t.id === body.type);
+  if (!rec) throw new Refusal(400, "This fix type is not known.");
+  const problem = promoteProblem(rec);
+  if (problem) throw new Refusal(409, problem);
+  if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, "Only a manager can promote a fix type.");
+  const asked = Math.round(Number(body.limit ?? DEFAULT_LIMIT));
+  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Refusal(400, `The limit must be 1 to ${MAX_LIMIT} servers.`);
+  const line = ledger.record({ kind: "promoted", mode: "LAB", who: who(), approval: APPROVAL, what: rec.name,
+    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec)}`,
+    earned: { type: rec.id, limit: asked, streak: rec.streak } });
+  log(`earned: "${rec.name}" promoted by ${who()} (${APPROVAL}); limit ${asked}; no command sent`);
+  return { ok: true, entryId: line.id };
+}
+
+/** The switch: a person stops the automation of a fix type. Fixes of this type wait for Approve again. */
+function demote(body: { type?: string; reason?: string }) {
+  const rec = earnedRecord(ledger.readAll()).find((t) => t.id === body.type);
+  if (!rec?.promoted) throw new Refusal(409, "This fix type is not promoted.");
+  const reason = String(body.reason ?? "").slice(0, 80);
+  ledger.record({ kind: "demoted", mode: "LAB", who: who(), approval: APPROVAL, what: rec.name,
+    outcome: `Stopped by a person. A fix of this type waits for Approve again.${reason ? ` Reason: ${reason}` : ""}`, earned: { type: rec.id, why: "stopped" } });
+  log(`earned: "${rec.name}" stopped by ${who()}`);
+  return { ok: true };
+}
+
+/** The type whose newest "promoted" line has no "demoted" line after it. Read from the lines themselves, not from the record. */
+function promotedLine(type: FixType) {
+  const last = ledger.readAll().find((e) => e.mode === "LAB" && !e.imported && (e.kind === "promoted" || e.kind === "demoted") && e.earned?.type === type);
+  return last?.kind === "promoted" ? last : undefined;
+}
+
+/** A fix did not hold: each of these types loses its promotion at once. The bridge writes the line by itself. */
+function demoteAfter(types: FixType[], why: string) {
+  for (const type of types) {
+    if (!promotedLine(type)) continue;
+    ledger.record({ kind: "demoted", mode: "LAB", who: "Defense Factory, by itself", approval: APPROVAL, what: typeName(type),
+      outcome: `${why} A fix of this type waits for Approve again. The count starts again at 0.`, earned: { type, why: "failure" } });
+    log(`earned: "${typeName(type)}" demoted by itself: ${why}`);
+  }
+}
+
+/**
+ * Starts the fixes of a dropped notice with no Approve, when their type is promoted and the notice is inside the limits.
+ * The same checks, the same fixed command, the same read-back and proof as an approved fix. Null when nothing is promoted.
+ */
+async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: FixType; promotedBy: string; promotedAt: string } | { skipped: string } | null> {
+  const type: FixType = "package";
+  const line = promotedLine(type);
+  const promoted = line && earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
+  if (!line || !promoted || promoted.entryId !== line.id) return null;
+  const pick = autoPick(m.match.groups, promoted.limit);
+  if (!pick.groups.length) return pick.why ? { skipped: pick.why } : null;
+  let plan: Plan, ready: { ids: Map<string, string>; servers: string[] };
+  try {
+    plan = await makePlan(m.files, pick.groups);
+    ready = await readyFor(plan);
+  } catch (e) {
+    if (e instanceof Refusal) return { skipped: `Not started by itself: ${e.message} This notice waits for Approve.` };
+    throw e;
+  }
+  m.used = true;
+  const auto: AutoRun = { type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at };
+  const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
+  return { ...started, type, promotedBy: promoted.who, promotedAt: promoted.at };
 }
 
 // ---------- roll-back ----------
@@ -668,6 +756,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // AWS's own record of one log line (Goal 15). Read-only.
     if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
+    if (path === "/api/earned") return earnedNow();
     if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
@@ -703,6 +792,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
+    if (path === "/api/earned/promote") return promote(body);
+    if (path === "/api/earned/demote") return demote(body);
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);

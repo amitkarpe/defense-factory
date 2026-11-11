@@ -1,0 +1,2 @@
+cve,package,fixed_version,severity,title
+CVE-2026-94300,bind-utils,9.18.50-1.amzn2023.0.5,high,bind tools flaw (no restart needed)

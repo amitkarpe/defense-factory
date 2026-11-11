@@ -9,6 +9,7 @@ import type { ImageProof } from "./images.ts";
 import type { RuleProof } from "./rules.ts";
 import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
+import type { AutoRun, EarnedNote } from "./earned.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -20,9 +21,10 @@ import type { Trail } from "./trail.ts";
  * "approved-1": the first approval of a critical fix; it waits for a manager, and nothing has run. The second approval is the "approved" line.
  * "replied": a person said that the reply for a notice was sent. It stops the 72-hour clock of a critical notice.
  * "cost-check": the lab account was read for things that cost money for nothing. "tidied": an approved delete of this project's own leftovers.
+ * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "approved-1" | "replied";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "approved-1" | "replied" | "promoted" | "demoted";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -136,6 +138,8 @@ export interface Proof {
   secondApprover?: string;
   /** On a critical fix: why it was critical, and when the notice arrived (the 7-day clock starts there). */
   critical?: { why: string[]; receivedAt: string };
+  /** Set when the fix started with no Approve (Goal 11): the promotion that allowed it. `approver` is then the person who dropped the notice. */
+  auto?: AutoRun;
 }
 
 export interface LedgerEntry {
@@ -167,6 +171,10 @@ export interface LedgerEntry {
   ended?: string;
   /** AWS's own record of this line (CloudTrail event history), kept once the time of the action is over. */
   trail?: Trail;
+  /** On an "approved" line that started with no Approve (Goal 11): the promotion that allowed it. */
+  auto?: AutoRun;
+  /** On a "promoted" or "demoted" line: the fix type, and the limit or the reason. */
+  earned?: EarnedNote;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */
