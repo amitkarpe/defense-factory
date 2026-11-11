@@ -60,3 +60,7 @@ There is no general "run this command" path. Not for the page, not for the AI ag
 | `~/.local/share/defense-factory/ledger.jsonl` | The lab log behind the Audit tab |
 
 The AI agent needs two packages: run `npm install` in this folder once. Without them the bridge still works; free-text notices are refused with a clear message.
+
+## Amazon Linux advisories (second source of a fixed version)
+
+`lab/tools/alas-refresh.sh` downloads the public Amazon Linux 2023 advisories (read-only, no AWS account, no credentials) to `~/.AGENTS-temp/defense-factory/alas/updateinfo.xml.gz`, outside Git. The bridge reads that file (`alas.ts`) and uses it after the scanner as a fixed-version source the notice cannot write. No file: no second source, and the row stays with a person. `npm run pilot` serves the entries for a notice's CVE numbers at `/pilot-alas.json`.

@@ -28,6 +28,30 @@ test("pilot inventory: the answers come from the inventory (a row with one sourc
   expect(apis.filter((u) => !/\/api\/(health|ledger)$/.test(u))).toEqual([]);
 });
 
+test("pilot inventory + ALAS: a second source the notice cannot write turns one person row to safe; a source that is silent or higher changes nothing", async ({ page }) => {
+  const person = async (alas: Record<string, string[]> | null) => {
+    const asked: string[] = [];
+    await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: inventory }));
+    await page.route("**/pilot-alas.json*", (route) => { asked.push(route.request().url()); return alas ? route.fulfill({ status: 200, ...json, body: JSON.stringify(alas) }) : route.fulfill({ status: 404, ...json, body: "{}" }); });
+    await page.goto("/");
+    await expect(page.getByTestId("pilot-pill")).toBeVisible();
+    await drop(page, notice);
+    await expect(page.getByTestId("review")).toBeVisible();
+    // The page asks for public CVE numbers only, and only this Mac's pilot server answers.
+    expect(asked.length).toBe(1);
+    expect(asked[0]).toMatch(/\/pilot-alas\.json\?cve=CVE-2022-3602,CVE-2023-38545/);
+    return page.getByTestId("outcome-person").getAttribute("data-count");
+  };
+  // curl 8.5.0 is installed on an Amazon Linux 2023 server and the scanner is silent. The notice says 8.4.0 (one source, so a person).
+  expect(await person(null)).toBe("3"); // no ALAS cache: nothing changes
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(await person({ "curl|CVE-2023-38545": ["8.3.0-1.amzn2023.0.2"] })).toBe("2"); // Amazon says 8.3.0-1, the server has 8.5.0
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(await person({ "curl|CVE-2023-38545": ["9.0.0-1.amzn2023.0.1"] })).toBe("3"); // Amazon says higher than the server has: still a person
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  expect(await person({ "wget|CVE-2023-38545": ["1.0-1"] })).toBe("3"); // Amazon is silent about curl
+});
+
 test("pilot inventory: a file that cannot be read is said on the page, and a drop is refused", async ({ page }) => {
   await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: "{not json" }));
   await page.goto("/");

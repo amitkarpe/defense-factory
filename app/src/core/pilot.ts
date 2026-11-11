@@ -2,6 +2,7 @@
 // The inventory is the one source for "what is installed" and for "what the register says". It is a table that a person brought,
 // so every answer names where it came from, and a row that nothing in the inventory can answer goes to a person.
 
+import { alasFixedOf, otherFixedOf, type AlasIndex } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import type { Installed } from "./lab.ts";
@@ -28,16 +29,18 @@ export function installedFrom(inv: Pick<Inventory, "servers">): Map<string, Inst
  * hosted or ours-to-patch (the register), installed and already safe, not ours, or a person.
  * With no register in the inventory nothing is called "hosted" or "not ours": a row that no server has goes to a person.
  */
-export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<Inventory, "servers" | "register">): MatchResult {
+export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<Inventory, "servers" | "register">, alas?: AlasIndex): MatchResult {
   const held = new Set([...match.groups.flatMap((g) => g.cves), ...match.needsPerson.flatMap((p) => p.cves), ...(match.handled ?? []).flatMap((h) => h.cves)]);
   const entries = [...new Set(items.filter((i) => !held.has(i.cve)).map((i) => `${i.pkg} (${i.cve})`))];
   const now = installedFrom(inv);
   const fixedOf = (name: string, cve: string) => items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
   const names = inv.servers.map((s) => s.name);
-  // The inventory gives the installed versions, but an inventory has no scanner and no fixed version of its own: the notice is the only source of the fixed
-  // version here, so nothing that the scanner would be silent about is called safe. A person checks (Issue #99). More sources: docs/FUTURE.md, row 32.
-  const noOtherSource = (): string[] => [];
-  const agrees = readBackAgrees(now, noOtherSource, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
+  // The inventory gives the installed versions, but an inventory has no scanner and no fixed version of its own. The notice is never the second source (Issue #99).
+  // ALAS (Amazon's own advisories) is one, and only when every server of the inventory says it runs Amazon Linux 2023: its versions mean nothing on another system.
+  // Without it nothing that the scanner would be silent about is called safe: a person checks.
+  const al2023 = inv.servers.length > 0 && inv.servers.every((s) => /amazon\s+linux\s+2023|\bal2023\b/i.test(s.os));
+  const otherFixed = otherFixedOf(() => [], alas && al2023 ? alasFixedOf(alas) : undefined);
+  const agrees = readBackAgrees(now, otherFixed, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   if (inv.register) {
     return { ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) };
   }
