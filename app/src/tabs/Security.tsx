@@ -13,6 +13,7 @@ import { countOutcomes, type Outcome } from "../core/notice.ts";
 import type { RegisterRow } from "../core/register.ts";
 import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
+import { typeName } from "../core/earned.ts";
 
 type Step = "drop" | "review" | "second" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -85,8 +86,20 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       setConfirmed(new Set());
       setDeclining(false);
       setDoubt(false);
-      setStep("review");
       onLedger();
+      if (a.auto?.runId && backend.followRun) {
+        // Earned automation (Goal 11): the fix type is promoted, so the bridge started the fix by itself. The page only follows it.
+        setResults([]);
+        setProof(null);
+        setStep("running");
+        try {
+          const done = await backend.followRun(a.auto.runId, setResults);
+          setResults(done.results);
+          setProof(done);
+          setStep("done");
+        } catch (e) { setError((e as Error).message); setStep("review"); }
+        onLedger();
+      } else setStep("review");
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
   }
@@ -324,6 +337,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <p className="text-muted">From {files.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
         {problem}
+        {answer.auto?.skipped && <p data-testid="auto-skipped" className="rounded-2xl bg-surface-2 p-4">⚡ {answer.auto.skipped}</p>}
         {couldNotRead && (
           <div data-testid="could-not-read" role="alert" className="flex flex-col gap-2 rounded-3xl border-2 border-crit bg-crit-bg p-5 text-crit">
             <p className="font-bold">🙋 Nothing was read, so nothing was checked. This is not an all-clear: a person reads {files.length > 1 ? "these files" : "this file"}.</p>
@@ -508,6 +522,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     );
   }
 
+  // Earned automation (Goal 11): this notice's fixes started with no Approve, because their type is promoted.
+  const autoBanner = answer.auto?.runId ? (
+    <p data-testid="auto-banner" className="rounded-2xl border-2 border-go p-4">
+      ⚡ <b>Started with no Approve.</b> The fix type “{typeName(answer.auto.type ?? "package")}” was promoted by <b>{answer.auto.promotedBy}</b>{answer.auto.promotedAt ? ` on ${when(answer.auto.promotedAt)}` : ""}. Same fixed command, read-back and proof. To stop this: Operations, Earned automation.
+    </p>
+  ) : null;
+
   if (step === "running") {
     const done = results.filter((r) => r.status === "fixed" || r.status === "not-fixed" || r.status === "needs-person" || r.status === "not-started").length;
     const pct = results.length ? Math.round((done / results.length) * 100) : 0;
@@ -518,6 +539,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <p className="text-muted">{lab ? "Real servers, one at a time. Each fix runs once, then the version is read back up to three times. If a fix does not complete, the rest is not started."
             : "Each server is fixed once, then checked again up to three times."}</p>
         </div>
+        {autoBanner}
         <div className="h-4 overflow-hidden rounded-full border border-line bg-surface-2" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <div className="h-full bg-go transition-[width] duration-500" style={{ width: `${pct}%` }} />
         </div>
@@ -556,6 +578,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         <h2 className="text-3xl font-bold">{allFixed ? "✅ Fixed and checked again" : lab ? "⚠️ Stopped. Not everything was fixed" : "⚠️ Partly fixed"}</h2>
         <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.</p>
       </div>
+      {autoBanner}
       {proof && lab && <PartialState proof={proof} onRollBack={backend.rollBack ? async () => {
         await backend.rollBack!(proof);
         const next = await backend.latest?.(proof);

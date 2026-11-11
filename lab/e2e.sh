@@ -14,6 +14,8 @@
 #          -> ten sample pairs: a repeat in other words is recognised, a look-alike is not [memory]
 #          -> a question to the memory; the memory exported, and imported into an empty log [memory]
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
+#          -> earned automation: the no-restart fix type has a clean record; the manager promotes it; a vim notice is fixed
+#             with no Approve; a bind fix that is broken on purpose ends the promotion at once            [earned automation]
 #          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
@@ -40,6 +42,7 @@
 #   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
+#   DF_E2E_SKIP_EARNED=1       do not run earned automation (it needs the scanner's agreement on the main fix)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -202,6 +205,31 @@ print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else 
   say "    scanner: $state"
 else
   say "6/7 Skipped: not waiting for Amazon Inspector"; state="skipped"
+fi
+
+if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ "$state" != "skipped" ]; then
+  say "6e  Earned automation (Operations tab): a clean record, a promotion by the manager, a vim fix with no Approve, a planted bind failure that demotes"
+  pkgs_now() { # the installed vim and bind on both servers, read from AWS without the bridge
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+      --parameters '{"commands":["rpm -q vim-minimal bind-utils"]}' --query Command.CommandId --output text)"
+    sleep 8
+    aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^(vim-minimal|bind-utils)' | sort
+  }
+  pkgs_now > "$OUT/earned-before.txt"
+  # The people list is there only for this step: sample names. Only the sample manager can promote.
+  cp "$HERE/scenarios/people.json" "$OUT/people.json"
+  "$HERE/lab.sh" fault a 'bind*' >> "$OUT/steps.log" 2>&1
+  pw env DF_E2E_EARNED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/earned.spec.ts
+  "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
+  rm -f "$OUT/people.json"
+  pkgs_now > "$OUT/earned-after.txt"
+  # Independent proof: vim changed on both servers; bind is as it was on both (the run stopped on server a and never touched server b).
+  [ "$(grep -c '^vim-minimal' "$OUT/earned-after.txt")" = "2" ] && ! grep -E '^vim-minimal' "$OUT/earned-after.txt" | grep -qxFf <(grep -E '^vim-minimal' "$OUT/earned-before.txt") \
+    || { echo "STOP: vim was not updated on both servers." >&2; exit 1; }
+  cmp -s <(grep -E '^bind-utils' "$OUT/earned-before.txt") <(grep -E '^bind-utils' "$OUT/earned-after.txt") \
+    || { echo "STOP: bind changed, but its fix was broken on purpose." >&2; exit 1; }
+  say "    read back from AWS, without the bridge: vim before $(grep -E '^vim-minimal' "$OUT/earned-before.txt" | sort -u | tr '\n' ' '), after $(grep -E '^vim-minimal' "$OUT/earned-after.txt" | sort -u | tr '\n' ' '); bind as before: $(grep -E '^bind-utils' "$OUT/earned-after.txt" | sort -u | tr '\n' ' ')"
+  say "    bridge log: $(grep -c 'earned: .* promoted by' "$OUT/bridge.log" || true) promotion; $(grep -c 'no Approve: promoted fix type' "$OUT/bridge.log" || true) fixes started with no Approve; $(grep -c 'demoted by itself' "$OUT/bridge.log" || true) demotion by the bridge itself"
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then

@@ -11,6 +11,7 @@ import type { ImageProof } from "../core/images.ts";
 import { RuleChecks } from "./Rules.tsx";
 import type { RuleProof } from "../core/rules.ts";
 import { CostTidy } from "./Costs.tsx";
+import { EarnedAutomation } from "./Earned.tsx";
 import type { TidyProof } from "../core/costs.ts";
 
 
@@ -197,7 +198,7 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, 
         <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
         <p className="text-muted">Same pattern as Security: prepare, approve, proof.</p>
       </div>
-      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These four run on real lab servers only. To try them, start the page with <code>npm run lab</code>, or press “Use the lab” at the top.</p>}
+      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These five run on real lab servers only. To try them, start the page with <code>npm run lab</code>, or press “Use the lab” at the top.</p>}
       {lab ? <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} /> : (
         <Card className="flex flex-col gap-1">
           <span className="text-4xl leading-none" aria-hidden="true">🩹</span>
@@ -227,6 +228,14 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, 
           <span className="text-4xl leading-none" aria-hidden="true">💰</span>
           <b className="mt-2 text-xl">Cost and tidy-up</b>
           <span className="text-muted">What costs money for nothing, in dollars: check, approve the tidy-up, proof.</span>
+          <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
+        </Card>
+      )}
+      {lab ? <EarnedAutomation onLedger={onLedger} /> : (
+        <Card className="flex flex-col gap-1">
+          <span className="text-4xl leading-none" aria-hidden="true">⚡</span>
+          <b className="mt-2 text-xl">Earned automation</b>
+          <span className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away.</span>
           <Pill className="mt-2 self-start bg-surface-2 text-muted">Runs in the lab. Not on sample data.</Pill>
         </Card>
       )}

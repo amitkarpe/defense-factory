@@ -15,6 +15,7 @@ import type { Trail } from "./core/trail.ts";
 import { addEntry, leftOutOf, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
+import type { FixType, TypeRecord } from "./core/earned.ts";
 
 export interface FileInput { name: string; text: string }
 export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
@@ -27,6 +28,8 @@ export interface DropAnswer {
   answers?: NoticeAnswer[];
   /** True when the bridge found a product register. */
   register?: boolean;
+  /** Earned automation (Goal 11). With `runId`: the fixes of this notice started with no Approve, because their type is promoted. With `skipped`: why they did not. Lab only. */
+  auto?: { runId?: string; type?: FixType; promotedBy?: string; promotedAt?: string; skipped?: string };
 }
 
 /** A critical fix after its first approval (Goal 8). */
@@ -37,6 +40,8 @@ export interface Backend {
   drop(inputs: FileInput[], extraProblems: string[]): Promise<DropAnswer>;
   /** Lab, with a people list: a critical fix comes back as a PendingFix. It waits for a manager, and nothing has run. */
   approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof | PendingFix>;
+  /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
+  followRun?(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
   /** The second approval of a critical fix, by the named manager. Only then the fix runs. Lab only. */
   second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
   /** Declines a critical fix that waits for the second approval. Lab only. */
@@ -183,6 +188,12 @@ export const labCostCheck = (): Promise<Costs> => call<Costs>("/api/costs/check"
 export const labTidy = (set: string): Promise<{ jobId: string }> => call("/api/costs/tidy", { set });
 export const labCostJob = (id: string): Promise<CostJob> => call<CostJob>(`/api/costs/jobs/${id}`);
 
+/** Earned automation (Operations tab): the record of each fix type, and who may promote. */
+export interface Earned { types: TypeRecord[]; rule: { fixes: number; runs: number }; defaultLimit: number; maxLimit: number; named: boolean; managers: string[] }
+export const labEarned = (): Promise<Earned> => call<Earned>("/api/earned");
+export const labPromote = (type: FixType, limit: number): Promise<void> => call("/api/earned/promote", { type, limit }).then(() => undefined);
+export const labDemote = (type: FixType): Promise<void> => call("/api/earned/demote", { type }).then(() => undefined);
+
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */
 const entryOf = (entries: LedgerEntry[], proof: Proof) => entries.find((e) => e.kind === "approved"
@@ -223,6 +234,7 @@ export function labBackend(): Backend {
       const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId }, manager);
       return follow(runId, onUpdate);
     },
+    followRun: (runId, onUpdate) => follow(runId, onUpdate),
     async declineSecond(pending, reason) { await call("/api/runs/second/decline", { pendingId: pending.pendingId, reason }); },
     async decline(answer, chosen, reason) {
       await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });
