@@ -44,7 +44,7 @@ test.describe("lab: batches and learned timing", () => {
     await dropUntilScannerReady(page, "../lab/scenarios/loop-batches-notice.csv");
     await expect(page.getByRole("heading", { name: "4 servers need a fix" })).toBeVisible();
     await page.getByRole("button", { name: /^Approve fix/ }).click();
-    await expect(page.getByText("4 servers in 3 batches: the first server alone, then 2 at a time, with a health check after each batch")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByText("4 servers in 3 batches: the first server alone, then 2 servers, then 1 server, with a health check after each batch")).toBeVisible({ timeout: 60_000 });
     await page.screenshot({ path: `${shots}/l2-running-in-batches.png`, fullPage: true });
     await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 30 * 60_000 });
     await expect(page.getByText("4 of 4 servers are on the safe version.")).toBeVisible();

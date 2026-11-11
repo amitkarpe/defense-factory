@@ -4,7 +4,6 @@
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { RegisterRow } from "./register.ts";
-import { BATCH_SIZE } from "./batches.ts";
 
 /** `via` names how the package is installed when it is not an OS package, for example "npm" for a JavaScript library. */
 export interface InstalledPackage { name: string; version: string; via?: "npm" | "pip" | "maven" }
@@ -12,7 +11,8 @@ export interface InstalledPackage { name: string; version: string; via?: "npm" |
 /** One line for the card and the proof: how this fix is done on a server (validation #56/9). */
 export function howFixed(pkg: string, via?: InstalledPackage["via"], lab = false, restart = false): string {
   // The run goes in batches (Goal 17), so the row must not say "one server at a time" (validation #75/3).
-  if (lab) return `AWS Systems Manager runs the fixed update command (dnf) in batches: the first server alone, then ${BATCH_SIZE} at a time${restart ? ". It restarts each server," : ","} then reads the version back.`;
+  // How many servers and batches there are depends on what is ticked, so the row names no number: the plan is shown by the Approve button (validation #91, Low).
+  if (lab) return `AWS Systems Manager runs the fixed update command (dnf) in batches, with a health check after each${restart ? ". It restarts each server," : ","} then reads the version back.`;
   if (via) return `${pkg} is a library of the app, installed with ${via}. The app's ${via} package is updated, then the version is read back.`;
   return `${pkg} is an OS package. The package manager (dnf) updates it, then the version is read back.`;
 }

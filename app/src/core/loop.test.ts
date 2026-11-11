@@ -57,7 +57,7 @@ test("a fix runs on the first server alone, then on two at a time", () => {
   assert.deepEqual(batchesOf(["a", "b", "c", "d", "e", "f", "g"], 3), [["a"], ["b", "c", "d"], ["e", "f", "g"]]);
   assert.equal(batchPlanText(1), "1 server");
   assert.equal(batchPlanText(2), "2 servers, one after the other, with a health check in between");
-  assert.equal(batchPlanText(4), "4 servers in 3 batches: the first server alone, then 2 at a time, with a health check after each batch");
+  assert.equal(batchPlanText(4), "4 servers in 3 batches: the first server alone, then 2 servers, then 1 server, with a health check after each batch");
 });
 
 test("healthy means: the server answers, is not still starting, and no service failed after the fix", () => {
