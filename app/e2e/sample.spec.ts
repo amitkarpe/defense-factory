@@ -60,3 +60,18 @@ test("sample data: an Excel file reads like a CSV; a file that is not Excel is r
   await expect(page.getByTestId("review")).toHaveText("❌ Could not read this file");
   await expect(page.getByTestId("could-not-read")).toContainText("broken.xlsx: this is not a readable Excel file (.xlsx)");
 });
+
+// Validator, 11 Nov 2026: the proof of a fix that is not critical said "Approved by Ops engineer (you)" on sample data.
+// Its proof has no approver; the page shows the sample role name from the one constant (OPERATOR = SAMPLE_ENGINEER).
+test("sample data: the proof of a one-approval fix names the L1 ops engineer", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.abort());
+  await page.goto("/");
+  await page.getByRole("button", { name: "Use the sample file" }).click();
+  await page.getByRole("checkbox", { name: /Include curl / }).click(); // curl is critical: without it, one approval is enough
+  await page.getByRole("button", { name: /^Approve fix on \d+ servers$/ }).click();
+  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+  await page.getByRole("button", { name: "Open the proof page" }).click();
+  await expect(page.getByTestId("proof-approver")).toHaveText("L1 ops engineer (you)");
+  await expect(page.getByText("Approved by", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("proof-second")).toHaveCount(0);
+});

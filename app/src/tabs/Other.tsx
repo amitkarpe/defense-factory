@@ -7,7 +7,7 @@ import type { TidyProof } from "../core/costs.ts";
 import { AUDIT_PAGE, filterLog, searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
-import { afterRollback, leftOutText, NO_APPROVAL, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
+import { afterRollback, leftOutText, NO_APPROVAL, OPERATOR, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { batchLines } from "../core/batches.ts";
@@ -273,7 +273,7 @@ export function ProofPage({ proof: given, onBack }: { proof: Proof; onBack: () =
           {proof.auto
             ? <><dt className="text-muted">Approved by</dt><dd data-testid="proof-approver" className="font-bold">Nobody. No Approve: promoted fix type</dd>
               <dt className="text-muted">Notice dropped by</dt><dd className="font-bold">{proof.approver}</dd></>
-            : <><dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd></>}
+            : <><dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? OPERATOR}</dd></>}
           {proof.secondApprover && <><dt className="text-muted">{proof.mode === "LAB" ? "Management approval" : "Second approval"}</dt><dd data-testid="proof-second" className="font-bold">{proof.secondApprover}</dd></>}
           {proof.doer && <><dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd></>}
           {proof.reviewer && <><dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd></>}
