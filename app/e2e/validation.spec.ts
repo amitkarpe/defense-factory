@@ -23,8 +23,9 @@ test("#56/1: a sample page stays on sample data when a bridge runs; the lab is a
   await page.reload();
   await expect(page.getByTestId("mode-switch")).toHaveText("Use the lab");
   await expect(mode).toHaveText("Sample data. Nothing real runs.");
-  // A person chooses the lab: it is kept.
+  // A person chooses the lab, with one confirm: it is kept.
   await page.getByTestId("mode-switch").click();
+  await page.getByTestId("lab-yes").click();
   await expect(mode).toHaveText("🧪 Lab. Real servers. Test approvals.");
   await page.reload();
   await expect(mode).toHaveText("🧪 Lab. Real servers. Test approvals.");
@@ -81,8 +82,10 @@ test("#56/2, #56/3, #56/4, #56/5: a skipped group is on the result, the proof an
   // "Already handled" is checked against the log.
   await page.getByRole("button", { name: "Decline" }).click();
   await page.getByRole("button", { name: "Already handled" }).click();
-  await expect(page.getByTestId("handled-doubt")).toContainText("The log does not show this as fixed");
+  await expect(page.getByTestId("handled-doubt")).toContainText("The log does not show these as closed");
   await expect(page.getByTestId("handled-doubt")).toContainText("lodash → 4.17.21 on 2 servers");
+  // #61/11: the open "needs a person" item is listed too.
+  await expect(page.getByTestId("doubt-person")).toContainText("kernel on");
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("handled-doubt")).toHaveCount(0);
 });

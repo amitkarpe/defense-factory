@@ -12,7 +12,7 @@ import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type Plan, type TargetResult } from "./core/run.ts";
 import type { Person } from "./core/people.ts";
 import type { Trail } from "./core/trail.ts";
-import { addEntry, leftOutOf, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 import type { FixType, TypeRecord } from "./core/earned.ts";
@@ -96,7 +96,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       return proof;
     },
     async decline(answer, chosen, reason) {
-      addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}` });
+      addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}${notFixed(chosen)}` });
     },
     proofById: async (entryId) => readLedger(store).find((e) => e.id === entryId)?.proof ?? null,
   };

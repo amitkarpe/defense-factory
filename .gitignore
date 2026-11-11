@@ -12,3 +12,4 @@ tmp/
 dist/
 .e2e-results/
 test-results/
+*.tsbuildinfo

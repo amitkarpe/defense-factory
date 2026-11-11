@@ -29,12 +29,12 @@ const checks: Record<number, (page: Page) => Promise<void>> = {
   5: async (page) => { await nothingNew(page); await expect(page.getByTestId("not-ours").getByTestId("confirmed-before").first()).toBeVisible();
     for (const cve of ["CVE-2023-20198", "CVE-2023-4966", "CVE-2024-38063"]) await expect(page.getByTestId("not-ours")).toContainText(cve); await noConfirm(page); },
   // A chaser for something a person has: seen before, still open.
-  6: async (page) => { await expect(page.getByTestId("review")).toHaveText("🙋 Needs a person"); await expect(page.getByTestId("seen-before")).toContainText("self-managed-notice.txt"); },
+  6: async (page) => { await expect(page.getByTestId("review")).toHaveText(/^🙋 [0-9]+ items? needs? a person$/); await expect(page.getByTestId("seen-before")).toContainText("self-managed-notice.txt"); },
   7: async (page) => { await sameAs(page, "hosted-product-notice.txt"); await nothingNew(page); await expect(page.getByTestId("confirmed-before")).toHaveCount(1); await noConfirm(page); },
   // Look-alikes: never taken for the earlier notice.
   8: async (page) => { await expect(page.getByTestId("review")).toHaveText("☁️ Hosted. No action needed"); await expect(page.getByTestId("confirmed-before")).toHaveCount(0);
     await expect(page.getByTestId("hosted")).toContainText("CVE-2023-22518"); await expect(page.getByRole("button", { name: "Confirm: no action" })).toBeVisible(); },
-  9: async (page) => { await expect(page.getByTestId("review")).toHaveText("🙋 Needs a person"); await expect(page.getByTestId("same-as")).toHaveCount(0);
+  9: async (page) => { await expect(page.getByTestId("review")).toHaveText(/^🙋 [0-9]+ items? needs? a person$/); await expect(page.getByTestId("same-as")).toHaveCount(0);
     await expect(page.getByTestId("unread")).toContainText("A person reads it"); await expect(page.getByTestId("handled")).toHaveCount(0); },
   10: async (page) => { await expect(page.getByTestId("review")).toHaveText("✅ Already safe. Nothing to do"); await expect(page.getByTestId("handled")).toHaveCount(0);
     await expect(page.getByTestId("safe")).toContainText("CVE-2022-3602"); },

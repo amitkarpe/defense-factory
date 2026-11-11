@@ -21,6 +21,9 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
   promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
 
+/** Lines that record no approval: reading files, and checks that change nothing. */
+const NO_APPROVAL = new Set<LedgerEntry["kind"]>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
+
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
   return (
@@ -100,7 +103,8 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
               {e.agent && <span className="text-sm text-muted">🤖 {e.agent}</span>}
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{e.who}</span>
-                <OriginPill mode={e.mode} approval={e.approval} />
+                {/* The approval badge only on a line that carries an approval: a dropped file or a check has none (validation #61/10). */}
+                <OriginPill mode={e.mode} approval={NO_APPROVAL.has(e.kind) ? undefined : e.approval} />
                 {e.imported && <Pill data-testid="imported" className="border border-dashed border-muted text-muted">Imported {when(e.imported)}</Pill>}
                 {e.proof && <Button size="sm" onClick={() => onOpenProof(e.proof!)}>Open proof</Button>}
                 {e.patch && <Button size="sm" data-testid="patch-proof-from-audit" onClick={() => onOpenPatchProof(e.patch!)}>Open proof</Button>}
