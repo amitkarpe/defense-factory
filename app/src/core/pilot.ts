@@ -5,7 +5,6 @@
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import type { Installed } from "./lab.ts";
-import { versionsOf } from "./lab.ts";
 import { compareVersions, type MatchResult } from "./match.ts";
 import { answerInstalled, answerSilent, readBackAgrees } from "./notice.ts";
 import { splitEntry, type RegisterRow } from "./register.ts";
