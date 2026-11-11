@@ -1,6 +1,23 @@
 # Pilot plan: a read-only test on past advisories
 
-Status: **plan, not authority.** Goal 20, milestone 1 (Issue #99). Written 12 Nov 2026. `POLICY.md` is unchanged: personal lab only, and the stop gates stay.
+Status: **plan, not authority.** Goal 20, milestone 1 (Issue #99). Written 11 Nov 2026; updated 11 Nov 2026, 23:58 SGT, for public advisories (next section). `POLICY.md` is unchanged: personal lab only, and the stop gates stay.
+
+## Update, 11 Nov 2026: the pilot runs on public advisories
+
+Amit, as recorded on Issue #99: the advisories are **public vendor notices** (AWS, npm, Cloudflare, Google, Microsoft) forwarded by mail. Agents may collect them and act in his place.
+
+| Point | Before (office mail) | Now (public advisories) |
+|---|---|---|
+| Who brings the files | Amit, redacted or permitted | **The agent collects them** from the vendors' own pages. Each file has its source address and sha256 in `sources.csv` |
+| File types | What Amit had | The types Ops gets: a mail (`.eml`) with the text, a mail with a link only, a CSV, a JSON |
+| Where it runs | Sample mode, no bridge | **The validator's own lab stack**, lab mode. Option C in section 2, now allowed |
+| Inventory | Option A or B (section 2) | **The lab servers' real packages** and the sample product register |
+| AI reader | Off | **On**: the text is public. Office mail still follows section 5 |
+| Person's answers | Written by a person before the run | Written by the agent as L1 **and committed before the run**: [`pilot-expected.md`](pilot-expected.md). Amit says which answer is right where they differ |
+| Today's minutes | Records or a stopwatch | Estimates by step in `pilot-expected.md`; Amit or Ops re-times **3 of 10** with a stopwatch |
+| May the agent see the files | No | Yes: public text |
+
+Section 5 still applies in full to office mail that Amit forwards later.
 
 **Purpose.** Prove or disprove the problem before we build more. About 10 **past** advisories go through **intake and the four answers only**. Nothing is fixed. We measure time and correctness against how the work is done today.
 

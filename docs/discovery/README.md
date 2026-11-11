@@ -13,6 +13,7 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [policy-check.md](policy-check.md) | A yes / no / unknown list from public sources: where the tool may run, AI on government data, data class, publishing demo material | Read by Amit; he asks the named roles |
 | [path-to-dev.md](path-to-dev.md) | What office DEV would need: account, narrow IAM role, device, owner, review. Verdict: runbook and report first | Read by Amit; updated by agents |
 | [pilot-plan.md](pilot-plan.md) | Read-only pilot on about 10 past advisories: protocol, measures, data rules, success and stop criteria | Amit brings the advisories; agent and Amit run it |
+| [pilot-expected.md](pilot-expected.md) | The correct answer for each row and today's minutes, committed before the page runs | Agent as L1; Amit corrects |
 | [pilot-result.md](pilot-result.md) | One-page result template for the pilot: the four numbers and the decision | Agent fills the numbers; Amit decides |
 | [lessons-from-earlier-repos.md](lessons-from-earlier-repos.md) | What awsops and agentCore2 reached and why they stopped, and the lessons for Goal 20 | Read by Amit; updated by agents |
 
