@@ -42,6 +42,12 @@ export interface FixGroup {
 
 export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }
 
+/**
+ * How many items need a person: one per package, however many servers have it. The page lists each server on its own line,
+ * but the headline and the counters count items, so they show the same number (validation #64/3).
+ */
+export const personItems = (items: PersonItem[]): number => new Set(items.map((p) => p.pkg.toLowerCase())).size;
+
 /** An advisory item that an earlier approved fix already closed. Lab only. */
 export interface Handled { pkg: string; cves: string[]; servers: string[]; /** When that fix finished. */ at: string; /** The log line that holds its proof. */ entryId: string }
 
