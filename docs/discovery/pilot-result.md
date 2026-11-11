@@ -1,6 +1,10 @@
 # Pilot result (template)
 
-Status: **empty template.** Fill it after the pilot run ([`pilot-plan.md`](pilot-plan.md), Goal 20 milestone 4). One page. Numbers and file types only: no advisory titles, no rows, no names, no account numbers, no screenshots of real notices.
+Status: **empty template.** Fill it after the pilot run ([`pilot-plan.md`](pilot-plan.md), Goal 20 milestone 4). One page.
+
+**Who ran each row.** Mark every row **Agent** (the agent acting as L1) or **Amit** (his own forwarded mail, his own try). Count them apart. Agent rows are evidence of the page. Amit's rows are evidence of a real user. Never add them into one number.
+
+**Office mail rows:** numbers and file types only: no advisory titles, no rows, no names, no account numbers, no screenshots of real notices. Public advisories may be named.
 
 ## Run
 
@@ -17,29 +21,29 @@ Status: **empty template.** Fill it after the pilot run ([`pilot-plan.md`](pilot
 
 ## The four numbers
 
-| # | Measure | Target | Result | Met? |
-|---|---|---|---|---|
-| 1 | False all-clears and silent misses | 0 | | |
-| 2 | Agreement of answers (rows) | 90 % or more | of rows = % | |
-| 3 | Median hands-on minutes: today → with the page | Half or less | → | |
-| 4 | Files read (of 10), AI reader off | 8 or more | | |
+| # | Measure | Target | Agent rows | Amit rows | Met? |
+|---|---|---|---|---|---|
+| 1 | False all-clears and silent misses | 0 | | | |
+| 2 | Agreement of answers (rows) | 90 % or more | of rows = % | of rows = % | |
+| 3 | Median hands-on minutes: today → with the page | Half or less | → | → | |
+| 4 | Files read (AI reader as in the run table) | 8 of 10 or more | of | of | |
 
 Also: worst minutes today → with the page: ____ → ____. Share of rows that end as "Needs a person": ____ %.
 
 ## Per advisory
 
-| ID | File type | Rows | Read? (yes / part / no) | Rows that agree | False all-clears | Minutes today | Minutes with the page | Note |
-|---|---|---|---|---|---|---|---|---|
-| A1 | | | | | | | | |
-| A2 | | | | | | | | |
-| A3 | | | | | | | | |
-| A4 | | | | | | | | |
-| A5 | | | | | | | | |
-| A6 | | | | | | | | |
-| A7 | | | | | | | | |
-| A8 | | | | | | | | |
-| A9 | | | | | | | | |
-| A10 | | | | | | | | |
+| ID | Who (Agent / Amit) | File type | Rows | Read? (yes / part / no) | Rows that agree | False all-clears | Minutes today | Minutes with the page | Note |
+|---|---|---|---|---|---|---|---|---|---|
+| A1 | | | | | | | | | |
+| A2 | | | | | | | | | |
+| A3 | | | | | | | | | |
+| A4 | | | | | | | | | |
+| A5 | | | | | | | | | |
+| A6 | | | | | | | | | |
+| A7 | | | | | | | | | |
+| A8 | | | | | | | | | |
+| A9 | | | | | | | | | |
+| A10 | | | | | | | | | |
 
 ## Page answer against the correct answer (rows)
 
@@ -55,9 +59,9 @@ A "no action" answer where the correct answer is another "no action" answer (Hos
 
 ## Differences and their reasons
 
-| ID | Row (product only) | Page said | Correct | Reason (page wrong / person wrong / inventory wrong / unclear notice) |
-|---|---|---|---|---|
-| | | | | |
+| ID | Who | Row (product only) | Page said | Correct | Reason (page wrong / person wrong / inventory wrong / unclear notice) |
+|---|---|---|---|---|---|
+| | | | | | |
 
 ## Data handling
 

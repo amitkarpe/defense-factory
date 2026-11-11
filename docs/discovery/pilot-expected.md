@@ -14,7 +14,7 @@ Status: **locked before the run.** Goal 20, milestone 4 (Issue #99). Written 11 
 
 If a server was fixed before the run, the correct answer for that server is "already safe", and the result page says so.
 
-**A row** is one package or product named in the advisory, with all its CVE numbers.
+**A row** is one package or product named in the advisory, with all its CVE numbers. Every row in this file is **Agent** (the agent acting as L1). Rows from Amit's own mails or his own try are added later, marked **Amit**, and counted apart.
 
 ## Expected answers
 
