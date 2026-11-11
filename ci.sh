@@ -29,8 +29,9 @@ for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileS
   DF_LAB_NAME="$lab" node "$ROOT/lab/tools/lab-name.ts" shell | grep -q "^STACK=defense-factory-lab-$lab$"
 done
 
-say "3/7 lab.sh against a fake aws (no AWS call)"
+say "3/7 lab.sh and bridge-role.sh against a fake aws (no AWS call)"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 
 cd "$ROOT/app"
 [ -d node_modules ] || { say "    installing the page's packages (npm ci)"; npm ci > "$OUT/npm-ci.log" 2>&1; }
