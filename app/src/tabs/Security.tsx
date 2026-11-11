@@ -5,6 +5,7 @@ import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
 import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
+import { useAlwaysWhy } from "../why.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
@@ -747,7 +748,9 @@ function statusText(r: TargetResult): string {
   }
 }
 
-function GroupCard({ group, checked, open, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** True with a people list: a critical fix needs two approvals. */ two?: boolean }) {
+function GroupCard({ group, checked, open: clicked, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** True with a people list: a critical fix needs two approvals. */ two?: boolean }) {
+  const always = useAlwaysWhy();
+  const open = always || clicked;
   return (
     <div className={cn("rounded-3xl border-2 bg-surface p-5", checked ? "border-go" : "border-line")}>
       <div className="flex items-center gap-4">
@@ -764,7 +767,7 @@ function GroupCard({ group, checked, open, onCheck, onWhy, two }: { group: FixGr
       </div>
       <div className="mt-2 pl-12">
         {group.critical && <p data-testid={`critical-why-${group.pkg}`} className="mb-1 text-sm font-bold text-crit">{group.critical}{two ? " It needs two approvals: yours, then a manager's." : ""}</p>}
-        <Button variant="quiet" size="sm" aria-expanded={open} onClick={onWhy}>{open ? "Hide why" : "Why?"}</Button>
+        {!always && <Button variant="quiet" size="sm" aria-expanded={open} onClick={onWhy}>{open ? "Hide why" : "Why?"}</Button>}
         {open && (
           <div className="mt-2 rounded-2xl bg-surface-2 p-4 text-base">
             <p>💡 {group.why}</p>
