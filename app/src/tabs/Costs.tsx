@@ -2,7 +2,7 @@
 // The page reads the lab account. It deletes only this project's own leftovers. The rest is a list for the owner.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste } from "../backend.ts";
+import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste, opsMode, proofMode } from "../backend.ts";
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -77,7 +77,7 @@ export function CostTidy({ onLedger, onOpenProof }: { onLedger: () => void; onOp
             <p className="text-muted">What costs money for nothing: unused disks, snapshots, stopped servers, addresses.</p>
           </div>
         </div>
-        <OriginPill mode="LAB" />
+        <OriginPill mode={opsMode()} />
       </div>
 
       {!now && !problem && <p className="text-muted">Reading…</p>}
@@ -162,7 +162,7 @@ export function TidyProofPage({ proof, onBack }: { proof: TidyProof; onBack: () 
             <p className="text-sm font-bold uppercase tracking-widest text-muted">Defense Factory</p>
             <h2 className="text-4xl font-bold leading-tight">Proof of the tidy-up</h2>
           </div>
-          <div className="flex flex-wrap items-center gap-2"><OriginPill mode="LAB" approval={proof.approval} /></div>
+          <div className="flex flex-wrap items-center gap-2"><OriginPill mode={proofMode(proof)} approval={proof.approval} /></div>
         </div>
         <p data-testid="cost-proof-outcome" className="text-2xl font-bold">{tidyOutcome(proof)}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">

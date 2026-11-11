@@ -3,7 +3,7 @@
 // One fix that does not hold ends the promotion at once. Any person can stop it.
 
 import { useCallback, useEffect, useState } from "react";
-import { labDemote, labEarned, labPromote, type Earned } from "../backend.ts";
+import { labDemote, labEarned, labPromote, type Earned, opsMode } from "../backend.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -46,7 +46,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
             <p className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away at once.</p>
           </div>
         </div>
-        <OriginPill mode="LAB" />
+        <OriginPill mode={opsMode()} />
       </div>
       {problem && <p data-testid="earned-problem" role="alert" className="rounded-2xl bg-warn-bg p-3 text-warn">⚠️ {problem}</p>}
       {!now && !problem && <p className="text-muted">Reading the log…</p>}
