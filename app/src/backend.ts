@@ -224,7 +224,10 @@ export function labBackend(): Backend {
     mode: "LAB",
     async drop(inputs, extraProblems, names = []) {
       // The bridge puts the page's reasons first in the answer and in the log line.
-      return call<DropAnswer>("/api/match", { files: inputs, problems: extraProblems, names });
+      const answer = await call<DropAnswer>("/api/match", { files: inputs, problems: extraProblems, names });
+      // A bridge from older code does not send them back: the page's reasons are never lost.
+      answer.problems.unshift(...extraProblems.filter((p) => !answer.problems.includes(p)));
+      return answer;
     },
     async approve(answer, chosen, onUpdate) {
       // The bridge builds the plan again from its own copy of the list. The page only names the groups.

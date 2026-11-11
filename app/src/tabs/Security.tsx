@@ -335,7 +335,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const people = match.needsPerson.length + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
     // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
     const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
-    const title = couldNotRead ? `❌ Could not read ${files.length > 1 ? "these files" : "this file"}`
+    // Every file that was dropped, also those the page could not open.
+    const shownFiles = files.length ? files : dropped;
+    const title = couldNotRead ? `❌ Could not read ${shownFiles.length > 1 ? "these files" : "this file"}`
       : allHandled && !unreadList.length ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
       : people > 0 ? `🙋 ${plural(people, "item")} need${people === 1 ? "s" : ""} a person`
@@ -348,13 +350,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       <div className="flex flex-col gap-5">
         <div>
           <h2 data-testid="review" className={cn("text-4xl font-bold leading-tight", couldNotRead && "text-crit")}>{title}</h2>
-          <p className="text-muted">From {(files.length ? files : dropped).join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
+          <p className="text-muted">From {shownFiles.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
         {problem}
         {answer.auto?.skipped && <p data-testid="auto-skipped" className="rounded-2xl bg-surface-2 p-4">⚡ {answer.auto.skipped}</p>}
         {couldNotRead && (
           <div data-testid="could-not-read" role="alert" className="flex flex-col gap-2 rounded-3xl border-2 border-crit bg-crit-bg p-5 text-crit">
-            <p className="font-bold">🙋 Nothing was read, so nothing was checked. This is not an all-clear: a person reads {files.length > 1 ? "these files" : "this file"}.</p>
+            <p className="font-bold">🙋 Nothing was read, so nothing was checked. This is not an all-clear: a person reads {shownFiles.length > 1 ? "these files" : "this file"}.</p>
             <ul className="list-disc pl-6">{unreadList.map((p, i) => <li key={i}>{p}</li>)}</ul>
             {/* The column hint only for a table that was read but had the wrong columns (validation #64). */}
             {unreadList.some(isColumnProblem) && <p data-testid="column-help" className="text-sm">{COLUMN_HELP} {lab ? "A notice as text or PDF is read by the AI agent." : "A notice as text or PDF is read in the lab only."}</p>}

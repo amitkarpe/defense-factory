@@ -15,7 +15,12 @@ test("#61/14: a file the page cannot open is named in Audit, not \"No readable f
     await expect(page.getByTestId("review")).toHaveText("❌ Could not read this file");
     await page.getByRole("button", { name: "Other files" }).click();
   }
+  // Both at once: the screen says "these files" and names both.
+  await page.locator("#advisory-files").setInputFiles(["not-really-excel.xlsx", "sheet-with-macros.xlsm"].map((name) => ({ name, mimeType: "application/octet-stream", buffer: demo(name) })));
+  await expect(page.getByTestId("review")).toHaveText("❌ Could not read these files");
+  await expect(page.getByText("From not-really-excel.xlsx, sheet-with-macros.xlsm.")).toBeVisible();
   await page.getByRole("tab", { name: "Audit" }).click();
+  await expect(audit(page).getByText("not-really-excel.xlsx, sheet-with-macros.xlsm", { exact: true })).toBeVisible();
   await expect(audit(page).getByText("not-really-excel.xlsx", { exact: true })).toBeVisible();
   await expect(audit(page).getByText("sheet-with-macros.xlsm", { exact: true })).toBeVisible();
   await expect(audit(page).getByText("No readable file")).toHaveCount(0);

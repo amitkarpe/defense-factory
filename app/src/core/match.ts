@@ -9,8 +9,8 @@ import type { RegisterRow } from "./register.ts";
 export interface InstalledPackage { name: string; version: string; via?: "npm" | "pip" | "maven" }
 
 /** One line for the card and the proof: how this fix is done on a server (validation #56/9). */
-export function howFixed(pkg: string, via?: InstalledPackage["via"], lab = false): string {
-  if (lab) return "AWS Systems Manager runs the fixed update command (dnf) on one server at a time, then reads the version back.";
+export function howFixed(pkg: string, via?: InstalledPackage["via"], lab = false, restart = false): string {
+  if (lab) return `AWS Systems Manager runs the fixed update command (dnf) on one server at a time${restart ? ", restarts the server," : ","} then reads the version back.`;
   if (via) return `${pkg} is a library of the app, installed with ${via}. The app's ${via} package is updated, then the version is read back.`;
   return `${pkg} is an OS package. The package manager (dnf) updates it, then the version is read back.`;
 }

@@ -82,7 +82,7 @@ async function loadRegister(): Promise<Register | null> {
 }
 
 /** Short strings from the page: the reasons for files it could not open, and the names of every file dropped. */
-const fromPage = (list: unknown, max: number): string[] => (Array.isArray(list) ? list.slice(0, 20).map((x) => String(x).slice(0, max)) : []);
+const fromPage = (list: unknown, max: number): string[] => (Array.isArray(list) ? list.slice(0, 20).map((x) => clean(String(x)).slice(0, max)).filter(Boolean) : []);
 
 async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = []) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
@@ -189,7 +189,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // Also not when a "hosted" or "not ours" row still waits for its first confirm.
   const confirmedBefore = (match.register ?? []).filter((r) => r.outcome !== "person" && r.before);
   const nothingNew = (handled.length > 0 || confirmedBefore.length > 0) && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length
-    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread);
+    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread)
+    && !unreadRows(merged.problems).length; // a file or row that could not be read is never "already handled"
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
