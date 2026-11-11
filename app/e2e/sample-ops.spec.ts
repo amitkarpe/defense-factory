@@ -106,7 +106,7 @@ test("sample data: earned automation promotes a clean fix type and stops it agai
   await type.getByTestId("earned-promote").click();
   // As in the lab: the ops engineer does not promote. The page says why; the sample manager promotes (Issue #77).
   await expect(page.getByTestId("earned-why-manager")).toContainText("Only a manager can promote a fix type");
-  await expect(page.getByTestId("earned-promote-yes")).toHaveText("⭐ Manager promotes: run with no Approve");
+  await expect(page.getByTestId("earned-promote-yes")).toHaveText("⭐ Manager promotes this fix type");
   await page.getByTestId("earned-promote-yes").click();
   await expect(type).toHaveAttribute("data-state", "promoted");
   await expect(type.getByTestId("earned-promoted")).toContainText("by Manager.");
@@ -115,4 +115,24 @@ test("sample data: earned automation promotes a clean fix type and stops it agai
   await page.getByTestId("earned-stop-yes").click();
   await expect(type).toHaveAttribute("data-state", "ready");
   await expect(type.getByTestId("earned-demoted")).toBeVisible();
+});
+
+// Validation #91/5 follow-up (manager, 12 Nov 2026): on sample data nothing starts by itself, so no text on the card may say that a promoted type does.
+test("sample data: no text on the Earned automation card claims that a promoted fix type runs by itself", async ({ page }) => {
+  await open(page);
+  const card = page.getByTestId("earned");
+  const type = page.locator('[data-testid="earned-type"][data-type="package"]');
+  const claim = /with no Approve|nobody presses|by itself|starts? when|started with no|runs? by itself/i;
+  // A sentence that claims it must say that it is the lab (or says that sample data does not).
+  const bad = async () => (await card.innerText()).split(/(?<=[.!?])\s+|\n+/).filter((t) => claim.test(t) && !/in the lab|on sample data/i.test(t));
+  expect(await bad()).toEqual([]); // before a promotion
+  await type.getByTestId("earned-promote").click();
+  await expect(page.getByTestId("earned-confirm")).toContainText("you still press Approve");
+  expect(await bad()).toEqual([]); // the question
+  await page.getByTestId("earned-promote-yes").click();
+  await expect(type).toHaveAttribute("data-state", "promoted");
+  await expect(type).toContainText("⚡ Promoted · sample: press Approve"); // the badge says what really happens
+  expect(await bad()).toEqual([]); // the badge and the promoted line
+  await type.getByTestId("earned-stop").click();
+  expect(await bad()).toEqual([]); // the stop question
 });
