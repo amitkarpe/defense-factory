@@ -7,18 +7,18 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 18: more ways in.** [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49). Active since 11 Nov 2026. Amit's decisions: `.eml` files dropped in a folder, with no mailbox login and no secret; the real product list stays outside Git.
+**Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Active since 11 Nov 2026 (the manager's queue).
 
 | | |
 |---|---|
-| **GOAL** | A dropped `.eml` file, with its attachments, runs the same loop; a scanned PDF is read by local OCR; MongoDB, GitLab, Docker and npm notices match the product register |
+| **GOAL** | A live agent sidebar to watch the agent, an always-on switch for the "why" sentence, Refine when the Audit tab grows, and the agent's cost in dollars |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: sample public vendor notices, the `.eml` format, and a local OCR tool for scanned PDFs; then the refined plan in the Issue |
-| **STOP CONDITION** | The five milestones are merged; one run with a mixed drop of sample files; evidence in Issue #49; everything deleted. Then Goal 14 starts |
+| **MINIMUM USEFUL ACTION** | Milestone 1: research and discovery (a library's licence, the AG-UI fit), then the refined plan in the Issue |
+| **STOP CONDITION** | The five milestones are merged; the page on the Mac shows each item; evidence in Issue #44. Then Goal 16 starts |
 
 ## Plan
 
-The five milestones are in [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
+The five milestones are in [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
 
 ## Roadmap: the next ten goals
 
@@ -39,11 +39,11 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | done. On Amit's page no fix type is promoted yet: the manager or Amit promotes there |
 | 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
 | 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | queued, number 13 of 13. The demo stays private, in this repository |
-| 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | queued, number 10 of 13 |
+| 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | active |
 | 15 | [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) | Lab | Lab trust: AWS's own record for each action, a role for the bridge, the person as the name of the AWS session | done. A real sign-in stays open |
 | 16 | [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) | Later surface | S3 buckets | queued, number 11 of 13 |
 | 17 | [Issue #48](https://github.com/amitkarpe/defense-factory/issues/48) | 3 | The loop, more exact: re-check timing per fix type; undo after a restart; batches | done |
-| 18 | [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49) | 2 | More ways in: emails (.eml files in a folder), scanned PDFs, other product kinds | active. `.eml` files dropped in a folder; no mailbox login |
+| 18 | [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49) | 2 | More ways in: emails (.eml files in a folder), scanned PDFs, other product kinds | done |
 
 States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` (wide IAM roles are allowed in the lab; the manager approves in Amit's place). Items 21, 22 and 23 of `docs/FUTURE.md` stay Amit's decisions.
 
@@ -55,6 +55,7 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 11 Nov 2026 — Goal 18 done ([Issue #49](https://github.com/amitkarpe/defense-factory/issues/49); [pull request 72](https://github.com/amitkarpe/defense-factory/pull/72)): more ways in. A `.eml` mail dropped on the page, or saved in a mail folder on this Mac (`DF_INBOX_DIR`, no mailbox login; a read mail moves to `read`), is read with its attachments and a forwarded mail. A scanned PDF is read on this Mac (Apple Vision, 30 pages at most; the page says how many pages were not read). GitLab, MongoDB, Docker and npm notices get an answer by version: the version in the product register against the fixed version of its own release line; a prerelease always goes to a person. Reviews: `/code-review` 10 findings (7 fixed, 3 left, small), Codex 3 findings (all fixed). Full lab e2e on `07c781e` passed (exit 0, step 6m included), the lab was read back empty; then main (PR 78) was merged in and the manager approved that head with no re-run (validator cycle 5 tests the combined main). 100 unit tests. Next: Goal 14.
 - 11 Nov 2026 — Goal 17 done ([Issue #48](https://github.com/amitkarpe/defense-factory/issues/48); [pull request 68](https://github.com/amitkarpe/defense-factory/pull/68)): the loop, more exact. The scanner's timing is learned per fix type from the log. A fix runs in batches (the first server alone, then two at a time) with a health check after each batch. Each server gets a snapshot of its disk before its fix; a restart fix, and a package change whose earlier version is gone, go back to it. One full run on fresh lab servers, 17:17 to 18:35 SGT: 21 browser tests passed; on four servers a bind fix ran in three batches; a planted unhealthy server stopped a wget fix, its package roll-back failed, and the snapshot took the server back; a kernel fix that restarted a server went back to its snapshot; all read back from AWS; no snapshot was left. Deleted and read back at 18:36 SGT.
 - 11 Nov 2026 — Goal 11 done ([Issue #26](https://github.com/amitkarpe/defense-factory/issues/26); [pull request 62](https://github.com/amitkarpe/defense-factory/pull/62)): earned automation. Each fix type has a record from the log (card "Earned automation", Operations tab). A clean record is 5 fixes in a row from at least 2 runs, each read back and confirmed by the scanner. One full run on fresh lab servers, 11:19 to 12:19 SGT: 18 browser tests passed; the bridge refused the ops engineer; the sample manager promoted the no-restart fix type; a vim notice was fixed on 2 servers with no Approve (read back from AWS); a bind fix that was broken on purpose stopped on server a and ended the promotion at once; the same notice then waited for Approve again. The promotion was a test promotion by an agent, in the log of the test. Deleted and read back at 12:20 SGT.
 - 11 Nov 2026 — Goal 15 done ([Issue #45](https://github.com/amitkarpe/defense-factory/issues/45); [pull request 60](https://github.com/amitkarpe/defense-factory/pull/60)): lab trust. The bridge works as the role `defense-factory-bridge` (short-lived keys, in memory); the person on the page is the name of the AWS session; each Audit line shows AWS's own record from CloudTrail event history (no trail). One full run on fresh lab servers, 09:38 to 10:40 SGT, all of it under the role: 17 browser tests passed; the critical fix shows its 6 changes under the manager's session; the first approval shows reads only; the tidy-up shows its two deletes; a cost check shows 0 changes. The last read-back line of the run stopped on a limit of the read-back tool (one answer of event history holds fewer calls than a long test session makes); the tool now asks by the name of the call, and the same run was read back again: 2 fix commands under the manager's session. Sample names; test approvals by an agent. Deleted and read back at 10:52 SGT; the role stays.
