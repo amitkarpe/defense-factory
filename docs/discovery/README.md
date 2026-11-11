@@ -12,5 +12,7 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [aws-native-path.md](aws-native-path.md) | Each tab against the AWS managed service that covers it: keep / wrap / delete, and the gaps that would be the product | Read by Amit; updated by agents |
 | [policy-check.md](policy-check.md) | A yes / no / unknown list from public sources: where the tool may run, AI on government data, data class, publishing demo material | Read by Amit; he asks the named roles |
 | [path-to-dev.md](path-to-dev.md) | What office DEV would need: account, narrow IAM role, device, owner, review. Verdict: runbook and report first | Read by Amit; updated by agents |
+| [pilot-plan.md](pilot-plan.md) | Read-only pilot on about 10 past advisories: protocol, measures, data rules, success and stop criteria | Amit brings the advisories; agent and Amit run it |
+| [pilot-result.md](pilot-result.md) | One-page result template for the pilot: the four numbers and the decision | Agent fills the numbers; Amit decides |
 
 Keep names of people and account numbers out of these files: use roles.
