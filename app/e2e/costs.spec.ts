@@ -1,5 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { savePdf } from "./helpers.ts";
+import { STACK } from "./lab-names.ts";
 
 // Cost and tidy-up in the lab (Goal 10). Runs only when asked: DF_E2E_COSTS=1, with the bridge up and two planted leftovers of this
 // project (lab/lab.sh leftovers plant): one disk that no server uses, and one snapshot that no image uses. The Approve is a TEST approval.
@@ -22,8 +23,8 @@ test("lab: cost and tidy-up. The page shows what costs money for nothing; one Ap
   const summary = card.getByTestId("cost-summary");
   await expect(summary).toHaveAttribute("data-mine", "2", { timeout: 60_000 });
   await expect(summary).toContainText("2 leftovers of this project can be deleted here: USD 0.15 a month."); // 1 GiB disk (0.096, shown as 0.10) and 1 GiB snapshot (0.05)
-  await expect(card.locator('[data-testid="cost-mine"][data-kind="disk"]')).toHaveAttribute("data-name", "defense-factory-leftover-disk");
-  await expect(card.locator('[data-testid="cost-mine"][data-kind="snapshot"]')).toHaveAttribute("data-name", "defense-factory-leftover-snapshot");
+  await expect(card.locator('[data-testid="cost-mine"][data-kind="disk"]')).toHaveAttribute("data-name", `${STACK}-leftover-disk`);
+  await expect(card.locator('[data-testid="cost-mine"][data-kind="snapshot"]')).toHaveAttribute("data-name", `${STACK}-leftover-snapshot`);
   // Other work: a list, in dollars, with no button. The stopped server of other work is on it.
   await expect(card.locator('[data-testid="cost-other"][data-kind="stopped-server"]').first()).toBeVisible();
   await expect(card.getByTestId("cost-others").getByRole("button")).toHaveCount(0);
