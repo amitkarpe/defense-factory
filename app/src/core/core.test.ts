@@ -11,7 +11,7 @@ import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
 import { earlierNotices, handledBefore, readCompare, seenBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
-import { makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
+import { filterLog, makeExport, readImport, searchLog, searchWords } from "./transfer.ts";
 import { answerSilent, answersFor, replyFor, showOutcomes } from "./notice.ts";
 import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
@@ -485,6 +485,10 @@ test("ask the memory: a question finds the lines by product, CVE number, server 
   assert.deepEqual(searchLog(log, "agency-notice.pdf lab-a").map((e) => e.id), ["1"]);
   assert.deepEqual(searchLog(log, "postgresql"), []);
   assert.equal(searchLog(log, "what did we do?").length, 3); // no search word: everything
+  assert.equal(filterLog(log, "", "").length, 3);
+  assert.deepEqual(filterLog(log, "hosted", "").map((e) => e.kind), ["hosted"]);
+  assert.deepEqual(filterLog(log, "", log[0].who).length > 0, true);
+  assert.equal(filterLog(log, "hosted", "nobody").length, 0);
 });
 
 test("move the memory: an export imported into an empty log gives the same memory; a bad file changes nothing", () => {

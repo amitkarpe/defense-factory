@@ -4,7 +4,7 @@ import type { PatchProof } from "../core/patching.ts";
 import type { ImageProof } from "../core/images.ts";
 import type { RuleProof } from "../core/rules.ts";
 import type { TidyProof } from "../core/costs.ts";
-import { searchLog, searchWords } from "../core/transfer.ts";
+import { AUDIT_PAGE, filterLog, searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
 import { afterRollback, leftOutText, summarize } from "../core/ledger.ts";
@@ -44,8 +44,15 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
   const picker = useRef<HTMLInputElement>(null);
-  const found = useMemo(() => searchLog(entries, query), [entries, query]);
+  const [kind, setKind] = useState("");
+  const [who, setWho] = useState("");
+  const [shown, setShown] = useState(AUDIT_PAGE);
+  const searched = useMemo(() => searchLog(entries, query), [entries, query]);
+  const found = useMemo(() => filterLog(searched, kind, who), [searched, kind, who]);
+  const kinds = useMemo(() => [...new Set(entries.map((e) => e.kind))], [entries]);
+  const people = useMemo(() => [...new Set(entries.map((e) => e.who))].sort(), [entries]);
   const words = searchWords(query);
+  const narrow = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setShown(AUDIT_PAGE); };
 
   /** Saves the memory (the lab log) as one file on this computer. */
   async function exportMemory() {
@@ -80,9 +87,19 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
       </div>
       <div className="flex flex-col gap-2">
         <label htmlFor="memory-search" className="font-bold">🔎 Ask the memory</label>
-        <input id="memory-search" type="search" value={query} onChange={(e) => setQuery(e.target.value.slice(0, 200))}
+        <input id="memory-search" type="search" value={query} onChange={(e) => { setQuery(e.target.value.slice(0, 200)); setShown(AUDIT_PAGE); }}
           placeholder="What did we do about OpenSSL?  ·  CVE-2023-22515  ·  Confluence"
           className="w-full rounded-full border-2 border-line bg-surface px-5 py-3" />
+        <div className="flex flex-wrap gap-2">
+          <select aria-label="Kind of line" data-testid="audit-kind" value={kind} onChange={narrow(setKind)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
+            <option value="">All kinds</option>
+            {kinds.map((k) => <option key={k} value={k}>{KIND[k]}</option>)}
+          </select>
+          <select aria-label="Person" data-testid="audit-who" value={who} onChange={narrow(setWho)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
+            <option value="">Everyone</option>
+            {people.map((w) => <option key={w} value={w}>{w}</option>)}
+          </select>
+        </div>
         {words.length > 0 && (
           <p data-testid="search-result" className="text-muted">
             {found.length ? `${found.length} ${found.length === 1 ? "line" : "lines"} for ${words.join(" + ")}. Newest: ${KIND[found[0].kind]}, ${when(found[0].at)}.` : `Nothing in the log for ${words.join(" + ")}.`}
@@ -91,7 +108,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
       </div>
       {entries.length === 0 && <Card className="text-muted">Nothing yet. Drop a file in the Security tab.</Card>}
       <ul className="flex flex-col gap-3">
-        {found.map((e) => (
+        {found.slice(0, shown).map((e) => (
           <li key={e.id}>
             <Card className="flex flex-col gap-1 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -119,6 +136,9 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
           </li>
         ))}
       </ul>
+      {found.length > shown && (
+        <Button data-testid="audit-more" onClick={() => setShown(shown + AUDIT_PAGE)}>Show more ({found.length - shown} older)</Button>
+      )}
       {lab && (
         <div className="flex flex-col gap-2">
           <div className="flex flex-wrap items-center gap-2">
