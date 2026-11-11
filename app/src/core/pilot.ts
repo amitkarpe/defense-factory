@@ -7,7 +7,7 @@ import type { Inventory } from "./inventory.ts";
 import type { Installed } from "./lab.ts";
 import { versionsOf } from "./lab.ts";
 import { compareVersions, type MatchResult } from "./match.ts";
-import { answerSilent } from "./notice.ts";
+import { answerInstalled, answerSilent, readBackAgrees } from "./notice.ts";
 import { splitEntry, type RegisterRow } from "./register.ts";
 
 /** The same test as the lab's: a name like "microsoft-windows-tcp/ip" cannot be a package on a server. */
@@ -37,25 +37,18 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const names = inv.servers.map((s) => s.name);
   // The inventory is a source of its own: a person read the installed versions, the notice did not. A row is safe only when the notice names a
   // fixed version and every installed copy is at or above one of them. Anything else is one source only, and a person checks (Issue #99).
-  const agrees = (name: string, cve: string) => {
-    const fixed = fixedOf(name, cve);
-    const have = [...now.values()].flatMap((s) => versionsOf(s, name));
-    return fixed.length > 0 && have.length > 0 && have.every((v) => fixed.some((f) => { const c = compareVersions(v, f); return c !== null && c >= 0; }));
-  };
+  const agrees = readBackAgrees(now, fixedOf, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   if (inv.register) {
     return { ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) };
   }
-  const installed = (name: string) => [...now.values()].some((s) => versionsOf(s, name).length > 0);
-  const safe = entries.filter((e) => { const { name, cve } = splitEntry(e); return installed(name) && agrees(name, cve); });
+  const inst = answerInstalled(entries, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees);
   const byName = new Map<string, RegisterRow>();
-  for (const e of entries.filter((e) => !safe.includes(e))) {
+  for (const e of inst.left) {
     const { name, cve } = splitEntry(e);
-    const here = installed(name);
     const row = byName.get(name.toLowerCase());
     if (row) { if (cve && !row.cves.includes(cve)) row.cves.push(cve); }
     else byName.set(name.toLowerCase(), { outcome: "person", name, names: [name], cves: cve ? [cve] : [],
-      reason: here ? "One source only: the inventory shows it installed, but the notice names no fixed version at or below it. A person checks."
-        : "No server in the inventory has it, and the inventory has no product register. A person decides if it is hosted or not ours." });
+      reason: "No server in the inventory has it, and the inventory has no product register. A person decides if it is hosted or not ours." });
   }
-  return { ...match, notHere: [], safe, unchecked: [], register: [...byName.values()], current: [] };
+  return { ...match, notHere: [], safe: inst.safe, unchecked: inst.unchecked, register: [...inst.register, ...byName.values()], current: [] };
 }

@@ -6,7 +6,7 @@ import type { LedgerEntry, Proof } from "./ledger.ts";
 import type { CriticalCve } from "./critical.ts";
 import type { MatchResult, PersonItem } from "./match.ts";
 import { versionsOf, type Installed } from "./lab.ts";
-import { parseEvr, showEvr } from "./rpm.ts";
+import { compareVersionRelease, parseEvr, showEvr } from "./rpm.ts";
 import { askRegister, registerRows, splitEntry, type Register, type RegisterRow } from "./register.ts";
 
 /** The four outcomes of Goal 4, plus two that need nothing: already safe, and handled before. */
@@ -56,7 +56,8 @@ export const MAX_KEPT_ITEMS = 60;
  * - Not in the register and not installed on any server: not ours. This needs an answer from every online
  *   server. With no server online, or a server that did not answer, nothing is called "not ours": a person checks.
  * `canBePackage` says if a name could be a package on a server at all ("microsoft-windows-tcp/ip" cannot).
- * `agrees` says that a source other than the notice and the silent scanner confirms the row is safe (none exists today).
+ * `agrees` says that a source other than the notice and the silent scanner confirms the row is safe: the version that was read back from the
+ * server itself is at or above the notice's fixed version (`readBackAgrees`). Without `agrees` nothing installed is called safe.
  */
 export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean,
   fixedOf?: (name: string, cve: string) => string[], agrees?: (name: string, cve: string) => boolean):
@@ -72,6 +73,39 @@ export function answerSilent(notHere: string[], register: Register, servers: str
   }
   const rows = registerRows(rest, register, fixedOf);
   return { safe, unchecked, register: [...oneSourceRows(oneSource, now, fixedOf), ...rows.filter((r) => r.outcome !== "safe")], current: rows.filter((r) => r.outcome === "safe") };
+}
+
+/**
+ * The second source for a row that the scanner is silent about: the installed version, read back from the server (or from a person's inventory),
+ * is at or above a fixed version that the notice names. No fixed version in the notice, nothing installed, or one installed copy below it: no.
+ * `atLeast(have, fixed)` compares two versions; the default reads them as package versions of a Linux server.
+ */
+export function readBackAgrees(now: Map<string, Installed>, fixedOf: (name: string, cve: string) => string[],
+  atLeast: (have: string, fixed: string) => boolean = (have, fixed) => compareVersionRelease(parseEvr(have), parseEvr(fixed)) >= 0): (name: string, cve: string) => boolean {
+  return (name, cve) => {
+    const fixed = fixedOf(name, cve);
+    const have = [...now.values()].flatMap((s) => versionsOf(s, name));
+    return fixed.length > 0 && have.length > 0 && have.every((v) => fixed.some((f) => atLeast(v, f)));
+  };
+}
+
+/**
+ * With no product register: an installed row that the scanner is silent about is safe only when the read-back agrees, and else a person's, with the reason.
+ * A name that could be a package and was not read back from every server is `unchecked` (a person checks). A row that every server answered for and none has
+ * stays in `left`: it keeps the answer it had ("no server has an open finding").
+ */
+export function answerInstalled(notHere: string[], servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean,
+  fixedOf: (name: string, cve: string) => string[], agrees: (name: string, cve: string) => boolean):
+  { safe: string[]; unchecked: string[]; register: RegisterRow[]; left: string[] } {
+  const allAnswered = servers.length > 0 && servers.every((s) => now.has(s));
+  const safe: string[] = [], one: string[] = [], unchecked: string[] = [], left: string[] = [];
+  for (const entry of notHere) {
+    const { name, cve } = splitEntry(entry);
+    if ([...now.values()].some((s) => versionsOf(s, name).length > 0)) (agrees(name, cve) ? safe : one).push(entry);
+    else if (canBePackage(name) && !allAnswered) unchecked.push(entry);
+    else left.push(entry);
+  }
+  return { safe, unchecked, register: oneSourceRows(one, now, fixedOf), left };
 }
 
 /** Rows that are installed and not behind the notice, with no second source: "needs a person", and the reason says why. Rows with the same reason are one line. */

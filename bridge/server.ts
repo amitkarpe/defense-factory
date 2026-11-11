@@ -8,7 +8,7 @@ import { homedir } from "node:os";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
-import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
+import { answerInstalled, answerSilent, answersFor, readBackAgrees, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
@@ -184,13 +184,19 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       alreadyFixed: match.alreadyFixed?.filter((a) => !handled.some((h) => a.startsWith(`${h.pkg} on `))) };
   }
   // Every row that is left gets an answer: installed and safe, or what the product register says.
+  // A row that the scanner is silent about is safe only with a second source: the version read back from the server is at or above the notice's fixed version.
+  const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
+  const agrees = readBackAgrees(now, fixedOf);
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
-    const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
-    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf) };
+    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees) };
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
     match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
+  } else {
+    // No register: nothing is called hosted or not ours, but an installed, scanner-silent row still needs its second source.
+    const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
+    match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
   // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
