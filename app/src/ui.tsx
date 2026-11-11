@@ -40,7 +40,7 @@ export function UrgencyChip({ urgency }: { urgency: Urgency }) {
 }
 
 export function Pill({ className, ...props }: ComponentProps<"span">) {
-  return <span className={cn("rounded-full px-3 py-1 text-sm font-bold whitespace-nowrap", className)} {...props} />;
+  return <span className={cn("rounded-full px-3 py-1 text-sm font-bold sm:whitespace-nowrap", className)} {...props} />;
 }
 
 export function Check({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
