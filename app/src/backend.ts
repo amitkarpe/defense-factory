@@ -19,6 +19,8 @@ import type { FixType, TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 
 export interface FileInput { name: string; text: string }
+/** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
+export interface Inbox { dir: string; files: { name: string; bytes: number; at: string }[]; waiting: number; tooBig: string[] }
 export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
 export interface DropAnswer {
   files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
@@ -55,6 +57,10 @@ export interface Backend {
   rollBack?(proof: Proof): Promise<void>;
   /** The proof behind a log line, for "handled before". */
   proofById?(entryId: string): Promise<Proof | null>;
+  /** The mail folder on this Mac (Goal 18): the mail files that wait; one file as bytes; mark files as read. Lab only. */
+  inbox?(): Promise<Inbox>;
+  inboxRead?(name: string): Promise<Uint8Array>;
+  inboxDone?(names: string[]): Promise<void>;
   /** The text of a scanned PDF, read on this Mac by the bridge (Goal 18). Lab only. */
   readScan?(file: File): Promise<string>;
   /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
@@ -251,6 +257,12 @@ export function labBackend(): Backend {
     latest: (proof) => labLedger().then((entries) => entryOf(entries, proof)?.proof ?? null),
     proofById: (entryId) => labLedger().then((entries) => entries.find((e) => e.id === entryId)?.proof ?? null),
     async confirm(answer, outcome) { await call("/api/answers", { matchId: answer.matchId, outcome }); },
+    inbox: () => call<Inbox>("/api/inbox"),
+    async inboxRead(name) {
+      const { data } = await call<{ data: string }>("/api/inbox/read", { name });
+      return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    },
+    async inboxDone(names) { await call("/api/inbox/done", { names }); },
     async readScan(file) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";

@@ -1,10 +1,10 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { COLUMN_HELP, MAX_BYTES, isColumnProblem } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { summarize, unreadRows, type Proof } from "../core/ledger.ts";
-import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type PendingFix } from "../backend.ts";
+import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
@@ -63,6 +63,14 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [dropped, setDropped] = useState<string[]>([]);
   /** How the files of the last drop were read: a mail and its attachments, a scan (Goal 18). Not problems. */
   const [intake, setIntake] = useState<string[]>([]);
+  /** The mail folder on this Mac (Goal 18): the mail files that wait there. Lab only. */
+  const [inbox, setInbox] = useState<Inbox | null>(null);
+  useEffect(() => {
+    if (step !== "drop" || !backend.inbox) return;
+    let live = true;
+    void backend.inbox().then((now) => { if (live) setInbox(now); }, () => undefined);
+    return () => { live = false; };
+  }, [backend, step]);
   /** The sample log is cleared only after a second click, as in Audit. */
   const [clearing, setClearing] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
@@ -111,8 +119,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         } catch (e) { setError((e as Error).message); setStep("review"); }
         onLedger();
       } else setStep("review");
+      setBusy(false);
+      return true;
     } catch (e) { setError((e as Error).message); }
     setBusy(false);
+    return false;
   }
 
   /**
@@ -167,6 +178,20 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         + (mail.skipped.length ? ` Not read: ${mail.skipped.join("; ")}.` : ""));
     } else if (file.size > MAX_BYTES) problems.push(`${label}: the file is larger than 256 KB`);
     else inputs.push({ name: label, text: await file.text() });
+  }
+
+  /** Reads the mail files that wait in the mail folder, like a drop. A mail that was read moves to the folder "read". */
+  async function readInbox() {
+    if (!backend.inboxRead || !inbox?.files.length) return;
+    const inputs: FileInput[] = [], problems: string[] = [], notes: string[] = [];
+    const names = inbox.files.map((f) => f.name);
+    setBusy(true);
+    for (const name of names) {
+      try { await readOne(name, new File([(await backend.inboxRead(name)) as BlobPart], name), inputs, problems, notes, true); }
+      catch (e) { problems.push(`${name}: ${(e as Error).message}`); }
+    }
+    notes.unshift(`📬 ${names.length} mail file${names.length === 1 ? "" : "s"} from the mail folder. After this, ${names.length === 1 ? "it is" : "they are"} in its folder "read".`);
+    if (await load(inputs, problems, names, notes)) await backend.inboxDone?.(names).catch(() => undefined);
   }
 
   async function readFiles(list: FileList | null) {
@@ -336,6 +361,19 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <Button size="lg" disabled={busy} onClick={() => input.current?.click()}>Choose files</Button>
         </div>
       </div>
+      {lab && inbox && (
+        <Card data-testid="inbox" className="flex flex-col gap-2 p-5">
+          <p className="text-xl font-bold">📬 Mail folder: {inbox.waiting ? `${inbox.waiting} mail file${inbox.waiting === 1 ? "" : "s"} wait${inbox.waiting === 1 ? "s" : ""}` : "empty"}</p>
+          <p className="text-sm text-muted">Save a mail as a file (.eml) into <span className="font-mono">{inbox.dir}</span>. There is no mailbox login. A mail that was read moves to the folder "read" in it.</p>
+          {inbox.files.length > 0 && (
+            <>
+              <ul className="list-disc pl-6 text-sm">{inbox.files.map((f) => <li key={f.name}>{f.name} <span className="text-muted">({when(f.at)})</span></li>)}</ul>
+              <div><Button data-testid="inbox-read" disabled={busy} onClick={() => void readInbox()}>Read {inbox.files.length === inbox.waiting ? (inbox.files.length === 1 ? "it" : "them") : `the first ${inbox.files.length}`}</Button></div>
+            </>
+          )}
+          {inbox.tooBig.length > 0 && <p className="text-sm text-warn">Larger than 8 MB, not read: {inbox.tooBig.join(", ")}</p>}
+        </Card>
+      )}
       {lab && (
         <Card className="flex flex-col gap-3 p-5">
           <label htmlFor="notice-text" className="text-xl font-bold">✉️ Or paste a notice</label>

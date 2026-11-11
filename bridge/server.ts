@@ -19,6 +19,7 @@ import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCou
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
+import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
@@ -907,6 +908,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/earned") return earnedNow();
+    if (path === "/api/inbox") return inboxNow();
     if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
@@ -944,6 +946,13 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/replied") return replied(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
+    // The mail folder (Goal 18): read one mail file; after the drop, move the mails that were read into "read".
+    if (path === "/api/inbox/read" || path === "/api/inbox/done") {
+      try {
+        if (path === "/api/inbox/read") return await inboxRead(body);
+        const r = await inboxDone(body); log(`mail folder: ${plural(r.moved, "mail file")} read and moved to "read"`); return r;
+      } catch (e) { if (e instanceof InboxRefusal) throw new Refusal(e.status, e.message); throw e; }
+    }
     // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
     if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120));

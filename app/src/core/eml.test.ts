@@ -81,3 +81,23 @@ test("what is a mail and what is not", () => {
 test("HTML to text keeps the words and the line breaks", () => {
   assert.equal(htmlToText("<p>one</p><p>two &amp; three&nbsp;&lt;4&gt;</p>"), "one\n\ntwo & three <4>");
 });
+
+import { readFileSync } from "node:fs";
+const sample = (name: string) => new Uint8Array(readFileSync(new URL(`../../../lab/scenarios/${name}`, import.meta.url)));
+
+test("the sample mail with a table: the words, the CSV attachment, the picture not read", () => {
+  const mail = parseMail(sample("mail-with-table.eml"));
+  assert.equal(mail.subject, "SAMPLE advisory 2026-052: table attached");
+  assert.match(mail.text, /are in the attached table\.\nPlease update within 14 days – and keep the proof\./);
+  assert.ok(!/CVE-\d{4}-\d+/.test(mail.text)); // the words name no CVE: the table does
+  assert.deepEqual(mail.files.map((f) => f.name), ["advisory-2026-052.csv"]);
+  assert.match(text(mail.files[0].bytes), /^cve,package,fixed_version,severity,title\nCVE-2026-49839,jq,1\.8\.1-60\.amzn2023,high,/);
+  assert.deepEqual(mail.skipped, ["logo.png (this kind of file is not read)"]);
+});
+
+test("the sample forwarded mail: the words of the mail inside it come through", () => {
+  const mail = parseMail(sample("forwarded-notice.eml"));
+  assert.match(mail.text, /^Subject: Fwd: npm package lodash: command injection\nFrom: Sample Manager <manager@company\.example>/);
+  assert.match(mail.text, /Please check if this is ours\./);
+  assert.match(mail.text, /Forwarded mail\. Subject: npm package lodash: command injection[\s\S]*CVE-2021-23337/);
+});
