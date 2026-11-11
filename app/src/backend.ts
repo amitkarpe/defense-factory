@@ -18,6 +18,7 @@ import { answersFor, type NoticeAnswer } from "./core/notice.ts";
 import { parseInventory, type Inventory } from "./core/inventory.ts";
 import { pilotMatch } from "./core/pilot.ts";
 import type { AlasFeed } from "./core/alas.ts";
+import { ecosystemsOf, type OsvFeed } from "./core/osv.ts";
 import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
@@ -108,6 +109,28 @@ export async function loadPilotAlas(cves: string[], fetcher: typeof fetch = fetc
 }
 
 /**
+ * The OSV.dev data for these CVE numbers (npm, pip and maven parts only), from the file that `npm run pilot` serves, or undefined: no answer, no cache, or not JSON.
+ * Only public CVE numbers leave the page, and only to this Mac. No data means no source: a row that the notice alone would close stays with a person.
+ */
+/** The CVE numbers of the rows whose package is installed through npm, pip or maven on the inventory's servers: the only ones OSV.dev is asked about. */
+function partCves(items: { pkg: string; cve: string }[], inv: { servers: { packages: { name: string; via?: "npm" | "pip" | "maven" }[] }[] }): string[] {
+  const parts = ecosystemsOf(inv.servers.map((s) => s.packages));
+  return items.filter((i) => parts.has(i.pkg.toLowerCase())).map((i) => i.cve);
+}
+
+export async function loadPilotOsv(cves: string[], fetcher: typeof fetch = fetch): Promise<OsvFeed | undefined> {
+  const ids = [...new Set(cves.filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)))];
+  if (!ids.length) return undefined;
+  try {
+    const res = await fetcher(`/pilot-osv.json?cve=${ids.join(",")}`, { cache: "no-store" });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return undefined;
+    const body = await res.json() as { fetchedAt?: unknown; index?: unknown };
+    const ok = typeof body?.fetchedAt === "string" && !Number.isNaN(Date.parse(body.fetchedAt)) && !!body.index && typeof body.index === "object" && !Array.isArray(body.index);
+    return ok ? { fetchedAt: body.fetchedAt as string, index: body.index as OsvFeed["index"] } : undefined;
+  } catch { return undefined; }
+}
+
+/**
  * `pilot` is a person's inventory (docs/discovery/pilot-plan.md, option A): the servers come from it, and so does the register, so that
  * hosted, not ours and "needs a person" are answered too. A `pilot` with no server is a file that cannot be read: a drop is refused with `pilot.problems`.
  */
@@ -144,7 +167,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
       const handledFound = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
-      const found = pilot ? pilotMatch(result.items, handledFound, pilot, await loadPilotAlas(result.items.map((i) => i.cve))) : handledFound;
+      const found = pilot ? pilotMatch(result.items, handledFound, pilot, await loadPilotAlas(result.items.map((i) => i.cve)), new Date(), await loadPilotOsv(partCves(result.items, pilot))) : handledFound;
       // The critical path, as in the lab (Goal 8): a CVE number that the notice rates critical needs two approvals.
       // Sample data has no CISA list to check, so only the rating counts here.
       const critical = criticalCves(result.items, new Map());

@@ -5,9 +5,10 @@
 import { alasAdvisoryOf, alasFixedOf, noteStaleFeed, otherFixedOf, safeBecause, staleDays, type AlasFeed } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
-import type { Installed } from "./lab.ts";
+import { versionsOf, type Installed } from "./lab.ts";
 import { compareVersions, type MatchResult } from "./match.ts";
 import { answerInstalled, answerSilent, readBackAgrees } from "./notice.ts";
+import { ecosystemsOf, osvBecause, osvPick, osvStaleReason, type OsvFeed } from "./osv.ts";
 import { splitEntry, type RegisterRow } from "./register.ts";
 
 /** The same test as the lab's: a name like "microsoft-windows-tcp/ip" cannot be a package on a server. */
@@ -29,7 +30,7 @@ export function installedFrom(inv: Pick<Inventory, "servers">): Map<string, Inst
  * hosted or ours-to-patch (the register), installed and already safe, not ours, or a person.
  * With no register in the inventory nothing is called "hosted" or "not ours": a row that no server has goes to a person.
  */
-export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<Inventory, "servers" | "register">, feed?: AlasFeed, today = new Date()): MatchResult {
+export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<Inventory, "servers" | "register">, feed?: AlasFeed, today = new Date(), osv?: OsvFeed): MatchResult {
   const held = new Set([...match.groups.flatMap((g) => g.cves), ...match.needsPerson.flatMap((p) => p.cves), ...(match.handled ?? []).flatMap((h) => h.cves)]);
   const entries = [...new Set(items.filter((i) => !held.has(i.cve)).map((i) => `${i.pkg} (${i.cve})`))];
   const now = installedFrom(inv);
@@ -42,10 +43,24 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   // A feed older than 7 days is no source: the cache may miss the advisory that finishes a fix. The rows say so.
   const stale = feed && al2023 ? staleDays(feed.fetchedAt, today) : undefined;
   const alas = feed && al2023 && stale === undefined ? alasFixedOf(feed.index) : undefined;
-  const otherFixed = otherFixedOf(() => [], alas);
+  // OSV.dev is the other source for parts that are installed through npm, pip or maven (the inventory's `via`), and only for those: an operating-system
+  // package is read from ALAS. A GitHub-advisory notice (it names an ecosystem) and the GHSA record in OSV are one source, so that record is left out.
+  const ecosystems = ecosystemsOf(inv.servers.map((s) => s.packages));
+  const osvStale = osv ? staleDays(osv.fetchedAt, today) : undefined;
+  const ghsaNotice = (cve: string) => items.some((i) => i.cve.toUpperCase() === cve && i.ecosystem);
+  const fromOsv = osv && osvStale === undefined ? osvPick(osv.index, ecosystems, ghsaNotice) : undefined;
+  const parts = (name: string) => ecosystems.has(name.toLowerCase());
+  const base = otherFixedOf(() => [], alas);
+  const otherFixed = (name: string, cve: string) => (parts(name) ? fromOsv?.(name, cve)?.fixed ?? [] : base(name, cve));
   const agrees = readBackAgrees(now, otherFixed, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   /** A safe row says which source closed it, what is installed and how old the feed is. */
-  const because = <T extends MatchResult>(m0: T): T => { const m = noteStaleFeed(m0, stale); return m.safe?.length ? { ...m, safeBecause: safeBecause(m.safe, now, () => [], alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory)) } : m; };
+  const because = <T extends MatchResult>(m0: T): T => {
+    const m = noteStaleFeed(noteStaleFeed(m0, stale, undefined, (n) => !parts(n)), osvStale, osvStaleReason, parts);
+    if (!m.safe?.length) return m;
+    const mine = m.safe.filter((e) => parts(splitEntry(e).name)), rest = m.safe.filter((e) => !parts(splitEntry(e).name));
+    const own = osv && fromOsv ? osvBecause(mine, (n) => [...now.values()].flatMap((s) => versionsOf(s, n)), fromOsv, osv.fetchedAt) : {};
+    return { ...m, safeBecause: { ...safeBecause(rest, now, () => [], alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory)), ...own } };
+  };
   if (inv.register) {
     return because({ ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) });
   }
