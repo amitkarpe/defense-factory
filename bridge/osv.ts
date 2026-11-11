@@ -5,6 +5,7 @@
 import { mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { CLOCK_SKEW_MS, inFuture } from "../app/src/core/alas.ts";
 import { OSV_ID, osvIndexOf, type OsvFeed } from "../app/src/core/osv.ts";
 
 const API = "https://api.osv.dev/v1/vulns/";
@@ -12,6 +13,8 @@ const MAX_BYTES = 1024 * 1024;
 const MAX_ALIASES = 5;
 const FRESH_MS = 24 * 3600 * 1000;
 const TIMEOUT_MS = 8000;
+/** File times can be coarse on some file systems. */
+const FILE_SKEW_MS = 2000;
 
 /** The cache folder. DF_OSV_DIR overrides it. */
 export const osvDir = (env: NodeJS.ProcessEnv = process.env): string => env.DF_OSV_DIR || join(homedir(), ".AGENTS-temp", "defense-factory", "osv");
@@ -37,7 +40,9 @@ async function recordsFor(cve: string, fetcher: typeof fetch, dir: string, now: 
   let old: Cached | null = null;
   try {
     const c = JSON.parse(readFileSync(file, "utf8")) as Cached;
-    if (typeof c?.fetchedAt === "string" && Array.isArray(c.records)) old = c;
+    // The time in the file is the age of the data. A time that is ahead of the clock, or newer than the file that holds it, was not written by this code
+    // (a copy, a planted file or a wrong clock): it would pass for fresh for ever, so the cache is no source and is read again from OSV.dev.
+    if (typeof c?.fetchedAt === "string" && Array.isArray(c.records) && !inFuture(c.fetchedAt, new Date(now)) && Date.parse(c.fetchedAt) <= statSync(file).mtimeMs + FILE_SKEW_MS) old = c;
   } catch { /* no cache */ }
   if (old && now - Date.parse(old.fetchedAt) <= FRESH_MS) return old;
   const head = await get(cve, fetcher);
@@ -68,12 +73,12 @@ export async function osvFor(cves: string[], opts: { fetcher?: typeof fetch; dir
 
 /**
  * For the Audit tab: can OSV.dev be reached now (one small read of a public record), and when was the newest record cached.
- * The cache time is the time of the newest file. Nothing is written.
+ * The cache time is the time of the newest file; a file dated in the future is not counted. Nothing is written.
  */
-export async function osvStatus(opts: { fetcher?: typeof fetch; dir?: string } = {}): Promise<{ reachable: boolean; cachedAt: string | null }> {
-  const { fetcher = fetch, dir = osvDir() } = opts;
+export async function osvStatus(opts: { fetcher?: typeof fetch; dir?: string; now?: number } = {}): Promise<{ reachable: boolean; cachedAt: string | null }> {
+  const { fetcher = fetch, dir = osvDir(), now = Date.now() } = opts;
   const reachable = (await get("GHSA-35jh-r3h4-6jhm", fetcher)) !== null;
   let newest = 0;
-  try { for (const f of readdirSync(dir)) if (/^CVE-\d{4}-\d{4,7}\.json$/.test(f)) newest = Math.max(newest, statSync(join(dir, f)).mtimeMs); } catch { /* no cache folder */ }
+  try { for (const f of readdirSync(dir)) if (/^CVE-\d{4}-\d{4,7}\.json$/.test(f)) { const at = statSync(join(dir, f)).mtimeMs; if (at - now <= CLOCK_SKEW_MS) newest = Math.max(newest, at); } } catch { /* no cache folder */ }
   return { reachable, cachedAt: newest ? new Date(newest).toISOString() : null };
 }

@@ -136,14 +136,44 @@ const DAY_MS = 24 * 3600 * 1000;
  */
 export const FEED_OLD_DAYS = 7;
 
-/** How many days old the feed is when it is too old to use, else undefined. A date that cannot be read counts as too old. */
+/** A clock can differ a little between this Mac and the machine that wrote a date. A date further ahead than this is not a date of the past. */
+export const CLOCK_SKEW_MS = 5 * 60 * 1000;
+
+/** True when the date is ahead of now by more than the clock skew. Such a date cannot be the time something was read, so it is not to be trusted. */
+export const inFuture = (iso: string, today = new Date()): boolean => Date.parse(iso) - today.getTime() > CLOCK_SKEW_MS;
+
+/**
+ * How many days old the feed is when it is too old to use, else undefined.
+ * A date that cannot be read counts as too old. So does a date in the future (a planted file or a wrong clock): it must never count as the freshest data.
+ * For these two the answer is Infinity: the reason says so, instead of a number of days that is not true.
+ */
 export function staleDays(fetchedAt: string, today = new Date()): number | undefined {
   const age = today.getTime() - Date.parse(fetchedAt);
-  return age <= FEED_OLD_DAYS * DAY_MS ? undefined : Number.isNaN(age) ? FEED_OLD_DAYS + 1 : Math.floor(age / DAY_MS);
+  if (Number.isNaN(age) || age < -CLOCK_SKEW_MS) return Infinity;
+  return age <= FEED_OLD_DAYS * DAY_MS ? undefined : Math.floor(age / DAY_MS);
+}
+
+/** The date text of an updateinfo tag ("2026-11-10 08:15", "2026-11-10T08:15:00Z") as an ISO time in UTC, or undefined when it is not a date. */
+export const isoOf = (text: string): string | undefined => {
+  const m = text.trim().match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2})(?::(\d{2}))?(?:\.\d+)?(Z|[+-]\d{2}:?\d{2})?$/);
+  const t = m ? Date.parse(`${m[1]}T${m[2]}:${m[3] ?? "00"}${m[4] ? (m[4] === "Z" ? "Z" : m[4].replace(/^([+-]\d{2})(\d{2})$/, "$1:$2")) : "Z"}`) : NaN;
+  return Number.isNaN(t) ? undefined : new Date(t).toISOString();
+};
+
+/** The newest `<updated date="...">` of an updateinfo feed as an ISO time, or undefined when the feed names no readable date. Reads text only; changes nothing. */
+export function newestUpdated(xml: string): string | undefined {
+  let newest: string | undefined;
+  for (const m of xml.matchAll(/<updated\b[^>]*>/g)) {
+    const at = isoOf(attr(m[0], "date"));
+    if (at && (!newest || at > newest)) newest = at;
+  }
+  return newest;
 }
 
 /** The sentence a person reads when the feed was left out because it is old. */
-export const staleReason = (days: number): string => `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`;
+export const staleReason = (days: number): string => (Number.isFinite(days)
+  ? `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`
+  : "Amazon feed has no readable date, or a date in the future: run lab/tools/alas-refresh.sh.");
 
 /** Adds a sentence to every "one source only" row (installed, scanner silent) that `only` accepts: a source that worked could have decided it. Other rows are not touched. */
 export function noteRows<T extends { register?: RegisterRow[] }>(match: T, sentence: string | undefined, only: (name: string) => boolean = () => true): T {

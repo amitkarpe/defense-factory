@@ -47,10 +47,11 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const stale = feed && al2023 ? staleDays(feed.fetchedAt, today) : undefined;
   const alas = feed && al2023 && stale === undefined ? alasFixedOf(feed.index) : undefined;
   // OSV.dev is the other source for parts that are installed through npm, pip or maven (the inventory's `via`), and only for those: an operating-system
-  // package is read from ALAS. A GitHub-advisory notice (it names an ecosystem) and the GHSA record in OSV are one source, so that record is left out.
+  // package is read from ALAS. A GitHub-advisory notice (it names an ecosystem or a GHSA id) and the GHSA record in OSV are one source, so that record is left out.
   const ecosystems = ecosystemsOf(inv.servers.map((s) => s.packages));
   const osvStale = osv ? staleDays(osv.fetchedAt, today) : undefined;
-  const ghsaNotice = (cve: string) => items.some((i) => i.cve.toUpperCase() === cve && i.ecosystem);
+  // "A GitHub-advisory notice" is told by what the notice says, not by its file type: an ecosystem, or a GHSA id anywhere in the file (a retyped CSV has no ecosystem column).
+  const ghsaNotice = (cve: string) => items.some((i) => i.cve.toUpperCase() === cve && (i.ecosystem || i.ghsa?.length));
   const fromOsv = osv && osvStale === undefined ? osvPick(osv.index, ecosystems, ghsaNotice) : undefined;
   const parts = (name: string) => ecosystems.has(name.toLowerCase());
   const base = otherFixedOf(() => [], alas);

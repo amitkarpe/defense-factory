@@ -159,4 +159,6 @@ export function osvBecause(entries: string[], installed: (name: string) => strin
 }
 
 /** The sentence a person reads when the OSV data was left out because it is old. */
-export const osvStaleReason = (days: number): string => `OSV.dev data is ${days} days old (it could not be read again).`;
+export const osvStaleReason = (days: number): string => (Number.isFinite(days)
+  ? `OSV.dev data is ${days} days old (it could not be read again).`
+  : "OSV.dev data has no readable date, or a date in the future (it could not be read again).");
