@@ -17,6 +17,7 @@ import { ClockChip } from "./Clock.tsx";
 import { typeName } from "../core/earned.ts";
 import { batchPlanText } from "../core/batches.ts";
 import { plural } from "../core/plural.ts";
+import { SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 
 type Step = "drop" | "review" | "second" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -50,6 +51,9 @@ const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.lengt
 
 export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named }: Props) {
   const lab = backend.mode === "LAB";
+  // Two approvals for a critical fix (Goal 8): in the lab with a people list (a manager gives the second one),
+  // and on sample data (the Team leader gives it, as the sample manager role).
+  const twoApprovals = !!named || !lab;
   const [step, setStep] = useState<Step>("drop");
   const [answer, setAnswer] = useState<DropAnswer>(EMPTY);
   const [busy, setBusy] = useState(false);
@@ -402,7 +406,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       && (handled.length > 0 || (match.register ?? []).length > 0);
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
-    const criticalChosen = !!named && chosen.some((g) => g.critical);
+    const criticalChosen = twoApprovals && chosen.some((g) => g.critical);
     // What the product register says about rows with no finding on any server.
     const reg = (o: RegisterRow["outcome"]) => (match.register ?? []).filter((r) => r.outcome === o);
     const hosted = reg("hosted"), notOurs = reg("not-ours"), owned = reg("person");
@@ -518,7 +522,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </div>
         )}
 
-        {match.groups.map((g) => <GroupCard key={g.id} group={g} two={!!named} checked={picked.has(g.id)} open={openWhy.has(g.id)}
+        {match.groups.map((g) => <GroupCard key={g.id} group={g} two={twoApprovals ? (lab ? "a manager's" : `the ${SAMPLE_TEAM_LEADER}'s`) : ""} checked={picked.has(g.id)} open={openWhy.has(g.id)}
           onCheck={() => setPicked((s) => toggle(s, g.id))} onWhy={() => setOpenWhy((s) => toggle(s, g.id))} />)}
 
         {people > 0 && (
@@ -624,7 +628,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     return (
       <div className="flex flex-col gap-5" data-testid="second-approval" data-pending={pending.pendingId}>
         <div>
-          <h2 className="text-4xl font-bold leading-tight">⏳ Waits for the management approval</h2>
+          <h2 className="text-4xl font-bold leading-tight">⏳ Waits for the {lab ? "management" : `${SAMPLE_TEAM_LEADER}'s`} approval</h2>
           <p className="text-muted">This fix is critical. It needs two approvals. Nothing has run yet.</p>
         </div>
         {problem}
@@ -636,15 +640,16 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <dt className="text-muted">First approval</dt><dd data-testid="second-first" className="font-bold">✅ {pending.first}</dd>
             <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{pending.plan.digest.slice(0, 16)}</dd>
           </dl>
-          <label className="flex flex-wrap items-center gap-2 font-bold">Manager
+          <label className="flex flex-wrap items-center gap-2 font-bold">{lab ? "Manager" : SAMPLE_TEAM_LEADER}
             <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
               {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
           </label>
-          <p className="text-sm text-muted">The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked.</p>
+          <p className="text-sm text-muted">{lab ? "The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked."
+            : `Sample data: the ${SAMPLE_TEAM_LEADER} gives the second approval. It cannot be the person who gave the first approval. In the lab a manager from the people list gives it.`}</p>
         </Card>
         <div className="flex flex-wrap items-center gap-3">
-          <Button variant="go" size="lg" data-testid="second-approve" disabled={busy} onClick={() => void approveSecond()}>✅ Management approval: fix {plural(pending.servers, "server")}</Button>
+          <Button variant="go" size="lg" data-testid="second-approve" disabled={busy} onClick={() => void approveSecond()}>✅ {lab ? "Management" : SAMPLE_TEAM_LEADER} approval: fix {plural(pending.servers, "server")}</Button>
           <Button size="lg" onClick={() => setDeclining(true)}>Decline</Button>
         </div>
         {declining && (
@@ -761,7 +766,7 @@ function statusText(r: TargetResult): string {
   }
 }
 
-function GroupCard({ group, checked, open: clicked, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** True with a people list: a critical fix needs two approvals. */ two?: boolean }) {
+function GroupCard({ group, checked, open: clicked, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** Set when a critical fix needs two approvals: whose the second one is ("a manager's"). */ two?: string }) {
   const always = useAlwaysWhy();
   const open = always || clicked;
   return (
@@ -779,7 +784,7 @@ function GroupCard({ group, checked, open: clicked, onCheck, onWhy, two }: { gro
         {!group.critical && <UrgencyChip urgency={group.urgency} />}
       </div>
       <div className="mt-2 pl-12">
-        {group.critical && <p data-testid={`critical-why-${group.pkg}`} className="mb-1 text-sm font-bold text-crit">{group.critical}{two ? " It needs two approvals: yours, then a manager's." : ""}</p>}
+        {group.critical && <p data-testid={`critical-why-${group.pkg}`} className="mb-1 text-sm font-bold text-crit">{group.critical}{two ? ` It needs two approvals: yours, then ${two}.` : ""}</p>}
         {!always && <Button variant="quiet" size="sm" aria-expanded={open} onClick={onWhy}>{open ? "Hide why" : "Why?"}</Button>}
         {open && (
           <div className="mt-2 rounded-2xl bg-surface-2 p-4 text-base">

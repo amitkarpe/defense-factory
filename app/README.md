@@ -41,6 +41,7 @@ Browser tests on another port: `DF_E2E_URL=http://127.0.0.1:4420 npx playwright 
 | Reading CSV and JSON | Real code | Same code, in the bridge |
 | Reading a free-text notice | Not offered | AI agent on Amazon Bedrock AgentCore. It only reads |
 | What is affected | Version maths on invented servers | Amazon Inspector findings, then the installed version is read from the server |
+| A critical fix | Two approvals: the L1 ops engineer, then the Team leader (sample names) | Two approvals by name with a people list: you, then a manager |
 | Running the fix | Mock. Changes nothing | Systems Manager, one fixed command |
 | Checking again | Mock | Version read back at once; the scanner's agreement follows |
 | Audit log | This browser only | A file on this Mac, kept across restarts |

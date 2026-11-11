@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { teamLeaderApproves } from "./helpers.ts";
 import { readFileSync } from "node:fs";
 
 // Validation cycle 2 (Issue #61), on sample data. No AWS, no lab: every /api call is faked or blocked.
@@ -33,7 +34,7 @@ test("#61/8: the sample demo can run twice in a row", async ({ page }) => {
   await page.getByRole("button", { name: "Use the sample file" }).click();
   await expect(page.getByRole("heading", { name: "7 servers need a fix" })).toBeVisible();
   await page.getByRole("button", { name: /^Approve fix on/ }).click();
-  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+  await teamLeaderApproves(page); // curl is critical: the Team leader gives the second approval
   await page.getByRole("button", { name: "Start again" }).click();
   await page.getByRole("button", { name: "Use the sample file" }).click();
   await expect(page.getByTestId("handled")).toContainText("Handled before");

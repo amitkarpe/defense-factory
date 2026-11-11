@@ -13,5 +13,11 @@ export const SAMPLE_MANAGER = "Manager";
 /** What the engineer reads before the manager promotes. */
 export const SAMPLE_PROMOTE_WHY = "You are the L1 ops engineer. Only a manager can promote a fix type; in the lab the bridge refuses the ops engineer. On sample data the Manager promotes it.";
 
+/**
+ * On sample data the Team leader gives the second approval of a critical fix, as a manager does in the lab (Goal 8):
+ * the L1 ops engineer approves first, then the Team leader. Nothing runs before the second approval.
+ */
+export const SAMPLE_TEAM_LEADER = "Team leader";
+
 /** True for a proof that was made from sample data. */
 export const isSampleProof = (proof: { doer?: string }): boolean => proof.doer === SAMPLE_DOER;
