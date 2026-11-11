@@ -42,6 +42,16 @@ test("a pilot drop gives all four answers, and safe, from the inventory only", a
   assert.equal(a.match.groups.some((g) => g.servers.some((s) => s.name.startsWith("lab-"))), false);
 });
 
+test("installed and scanner-silent is safe only when the notice's fixed version is at or below the installed one (#99)", async () => {
+  for (const inv of [parseInventory(EXAMPLE), parseInventory(JSON.stringify({ servers: JSON.parse(EXAMPLE).servers }))]) {
+    const none = (await rows(inv, "CVE,Package,Fixed version,Severity,Title\nCVE-2023-38545,curl,0,High,x\n")).by.get("curl");
+    assert.equal(none?.outcome, "person"); // no fixed version in the notice: one source only
+    assert.match(none!.appliesTo, /One source only/);
+    const above = (await rows(inv, "CVE,Package,Fixed version,Severity,Title\nCVE-2023-38545,curl,9.0.0,High,x\n")).by.get("curl");
+    assert.equal(above?.outcome, "fix"); // installed 8.5.0 is below 9.0.0: a fix group, not safe
+  }
+});
+
 test("a file that is not a table is 'Could not read', and a person's: the AI reader is off", async () => {
   const inv = parseInventory(EXAMPLE);
   const a = await sampleBackend(inv.servers, quick, memoryStore(), inv).drop([{ name: "mail.txt", text: "Please patch OpenSSL, it is urgent. CVE-2022-3602" }], [], ["mail.txt"]);
