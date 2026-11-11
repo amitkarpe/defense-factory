@@ -9,5 +9,6 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [approval-map.md](approval-map.md) | Who must say yes, and what evidence each accepts | Amit, with each owner |
 | [interview-guide.md](interview-guide.md) | 30-minute interview: pain first, show nothing early | Amit |
 | [baseline-table.md](baseline-table.md) | Today's numbers: advisories per month, time to close, no-action share, image roll vs in place | Amit, from tickets and exports |
+| [aws-native-path.md](aws-native-path.md) | Each tab against the AWS managed service that covers it: keep / wrap / delete, and the gaps that would be the product | Read by Amit; updated by agents |
 
 Keep names of people and account numbers out of these files: use roles.
