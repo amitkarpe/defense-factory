@@ -98,6 +98,11 @@ test("sample data: earned automation promotes a clean fix type and stops it agai
   const type = page.locator('[data-testid="earned-type"][data-type="package"]');
   await expect(type).toHaveAttribute("data-state", "ready");
   await expect(page.locator('[data-testid="earned-type"][data-type="package-restart"]')).toHaveAttribute("data-state", "never");
+  // Sample data: the record is invented, and no line says that a scanner confirmed anything (Issue #77).
+  await expect(type.getByTestId("earned-record")).toContainText("(sample record, invented: no server was read and no scanner ran).");
+  await expect(type).not.toContainText("confirmed by the scanner");
+  await expect(type).not.toContainText("the scanner agreed");
+  await expect(type.getByTestId("earned-timing")).toContainText("no scanner runs on sample data");
   await type.getByTestId("earned-promote").click();
   // As in the lab: the ops engineer does not promote. The page says why; the sample manager promotes (Issue #77).
   await expect(page.getByTestId("earned-why-manager")).toContainText("Only a manager can promote a fix type");

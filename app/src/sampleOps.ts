@@ -350,7 +350,7 @@ function promote(type: string, limit: number): void {
   if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} servers.`);
   // As in the lab: only a manager promotes. On sample data the sample manager does it, never the ops engineer.
   const line = log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
-    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec)}` });
+    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec, true)}` });
   S.promoted = { entryId: line.id, at: line.at, who: SAMPLE_MANAGER, limit: asked, runs: 0 };
   S.demoted = undefined;
 }
