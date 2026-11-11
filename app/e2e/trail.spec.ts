@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { showAllAudit } from "./helpers.ts";
 import { session, UPDATE } from "./lab-names.ts";
 
 // AWS's own record on the Audit tab (Goal 15). Runs only when asked: DF_E2E_TRAIL=1, near the end of lab/e2e.sh, when the
@@ -16,6 +17,7 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   await page.goto("/");
   await expect(page.getByTestId("mode")).toContainText("Lab");
   await page.getByRole("tab", { name: "Audit" }).click();
+  await showAllAudit(page); // by the time this spec runs, the lines it looks for are older than the newest 25
   const line = (kind: string, text: string) => page.locator("li").filter({ hasText: kind }).filter({ hasText: text }).first();
 
   // DF_E2E_TRAIL=check-only: only the cost check (part 4). For a quick look with no lab server.
