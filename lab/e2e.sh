@@ -285,7 +285,7 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   done
   [ "$(snapshots_left)" = "0" ] || { echo "STOP: snapshots from before a fix are left." >&2; exit 1; }
   say "    read back from AWS, without the bridge: bind on 4 of 4 servers $(word before a bind-utils) -> $(word after a bind-utils); wget updated on a and c, b back on $(word after b wget) (snapshot), d not touched; c and d run the earlier kernel $(line after c | sed 's/.*running-kernel //'); snapshots from before a fix that are left: 0"
-  say "    bridge log: $(grep -c 'snapshot before the fix, .*: taken' "$OUT/bridge.log" || true) snapshots taken before a fix; $(grep -c 'to the snapshot: Success' "$OUT/bridge.log" || true) servers put back to a snapshot; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed; $(grep -c 'health .*failed after the fix' "$OUT/bridge.log" || true) did not"
+  say "    bridge log: $(grep -c 'snapshot before the fix, .*: taken' "$OUT/bridge.log" || true) snapshots taken before a fix; $(grep -c 'to the snapshot: Success' "$OUT/bridge.log" || true) servers put back to a snapshot; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed; $(grep -E 'run [^ ]+ health [^ ]+: ' "$OUT/bridge.log" | grep -vc ': healthy$' || true) did not"
   # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
   say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=defense-factory-lab-c,defense-factory-lab-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
