@@ -3,6 +3,7 @@
 
 import type { Approval } from "./ledger.ts";
 import type { PatchState } from "./patching.ts";
+import { plural } from "./plural.ts";
 
 /** How the page names the image that the lab stack starts from. This project never changes or deletes it. */
 export const BASE = "base image";
@@ -30,7 +31,6 @@ export interface LabImage {
 /** One server and the image it runs from: an image name, BASE or OTHER. */
 export interface ServerImage { server: string; image: string; launched?: string; patch?: PatchState; kernel?: string }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const newestFirst = (a: LabImage, b: LabImage) => b.createdAt.localeCompare(a.createdAt);
 
 /** The newest image that is ready to use. */

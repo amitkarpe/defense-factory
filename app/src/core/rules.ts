@@ -2,6 +2,7 @@
 // for this project's own resources. Pure logic. The bridge runs Prowler (read-only) and the fixed operations.
 
 import type { Approval } from "./ledger.ts";
+import { plural } from "./plural.ts";
 
 export type RuleSeverity = "critical" | "high" | "medium" | "low" | "info";
 const SEVERITIES: RuleSeverity[] = ["critical", "high", "medium", "low", "info"];
@@ -128,7 +129,6 @@ export function countRules(findings: RuleFinding[]): RuleCounts {
     ours: fails.filter((f) => f.ours).length, fixable: fails.filter((f) => f.ours && f.fix).length };
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (/(ch|x)$/.test(word) ? "es" : "s")}`;
 
 /** One line for the page and the Audit tab. */
 export function ruleSummary(c: RuleCounts): string {

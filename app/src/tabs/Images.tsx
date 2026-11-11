@@ -6,8 +6,8 @@ import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRol
 import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core/images.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { plural } from "../core/plural.ts";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const STATUS: Record<ReplaceResult["status"], string> = {
   waiting: "⏳ Waiting", replacing: "🔁 Starting the new server", checking: "🔍 Checking the new server", replaced: "✅ Done", failed: "⚠️ Did not complete",
   unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",

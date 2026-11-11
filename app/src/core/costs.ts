@@ -2,6 +2,7 @@
 // this project's own leftovers. Pure logic. The bridge reads AWS and runs the two fixed delete operations.
 
 import type { Approval } from "./ledger.ts";
+import { plural } from "./plural.ts";
 
 /** List prices for ap-southeast-1, in USD, from the AWS Price List API (read 11 Nov 2026). An estimate, not a bill. */
 export const PRICE = {
@@ -98,7 +99,6 @@ export function tagGaps(raw: RawCosts): { kind: string; missing: number; of: num
 
 export const usd = (n: number) => `USD ${n.toFixed(2)}`;
 export const monthly = (list: Waste[]) => cents(list.reduce((n, w) => n + w.monthly, 0));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One line for the page and the Audit tab. */
 export function wasteSummary(list: Waste[]): string {

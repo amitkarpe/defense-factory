@@ -2,6 +2,7 @@
 // The bridge only reads it; no trail is created. Pure: no network, no file system.
 
 import type { LedgerEntry } from "./ledger.ts";
+import { plural } from "./plural.ts";
 
 /** One event, as `aws cloudtrail lookup-events` gives it. `CloudTrailEvent` is the full record, as JSON text. */
 export interface RawEvent { EventName?: string; EventTime?: string | number; EventSource?: string; ReadOnly?: string; Username?: string; CloudTrailEvent?: string }
@@ -85,7 +86,6 @@ export function trailWindow(entry: LedgerEntry, now = new Date()): { from: Date;
   return { from: new Date(began - 2000), to: new Date(Math.min(now.getTime(), end + slack)), final: now.getTime() - end > 15 * 60_000 };
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One sentence for the page. `young` is true while AWS's history may still be catching up (the work ended less than 15 minutes ago). */
 export function trailSummary(t: Pick<Trail, "state" | "writes" | "reads" | "session" | "role">, young = false): string {

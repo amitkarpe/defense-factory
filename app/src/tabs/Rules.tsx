@@ -6,8 +6,8 @@ import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rule
 import { FIX, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { plural } from "../core/plural.ts";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (/(ch|x)$/.test(word) ? "es" : "s")}`;
 const STATUS: Record<RuleFixResult["status"], string> = {
   waiting: "⏳ Waiting", fixing: "⚙️ Working", fixed: "✅ Done", failed: "⚠️ Did not complete", unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
 };

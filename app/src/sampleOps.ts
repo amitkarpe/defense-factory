@@ -10,6 +10,7 @@ import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, t
 import { countRules, fixOffers, fixSetText, fixTargets, groupFails, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, type FixId, type RuleFinding, type RuleProof, type RuleSeverity } from "./core/rules.ts";
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, MAX_LIMIT, recordText, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
+import { plural } from "./core/plural.ts";
 
 const store: Store = {
   getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -19,7 +20,6 @@ const store: Store = {
 export const DOER = "Sample data. Nothing real ran.";
 const REVIEWER = "Sample data. The read-back is invented.";
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const log = (e: Omit<LedgerEntry, "id" | "at" | "who" | "mode"> & { at?: string }): LedgerEntry => addEntry(store, { ...e, mode: "MOCK", approval: "HUMAN" })[0];
 
 // ---------- the invented lab ----------

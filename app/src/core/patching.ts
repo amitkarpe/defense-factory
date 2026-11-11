@@ -2,6 +2,7 @@
 // Pure logic. The bridge reads AWS and sends the one AWS document; this file only reads and counts.
 
 import type { Approval } from "./ledger.ts";
+import { plural } from "./plural.ts";
 
 /** What Patch Manager knows about one server after its last scan or install. */
 export interface PatchState {
@@ -93,7 +94,6 @@ export interface PatchProof {
   reviewer: string;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 
 /** One line for a list of servers: "2 servers miss 98 patches (98 security)". */
 export function patchSummary(states: PatchState[]): string {

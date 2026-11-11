@@ -11,6 +11,7 @@ import type { Approval } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, baseImageName, checkAccount, clean, createImage, deleteImage, instances, isOnline, ownImageSnapshots, ownImages, parseCheck, patchStates,
   runDocument, runPatchBaseline, setServerImage, stackServer, stackState, waitStack, type Instance, type OwnImage } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import { plural } from "../app/src/core/plural.ts";
 
 const IMAGE_WAIT_MS = Number(process.env.DF_IMAGE_WAIT_MS ?? 25 * 60_000);
 const STACK_WAIT_MS = Number(process.env.DF_REPLACE_WAIT_MS ?? 15 * 60_000);
@@ -27,7 +28,6 @@ const jobs = new Map<string, Job>();
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const letterOf = (server: string): "a" | "b" | null => (/^defense-factory-lab-([ab])$/.exec(server)?.[1] as "a" | "b" | undefined) ?? null;
 
 /** True while an image is made, servers are replaced or rolled back, or images are deleted. Fixes and patching wait for it, and the other way round. */

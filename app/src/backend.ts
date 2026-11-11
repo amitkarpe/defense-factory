@@ -18,6 +18,7 @@ import type { NoticeAnswer } from "./core/notice.ts";
 import type { FixType, TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { DOER as SAMPLE_DOER, sampleOps } from "./sampleOps.ts";
+import { plural } from "./core/plural.ts";
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
@@ -70,7 +71,6 @@ export interface Backend {
   confirm?(answer: DropAnswer, outcome: "hosted" | "not-ours"): Promise<void>;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 /** Sample runs pause briefly. */
 const SAMPLE_PAUSE_MS = 700;
 

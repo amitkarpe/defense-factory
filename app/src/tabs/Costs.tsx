@@ -6,8 +6,8 @@ import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, 
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { plural } from "../core/plural.ts";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const STATUS: Record<TidyResult["status"], string> = {
   waiting: "⏳ Waiting", deleting: "⚙️ Deleting", deleted: "✅ Deleted", failed: "⚠️ Did not complete", unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
 };
