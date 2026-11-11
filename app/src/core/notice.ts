@@ -149,7 +149,7 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
   if (current) return { outcome: "safe", name: current.product ?? current.name, appliesTo: current.reason };
   if (match.unchecked?.some((s) => splitEntry(s).cve === item.cve)) return { outcome: "person", name, appliesTo: "It could not be checked: no lab server answered. A person checks." };
   const safe = match.safe?.some((s) => splitEntry(s).cve === item.cve);
-  if (safe) return { outcome: "safe", name, appliesTo: "It is installed, and the version is already safe." };
+  if (safe) return { outcome: "safe", name, appliesTo: `It is installed, and the version is already safe. ${match.safeBecause?.[item.cve] ?? ""}`.trim() };
   if (match.notHere.some((n) => splitEntry(n).cve === item.cve)) return { outcome: "safe", name, appliesTo: "No server has an open finding for it." };
   return { outcome: "safe", name, appliesTo: match.alreadyFixed?.length ? "The fixed version is already installed." : "No server has an open finding for it." };
 }

@@ -2,7 +2,7 @@
 // A small INVENTED updateinfo sample: the package names, numbers and advisory ids are made up. No network, no file, no AWS.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { alasFixedOf, otherFixedOf, parseUpdateinfo } from "./alas.ts";
+import { alasFixedOf, otherFixedOf, parseUpdateinfo, safeBecause, type AlasFeed } from "./alas.ts";
 import { parseAdvisory } from "./advisory.ts";
 import { dropAlreadyFixed, foldBehind, matchFindings, olderThanAdvisory, type Installed } from "./lab.ts";
 import { answerInstalled, answersFor, readBackAgrees } from "./notice.ts";
@@ -88,16 +88,47 @@ test("ALAS + read-back: ALAS fixed version and a server at or above it is safe; 
 
 // The pilot page (sample mode on a person's inventory): the inventory is the read-back, ALAS is the second source, only on Amazon Linux 2023.
 const inventory = (os: string, version: string): Pick<Inventory, "servers" | "register"> => ({ servers: [{ name: "pilot-1", os, packages: [{ name: "exampled", version }] }], register: null });
-function pilotKinds(os: string, version: string, noticeFixed: string, alas: ReturnType<typeof parseUpdateinfo> | undefined) {
+function pilotRows(os: string, version: string, noticeFixed: string, alas: AlasFeed | undefined, today = new Date("2026-11-12T12:00:00Z")) {
   const items = parseAdvisory(csv(noticeFixed), "notice.csv").items;
-  const match = pilotMatch(items, matchFindings(items, []), inventory(os, version), alas);
-  return answersFor([{ file: "notice.csv", items }], match)[0].rows.map((r) => r.outcome);
+  const match = pilotMatch(items, matchFindings(items, []), inventory(os, version), alas, today);
+  return answersFor([{ file: "notice.csv", items }], match)[0].rows;
 }
+const pilotKinds = (...a: Parameters<typeof pilotRows>) => pilotRows(...a).map((r) => r.outcome);
+const feed = (xml: string, fetchedAt = "2026-11-12T01:00:00Z"): AlasFeed => ({ index: parseUpdateinfo(xml), fetchedAt });
 
 test("pilot: ALAS closes a row only on an Amazon Linux 2023 inventory, with a version above ALAS's; else a person", () => {
-  const alas = parseUpdateinfo(SAMPLE);
+  const alas = feed(SAMPLE);
   assert.deepEqual(pilotKinds("Amazon Linux 2023", "2.4.2", "0.0.1", alas), ["safe"]);
   assert.deepEqual(pilotKinds("Amazon Linux 2023", "2.4.2", "0.0.1", undefined), ["person"]); // no cache file
   assert.deepEqual(pilotKinds("Amazon Linux 2023", "2.3.9", "0.0.1", alas), ["person"]); // older than ALAS
   assert.deepEqual(pilotKinds("Ubuntu 22.04", "2.4.2", "0.0.1", alas), ["person"]); // ALAS says nothing about another system
+});
+
+// Two advisories for one CVE: the first fixes it in part, a later one finishes it. Invented numbers.
+const TWO = `<updates>
+<update><id>ALAS2023-2026-010</id><references><reference id="CVE-2026-1111" type="cve" /></references><pkglist><collection><package name="exampled" version="2.4.1" release="3.amzn2023.0.2" epoch="0" arch="x86_64" /></collection></pkglist></update>
+<update><id>ALAS2023-2026-020</id><references><reference id="CVE-2026-1111" type="cve" /></references><pkglist><collection><package name="exampled" version="2.4.1" release="7.amzn2023.0.1" epoch="0" arch="x86_64" /></collection></pkglist></update>
+<update><id>ALAS2023-2026-030</id><references><reference id="CVE-2026-1111" type="cve" /></references><pkglist><collection><package name="exampled" version="2.4.1" release="5.amzn2023.0.9" epoch="0" arch="x86_64" /></collection></pkglist></update>
+</updates>`;
+
+test("ALAS: two advisories for one CVE and package: the HIGHEST version is the one to be at or above, in any file order", () => {
+  assert.deepEqual(parseUpdateinfo(TWO)["exampled|CVE-2026-1111"], ["2.4.1-7.amzn2023.0.1"]);
+  const reversed = TWO.split("\n").reverse().join("\n");
+  assert.deepEqual(parseUpdateinfo(reversed)["exampled|CVE-2026-1111"], ["2.4.1-7.amzn2023.0.1"]);
+  // 2.4.1-3 is the first, incomplete fix: a server on it is not safe. 2.4.1-7 is.
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", TWO), ["person"]);
+  assert.deepEqual(kinds("0.0.1", "2.4.1-5.amzn2023.0.9", TWO), ["person"]);
+  assert.deepEqual(kinds("0.0.1", "2.4.1-7.amzn2023.0.1", TWO), ["safe"]);
+  assert.deepEqual(pilotKinds("Amazon Linux 2023", "2.4.1-3.amzn2023.0.2", "0.0.1", feed(TWO)), ["person"]);
+});
+
+test("a safe row says its source, the fixed version, what is installed and the feed date; an old feed says so", () => {
+  const rows = (fetchedAt: string) => pilotRows("Amazon Linux 2023", "2.4.2", "0.0.1", feed(SAMPLE, fetchedAt)); // today is 12 Nov 2026
+  const fresh = rows("2026-11-10T01:00:00Z");
+  assert.equal(fresh[0].outcome, "safe");
+  assert.equal(fresh[0].appliesTo, "It is installed, and the version is already safe. ALAS (Amazon) fixed in 2.4.1-3.amzn2023.0.2, installed 2.4.2, feed from 10 Nov 2026.");
+  assert.match(rows("2026-11-02T01:00:00Z")[0].appliesTo, /feed from 2 Nov 2026, older than 7 days\.$/);
+  // Only a row that another source closed is explained: nothing for an entry with no source.
+  const now = server("2.4.2");
+  assert.deepEqual(safeBecause(["exampled (CVE-2026-1111)", "other (CVE-2026-1111)"], now, () => [], alasFixedOf(parseUpdateinfo(SAMPLE)), undefined), { "CVE-2026-1111": "ALAS (Amazon) fixed in 2.4.1-3.amzn2023.0.2, installed 2.4.2." });
 });

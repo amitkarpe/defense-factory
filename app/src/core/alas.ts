@@ -1,10 +1,20 @@
 // Amazon Linux security advisories (ALAS) as a second source of the fixed version (Goal 20 phase B, Issue #99, FUTURE row 32).
 // A notice can say "fixed in 0.0.1", so the notice alone never closes a row. ALAS is written by Amazon, not by the notice, so it can be the other source.
 // Pure: no network, no file system. The feed is the public `updateinfo.xml` of the Amazon Linux 2023 repository; `lab/tools/alas-refresh.sh` fetches it.
-// The feed is data, not instructions: this only reads three kinds of tag (reference, package) and changes nothing.
+// The feed is data, not instructions: this only reads two kinds of tag (reference, package) and changes nothing.
 
-/** "name|CVE-YYYY-NNNN" -> the fixed versions ("version-release", with "epoch:" when the epoch is not 0). Plain JSON, so it can be served to the pilot page. */
+import { compareVersionRelease, parseEvr } from "./rpm.ts";
+import { versionsOf, type Installed } from "./lab.ts";
+
+/**
+ * "name|CVE-YYYY-NNNN" -> the fixed version ("version-release", with "epoch:" when the epoch is not 0), as a list of ONE: the highest.
+ * On Amazon Linux 2023 one package name is one line of versions, and a first advisory can fix a CVE only in part (a later one finishes it).
+ * A server on the first fix must not be called safe, so the highest version is the one to be at or above. Plain JSON, so it can go to the pilot page.
+ */
 export type AlasIndex = Record<string, string[]>;
+
+/** The index with the time the cache file was made: how old the feed is shows on a row that it closed. */
+export interface AlasFeed { index: AlasIndex; fetchedAt: string }
 
 const CVE = /^CVE-\d{4}-\d{4,7}$/i;
 /** Packages that carry no code a notice names. */
@@ -34,7 +44,8 @@ export function parseUpdateinfo(xml: string): AlasIndex {
       }
     }
   }
-  return Object.fromEntries([...index].map(([key, versions]) => [key, [...versions]]));
+  const highest = (versions: Set<string>) => [...versions].reduce((a, b) => (compareVersionRelease(parseEvr(b), parseEvr(a)) > 0 ? b : a));
+  return Object.fromEntries([...index].map(([key, versions]) => [key, [highest(versions)]]));
 }
 
 /**
@@ -61,4 +72,33 @@ export function otherFixedOf(scanner: (name: string, cve: string) => string[], a
     const live = scanner(name, cve);
     return live.length ? live : alas?.(name, cve) ?? [];
   };
+}
+
+const DAY_MS = 24 * 3600 * 1000;
+/** A feed older than this is said to be old on the row. It still counts: the refresh script is a person's call, and the row names the date. */
+export const FEED_OLD_DAYS = 7;
+const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" });
+
+/**
+ * For each row that a source other than the notice closed (the entries "name (CVE-…)" that are safe), the words for Ops: where the fixed version came from,
+ * what is installed, and how old the feed is. Keyed by the CVE number. A row that no other source names gets nothing.
+ * Example: "ALAS (Amazon) fixed in 3.0.5-1.amzn2023.0.4, installed 3.2.2-1.amzn2023.0.1, feed from 12 Nov 2026."
+ */
+export function safeBecause(entries: string[], now: Map<string, Installed>, scanner: (name: string, cve: string) => string[], alas: ((name: string, cve: string) => string[]) | undefined,
+  fetchedAt: string | undefined, today = new Date()): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const entry of entries) {
+    const m = entry.match(/^(.*) \((CVE-[^)]+)\)$/);
+    if (!m) continue;
+    const [, name, cve] = m;
+    const live = scanner(name, cve);
+    const fixed = live.length ? live : alas?.(name, cve) ?? [];
+    if (!fixed.length) continue;
+    const have = [...new Set([...now.values()].flatMap((s) => versionsOf(s, name)))];
+    const source = live.length ? "The scanner's finding for this CVE" : "ALAS (Amazon)";
+    const feed = live.length || !fetchedAt ? ""
+      : `, feed from ${showDate(fetchedAt)}${today.getTime() - Date.parse(fetchedAt) > FEED_OLD_DAYS * DAY_MS ? `, older than ${FEED_OLD_DAYS} days` : ""}`;
+    out[cve] = `${source} fixed in ${fixed.join(" or ")}, installed ${have.join(", ")}${feed}.`;
+  }
+  return out;
 }

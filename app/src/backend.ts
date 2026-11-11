@@ -17,7 +17,7 @@ import { sampleHandled } from "./core/memory.ts";
 import { answersFor, type NoticeAnswer } from "./core/notice.ts";
 import { parseInventory, type Inventory } from "./core/inventory.ts";
 import { pilotMatch } from "./core/pilot.ts";
-import type { AlasIndex } from "./core/alas.ts";
+import type { AlasFeed } from "./core/alas.ts";
 import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
@@ -94,14 +94,15 @@ export async function loadPilot(fetcher: typeof fetch = fetch): Promise<Inventor
  * The Amazon Linux advisories (ALAS) for these CVE numbers, from the file that `npm run pilot` serves, or undefined: no cache file, no answer, or not JSON.
  * Only public CVE numbers leave the page, and only to this Mac. No ALAS means no second source: a row that the notice alone would close stays with a person.
  */
-export async function loadPilotAlas(cves: string[], fetcher: typeof fetch = fetch): Promise<AlasIndex | undefined> {
+export async function loadPilotAlas(cves: string[], fetcher: typeof fetch = fetch): Promise<AlasFeed | undefined> {
   const ids = [...new Set(cves.filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)))];
   if (!ids.length) return undefined;
   try {
     const res = await fetcher(`/pilot-alas.json?cve=${ids.join(",")}`, { cache: "no-store" });
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return undefined;
-    const body: unknown = await res.json();
-    return body && typeof body === "object" && !Array.isArray(body) ? body as AlasIndex : undefined;
+    const body = await res.json() as { fetchedAt?: unknown; index?: unknown };
+    const ok = typeof body?.fetchedAt === "string" && !Number.isNaN(Date.parse(body.fetchedAt)) && !!body.index && typeof body.index === "object" && !Array.isArray(body.index);
+    return ok ? { fetchedAt: body.fetchedAt as string, index: body.index as AlasFeed["index"] } : undefined;
   } catch { return undefined; }
 }
 

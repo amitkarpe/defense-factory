@@ -29,9 +29,9 @@ export function pilotHandler(env = process.env) {
     if (path === ALAS_URL) {
       // No cache file: 404, and the page goes on with no second source (a person checks). Never a download here: the refresh script does that.
       const cves = (new URLSearchParams(query).get("cve") ?? "").split(",").filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)).slice(0, MAX_CVES);
-      const index = loadAlas();
-      if (!index) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
-      send(200, JSON.stringify(alasFor(index, cves)));
+      const feed = loadAlas();
+      if (!feed) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
+      send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, index: alasFor(feed.index, cves) }));
       return;
     }
     const file = env.DF_PILOT_INVENTORY;

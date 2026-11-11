@@ -6,7 +6,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { parseUpdateinfo, type AlasIndex } from "../app/src/core/alas.ts";
+import { parseUpdateinfo, type AlasFeed, type AlasIndex } from "../app/src/core/alas.ts";
 
 /** The cache file. DF_ALAS_FILE overrides it. */
 export const alasFile = (env: NodeJS.ProcessEnv = process.env): string => env.DF_ALAS_FILE || join(homedir(), ".AGENTS-temp", "defense-factory", "alas", "updateinfo.xml.gz");
@@ -14,21 +14,24 @@ export const alasFile = (env: NodeJS.ProcessEnv = process.env): string => env.DF
 /** The feed is about 2 MB packed and 20 MB open. A file far over that is not this feed. */
 const MAX_PACKED = 64 * 1024 * 1024;
 
-let cached: { file: string; mtime: number; index: AlasIndex } | null = null;
+/** The open feed is about 20 MB. A file that opens far beyond that is not this feed (a bomb): no source. */
+const MAX_OPEN = 256 * 1024 * 1024;
 
-/** The index of the cached feed, or null when there is none. Parsed again only when the file changed. */
-export function loadAlas(file = alasFile()): AlasIndex | null {
+let cached: { file: string; mtime: number; feed: AlasFeed } | null = null;
+
+/** The cached feed (the index and when the file was made), or null when there is none. Parsed again only when the file changed. */
+export function loadAlas(file = alasFile()): AlasFeed | null {
   try {
     if (!existsSync(file)) return null;
     const info = statSync(file);
     if (!info.isFile() || info.size === 0 || info.size > MAX_PACKED) return null;
-    if (cached && cached.file === file && cached.mtime === info.mtimeMs) return cached.index;
+    if (cached && cached.file === file && cached.mtime === info.mtimeMs) return cached.feed;
     const raw = readFileSync(file);
-    const xml = (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw) : raw).toString("utf8");
+    const xml = (raw[0] === 0x1f && raw[1] === 0x8b ? gunzipSync(raw, { maxOutputLength: MAX_OPEN }) : raw).toString("utf8");
     if (!xml.includes("<updates")) return null;
-    const index = parseUpdateinfo(xml);
-    cached = { file, mtime: info.mtimeMs, index };
-    return index;
+    const feed: AlasFeed = { index: parseUpdateinfo(xml), fetchedAt: new Date(info.mtimeMs).toISOString() };
+    cached = { file, mtime: info.mtimeMs, feed };
+    return feed;
   } catch {
     return null;
   }
