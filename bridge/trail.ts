@@ -4,7 +4,7 @@
 import * as ledger from "./ledger.ts";
 import { aws } from "./aws.ts";
 import { ROLE } from "./identity.ts";
-import { readEvents, trailSummary, trailWindow, type RawEvent, type Trail } from "../app/src/core/trail.ts";
+import { CHECK_KINDS, readEvents, trailSummary, trailWindow, type RawEvent, type Trail } from "../app/src/core/trail.ts";
 
 export class TrailRefusal extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
@@ -21,7 +21,7 @@ export async function trailFor(entryId: string): Promise<Trail> {
   const w = trailWindow(entry, now);
   const data = await aws<{ Events?: RawEvent[] }>(["cloudtrail", "lookup-events", "--lookup-attributes", `AttributeKey=Username,AttributeValue=${entry.awsSession}`,
     "--start-time", w.from.toISOString(), "--end-time", w.to.toISOString(), "--max-items", "800"], 120_000);
-  const { writes, reads } = readEvents(data?.Events ?? [], ROLE, entry.awsSession);
+  const { writes, reads } = readEvents(data?.Events ?? [], ROLE, entry.awsSession, CHECK_KINDS.has(entry.kind));
   const young = now.getTime() - Date.parse(entry.at) < 15 * 60_000;
   const t: Trail = { state: writes.length || reads ? "found" : young ? "not-yet" : "none", role: ROLE, session: entry.awsSession,
     from: w.from.toISOString(), to: w.to.toISOString(), writes: writes.slice(0, 80), reads, note: "", readAt: now.toISOString() };

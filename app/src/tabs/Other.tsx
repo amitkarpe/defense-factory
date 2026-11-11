@@ -23,12 +23,13 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
 /** Lines that record no approval: reading files, and checks that change nothing. */
 const NO_APPROVAL = new Set<LedgerEntry["kind"]>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
 
+/** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
   return (
     <>
       <Pill className="bg-brand-soft font-bold">🧪 Lab</Pill>
-      {approval === "TEST" && <Pill className="bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
+      {approval === "TEST" && <Pill className="whitespace-normal bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
     </>
   );
 }

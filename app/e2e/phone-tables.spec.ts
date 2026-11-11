@@ -52,9 +52,8 @@ test.describe("on a phone", () => {
       expect(fits.table).toBeLessThanOrEqual(fits.box);
       await expect(t.locator("thead")).toBeHidden();
     }
-    // No cell of a table reaches past the phone's edge. (The rest of the page is not the subject here.)
-    const edges = await page.locator("td:visible").evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().right)));
-    expect(Math.max(...edges)).toBeLessThanOrEqual(375);
+    // Nothing on the page reaches past the phone's edge: no cell, and no badge such as the test-approval one (#64/2).
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(375);
     // Every cell but the first of a row names its column, and no label is empty.
     const labels = await page.locator(`${rows}`).first().locator("td").evaluateAll((cells) => cells.map((c, i) => (i === 0 ? "first" : getComputedStyle(c, "::before").content)));
     expect(labels.slice(1).every((l) => /^"[A-Za-z ]+"$/.test(l))).toBe(true);
