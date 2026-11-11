@@ -25,7 +25,7 @@ test("lab: a question finds what was done; the memory exports to one file and im
   await expect(result).toContainText("for confluence");
   await expect(page.getByText("☁️ Hosted, no action: confirmed").first()).toBeVisible();
   await expect(page.getByText("Confirmed: hosted, no action. Nothing was sent to any server.").first()).toBeVisible();
-  await expect(page.getByText("self-managed-notice.txt", { exact: true })).toHaveCount(0); // the GitLab notice is not about Confluence
+  await expect(cards.getByText("self-managed-notice.txt", { exact: true })).toHaveCount(0); // the GitLab notice is not about Confluence (the clock card of the Security tab is not part of this list)
   await page.screenshot({ path: `${shots}/s1-search-confluence.png`, fullPage: true });
   // 2. A CVE number.
   await box.fill("CVE-2023-7028");
