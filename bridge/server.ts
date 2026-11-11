@@ -549,7 +549,8 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
-  demoteAfter([...new Set(proof.results.filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
+  // The fixes as they are now: a fix that was rolled back is not held against its type (#75 code review).
+  demoteAfter([...new Set((proofOf(entryId)?.results ?? proof.results).filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
   save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
 }
 

@@ -289,8 +289,10 @@ export function summaryCountOk(summary: string, open: number, servers?: { open: 
     }
     const fixedAt = sentence.search(FIXED_WORDS);
     if (fixedAt < 0 || !servers) continue;
+    // Only a count that is the subject of "fixed" ("three servers were fixed"), not one of another clause ("on four servers; two were fixed").
     const m = nearest(fixedAt);
-    if (m && isServer(m) && countOf(m[1].toLowerCase()) !== servers.fixed) return false;
+    const between = m ? sentence.slice(m.index! + m[0].length, fixedAt) : "";
+    if (m && isServer(m) && !/[;,:]/.test(between) && between.length <= 24 && countOf(m[1].toLowerCase()) !== servers.fixed) return false;
   }
   return true;
 }
@@ -343,18 +345,22 @@ export function rolledBackResults(results: TargetResult[], undo: Undo[] = []): T
 export function afterRollback(proof: Proof): Proof {
   const results = rolledBackResults(proof.results, proof.undo);
   const back = results.filter((r, i) => r !== proof.results[i]);
+  // A proof with no roll-back keeps its own list as it was written (an old proof may hold lines this code does not make).
+  if (!results.some((r) => r.status === "rolled-back")) return proof;
   const openItems = [...summarize(results).open, ...(proof.leftOut ?? []).map(leftOutText)];
   if (!back.length && openItems.length === proof.openItems.length && openItems.every((o, i) => o === proof.openItems[i])) return proof;
   const next: Proof = { ...proof, results, openItems };
   if (back.length) {
     delete next.summary;
-    const servers = [...new Set(back.map((r) => r.server))];
     const s = proof.scanner;
-    // The scanner looked at these servers while they were fixed. That no longer holds for them.
-    if (s && (s.state === "agrees" || s.state === "disagrees"))
-      next.scanner = { ...s, note: `${s.note} Rolled back after this check, so not part of it: ${servers.join(", ")}.` };
+    // The scanner looked at these servers while they were fixed. That no longer holds for them. One sentence names them all.
+    if (s && (s.state === "agrees" || s.state === "disagrees")) {
+      const said = /^(.*?) Rolled back after this check, so not part of it: (.*)\.$/.exec(s.note);
+      const servers = [...new Set([...(said ? said[2].split(", ") : []), ...back.map((r) => r.server)])];
+      next.scanner = { ...s, note: `${said ? said[1] : s.note} Rolled back after this check, so not part of it: ${servers.join(", ")}.` };
+    }
     if (!results.some((r) => r.status === "fixed") && s?.state === "waiting")
-      next.scanner = { ...s, state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." };
+      next.scanner = { ...s, state: "not-checked", note: "The changes were rolled back, so there was nothing for the scanner to confirm." };
   }
   return next;
 }

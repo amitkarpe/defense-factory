@@ -73,6 +73,8 @@ test("#75/1: the summary from before the roll-back is removed; a new one with th
   assert.equal(summaryCountOk("Three servers were fixed and checked again.", p.openItems.length, counts), false);
   assert.equal(summaryCountOk("Two servers were fixed. Two servers remain open: b was rolled back and d was not touched.", p.openItems.length, counts), true);
   assert.equal(summaryCountOk("Two servers were fixed. One server was not fixed, and two items remain open.", p.openItems.length, counts), true);
+  // A count of another clause is not the fixed count.
+  assert.equal(summaryCountOk("The fix ran on four servers; two were fixed.", p.openItems.length, counts), true);
   // With no server counts given (as before), a server count is not checked.
   assert.equal(summaryCountOk("Three servers were fixed.", 2), true);
 });
@@ -88,6 +90,11 @@ test("#75/1: the scanner's second check leaves out the rolled-back server", () =
   const waiting: Proof = { ...all, scanner: { state: "waiting", at: all.finishedAt, note: "…" },
     undo: ["a", "b", "c"].map((l): Undo => ({ server: server(l), pkg: "wget", transaction: 0, packages: [{ name: "wget", from: OLD, to: NEW }], how: "snapshot", state: "done", note: "" })) };
   assert.equal(afterRollback(waiting).scanner!.state, "not-checked");
+  // A second roll-back adds its server to the same sentence, not a second sentence.
+  const c: Undo = { server: server("c"), pkg: "wget", transaction: 0, packages: [{ name: "wget", from: OLD, to: NEW }], how: "snapshot", state: "done", note: "" };
+  const twice = afterRollback({ ...p, undo: [...(p.undo ?? []), c] });
+  assert.equal(twice.scanner!.note.match(/Rolled back after this check/g)!.length, 1);
+  assert.match(twice.scanner!.note, new RegExp(`not part of it: ${server("b")}, ${server("c")}\\.$`));
 });
 
 test("#75/1: the batch b+c names only b as not healthy; c passed its health check", () => {
@@ -112,6 +119,9 @@ test("#75: afterRollback changes nothing twice, and nothing on a proof with no r
   assert.equal(afterRollback(p), p);
   const end = atRunEnd();
   assert.equal(afterRollback(end), end);
+  // A proof with no roll-back keeps its stored list, also lines this code would not make (an older proof).
+  const old = { ...end, openItems: ["lodash skipped on purpose (older proof)."] };
+  assert.equal(afterRollback(old), old);
   // A package roll-back marks only its own package.
   const two = [fixed("a", 1), { ...fixed("a", 2), pkg: "curl" }];
   const back = rolledBackResults(two, [{ server: server("a"), pkg: "curl", transaction: 2, packages: [{ name: "curl", from: "8.1", to: "8.2" }], state: "done", note: "" }]);
