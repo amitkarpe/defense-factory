@@ -11,7 +11,7 @@ import { countRules, fixOffers, fixSetText, fixTargets, groupFails, ruleOutcome,
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, MAX_LIMIT, recordText, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
-import { SAMPLE_DOER } from "./core/sample.ts";
+import { SAMPLE_DOER, SAMPLE_MANAGER } from "./core/sample.ts";
 
 const store: Store = {
   getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -21,7 +21,7 @@ const store: Store = {
 export const DOER = SAMPLE_DOER;
 const REVIEWER = "Sample data. The read-back is invented.";
 const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
-const log = (e: Omit<LedgerEntry, "id" | "at" | "who" | "mode"> & { at?: string }): LedgerEntry => addEntry(store, { ...e, mode: "MOCK", approval: "HUMAN" })[0];
+const log = (e: Omit<LedgerEntry, "id" | "at" | "who" | "mode"> & { at?: string; who?: string }): LedgerEntry => addEntry(store, { ...e, mode: "MOCK", approval: "HUMAN" })[0];
 
 // ---------- the invented lab ----------
 
@@ -338,7 +338,7 @@ function earned(): Earned {
       clean, ...(clean && S.promoted ? { promoted: S.promoted } : {}), ...(clean && !S.promoted && S.demoted ? { demoted: S.demoted } : {}) };
   });
   const timings: Timing[] = [{ type: "package", runs: 6, fastest: 40, usual: 90, slowest: 150 }];
-  return { types, timings, rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT, named: false, managers: [] };
+  return { types, timings, rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT, named: false, managers: [SAMPLE_MANAGER] };
 }
 
 function promote(type: string, limit: number): void {
@@ -348,9 +348,10 @@ function promote(type: string, limit: number): void {
   if (rec.promoted) throw new Error("This fix type is promoted already.");
   const asked = Math.round(Number(limit));
   if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} servers.`);
-  const line = log({ kind: "promoted", what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
+  // As in the lab: only a manager promotes. On sample data the sample manager does it, never the ops engineer.
+  const line = log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
     outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec)}` });
-  S.promoted = { entryId: line.id, at: line.at, who: OPERATOR, limit: asked, runs: 0 };
+  S.promoted = { entryId: line.id, at: line.at, who: SAMPLE_MANAGER, limit: asked, runs: 0 };
   S.demoted = undefined;
 }
 

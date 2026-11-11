@@ -241,9 +241,10 @@ export function readLedger(store: Store): LedgerEntry[] {
   } catch { return []; }
 }
 
-export function addEntry(store: Store, entry: Omit<LedgerEntry, "id" | "at" | "who"> & { at?: string }): LedgerEntry[] {
+/** `who` is the operator unless another person is named (on sample data: the sample manager promotes). */
+export function addEntry(store: Store, entry: Omit<LedgerEntry, "id" | "at" | "who"> & { at?: string; who?: string }): LedgerEntry[] {
   const at = entry.at ?? new Date().toISOString();
-  const full: LedgerEntry = { ...entry, at, who: OPERATOR, id: `${at}-${Math.random().toString(36).slice(2, 8)}` };
+  const full: LedgerEntry = { ...entry, at, who: entry.who ?? OPERATOR, id: `${at}-${Math.random().toString(36).slice(2, 8)}` };
   const next = [full, ...readLedger(store)].slice(0, 200);
   try { store.setItem(KEY, JSON.stringify(next)); } catch { /* storage full or blocked: the page still works */ }
   return next;

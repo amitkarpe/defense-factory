@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned, opsMode } from "../backend.ts";
+import { SAMPLE_MANAGER, SAMPLE_PROMOTE_WHY } from "../core/sample.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -97,9 +98,10 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                         className="w-20 rounded-xl border border-line bg-surface px-3 py-2" />
                       servers in one run
                     </label>
+                    {opsMode() === "MOCK" && <span data-testid="earned-why-manager" className="text-sm text-muted">{SAMPLE_PROMOTE_WHY}</span>}
                     {now.named && <span className="text-sm text-muted">Only a manager can promote: {now.managers.join(", ") || "the people list has no manager"}. Pick your name at the top of the page.</span>}
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>⭐ Promote: run with no Approve</Button>
+                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>{opsMode() === "MOCK" ? `⭐ ${SAMPLE_MANAGER} promotes: run with no Approve` : "⭐ Promote: run with no Approve"}</Button>
                       <Button variant="quiet" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
                     </div>
                   </div>

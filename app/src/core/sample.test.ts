@@ -2,7 +2,8 @@
 // while the same page said "The read-back is invented." A sample proof must not say that AWS or Prowler read anything back.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SAMPLE_DOER } from "./sample.ts";
+import { SAMPLE_DOER, SAMPLE_MANAGER } from "./sample.ts";
+import { addEntry, OPERATOR, type Store } from "./ledger.ts";
 import { tidyOutcome, type TidyResult } from "./costs.ts";
 import { ruleOutcome, type RuleFixResult, type RuleRow } from "./rules.ts";
 import { patchOutcome, type PatchResult, type PatchState } from "./patching.ts";
@@ -32,4 +33,14 @@ test("#77: a lab proof reads as before", () => {
   assert.equal(imageOutcome(image(LAB)), "Replaced and checked 1 server, one at a time.");
   // A proof with no doer (an older stored proof, or a caller that passes only the rows) is not called sample.
   assert.doesNotMatch(tidyOutcome({ left: 0, results: tidy(LAB).results }), /sample/);
+});
+
+test("#77: on sample data the promote line names the sample manager; every other line is the operator", () => {
+  const mem = new Map<string, string>();
+  const store: Store = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => void mem.set(k, v), removeItem: (k) => void mem.delete(k) };
+  const [promoted] = addEntry(store, { kind: "promoted", mode: "MOCK", approval: "HUMAN", who: SAMPLE_MANAGER, what: "Package update, no restart", outcome: "" });
+  assert.equal(promoted.who, SAMPLE_MANAGER);
+  const [other] = addEntry(store, { kind: "demoted", mode: "MOCK", approval: "HUMAN", what: "Package update, no restart", outcome: "" });
+  assert.equal(other.who, OPERATOR);
+  assert.notEqual(SAMPLE_MANAGER, OPERATOR);
 });
