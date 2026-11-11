@@ -13,7 +13,7 @@ const csv = (fixed: string) => `CVE,Package,Fixed version,Severity,Title\nCVE-20
 const server = (have: string): Map<string, Installed> => new Map([["lab-a", { kernel: "", packages: new Map([["exampled", [have]]]) }]]);
 
 /** The lab path of the bridge: the notice, one server, the sources in order scanner (none), closed finding, ALAS (none). */
-function kinds(noticeFixed: string, have: string, rows: ClosedFinding[]) {
+function kinds(noticeFixed: string, have: string, rows: ClosedFinding[], alasFixed: string[] = []) {
   const items = parseAdvisory(csv(noticeFixed), "notice.csv").items;
   const now = server(have);
   const folded = foldBehind(matchFindings(items, []), olderThanAdvisory(items, [], now), items);
@@ -21,7 +21,7 @@ function kinds(noticeFixed: string, have: string, rows: ClosedFinding[]) {
   if (folded.behind.length) match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
   const fixedOf = (name: string, cve: string) => items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
   const closed = closedFixedOf(closedFixed(rows, TODAY));
-  const agrees = readBackAgrees(now, otherFixedOf(() => [], undefined, closed));
+  const agrees = readBackAgrees(now, otherFixedOf(() => [], alasFixed.length ? () => alasFixed : undefined, closed));
   const i = answerInstalled(match.notHere, ["lab-a"], now, () => true, fixedOf, agrees);
   match = { ...match, notHere: i.left, safe: [...(match.safe ?? []), ...i.safe], register: [...(match.register ?? []), ...i.register] };
   return answersFor([{ file: "notice.csv", items }], match)[0].rows.map((r) => r.outcome);
@@ -53,7 +53,7 @@ test("closed findings + read-back: a notice that says '0.0.1' stays a person unl
   assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [row("0:2.4.1-3.amzn2023.0.2"), row("0:2.4.1-7.amzn2023.0.1")]), ["person"]);
 });
 
-test("the sources go in order: live scanner finding, then Amazon Inspector's closed finding, then ALAS; the row says which", () => {
+test("the sources: a live finding answers alone; a closed finding and ALAS give the highest of the two, and the row says which", () => {
   const live = (n: string) => (n === "exampled" ? ["0:3.0.0-1"] : []);
   const closed = closedFixedOf(closedFixed([row("0:2.4.1-3.amzn2023.0.2")], TODAY));
   const alas = () => ["2.0.0-1"];
@@ -64,4 +64,16 @@ test("the sources go in order: live scanner finding, then Amazon Inspector's clo
   assert.deepEqual(safeBecause(["exampled (CVE-2026-1111)"], now, () => [], alas, "2026-11-11T00:00:00Z", () => "ALAS2023-2026-001", closed),
     { "CVE-2026-1111": "Amazon Inspector's closed finding for this CVE fixed in 0:2.4.1-3.amzn2023.0.2, installed 2.4.2." });
   assert.match(safeBecause(["exampled (CVE-2026-1111)"], now, () => [], alas, "2026-11-11T00:00:00Z", () => "ALAS2023-2026-001", closedFixedOf({}))["CVE-2026-1111"], /^ALAS2023-2026-001 \(Amazon\) fixed in 2\.0\.0-1, installed 2\.4\.2, feed from 11 Nov 2026\.$/);
+});
+
+test("a closed finding does not hide a later re-fix that ALAS names: the highest of the two counts", () => {
+  const closed = [row("0:2.4.1-3.amzn2023.0.2")];
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", closed, ["0:2.4.1-7.amzn2023.0.1"]), ["person"]); // closed 1-3, ALAS 1-7, server 1-3
+  assert.deepEqual(kinds("0.0.1", "2.4.1-7.amzn2023.0.1", closed, ["0:2.4.1-7.amzn2023.0.1"]), ["safe"]);
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", closed, ["0:2.4.1-2.amzn2023.0.1"]), ["safe"]); // ALAS lower: the closed finding is the highest
+  const c = closedFixedOf(closedFixed(closed, TODAY)), now = server("2.4.2"), alas = () => ["0:2.4.1-7.amzn2023.0.1"];
+  assert.deepEqual(otherFixedOf(() => [], alas, c)("exampled", "CVE-2026-1111"), ["0:2.4.1-7.amzn2023.0.1"]);
+  assert.match(safeBecause(["exampled (CVE-2026-1111)"], now, () => [], alas, "2026-11-11T00:00:00Z", () => "ALAS2023-2026-001", c)["CVE-2026-1111"], /^ALAS2023-2026-001 \(Amazon\) fixed in 0:2\.4\.1-7\.amzn2023\.0\.1, installed 2\.4\.2, feed from 11 Nov 2026\.$/);
+  const live = (n: string) => (n === "exampled" ? ["0:1.0.0-1"] : []);
+  assert.deepEqual(otherFixedOf(live, alas, c)("exampled", "CVE-2026-1111"), ["0:1.0.0-1"]); // only the live finding answers alone
 });

@@ -87,17 +87,32 @@ export function alasFixedOf(index: AlasIndex): (name: string, cve: string) => st
   };
 }
 
+type FixedOf = (name: string, cve: string) => string[];
+/** Which source gave the fixed version of a row. */
+export type FixedFrom = "live" | "closed" | "alas";
+
 /**
- * The fixed version from a source other than the notice: the scanner's live finding first, then the finding that Amazon Inspector closed, then ALAS. The notice is never one of them.
- * The first source that names a version answers alone: a live scanner finding is not mixed with an older feed.
+ * The fixed version from a source other than the notice, and which source gave it. The notice is never one of them.
+ * Only a LIVE scanner finding answers alone. A closed Inspector finding can be older than a later re-fix, and ALAS can name that later one,
+ * so with both the HIGHEST version wins (a tie goes to the closed finding) and the row names the source that gave it.
  */
-export function otherFixedOf(scanner: (name: string, cve: string) => string[], alas?: (name: string, cve: string) => string[], closed?: (name: string, cve: string) => string[]): (name: string, cve: string) => string[] {
+export function pickFixed(scanner: FixedOf, alas?: FixedOf, closed?: FixedOf): (name: string, cve: string) => { fixed: string[]; from: FixedFrom } | undefined {
+  const top = (versions: string[]) => versions.reduce((a, b) => (compareVersionRelease(parseEvr(b), parseEvr(a)) > 0 ? b : a));
   return (name, cve) => {
     const live = scanner(name, cve);
-    if (live.length) return live;
-    const done = closed?.(name, cve) ?? [];
-    return done.length ? done : alas?.(name, cve) ?? [];
+    if (live.length) return { fixed: live, from: "live" };
+    const done = closed?.(name, cve) ?? [], feed = alas?.(name, cve) ?? [];
+    if (!done.length && !feed.length) return undefined;
+    if (!feed.length) return { fixed: done, from: "closed" };
+    if (!done.length) return { fixed: feed, from: "alas" };
+    return compareVersionRelease(parseEvr(top(feed)), parseEvr(top(done))) > 0 ? { fixed: [top(feed)], from: "alas" } : { fixed: [top(done)], from: "closed" };
   };
+}
+
+/** The fixed versions from a source other than the notice (see `pickFixed`). */
+export function otherFixedOf(scanner: FixedOf, alas?: FixedOf, closed?: FixedOf): FixedOf {
+  const pick = pickFixed(scanner, alas, closed);
+  return (name, cve) => pick(name, cve)?.fixed ?? [];
 }
 
 /** The advisory id for a package and a CVE, tried the same way as the version (`name`, then `name-minimal`). Not a real id (a feed from the page): undefined. */
@@ -144,18 +159,18 @@ const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-G
 export function safeBecause(entries: string[], now: Map<string, Installed>, scanner: (name: string, cve: string) => string[], alas: ((name: string, cve: string) => string[]) | undefined,
   fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined, closed?: (name: string, cve: string) => string[]): Record<string, string> {
   const out: Record<string, string> = {};
+  const pick = pickFixed(scanner, alas, closed);
   for (const entry of entries) {
     const m = entry.match(/^(.*) \((CVE-[^)]+)\)$/);
     if (!m) continue;
     const [, name, cve] = m;
-    const live = scanner(name, cve);
-    const done = live.length ? [] : closed?.(name, cve) ?? [];
-    const fixed = live.length ? live : done.length ? done : alas?.(name, cve) ?? [];
-    if (!fixed.length) continue;
+    const picked = pick(name, cve);
+    if (!picked) continue;
+    const { fixed, from } = picked;
     const have = [...new Set([...now.values()].flatMap((s) => versionsOf(s, name)))];
-    const id = live.length || done.length ? undefined : advisoryOf?.(name, cve);
-    const source = live.length ? "The scanner's finding for this CVE" : done.length ? "Amazon Inspector's closed finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
-    const feed = live.length || done.length || !fetchedAt ? ""
+    const id = from === "alas" ? advisoryOf?.(name, cve) : undefined;
+    const source = from === "live" ? "The scanner's finding for this CVE" : from === "closed" ? "Amazon Inspector's closed finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
+    const feed = from !== "alas" || !fetchedAt ? ""
       : `, feed from ${showDate(fetchedAt)}`;
     out[cve] = `${source} fixed in ${fixed.join(" or ")}, installed ${have.join(", ")}${feed}.`;
   }
