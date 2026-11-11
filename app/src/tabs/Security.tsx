@@ -383,7 +383,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
-      : !people && !hosted.length && !notOurs.length && (match.safe?.length ?? 0) > 0 ? "✅ Already safe. Nothing to do"
+      : !people && !hosted.length && !notOurs.length && (match.safe?.length ?? 0) + (match.current?.length ?? 0) > 0 ? "✅ Already safe. Nothing to do"
       : "Nothing to fix automatically";
     return (
       <div className="flex flex-col gap-5">

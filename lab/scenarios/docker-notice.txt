@@ -1,0 +1,12 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: Docker Engine security advisory: AuthZ plugin bypass
+
+Docker has released Docker Engine versions 27.1.1, 26.1.5, 25.0.6 and 23.0.15.
+
+These versions fix CVE-2024-41110: a specially made API request can skip an
+authorization plugin, which can lead to more rights than allowed.
+Severity: critical.
+
+Who must act: hosts that run Docker Engine with an authorization plugin.
+Upgrade Docker Engine to a fixed version.

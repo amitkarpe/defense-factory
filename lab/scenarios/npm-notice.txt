@@ -1,0 +1,9 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: npm package lodash: command injection
+
+The npm package lodash before version 4.17.21 has a command injection
+problem in its template function: CVE-2021-23337. Severity: high.
+
+What to do: update lodash to 4.17.21 in every application that uses it, and
+make a new build.

@@ -54,8 +54,9 @@ export const MAX_KEPT_ITEMS = 60;
  *   server. With no server online, or a server that did not answer, nothing is called "not ours": a person checks.
  * `canBePackage` says if a name could be a package on a server at all ("microsoft-windows-tcp/ip" cannot).
  */
-export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean):
-  { safe: string[]; unchecked: string[]; register: RegisterRow[] } {
+export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean,
+  fixedOf?: (name: string, cve: string) => string[]):
+  { safe: string[]; unchecked: string[]; register: RegisterRow[]; current: RegisterRow[] } {
   const allAnswered = servers.length > 0 && servers.every((s) => now.has(s));
   const safe: string[] = [], unchecked: string[] = [], rest: string[] = [];
   for (const entry of notHere) {
@@ -65,7 +66,8 @@ export function answerSilent(notHere: string[], register: Register, servers: str
     else if (canBePackage(name) && !allAnswered) unchecked.push(entry);
     else rest.push(entry);
   }
-  return { safe, unchecked, register: registerRows(rest, register) };
+  const rows = registerRows(rest, register, fixedOf);
+  return { safe, unchecked, register: rows.filter((r) => r.outcome !== "safe"), current: rows.filter((r) => r.outcome === "safe") };
 }
 
 const ORDER: Outcome[] = ["fix", "person", "hosted", "not-ours", "handled", "safe"];
@@ -86,6 +88,8 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
   const reg = match.register?.find((r) => r.cves.includes(item.cve) && r.names.includes(name)) ?? match.register?.find((r) => r.cves.includes(item.cve));
   if (reg) return { outcome: reg.outcome, name: reg.product ?? reg.name, appliesTo: reg.reason,
     ...(reg.before ? { seen: { dropId: reg.before.dropId, file: reg.before.file, at: reg.before.at, confirmed: !!reg.before.confirmedAt } } : {}) };
+  const current = match.current?.find((r) => r.cves.includes(item.cve) && r.names.includes(name)) ?? match.current?.find((r) => r.cves.includes(item.cve));
+  if (current) return { outcome: "safe", name: current.product ?? current.name, appliesTo: current.reason };
   if (match.unchecked?.some((s) => splitEntry(s).cve === item.cve)) return { outcome: "person", name, appliesTo: "It could not be checked: no lab server answered. A person checks." };
   const safe = match.safe?.some((s) => splitEntry(s).cve === item.cve);
   if (safe) return { outcome: "safe", name, appliesTo: "It is installed, and the version is already safe." };

@@ -1,0 +1,12 @@
+SAMPLE NOTICE FOR TESTING. Public CVE numbers only.
+
+Subject: MongoDB Server security update
+
+MongoDB has released MongoDB Server versions 7.0.6, 6.0.14, 5.0.25 and 4.4.29.
+
+These versions fix CVE-2024-1351: with some settings of the TLS certificate
+authority file, the server does not check the certificate of a peer, so a
+connection that must not be trusted is accepted. Severity: high.
+
+Affected: MongoDB Server 7.0 before 7.0.6, 6.0 before 6.0.14, 5.0 before
+5.0.25 and 4.4 before 4.4.29. Self-managed deployments must upgrade.

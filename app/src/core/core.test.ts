@@ -390,7 +390,7 @@ test("memory, the ten sample pairs: 2 of 7 repeats before Goal 5, 5 of 7 by fact
     const match = { ...m, notHere: [], ...answerSilent(m.notHere, register, ["lab-a"], none, canBePackage) };
     log.push({ ...base, id: `drop${n}`, at: `2026-11-10T02:0${n}:00Z`, kind: "drop", answers: answersFor([{ file, items }], match) });
     const outcome = match.register[0].outcome;
-    if (outcome !== "person") log.push({ ...base, id: `ok${n}`, at: `2026-11-10T02:0${n}:30Z`, kind: outcome, notice: `drop${n}` });
+    if (outcome !== "person" && outcome !== "safe") log.push({ ...base, id: `ok${n}`, at: `2026-11-10T02:0${n}:30Z`, kind: outcome, notice: `drop${n}` });
   }
 
   // The later notice (B) of each pair: recognised by the old memory (fixes only), and by the notice-level memory?

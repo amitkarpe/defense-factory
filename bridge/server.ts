@@ -9,6 +9,7 @@ import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAd
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
+import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
 import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
@@ -106,6 +107,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   };
   const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
+  // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
+  const fixedBy = new Map<string, string[]>();
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
@@ -123,6 +126,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
       // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
       const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
+      for (const r of found.rows) fixedBy.set(`${r.package}|${r.cve}`, fixedIn(text, r.fixed_version));
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -180,7 +184,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
-    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
+    const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
+    match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf) };
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
     match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
   }
