@@ -21,7 +21,7 @@ import type { Inventory } from "./inventory.ts";
 import { alasMetaFile, loadAlas } from "../../../bridge/alas.ts";
 import { osvFor, osvStatus } from "../../../bridge/osv.ts";
 
-const NOW = Date.now();
+const NOW = Math.floor(Date.now() / 1000) * 1000; // whole seconds: the note is written in whole seconds
 const iso = (ms: number) => new Date(ms).toISOString();
 const DAY = 24 * 3600 * 1000;
 

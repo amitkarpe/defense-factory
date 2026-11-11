@@ -44,8 +44,8 @@ case "$BASE" in https://cdn.amazonlinux.com/*) ;; *) echo "The mirror list did n
 # The repository's own list says which checksum the updateinfo file must have. A file that does not match it is not the file Amazon published.
 REPOMD="$(curl -fsS -m 60 "${BASE%/}/repodata/repomd.xml")"
 BLOCK="$(printf '%s\n' "$REPOMD" | awk '/<data type="updateinfo">/{f=1} f{print} /<\/data>/{f=0}')"
-WANT="$(printf '%s\n' "$BLOCK" | grep -o '<checksum type="sha256">[0-9a-fA-F]\{64\}</checksum>' | head -1 | sed 's/.*">\(.*\)<.*/\1/' | tr 'A-F' 'a-f')"
-HREF="$(printf '%s\n' "$BLOCK" | grep -o '<location href="[^"]*"' | head -1 | sed 's/.*href="\(.*\)"/\1/')"
+WANT="$(printf '%s\n' "$BLOCK" | grep -o '<checksum type="sha256">[0-9a-fA-F]\{64\}</checksum>' | head -1 | sed 's/.*">\(.*\)<.*/\1/' | tr 'A-F' 'a-f' || true)"
+HREF="$(printf '%s\n' "$BLOCK" | grep -o '<location href="[^"]*"' | head -1 | sed 's/.*href="\(.*\)"/\1/' || true)"
 [ -n "$WANT" ] || { echo "repomd.xml has no sha256 for updateinfo. Cache not changed." >&2; exit 1; }
 case "$HREF" in repodata/*.xml.gz) ;; *) echo "repomd.xml names an unexpected updateinfo file. Cache not changed." >&2; exit 1 ;; esac
 case "${HREF#repodata/}" in */*|*..*) echo "repomd.xml names an unexpected updateinfo file. Cache not changed." >&2; exit 1 ;; esac
@@ -57,7 +57,7 @@ gunzip -t "$TMP"
 START="$(gunzip -c "$TMP" | head -c 4096 || true)"
 case "$START" in *"<updates"*) ;; *) echo "The download is not an updateinfo feed. Cache not changed." >&2; exit 1 ;; esac
 # The feed's own newest `updated` date: the age of what it knows, written in the note.
-NEWEST="$(gunzip -c "$TMP" | grep -o '<updated [^>]*date="[^"]*"' | sed 's/.*date="\([^"]*\)"/\1/' | sort | tail -1)"
+NEWEST="$(gunzip -c "$TMP" | grep -o '<updated [^>]*date="[^"]*"' | sed 's/.*date="\([^"]*\)"/\1/' | sort | tail -1 || true)"
 [ -n "$NEWEST" ] || { echo "The feed names no updated date. Cache not changed." >&2; exit 1; }
 NOW="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 TMP_META="$(mktemp "$META.XXXXXX")"

@@ -11,7 +11,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { gunzipSync } from "node:zlib";
-import { inFuture, isoOf, newestUpdated, parseAlas, type AlasFeed } from "../app/src/core/alas.ts";
+import { CLOCK_SKEW_MS, inFuture, isoOf, newestUpdated, parseAlas, type AlasFeed } from "../app/src/core/alas.ts";
 
 /** The cache file. DF_ALAS_FILE overrides it. */
 export const alasFile = (env: NodeJS.ProcessEnv = process.env): string => env.DF_ALAS_FILE || join(homedir(), ".AGENTS-temp", "defense-factory", "alas", "updateinfo.xml.gz");
@@ -28,16 +28,11 @@ const MAX_PACKED = 64 * 1024 * 1024;
 /** The open feed is about 20 MB. A file that opens far beyond that is not this feed (a bomb): no source. */
 const MAX_OPEN = 256 * 1024 * 1024;
 
-const iso = (text: unknown): string | undefined => {
-  const t = typeof text === "string" ? Date.parse(text) : NaN;
-  return Number.isNaN(t) ? undefined : new Date(t).toISOString();
-};
-
 /** The note, or null when it is missing or not a note. */
 function readMeta(file: string): AlasMeta | null {
   try {
     const m = JSON.parse(readFileSync(alasMetaFile(file), "utf8")) as Partial<AlasMeta>;
-    const newest = typeof m.newestUpdated === "string" ? isoOf(m.newestUpdated) : undefined, fetchedAt = iso(m.fetchedAt);
+    const newest = typeof m.newestUpdated === "string" ? isoOf(m.newestUpdated) : undefined, fetchedAt = typeof m.fetchedAt === "string" ? isoOf(m.fetchedAt) : undefined;
     return typeof m.sha256 === "string" && /^[0-9a-f]{64}$/i.test(m.sha256) && newest && fetchedAt ? { sha256: m.sha256.toLowerCase(), newestUpdated: newest, fetchedAt } : null;
   } catch { return null; }
 }
@@ -68,7 +63,7 @@ export function loadAlas(file = alasFile(), now = Date.now()): AlasFeed | null {
       const newest = newestUpdated(xml);
       if (!newest || newest !== meta.newestUpdated) return null;
       // The fetch cannot be older than the newest advisory it holds (a little skew is allowed).
-      if (Date.parse(meta.fetchedAt) < Date.parse(newest) - 5 * 60 * 1000) return null;
+      if (Date.parse(meta.fetchedAt) < Date.parse(newest) - CLOCK_SKEW_MS) return null;
       cached = { file, mtime: info.mtimeMs, metaMtime: metaInfo.mtimeMs, feed: { ...parseAlas(xml), fetchedAt: meta.fetchedAt }, newest };
     }
     // The clock part, every time: no date of the feed may be ahead of now.
