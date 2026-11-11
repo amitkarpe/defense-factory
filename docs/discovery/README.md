@@ -10,5 +10,7 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [interview-guide.md](interview-guide.md) | 30-minute interview: pain first, show nothing early | Amit |
 | [baseline-table.md](baseline-table.md) | Today's numbers: advisories per month, time to close, no-action share, image roll vs in place | Amit, from tickets and exports |
 | [aws-native-path.md](aws-native-path.md) | Each tab against the AWS managed service that covers it: keep / wrap / delete, and the gaps that would be the product | Read by Amit; updated by agents |
+| [policy-check.md](policy-check.md) | A yes / no / unknown list from public sources: where the tool may run, AI on government data, data class, publishing demo material | Read by Amit; he asks the named roles |
+| [path-to-dev.md](path-to-dev.md) | What office DEV would need: account, narrow IAM role, device, owner, review. Verdict: runbook and report first | Read by Amit; updated by agents |
 
 Keep names of people and account numbers out of these files: use roles.
