@@ -37,6 +37,12 @@ function detailOf(event: { requestParameters?: Record<string, unknown> | null })
   return "";
 }
 
+/**
+ * Systems Manager documents of this project that only read a server (lab/servers.yaml: "Changes nothing").
+ * AWS marks every SendCommand as a write; a send of one of these counts as a read-only call (validation #64/4).
+ */
+export const CHECK_DOCUMENTS = new Set(["defense-factory-check-packages", "defense-factory-scan-now"]);
+
 /** The events of one session of the bridge role: the changes in full, the reads as a count. */
 export function readEvents(raw: RawEvent[], role: string, sessionName: string): { writes: TrailEvent[]; reads: number } {
   const writes: TrailEvent[] = [];
@@ -46,6 +52,7 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string): 
     try { full = JSON.parse(r.CloudTrailEvent ?? "") as typeof full; } catch { continue; }
     if (full.userIdentity?.type !== "AssumedRole" || !String(full.userIdentity.arn ?? "").endsWith(`:assumed-role/${role}/${sessionName}`)) continue;
     if (full.readOnly !== false) { reads += 1; continue; }
+    if (full.eventName === "SendCommand" && CHECK_DOCUMENTS.has(String(full.requestParameters?.documentName ?? ""))) { reads += 1; continue; }
     writes.push({ at: String(full.eventTime ?? ""), name: safe(full.eventName), service: safe(String(full.eventSource ?? "").replace(/\.amazonaws\.com$/, "")),
       detail: detailOf(full), ...(full.errorCode ? { failed: safe(full.errorCode) } : {}) });
   }
