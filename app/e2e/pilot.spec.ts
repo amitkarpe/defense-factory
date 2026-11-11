@@ -9,7 +9,7 @@ const inventory = readFileSync(`${dir}/pilot-inventory.example.json`, "utf8");
 const notice = `${dir}/advisory-pilot-example.csv`;
 const json = { contentType: "application/json; charset=utf-8" };
 
-test("pilot inventory: the four answers come from the inventory, and a drop sends nothing to /api", async ({ page }) => {
+test("pilot inventory: the answers come from the inventory (a row with one source stays with a person), and a drop sends nothing to /api", async ({ page }) => {
   const apis: string[] = [];
   page.on("request", (r) => { if (new URL(r.url()).pathname.startsWith("/api/")) apis.push(r.url()); });
   await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: inventory }));
@@ -18,7 +18,8 @@ test("pilot inventory: the four answers come from the inventory, and a drop send
   await expect(page.getByTestId("mode")).toContainText("Sample data");
   await drop(page, notice);
   await expect(page.getByTestId("review")).toBeVisible();
-  for (const [id, n] of [["fix", 1], ["hosted", 1], ["not-ours", 1], ["person", 2]] as const) {
+  // Needs a person is 3, on purpose: curl is installed and the scanner is silent, and the notice is the only source (PR 109, Issue #99). One source never closes a row.
+  for (const [id, n] of [["fix", 1], ["hosted", 1], ["not-ours", 1], ["person", 3]] as const) {
     await expect(page.getByTestId(`outcome-${id}`)).toHaveAttribute("data-count", String(n));
   }
   await expect(page.getByText("pilot-db-1: kernel")).toBeVisible(); // the person item names the inventory server
