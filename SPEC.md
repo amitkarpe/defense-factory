@@ -120,6 +120,17 @@ In the lab (Goal 10, cost and tidy-up, in the Operations tab):
 - **The rhythm**: the page shows the last check and when the next one is due (7 days later).
 - A tidy-up does not run at the same time as other work on the lab.
 
+In the lab (Goal 8, the critical path, the clock and names, in the Security tab):
+
+- **What is critical**: a fix is critical when one of its CVE numbers is rated critical by the notice or by the scanner (a score of 9.0 or more), or is on the CISA list of flaws that attackers use (Known Exploited Vulnerabilities). The bridge asks Amazon Inspector's own vulnerability database about each CVE number of a notice; it only reads. The page marks a critical fix and says why.
+- **The people list** (owner's decision: a local name pick, no secret, no identity service): a small file on the Mac, outside Git (`DF_PEOPLE_FILE`, default `~/.config/defense-factory/people.json`): names, each with the role ops or manager. Only a sample list is in Git. The page shows who you are; the first ops engineer is picked already.
+- **With a people list, every action carries a name.** The bridge refuses a request with no name, or with a name that is not on the list. Every log line holds the name. Every proof and every Audit line of a change shows the approver, the doer (the fixed AWS operation) and the reviewer (the read-back).
+- **With a people list, a critical fix needs two approvals.** The first Approve starts nothing: the fix waits, and the log says so. The second approval must come from a manager who is not the first approver; the bridge checks both names. Only then the fix runs. The proof names both, and says why the fix was critical.
+- **A name is not a sign-in.** The proof says that the names were picked on this Mac. A real sign-in is a later step.
+- **Without a people list the page works as before**: one unnamed operator, and one approval for every fix. A critical fix is still marked.
+- **The clock** of a critical notice starts when the notice is dropped. **Reply: 72 hours.** It stops when a person clicks "The reply was sent" on the reply page; that writes one log line, and this tool sends nothing. **Fix: 7 days.** It stops when every row of the notice is closed. The Security tab lists the open critical notices with both clocks; the reply page shows the same clock. A clock that is over is red.
+- A lab test approval stays a test approval: the name is written as "TEST approval by agent, as (name)".
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

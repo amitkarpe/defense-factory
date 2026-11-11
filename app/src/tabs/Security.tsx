@@ -4,15 +4,17 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { summarize, type Proof } from "../core/ledger.ts";
-import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput } from "../backend.ts";
+import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type PendingFix } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
 import { MAX_PDF_BYTES, isPdf, pdfText } from "../pdf.ts";
 import { countOutcomes, type Outcome } from "../core/notice.ts";
 import type { RegisterRow } from "../core/register.ts";
+import type { Clock } from "../core/critical.ts";
+import { ClockChip } from "./Clock.tsx";
 
-type Step = "drop" | "review" | "running" | "done" | "declined";
+type Step = "drop" | "review" | "second" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
 const EMPTY: DropAnswer = { files: [], itemCount: 0, problems: [], match: { groups: [], needsPerson: [], notHere: [] } };
 
@@ -26,6 +28,10 @@ interface Props {
   /** Opens the reply page for one dropped file. */
   onOpenReply: (dropId: string, file: string) => void;
   onGoAudit: () => void;
+  /** The open critical notices, with their clock. Lab only. */
+  clocks?: Clock[];
+  /** True when this Mac has a people list: every action carries a name, and a critical fix needs two approvals. */
+  named?: boolean;
 }
 
 /** The four outcomes of a notice, in the order the page shows them. */
@@ -37,7 +43,7 @@ const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.lengt
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit }: Props) {
+export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, clocks, named }: Props) {
   const lab = backend.mode === "LAB";
   const [step, setStep] = useState<Step>("drop");
   const [answer, setAnswer] = useState<DropAnswer>(EMPTY);
@@ -56,6 +62,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   /** The no-action outcomes confirmed for the list on screen. */
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
+  /** A critical fix after its first approval: it waits for a manager. */
+  const [pending, setPending] = useState<PendingFix | null>(null);
+  const [manager, setManager] = useState("");
 
   const chosen = useMemo(() => match.groups.filter((g) => picked.has(g.id)), [match, picked]);
   const serverCount = countServers(chosen);
@@ -120,9 +129,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setStep("running");
     try {
       const done = await backend.approve(answer, chosen, setResults);
-      setResults(done.results);
-      setProof(done);
-      setStep("done");
+      if ("pendingId" in done) {
+        // A critical fix: this was the first approval. Nothing has run; a manager gives the second one.
+        setPending(done);
+        setManager(done.managers[0] ?? "");
+        setDeclining(false);
+        setStep("second");
+      } else {
+        setResults(done.results);
+        setProof(done);
+        setStep("done");
+      }
     } catch (e) {
       setError((e as Error).message);
       setStep("review");
@@ -136,6 +153,39 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     try {
       await backend.decline(answer, chosen, why);
       setReason(why);
+      setStep("declined");
+      onLedger();
+    } catch (e) { setError((e as Error).message); }
+  }
+
+  async function approveSecond() {
+    if (busy || !pending) return; // one click, one run
+    setBusy(true);
+    setError("");
+    setResults([]);
+    setProof(null);
+    setStep("running");
+    try {
+      const done = await backend.second!(pending, manager || pending.managers[0], setResults);
+      setResults(done.results);
+      setProof(done);
+      setPending(null);
+      setStep("done");
+    } catch (e) {
+      setError((e as Error).message);
+      setStep("second");
+    }
+    onLedger();
+    setBusy(false);
+  }
+
+  async function declineSecond(why: string) {
+    if (!pending) return;
+    setError("");
+    try {
+      await backend.declineSecond!(pending, why);
+      setReason(why);
+      setPending(null);
       setStep("declined");
       onLedger();
     } catch (e) { setError((e as Error).message); }
@@ -156,6 +206,25 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       <span className="text-sm text-muted">Reply for the sender:</span>
       {answer.answers!.filter((a) => a.rows.length > 0).map((a) => <Button key={a.file} size="sm" onClick={() => onOpenReply(answer.dropId!, a.file)}>📨 {a.file}</Button>)}
     </div>
+  );
+
+  /** The open critical notices: 72 hours for the reply, 7 days for the fix. Red when the time is over. */
+  const clockCard = lab && (clocks?.length ?? 0) > 0 && (
+    <Card className="flex flex-col gap-2 border-2 border-crit p-5" data-testid="clocks">
+      <b className="text-xl">⏰ Critical notices: {clocks!.length} open</b>
+      <ul className="flex flex-col gap-2">
+        {clocks!.map((c) => (
+          <li key={`${c.dropId}|${c.file}`} data-testid="clock" data-file={c.file} className="flex flex-col gap-2 rounded-2xl bg-surface-2 p-3">
+            <span><b>{c.file}</b> <span className="text-sm text-muted">received {when(c.receivedAt)}</span></span>
+            <span className="flex flex-wrap items-center gap-2">
+              <ClockChip label="Reply (72 hours)" part={c.reply} testid="clock-reply" />
+              <ClockChip label="Fix (7 days)" part={c.fix} testid="clock-fix" />
+              <Button size="sm" onClick={() => onOpenReply(c.dropId, c.file)}>Open</Button>
+            </span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 
   const problem = error && <p role="alert" className="rounded-2xl bg-warn-bg p-4 font-bold text-warn">⚠️ {error}</p>;
@@ -179,6 +248,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </ul>
         </Card>
       )}
+      {clockCard}
       {problem}
       <div
         onDragOver={(e) => { e.preventDefault(); setOver(true); }}
@@ -219,6 +289,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       && (handled.length > 0 || (match.register ?? []).length > 0);
     const hasRestart = match.groups.some((g) => g.restart);
     const restartChosen = chosen.some((g) => g.restart);
+    const criticalChosen = !!named && chosen.some((g) => g.critical);
     // What the product register says about rows with no finding on any server.
     const reg = (o: RegisterRow["outcome"]) => (match.register ?? []).filter((r) => r.outcome === o);
     const hosted = reg("hosted"), notOurs = reg("not-ours"), owned = reg("person");
@@ -297,7 +368,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </div>
         )}
 
-        {match.groups.map((g) => <GroupCard key={g.id} group={g} checked={picked.has(g.id)} open={openWhy.has(g.id)}
+        {match.groups.map((g) => <GroupCard key={g.id} group={g} two={!!named} checked={picked.has(g.id)} open={openWhy.has(g.id)}
           onCheck={() => setPicked((s) => toggle(s, g.id))} onWhy={() => setOpenWhy((s) => toggle(s, g.id))} />)}
 
         {people > 0 && (
@@ -351,7 +422,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {!nothing && (
             <Button variant="go" size="lg" disabled={serverCount === 0 || busy} onClick={() => void approve()}>
-              {serverCount === 0 ? "Tick at least one group" : `Approve fix${restartChosen ? " and restart" : ""} on ${plural(serverCount, "server")}`}
+              {serverCount === 0 ? "Tick at least one group" : `Approve fix${restartChosen ? " and restart" : ""} on ${plural(serverCount, "server")}${criticalChosen ? ": first of two approvals" : ""}`}
             </Button>
           )}
           {!nothing && <Button size="lg" onClick={() => setDeclining(true)}>Decline</Button>}
@@ -365,6 +436,45 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <Button variant="quiet" onClick={() => setDeclining(false)}>Cancel</Button>
           </div>
         )}
+      </div>
+    );
+  }
+
+  if (step === "second" && pending) {
+    return (
+      <div className="flex flex-col gap-5" data-testid="second-approval" data-pending={pending.pendingId}>
+        <div>
+          <h2 className="text-4xl font-bold leading-tight">⏳ Waits for the management approval</h2>
+          <p className="text-muted">This fix is critical. It needs two approvals. Nothing has run yet.</p>
+        </div>
+        {problem}
+        {clockCard}
+        <Card className="flex flex-col gap-3 p-5">
+          <ul className="flex flex-col gap-1">{pending.why.map((w) => <li key={w} data-testid="second-why" className="font-bold text-crit">🚨 {w}</li>)}</ul>
+          <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
+            <dt className="text-muted">The fix</dt><dd className="font-bold">{plural(pending.plan.targets.length, "fix")} on {plural(pending.servers, "server")}, from {pending.plan.files.join(", ")}</dd>
+            <dt className="text-muted">First approval</dt><dd data-testid="second-first" className="font-bold">✅ {pending.first}</dd>
+            <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{pending.plan.digest.slice(0, 16)}</dd>
+          </dl>
+          <label className="flex flex-wrap items-center gap-2 font-bold">Manager
+            <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
+              {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
+            </select>
+          </label>
+          <p className="text-sm text-muted">The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked.</p>
+        </Card>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="go" size="lg" data-testid="second-approve" disabled={busy} onClick={() => void approveSecond()}>✅ Management approval: fix {plural(pending.servers, "server")}</Button>
+          <Button size="lg" onClick={() => setDeclining(true)}>Decline</Button>
+        </div>
+        {declining && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-bold">Why?</span>
+            {REASONS.map((r) => <Button key={r} onClick={() => void declineSecond(r)}>{r}</Button>)}
+            <Button variant="quiet" onClick={() => setDeclining(false)}>Cancel</Button>
+          </div>
+        )}
+        {replyLinks}
       </div>
     );
   }
@@ -457,7 +567,7 @@ function statusText(r: TargetResult): string {
   }
 }
 
-function GroupCard({ group, checked, open, onCheck, onWhy }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void }) {
+function GroupCard({ group, checked, open, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** True with a people list: a critical fix needs two approvals. */ two?: boolean }) {
   return (
     <div className={cn("rounded-3xl border-2 bg-surface p-5 transition-colors", checked ? "border-go" : "border-line")}>
       <div className="flex items-center gap-4">
@@ -466,10 +576,12 @@ function GroupCard({ group, checked, open, onCheck, onWhy }: { group: FixGroup; 
           <span className="block text-2xl font-bold">{group.pkg} → {group.fixedVersion}</span>
           <span className="block text-muted">{plural(group.servers.length, "server")}{group.restart ? ". Not ticked: the server restarts." : ""}</span>
         </button>
+        {group.critical && <Pill data-testid={`critical-${group.pkg}`} className="bg-crit-bg text-crit">🚨 Critical</Pill>}
         {group.restart && <Pill className="bg-warn-bg text-warn">🔁 Needs a restart</Pill>}
-        <UrgencyChip urgency={group.urgency} />
+        {!group.critical && <UrgencyChip urgency={group.urgency} />}
       </div>
       <div className="mt-2 pl-12">
+        {group.critical && <p data-testid={`critical-why-${group.pkg}`} className="mb-1 text-sm font-bold text-crit">{group.critical}{two ? " It needs two approvals: yours, then a manager's." : ""}</p>}
         <Button variant="quiet" size="sm" aria-expanded={open} onClick={onWhy}>{open ? "Hide why" : "Why?"}</Button>
         {open && (
           <div className="mt-2 rounded-2xl bg-surface-2 p-4 text-base">

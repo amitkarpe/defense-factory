@@ -1,4 +1,7 @@
+import { useState } from "react";
 import type { LedgerEntry, Proof } from "../core/ledger.ts";
+import { clockFor } from "../core/critical.ts";
+import { ClockChip } from "./Clock.tsx";
 import { OUTCOME_LABEL, replyFor, type Outcome } from "../core/notice.ts";
 import { Button, Card, Pill, cn, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -9,8 +12,13 @@ const ICON: Record<Outcome, string> = { fix: "🩹", hosted: "☁️", "not-ours
  * The reply for the team that sent a notice: one page, made from the log.
  * Received on, what it applies to, what was done, and the proof. It prints as one page.
  */
-export function ReplyPage({ entries, dropId, file, onBack, onOpenProof }: { entries: LedgerEntry[]; dropId: string; file: string; onBack: () => void; onOpenProof: (p: Proof) => void }) {
+export function ReplyPage({ entries, dropId, file, onBack, onOpenProof, now, onReplied }: { entries: LedgerEntry[]; dropId: string; file: string; onBack: () => void; onOpenProof: (p: Proof) => void;
+  /** A tick: when it changes, the clock of a critical notice is worked out again. */ now?: Date;
+  /** Lab only: a person says that the reply was sent. It writes one log line. */ onReplied?: (dropId: string, file: string) => Promise<void> }) {
+  const [error, setError] = useState("");
   const reply = replyFor(entries, dropId, file);
+  void now;
+  const clock = clockFor(entries, dropId, file, new Date());
   if (!reply) {
     return (
       <div className="flex flex-col gap-5">
@@ -40,6 +48,24 @@ export function ReplyPage({ entries, dropId, file, onBack, onOpenProof }: { entr
         <p data-testid="reply-status" className={cn("rounded-2xl p-4 text-2xl font-bold", reply.closed ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
           {reply.closed ? "✅ Closed. Nothing more is expected from us." : `⏳ Open: ${open} of ${reply.lines.length} ${reply.lines.length === 1 ? "item" : "items"} not closed yet.`}
         </p>
+        {clock && (
+          <div data-testid="reply-clock" className="flex flex-col gap-2 rounded-2xl border-2 border-crit p-4">
+            <b>🚨 A critical notice. The clock started when it arrived.</b>
+            <ul className="text-sm">{clock.why.map((w) => <li key={w}>{w}</li>)}</ul>
+            <div className="flex flex-wrap items-center gap-2">
+              <ClockChip label="Reply (72 hours)" part={clock.reply} testid="reply-clock-reply" />
+              <ClockChip label="Fix (7 days)" part={clock.fix} testid="reply-clock-fix" />
+            </div>
+            <p className="text-sm text-muted">Reply due {when(clock.reply.due)}. Fix due {when(clock.fix.due)}.</p>
+            {!clock.reply.doneAt && onReplied && (
+              <div className="no-print flex flex-wrap items-center gap-2">
+                <Button data-testid="reply-sent" onClick={() => { setError(""); void onReplied(dropId, file).catch((e: Error) => setError(e.message)); }}>📨 The reply was sent</Button>
+                <span className="text-sm text-muted">One click, after you sent this page to the team. It stops the 72-hour clock. This tool sends nothing.</span>
+              </div>
+            )}
+            {error && <p role="alert" className="font-bold text-warn">⚠️ {error}</p>}
+          </div>
+        )}
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted">Notice</dt><dd className="font-bold">{reply.file}</dd>
           <dt className="text-muted">Received on</dt><dd className="tabular font-bold">{when(reply.receivedAt)}</dd>

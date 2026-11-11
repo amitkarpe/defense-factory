@@ -3,6 +3,7 @@
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { LedgerEntry, Proof } from "./ledger.ts";
+import type { CriticalCve } from "./critical.ts";
 import type { MatchResult } from "./match.ts";
 import { versionsOf, type Installed } from "./lab.ts";
 import { askRegister, registerRows, splitEntry, type Register, type RegisterRow } from "./register.ts";
@@ -38,6 +39,8 @@ export interface NoticeAnswer {
   sameAs?: { dropId: string; file: string; at: string; reason: string };
   /** The notice could not be read into rows: why. A person reads it. */
   unread?: string;
+  /** The critical CVE numbers of this notice (Goal 8). With one or more, the 72-hour and 7-day clock runs. */
+  critical?: CriticalCve[];
 }
 
 /** A notice may be kept for later comparison when it has at most this many rows. */
@@ -167,6 +170,7 @@ export function replyFor(entries: LedgerEntry[], dropId: string, file: string): 
       let line: ReplyLine = { ...row, done: "Waiting for approval. Nothing has run yet.", closed: false };
       for (const e of mine) {
         if (e.kind === "declined") line = { ...row, done: `Declined. ${e.outcome}`, closed: false, at: e.at, by: e.who };
+        if (e.kind === "approved-1") line = { ...row, done: `First approval by ${e.who}. It waits for the management approval. Nothing has run yet.`, closed: false, at: e.at, by: e.who };
         if (e.kind !== "approved") continue;
         const results = (e.proof?.results ?? []).filter((r) => r.cves?.some((c) => row.cves.includes(c)) || r.pkg === row.name);
         if (!e.proof || !results.length) { if (!e.proof) line = { ...row, done: "Approved. The fix is running.", closed: false, at: e.at, by: e.who }; continue; }

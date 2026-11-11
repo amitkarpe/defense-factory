@@ -15,10 +15,12 @@ import type { TidyProof } from "./costs.ts";
  * "image-made": a patched server was copied to an image. "image-replace": an approved replace of the servers from it.
  * "image-rollback": the servers went back to the image before. "image-deleted": old images of this project were deleted.
  * "rule-check": Prowler checked the lab account (read-only). "rule-fix": approved fixes for failed rules on this project's resources.
+ * "approved-1": the first approval of a critical fix; it waits for a manager, and nothing has run. The second approval is the "approved" line.
+ * "replied": a person said that the reply for a notice was sent. It stops the 72-hour clock of a critical notice.
  * "cost-check": the lab account was read for things that cost money for nothing. "tidied": an approved delete of this project's own leftovers.
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "approved-1" | "replied";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -84,6 +86,10 @@ export interface Proof {
   summary?: string;
   /** Roll-backs offered after a fix that stopped half-way, and what became of them. */
   undo?: Undo[];
+  /** On a critical fix (Goal 8): the manager who gave the second approval. `approver` is then the first approval. */
+  secondApprover?: string;
+  /** On a critical fix: why it was critical, and when the notice arrived (the 7-day clock starts there). */
+  critical?: { why: string[]; receivedAt: string };
 }
 
 export interface LedgerEntry {

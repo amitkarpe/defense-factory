@@ -1,0 +1,7 @@
+{
+  "people": [
+    { "name": "Sample Ops One", "role": "ops" },
+    { "name": "Sample Ops Two", "role": "ops" },
+    { "name": "Sample Manager", "role": "manager" }
+  ]
+}

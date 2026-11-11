@@ -1,4 +1,6 @@
 import { test } from "node:test";
+import { findPerson, managersFor, readPeople, secondProblem, showPerson } from "./people.ts";
+import { clockFor, criticalCves, criticalWhy, openClocks, span } from "./critical.ts";
 import assert from "node:assert/strict";
 import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
@@ -718,4 +720,56 @@ test("cost and tidy-up: what looks unused, in dollars; only this project's own d
   const half = [results[0], { ...results[1], status: "not-started" as const }];
   assert.equal(tidyOutcome({ results: half, left: 1 }), "Stopped. 1 of 2 leftovers deleted. AWS read back: 1 still there. Saves up to USD 0.10 a month.");
   assert.equal(saved({ results: half }), 0.1);
+});
+
+test("people: a local list; the second approval is a manager and another person", () => {
+  const { people, problems } = readPeople({ people: [{ name: "Asha Rao", role: "ops" }, { name: " Ben  Lim ", role: "Manager" }, { name: "Asha Rao", role: "manager" }, { name: "", role: "ops" }, { name: "Cy Tan", role: "boss" }] });
+  assert.deepEqual(people, [{ name: "Asha Rao", role: "ops" }, { name: "Ben Lim", role: "manager" }]);
+  assert.equal(problems.length, 3); // the same name twice, no name, an unknown role
+  assert.equal(showPerson(people[0]), "Asha Rao (Ops engineer)");
+  assert.equal(findPerson(people, "Ben Lim")?.role, "manager");
+  assert.equal(findPerson(people, "ben lim"), undefined); // the exact name, as it is on the list
+  assert.deepEqual(managersFor(people, "Asha Rao").map((p) => p.name), ["Ben Lim"]);
+  assert.deepEqual(managersFor(people, "Ben Lim"), []); // a manager cannot give both approvals
+  assert.equal(secondProblem(people, "Asha Rao", "Ben Lim"), "");
+  assert.match(secondProblem(people, "Ben Lim", "Ben Lim"), /another person/);
+  assert.match(secondProblem(people, "Ben Lim", "Asha Rao"), /must come from a manager/);
+  assert.match(secondProblem(people, "Asha Rao", "Nobody"), /people list/);
+  assert.deepEqual(readPeople("x").people, []);
+  assert.equal(readPeople([{ name: "Dev Nair", role: "ops" }]).people.length, 1); // a plain list is fine too
+});
+
+test("critical: rated critical or on the CISA list; the 72-hour and the 7-day clock, read from the log", () => {
+  const crit = criticalCves([{ cve: "CVE-1", severity: "critical" }, { cve: "CVE-2", severity: "high" }, { cve: "CVE-3", severity: "high" }, { cve: "CVE-3", severity: "critical" }], new Map([["CVE-3", "2025-09-29"]]));
+  assert.deepEqual(crit, [{ cve: "CVE-1", why: "rated" }, { cve: "CVE-3", why: "exploited", since: "2025-09-29" }]);
+  assert.equal(criticalWhy(["CVE-2"], crit), "");
+  assert.equal(criticalWhy(["CVE-1", "CVE-3"], crit), "CVE-1 is rated critical. CVE-3 is on the CISA list of flaws that attackers use (since 29 Sep 2025).");
+  assert.deepEqual([span(59_000), span(61 * 60_000), span(26 * 3600_000), span(48 * 3600_000)], ["0 minutes", "1 hour", "1 day 2 hours", "2 days"]);
+
+  const drop: LedgerEntry = { id: "d1", at: "2026-11-01T00:00:00.000Z", kind: "drop", mode: "LAB", who: "x", what: "n.csv, calm.csv", outcome: "",
+    answers: [{ file: "n.csv", critical: [{ cve: "CVE-1", why: "rated" }], rows: [{ outcome: "fix", name: "rsync", cves: ["CVE-1"], appliesTo: "2 servers" }] }, { file: "calm.csv", rows: [] }] };
+  assert.equal(clockFor([drop], "d1", "calm.csv"), null); // not critical: no clock
+  let c = clockFor([drop], "d1", "n.csv", new Date("2026-11-01T01:00:00Z"))!;
+  assert.deepEqual([c.reply.state, c.reply.text, c.fix.state, c.fix.text, c.open], ["running", "2 days 23 hours left", "running", "6 days 23 hours left", true]);
+  assert.deepEqual(c.why, ["CVE-1 is rated critical."]);
+  c = clockFor([drop], "d1", "n.csv", new Date("2026-11-04T05:00:00Z"))!;
+  assert.deepEqual([c.reply.state, c.reply.text, c.fix.state], ["overdue", "Overdue by 5 hours", "running"]);
+  assert.equal(openClocks([drop], new Date("2026-11-01T01:00:00Z")).length, 1);
+
+  // The first approval of a critical fix starts nothing: the reply says that it waits for a manager.
+  const first: LedgerEntry = { id: "a1", at: "2026-11-01T00:10:00.000Z", kind: "approved-1", mode: "LAB", who: "Asha Rao (Ops engineer)", what: "rsync", outcome: "", notice: "d1" };
+  const waiting = replyFor([drop, first], "d1", "n.csv")!;
+  assert.match(waiting.lines[0].done, /^First approval by Asha Rao \(Ops engineer\)\. It waits for the management approval\. Nothing has run yet\.$/);
+  assert.equal(waiting.closed, false);
+
+  const sent: LedgerEntry = { id: "r1", at: "2026-11-01T02:00:00.000Z", kind: "replied", mode: "LAB", who: "x", what: "n.csv", outcome: "", notice: "d1" };
+  const fixed: LedgerEntry = { id: "a2", at: "2026-11-01T00:20:00.000Z", kind: "approved", mode: "LAB", who: "Ben Lim (Manager)", what: "rsync", outcome: "", notice: "d1",
+    proof: { plan: { createdAt: "2026-11-01T00:20:00.000Z", files: ["n.csv"], targets: [], digest: "d" }, finishedAt: "2026-11-09T00:00:00.000Z", openItems: [],
+      results: [{ server: "a", pkg: "rsync", fixedVersion: "1", cves: ["CVE-1"], status: "fixed", checks: 1, note: "" }] } };
+  c = clockFor([drop, first, sent, fixed], "d1", "n.csv", new Date("2026-11-20T00:00:00Z"))!;
+  assert.deepEqual([c.reply.state, c.reply.text, c.fix.state, c.fix.text, c.open], ["met", "Sent after 2 hours. In time.", "late", "Closed after 8 days: 1 day late.", false]);
+  assert.deepEqual(openClocks([drop, first, sent, fixed]), []);
+  // The reply was sent, but the fix is not done: the notice stays on the list, and after 7 days it is overdue.
+  c = openClocks([drop, sent], new Date("2026-11-09T00:00:00Z"))[0];
+  assert.deepEqual([c.reply.state, c.fix.state, c.fix.text], ["met", "overdue", "Overdue by 1 day"]);
 });

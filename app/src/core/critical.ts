@@ -1,0 +1,112 @@
+// The critical path (Goal 8): what counts as critical, and the clock of a critical notice:
+// 72 hours to send the reply, 7 days to fix. Pure: no network, no file system. It reads only the log.
+
+import type { Severity } from "./advisory.ts";
+import type { LedgerEntry } from "./ledger.ts";
+import { replyFor } from "./notice.ts";
+
+export const REPLY_HOURS = 72;
+export const FIX_DAYS = 7;
+
+/**
+ * Why a CVE number is critical.
+ * "rated": the notice or the scanner rates it critical (a score of 9.0 or more).
+ * "exploited": it is on the CISA list of flaws that attackers use (the Known Exploited Vulnerabilities catalog).
+ */
+export interface CriticalCve { cve: string; why: "rated" | "exploited"; /** The day CISA added it to the list. */ since?: string }
+
+const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+/** "29 Sep 2025", the same on every computer. */
+const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
+
+export function criticalText(c: CriticalCve): string {
+  return c.why === "exploited" ? `${c.cve} is on the CISA list of flaws that attackers use${c.since ? ` (since ${day(c.since)})` : ""}.` : `${c.cve} is rated critical.`;
+}
+
+/**
+ * The critical CVE numbers of a drop. `rows`: the rows of the notices and the findings of the scanner, each with its rating.
+ * `exploited`: CVE number -> the day CISA listed it. "On the CISA list" is named first: it is the stronger reason.
+ */
+export function criticalCves(rows: { cve: string; severity: Severity }[], exploited: Map<string, string>): CriticalCve[] {
+  const out = new Map<string, CriticalCve>();
+  for (const r of rows) {
+    if (out.get(r.cve)?.why === "exploited") continue;
+    const since = exploited.get(r.cve);
+    if (since !== undefined) out.set(r.cve, { cve: r.cve, why: "exploited", ...(since ? { since } : {}) });
+    else if (r.severity === "critical") out.set(r.cve, { cve: r.cve, why: "rated" });
+  }
+  return [...out.values()].sort((a, b) => a.cve.localeCompare(b.cve));
+}
+
+/** One sentence for a fix group: why it is critical. "" when it is not. */
+export function criticalWhy(cves: string[], critical: CriticalCve[]): string {
+  return critical.filter((c) => cves.includes(c.cve)).map(criticalText).join(" ");
+}
+
+// ---------- the clock ----------
+
+/** "running": time is left. "overdue": the time is over and it is not done. "met": done in time. "late": done, but after the time. */
+export type ClockState = "running" | "overdue" | "met" | "late";
+export interface ClockPart { due: string; doneAt?: string; state: ClockState; text: string }
+export interface Clock {
+  dropId: string; file: string; receivedAt: string;
+  /** Why the notice is critical, one sentence for each CVE number. */
+  why: string[];
+  /** The reply to the team that sent the notice: due 72 hours after it arrived. A person says when it was sent. */
+  reply: ClockPart;
+  /** The fix: due 7 days after the notice arrived. Done when every row of the notice is closed. */
+  fix: ClockPart;
+  /** True while the reply or the fix is not done. */
+  open: boolean;
+}
+
+/** "2 days 23 hours", "5 hours", "12 minutes". Rounded down, so the page never promises more time than there is. */
+export function span(ms: number): string {
+  const minutes = Math.floor(Math.abs(ms) / 60_000);
+  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+  if (minutes < 60) return plural(minutes, "minute");
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return plural(hours, "hour");
+  const days = Math.floor(hours / 24);
+  return hours % 24 ? `${plural(days, "day")} ${plural(hours % 24, "hour")}` : plural(days, "day");
+}
+
+function part(receivedAt: number, limitMs: number, doneAt: number | undefined, now: number, done: string): ClockPart {
+  const due = receivedAt + limitMs;
+  const iso = new Date(due).toISOString();
+  if (doneAt !== undefined) {
+    const took = doneAt - receivedAt;
+    return doneAt <= due ? { due: iso, doneAt: new Date(doneAt).toISOString(), state: "met", text: took < 60_000 ? `${done} at once.` : `${done} after ${span(took)}. In time.` }
+      : { due: iso, doneAt: new Date(doneAt).toISOString(), state: "late", text: `${done} after ${span(took)}: ${span(doneAt - due)} late.` };
+  }
+  return now <= due ? { due: iso, state: "running", text: `${span(due - now)} left` } : { due: iso, state: "overdue", text: `Overdue by ${span(now - due)}` };
+}
+
+/** The clock of one notice, read from the log. Null when the notice is not critical (or not in the log). */
+export function clockFor(entries: LedgerEntry[], dropId: string, file: string, now = new Date()): Clock | null {
+  const drop = entries.find((e) => e.id === dropId);
+  const answer = drop?.answers?.find((a) => a.file === file);
+  if (!drop || !answer?.critical?.length) return null;
+  const received = Date.parse(drop.at);
+  const replied = entries.filter((e) => e.kind === "replied" && e.notice === dropId && e.what === file).map((e) => Date.parse(e.at)).sort((a, b) => a - b)[0];
+  const reply = replyFor(entries, dropId, file);
+  // The fix is done when every row is closed: at the time of the last decision or fix. With nothing to decide, at once.
+  const closedAt = reply?.closed ? Math.max(received, ...reply.lines.map((l) => (l.at ? Date.parse(l.at) : received)).filter((t) => !Number.isNaN(t))) : undefined;
+  const replyPart = part(received, REPLY_HOURS * 3600_000, replied, now.getTime(), "Sent");
+  const fixPart = part(received, FIX_DAYS * 86400_000, closedAt, now.getTime(), "Closed");
+  return { dropId, file, receivedAt: drop.at, why: answer.critical.map(criticalText), reply: replyPart, fix: fixPart, open: replied === undefined || closedAt === undefined };
+}
+
+/** The critical notices of the lab that are still open, the one with the least time left first. */
+export function openClocks(entries: LedgerEntry[], now = new Date()): Clock[] {
+  const out: Clock[] = [];
+  for (const e of entries) {
+    if (e.mode !== "LAB" || e.imported) continue;
+    for (const a of e.answers ?? []) {
+      const clock = a.critical?.length ? clockFor(entries, e.id, a.file, now) : null;
+      if (clock?.open) out.push(clock);
+    }
+  }
+  const next = (c: Clock) => Math.min(c.reply.doneAt ? Infinity : Date.parse(c.reply.due), c.fix.doneAt ? Infinity : Date.parse(c.fix.due));
+  return out.sort((a, b) => next(a) - next(b));
+}

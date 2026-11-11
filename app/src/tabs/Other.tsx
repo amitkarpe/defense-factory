@@ -7,13 +7,15 @@ import type { TidyProof } from "../core/costs.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport } from "../backend.ts";
 import { summarize } from "../core/ledger.ts";
+import { span } from "../core/critical.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
   hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved",
   "image-made": "📸 Image made", "image-replace": "🔁 Servers replaced: approved", "image-rollback": "↩️ Image roll-back approved", "image-deleted": "🗑️ Old images deleted",
   "rule-check": "📏 Rule check", "rule-fix": "🔧 Rule fixes approved",
-  "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved" };
+  "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved",
+  "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent" };
 
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
   if (mode !== "LAB") return <Pill className="border border-dashed border-muted text-muted">Sample</Pill>;
@@ -90,6 +92,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
               </div>
               <span>{e.what}</span>
               <span className="text-muted">{e.outcome}</span>
+              <Roles entry={e} />
               {e.agent && <span className="text-sm text-muted">🤖 {e.agent}</span>}
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span className="text-sm text-muted">{e.who}</span>
@@ -221,13 +224,22 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
         <p className="text-2xl font-bold">{sum.fixed} of {sum.total} server{sum.total === 1 ? "" : "s"} fixed and checked again.</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1">
           <dt className="text-muted">Advisory</dt><dd className="font-bold">{proof.plan.files.join(", ")}</dd>
-          <dt className="text-muted">Approved by</dt><dd className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd>
+          <dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd>
+          {proof.secondApprover && <><dt className="text-muted">Management approval</dt><dd data-testid="proof-second" className="font-bold">{proof.secondApprover}</dd></>}
           {proof.doer && <><dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd></>}
           {proof.reviewer && <><dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd></>}
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.plan.createdAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
           <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{proof.plan.digest.slice(0, 16)}</dd>
         </dl>
+        {proof.critical && (
+          <div data-testid="proof-critical" className="flex flex-col gap-1 rounded-2xl border-2 border-crit p-4">
+            <b>🚨 A critical fix: two approvals.</b>
+            <ul className="text-sm">{proof.critical.why.map((w) => <li key={w}>{w}</li>)}</ul>
+            <p className="text-sm">The notice arrived {when(proof.critical.receivedAt)}. This fix was finished {span(Date.parse(proof.finishedAt) - Date.parse(proof.critical.receivedAt))} later. The limit is 7 days.</p>
+            <p className="text-sm text-muted">The names were picked on this Mac. There is no sign-in: a name is not proof of who it was.</p>
+          </div>
+        )}
         {proof.summary && (
           <div className="rounded-2xl bg-surface-2 p-4">
             <p>🤖 {proof.summary}</p>
@@ -266,5 +278,17 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
         )}
       </Card>
     </div>
+  );
+}
+
+/** Approver, doer and reviewer of a log line that changed something (Goal 8). */
+function Roles({ entry: e }: { entry: LedgerEntry }) {
+  const p = e.proof ?? e.patch ?? e.image ?? e.rules ?? e.tidy;
+  if (!p?.approver) return null;
+  const second = e.proof?.secondApprover;
+  return (
+    <span data-testid="audit-roles" className="text-sm text-muted">
+      👤 Approved by <b>{p.approver}</b>{second ? <> · 👥 Management approval by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
+    </span>
   );
 }

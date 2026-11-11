@@ -22,12 +22,23 @@ import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } 
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
+import { AsyncLocalStorage } from "node:async_hooks";
+import { knownExploited } from "./aws.ts";
+import { loadPeople } from "./people.ts";
+import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
+import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
 
 const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
 const PAGE_PORT = Number(process.env.DF_PAGE_PORT ?? 4400);
 /** Set only by an agent running a lab test. Such approvals are never counted as a human approval. */
 const APPROVAL: Approval = process.env.DF_APPROVER === "test-agent" ? "TEST" : "HUMAN";
 const APPROVER = APPROVAL === "TEST" ? "TEST approval by agent" : "Ops engineer (you)";
+/** Who acts in this request (Goal 8). With a people list: the name picked on the page. Without one: the unnamed operator, as before. */
+interface Actor { who: string; person?: Person }
+const actor = new AsyncLocalStorage<Actor>();
+const who = (): string => actor.getStore()?.who ?? APPROVER;
+/** The names on a fix. `second`, `why` and `receivedAt` are set on a critical fix with two approvals. */
+interface RunNames { approver: string; second?: string; why?: string[]; receivedAt?: string }
 const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages";
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
@@ -149,7 +160,17 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
     match = { ...match, register: seenBefore(match.register ?? [], log0) };
   }
+  // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
+  const exploited = await knownExploited(cves).catch(() => new Map<string, string>());
+  const critical = criticalCves([...merged.items, ...findings], exploited);
+  if (critical.length) {
+    match = { ...match, groups: match.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) };
+  }
   const answers = answersFor(perFile, match);
+  for (const a of answers) {
+    const mine = critical.filter((c) => perFile.find((f) => f.file === a.file)?.items.some((i) => i.cve === c.cve));
+    if (mine.length) a.critical = mine;
+  }
   const files = inputs.map((f) => String(f?.name ?? "file").slice(0, 120));
   const matchId = newId();
   for (const [id, m] of matches) if (Date.now() - m.at > 6 * 3600_000) matches.delete(id);
@@ -166,7 +187,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const outcomes = showOutcomes(answers);
   // The AI agent's reading is named as such in the log.
   const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
-  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: APPROVER, approval: APPROVAL, what: files.join(", ") || "No readable file",
+  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: files.join(", ") || "No readable file",
     outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${sameText ? `.${sameText}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
@@ -248,14 +269,11 @@ function newest(list: string[] | undefined): string {
   return top ? showEvr(top) : "";
 }
 
-async function startRun(body: { matchId?: string; groupIds?: string[] }) {
-  const { m, chosen } = chosenGroups(body);
-  if (!chosen.length) throw new Refusal(400, "Tick at least one group.");
-  if (m.used) throw new Refusal(409, "This list was already decided. Drop the files again.");
+/** The checks before anything is sent: the lab account, the servers still run, and no other work runs on them. */
+async function readyFor(plan: Plan): Promise<{ ids: Map<string, string>; servers: string[] }> {
   await checkAccount(true);
   const live = await instances();
   const ids = new Map(live.map((i) => [i.name, i.id]));
-  const plan = await makePlan(m.files, chosen);
   const servers = [...new Set(plan.targets.map((t) => t.server))];
   const gone = servers.filter((s) => !ids.has(s));
   if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not running any more. Drop the files again.`);
@@ -265,20 +283,88 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
-  m.used = true;
+  return { ids, servers };
+}
 
+/** A critical fix that has its first approval and waits for the second one, by a manager. Kept in memory, like the lists. */
+interface Pending { m: Match; chosen: FixGroup[]; plan: Plan; first: string; firstWho: string; why: string[]; what: string; at: number }
+const pending = new Map<string, Pending>();
+const whatOf = (chosen: FixGroup[], servers: string[]) => `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(servers.length, "server")}`;
+
+/** Writes the approval to the log, then starts the fix. */
+function begin(m: Match, chosen: FixGroup[], plan: Plan, ids: Map<string, string>, servers: string[], names: RunNames) {
   // The decision is on disk before anything is sent to a server.
-  const entry = ledger.record({ kind: "approved", mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId,
-    what: `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(servers.length, "server")}`, outcome: "Started" });
+  const entry = ledger.record({ kind: "approved", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: whatOf(chosen, servers), outcome: "Started" });
   const runId = newId();
   const run: Run = { state: "running", results: plan.targets.map((t) => ({ ...t, status: "waiting", checks: 0, note: "" })), servers };
   runs.set(runId, run);
   log(`run ${runId} started: ${entry.what} (${APPROVAL})`);
-  void finishRun(runId, run, plan, m, chosen, ids, entry.id);
+  void finishRun(runId, run, plan, m, chosen, ids, entry.id, names);
   return { runId, plan };
 }
 
-async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: FixGroup[], ids: Map<string, string>, entryId: string) {
+async function startRun(body: { matchId?: string; groupIds?: string[] }) {
+  const { m, chosen } = chosenGroups(body);
+  if (!chosen.length) throw new Refusal(400, "Tick at least one group.");
+  if (m.used) throw new Refusal(409, "This list was already decided. Drop the files again.");
+  const plan = await makePlan(m.files, chosen);
+  const { ids, servers } = await readyFor(plan);
+  // The critical path (Goal 8). With a people list, a critical fix needs two approvals by name: this one, then a manager's.
+  // Nothing is sent to a server before the second one. Without a people list the page works as before, with one approval.
+  const why = chosen.filter((g) => g.critical).map((g) => `${g.pkg}: ${g.critical}`);
+  const me = actor.getStore()?.person;
+  if (why.length && me) {
+    const managers = managersFor((await loadPeople()).people, me.name);
+    if (!managers.length) throw new Refusal(409, "This fix is critical: it needs a second approval by a manager. The people list has no manager other than you.");
+    m.used = true;
+    const entry = ledger.record({ kind: "approved-1", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: whatOf(chosen, servers),
+      outcome: "First approval of a critical fix. It waits for the management approval. Nothing has run yet." });
+    for (const [id, p] of pending) if (Date.now() - p.at > 6 * 3600_000) pending.delete(id);
+    const pendingId = newId();
+    pending.set(pendingId, { m, chosen, plan, first: me.name, firstWho: who(), why, what: entry.what, at: Date.now() });
+    log(`critical fix ${pendingId}: first approval for ${entry.what}; it waits for a manager; no command sent`);
+    return { pendingId, plan, first: showPerson(me), managers: managers.map((p) => p.name), why, servers: servers.length };
+  }
+  m.used = true;
+  return begin(m, chosen, plan, ids, servers, { approver: who() });
+}
+
+/** The second approval of a critical fix: by a manager, and not by the person who gave the first one. Only now the fix starts. */
+async function secondApproval(body: { pendingId?: string }) {
+  const id = String(body.pendingId ?? "");
+  const p = pending.get(id);
+  if (!p) throw new Refusal(404, "This approval is not known any more. Drop the files again.");
+  const problem = secondProblem((await loadPeople()).people, p.first, actor.getStore()?.person?.name ?? "");
+  if (problem) throw new Refusal(403, problem);
+  const { ids, servers } = await readyFor(p.plan);
+  if (!pending.delete(id)) throw new Refusal(409, "This fix was already decided.");
+  const drop = ledger.readAll().find((e) => e.id === p.m.dropId);
+  return begin(p.m, p.chosen, p.plan, ids, servers, { approver: p.firstWho, second: who(), why: p.why, receivedAt: drop?.at ?? p.plan.createdAt });
+}
+
+/** A critical fix that waits for the second approval is declined. Nothing ran. */
+function declineSecond(body: { pendingId?: string; reason?: string }) {
+  const id = String(body.pendingId ?? "");
+  const p = pending.get(id);
+  if (!p) throw new Refusal(404, "This approval is not known any more.");
+  pending.delete(id);
+  const reason = String(body.reason ?? "No reason").slice(0, 80);
+  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: p.m.dropId, what: p.what, outcome: `Nothing ran. The management approval was not given. Reason: ${reason}` });
+  return { ok: true };
+}
+
+/** A person says that the reply for a notice was sent. That stops the 72-hour clock. It writes one line; this tool sends nothing. */
+function replied(body: { dropId?: string; file?: string }) {
+  const dropId = String(body.dropId ?? ""), file = String(body.file ?? "");
+  const log0 = ledger.readAll();
+  const drop = log0.find((e) => e.id === dropId && e.mode === "LAB");
+  if (!drop?.answers?.some((a) => a.file === file)) throw new Refusal(404, "This notice is not in the log.");
+  if (log0.some((e) => e.kind === "replied" && e.notice === dropId && e.what === file)) throw new Refusal(409, "The reply was already marked as sent.");
+  ledger.record({ kind: "replied", mode: "LAB", who: who(), approval: APPROVAL, notice: dropId, what: file, outcome: "A person sent the reply to the team that sent the notice. This tool sent nothing." });
+  return { ok: true };
+}
+
+async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: FixGroup[], ids: Map<string, string>, entryId: string, names: RunNames) {
   const provider = labProvider(ids, runId);
   const slot = new Map(plan.targets.map((t, i) => [`${t.server}|${t.pkg}`, i]));
   try {
@@ -309,7 +395,8 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     openItems: [...sum.open,
       ...m.match.groups.filter((g) => !picked.has(g.id)).map((g) => `${g.servers.map((s) => s.name).join(", ")}: ${g.pkg} → ${g.fixedVersion} was not selected${g.restart ? " (needs a restart)" : ""}.`),
       ...m.match.needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`)],
-    mode: "LAB", approver: APPROVER, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
+    mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
+    ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),
   };
   const undo = undosFor(run.results);
   if (undo.length) proof.undo = undo;
@@ -419,7 +506,7 @@ async function startRollback(body: { entryId?: string }) {
   rollingBack.add(entryId);
   // The decision is on disk before anything is sent to a server.
   patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
-  const line = ledger.record({ kind: "rollback", mode: "LAB", who: APPROVER, approval: APPROVAL,
+  const line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
     what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
@@ -490,7 +577,7 @@ function decline(body: { matchId?: string; groupIds?: string[]; reason?: string 
   m.used = true;
   const servers = new Set(chosen.flatMap((g) => g.servers.map((s) => s.name))).size;
   const reason = String(body.reason ?? "No reason").slice(0, 80);
-  ledger.record({ kind: "declined", mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
+  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")}`, outcome: `Nothing ran. Reason: ${reason}` });
   return { ok: true };
 }
 
@@ -509,7 +596,7 @@ function confirmAnswer(body: { matchId?: string; outcome?: string }) {
   if (m.confirmed.has(outcome)) throw new Refusal(409, "This was already confirmed.");
   m.confirmed.add(outcome);
   const what = rows.map((r) => `${r.product ?? r.name} (${r.cves.length === 1 ? r.cves[0] : plural(r.cves.length, "CVE")})`).join(", ");
-  ledger.record({ kind: outcome, mode: "LAB", who: APPROVER, approval: APPROVAL, notice: m.dropId, what: `${what} from ${m.files.join(", ")}`.slice(0, 600),
+  ledger.record({ kind: outcome, mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${what} from ${m.files.join(", ")}`.slice(0, 600),
     outcome: `Confirmed: ${OUTCOME_LABEL[outcome].toLowerCase()}. Nothing was sent to any server.` });
   log(`answer ${outcome}: confirmed for ${plural(rows.length, "product")}; no command sent`);
   return { ok: true };
@@ -552,6 +639,17 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>; } catch { throw new Refusal(400, "The request could not be read."); }
 }
 
+/** Who sends this request. With a people list the page names the person in a header, and the name must be on the list. */
+async function actorOf(req: IncomingMessage): Promise<Actor> {
+  const list = await loadPeople();
+  if (!list.file) return { who: APPROVER };
+  let name = "";
+  try { name = decodeURIComponent(String(req.headers["x-df-person"] ?? "")).slice(0, 80); } catch { /* not a name */ }
+  const person = findPerson(list.people, name);
+  if (!person) throw new Refusal(400, list.people.length ? "Pick your name at the top of the page first." : `The people list cannot be used. ${list.problems[0] ?? "It has no names."}`);
+  return { who: APPROVAL === "TEST" ? `TEST approval by agent, as ${showPerson(person)}` : showPerson(person), person };
+}
+
 async function route(req: IncomingMessage): Promise<unknown> {
   const url = new URL(req.url ?? "/", "http://local");
   const path = url.pathname;
@@ -561,6 +659,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
   if (req.method === "GET") {
     // commandsSent: how many commands this bridge has sent to servers since it started. The tests read it to prove "nothing was sent".
     if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent() }; }
+    // The people list of this Mac (Goal 8). Names only; there is no secret in it.
+    if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
@@ -588,22 +688,28 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // A custom header and a JSON body: another web site cannot send this without the browser asking first, and we never say yes.
     if (req.headers["x-defense-factory"] !== "page" || !String(req.headers["content-type"]).startsWith("application/json")) throw new Refusal(403, "Not allowed.");
     const body = await readBody(req);
+    return actor.run(await actorOf(req), async () => {
+    if (path === "/api/runs/second") return secondApproval(body);
+    if (path === "/api/runs/second/decline") return declineSecond(body);
+    if (path === "/api/replied") return replied(body);
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);
     if (path === "/api/memory/import") return importMemory(body);
     if (path === "/api/rollbacks") return startRollback(body);
-    if (path === "/api/patching/scan") return startScan(APPROVER, APPROVAL, beforePatching);
-    if (path === "/api/patching/install") return startInstall(body, APPROVER, APPROVAL, beforePatching);
-    if (path === "/api/costs/check") return startCostCheck(APPROVER, APPROVAL);
-    if (path === "/api/costs/tidy") return startTidy(body, APPROVER, APPROVAL, beforeTidy);
-    if (path === "/api/rules/check") return startCheck(APPROVER, APPROVAL, beforeRules);
-    if (path === "/api/rules/fix") return startFix(body, APPROVER, APPROVAL, beforeRules);
-    if (path === "/api/images/make") return startMake(APPROVER, APPROVAL, beforeImages);
-    if (path === "/api/images/replace") return startReplace(body, APPROVER, APPROVAL, beforeImages);
-    if (path === "/api/images/rollback") return startImageRollback(APPROVER, APPROVAL, beforeImages);
-    if (path === "/api/images/delete") return startDelete(APPROVER, APPROVAL, beforeImages);
+    if (path === "/api/patching/scan") return startScan(who(), APPROVAL, beforePatching);
+    if (path === "/api/patching/install") return startInstall(body, who(), APPROVAL, beforePatching);
+    if (path === "/api/costs/check") return startCostCheck(who(), APPROVAL);
+    if (path === "/api/costs/tidy") return startTidy(body, who(), APPROVAL, beforeTidy);
+    if (path === "/api/rules/check") return startCheck(who(), APPROVAL, beforeRules);
+    if (path === "/api/rules/fix") return startFix(body, who(), APPROVAL, beforeRules);
+    if (path === "/api/images/make") return startMake(who(), APPROVAL, beforeImages);
+    if (path === "/api/images/replace") return startReplace(body, who(), APPROVAL, beforeImages);
+    if (path === "/api/images/rollback") return startImageRollback(who(), APPROVAL, beforeImages);
+    if (path === "/api/images/delete") return startDelete(who(), APPROVAL, beforeImages);
+    throw new Refusal(404, "Not found.");
+    });
   }
   throw new Refusal(404, "Not found.");
 }

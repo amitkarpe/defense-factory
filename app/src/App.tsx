@@ -2,7 +2,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clearLedger, readLedger, type LedgerEntry, type Proof } from "./core/ledger.ts";
 import type { LabServer } from "./core/lab.ts";
 import { mockProvider } from "./core/run.ts";
-import { labBackend, labHealth, labLedger, labServers, sampleBackend, useProofUpdates, type LabHealth } from "./backend.ts";
+import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, sampleBackend, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
+import { openClocks } from "./core/critical.ts";
+import { showPerson } from "./core/people.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
 import { Security } from "./tabs/Security.tsx";
 import { Audit, ProofPage } from "./tabs/Other.tsx";
@@ -32,6 +34,16 @@ export function App() {
   const [useLab, setUseLab] = useState(false);
   const [servers, setServers] = useState<LabServer[] | null>(null);
   const lab = useLab && health !== null;
+  // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
+  const [people, setPeople] = useState<PeopleList | null>(null);
+  const [me, setMe] = useState("");
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
+  const pick = useCallback((name: string) => {
+    setMe(name);
+    setPerson(name);
+    try { if (name) localStorage.setItem("defense-factory.person", name); } catch { /* the page still works */ }
+  }, []);
 
   const refresh = useCallback(() => {
     setSampleEntries(readLedger(localStorage));
@@ -45,7 +57,14 @@ export function App() {
     if (!lab) return;
     setServers(null);
     void labServers().then(setServers, () => setServers([]));
-  }, [lab]);
+    void labPeople().then((list) => {
+      setPeople(list);
+      let saved = "";
+      try { saved = localStorage.getItem("defense-factory.person") ?? ""; } catch { /* nothing saved */ }
+      // The first ops engineer is picked already. A person changes it with one click.
+      pick(list.file ? (list.people.find((x) => x.name === saved) ?? list.people.find((x) => x.role === "ops") ?? list.people[0])?.name ?? "" : "");
+    });
+  }, [lab, pick]);
 
   // The reply page reads the log, so the log is read again first.
   const openReply = useCallback((dropId: string, file: string) => { refresh(); setReply({ dropId, file }); }, [refresh]);
@@ -53,6 +72,9 @@ export function App() {
   const backend = useMemo(() => (lab ? labBackend() : sampleBackend(SAMPLE_SERVERS, mockProvider, localStorage)), [lab]);
   useProofUpdates(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
   const entries = useMemo(() => [...labEntries, ...sampleEntries].sort((a, b) => b.at.localeCompare(a.at)), [labEntries, sampleEntries]);
+  // `now` is the tick: the clocks are worked out again every 30 seconds, and after every change of the log, from the time at that moment.
+  const clocks = useMemo(() => { void now; return lab ? openClocks(labEntries, new Date()) : []; }, [lab, labEntries, now]);
+  const named = lab && !!people?.file;
 
   return (
     <div className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-4 py-8">
@@ -62,6 +84,13 @@ export function App() {
           {lab
             ? <Pill data-testid="mode" className="bg-brand-soft font-bold">🧪 Lab. Real servers.{health?.approval === "TEST" ? " Test approvals." : ""}</Pill>
             : <Pill data-testid="mode" className="border border-dashed border-muted text-muted">Sample data. Nothing real runs.</Pill>}
+          {named && (people!.people.length > 0
+            ? <label className="flex items-center gap-1 text-sm font-bold"><span aria-hidden="true">👤</span><span className="sr-only">Who you are</span>
+                <select data-testid="person" value={me} onChange={(e) => pick(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
+                  {people!.people.map((x) => <option key={x.name} value={x.name}>{showPerson(x)}</option>)}
+                </select>
+              </label>
+            : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
           {health && <Button size="sm" variant="quiet" onClick={() => setUseLab(!useLab)}>{lab ? "Use sample data" : "Use the lab"}</Button>}
         </div>
       </header>
@@ -71,7 +100,8 @@ export function App() {
       {imageProof && !proof && !patchProof && <ImageProofPage proof={imageProof} onBack={() => setImageProof(null)} />}
       {ruleProof && !proof && !patchProof && !imageProof && <RuleProofPage proof={ruleProof} onBack={() => setRuleProof(null)} />}
       {tidyProof && !proof && !patchProof && !imageProof && !ruleProof && <TidyProofPage proof={tidyProof} onBack={() => setTidyProof(null)} />}
-      {reply && !proof && !patchProof && !imageProof && !ruleProof && !tidyProof && <ReplyPage entries={entries} dropId={reply.dropId} file={reply.file} onBack={() => setReply(null)} onOpenProof={setProof} />}
+      {reply && !proof && !patchProof && !imageProof && !ruleProof && !tidyProof && <ReplyPage entries={entries} dropId={reply.dropId} file={reply.file} onBack={() => setReply(null)} onOpenProof={setProof} now={now}
+        onReplied={lab ? async (dropId, file) => { await labReplied(dropId, file); refresh(); } : undefined} />}
       {/* The tabs stay mounted behind the proof page and the reply page, so the Security step is not lost. */}
       <div className={proof || reply || patchProof || imageProof || ruleProof || tidyProof ? "hidden" : undefined}>
         <Tabs value={tab} onValueChange={(t) => { setTab(t); if (t === "audit") refresh(); }} className="flex flex-col gap-6">
@@ -82,7 +112,7 @@ export function App() {
           </TabList>
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
-            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined}
+            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named}
               onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>

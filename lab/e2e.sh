@@ -38,6 +38,7 @@
 #   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
 #   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
 #   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
+#   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -70,7 +71,7 @@ if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
 else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
   # The product register of the test is the sample one from Git. A real list stays outside Git.
-  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null 127.0.0.1:4400/; then
   (cd "$ROOT/app" && exec npx vite --host 127.0.0.1 --port 4400 --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
@@ -135,6 +136,26 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output json)"
   [ "$b_updates" = "0" ] || { echo "STOP: server b got an update command during the failure path." >&2; exit 1; }
   say "    roll-back proved: versions as before on both servers; update commands sent to server b: $b_updates"
+fi
+
+if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
+  say "4c  Critical path: one item rated critical, one on the CISA list. Two approvals by name, the clock, the fix, the proof"
+  rsync_now() { # the installed rsync on both servers, read from AWS without the bridge
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+      --parameters '{"commands":["rpm -q rsync"]}' --query Command.CommandId --output text)"
+    sleep 8
+    aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^rsync' | sort
+  }
+  rsync_now > "$OUT/critical-before.txt"
+  # The people list is there only for this step: sample names. With it every action carries a name, and a critical fix needs two approvals.
+  cp "$HERE/scenarios/people.json" "$OUT/people.json"
+  pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/critical.spec.ts
+  rm -f "$OUT/people.json"
+  rsync_now > "$OUT/critical-after.txt"
+  [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
+    || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
+  say "    read back from AWS, without the bridge: rsync before $(sort -u "$OUT/critical-before.txt" | tr '\n' ' '), after $(sort -u "$OUT/critical-after.txt" | tr '\n' ' ')"
+  say "    $(grep -c 'critical fix .*first approval' "$OUT/bridge.log" || true) first approval in the bridge log, with no command sent before the manager"
 fi
 
 if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
