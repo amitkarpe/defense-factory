@@ -1,10 +1,10 @@
 // The Operations tab's earned automation card (Goal 11).
-// A fix type with a clean record can be promoted. A promoted type starts with no Approve when its notice is dropped.
+// A fix type with a clean record can be promoted. A promoted type starts with no Approve when its notice is dropped (in the lab; on sample data nothing starts by itself).
 // One fix that does not hold ends the promotion at once. Any person can stop it.
 
 import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned, opsMode } from "../backend.ts";
-import { SAMPLE_MANAGER, SAMPLE_NO_AUTO, SAMPLE_PROMOTE_WHY } from "../core/sample.ts";
+import { SAMPLE_CARD_INTRO, SAMPLE_NO_AUTO, SAMPLE_PROMOTE_BULLET, SAMPLE_PROMOTE_BUTTON, SAMPLE_PROMOTE_WHY, SAMPLE_PROMOTED_PILL, SAMPLE_STOP_ASK } from "../core/sample.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -44,7 +44,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
           <span className="text-4xl leading-none" aria-hidden="true">⚡</span>
           <div>
             <b className="text-2xl">Earned automation</b>
-            <p className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away at once.</p>
+            <p className="text-muted">{opsMode() === "MOCK" ? SAMPLE_CARD_INTRO : "A fix type with a clean record can run with no Approve."} One fix that does not hold takes that away at once.</p>
           </div>
         </div>
         <OriginPill mode={opsMode()} />
@@ -61,7 +61,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
               <li key={t.id} data-testid="earned-type" data-type={t.id} data-state={state} data-streak={t.streak} className="flex flex-col gap-2 rounded-2xl bg-surface-2 p-4">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <b className="text-lg">{t.name}</b>
-                  {state === "promoted" && <Pill className="bg-ok-bg font-bold text-ok">⚡ Runs with no Approve</Pill>}
+                  {state === "promoted" && <Pill className="bg-ok-bg font-bold text-ok">{sample ? SAMPLE_PROMOTED_PILL : "⚡ Runs with no Approve"}</Pill>}
                   {state === "ready" && <Pill className="bg-brand-soft font-bold">⭐ Clean record. Can be promoted</Pill>}
                   {state === "earning" && <Pill className="border border-line text-muted">{Math.min(t.streak, now.rule.fixes)} of {now.rule.fixes} fixes in a row</Pill>}
                   {state === "never" && <Pill className="border border-line text-muted">Always waits for Approve</Pill>}
@@ -89,7 +89,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                   <div data-testid="earned-confirm" className="flex flex-col gap-3 rounded-2xl border-2 border-brand p-4">
                     <b>Promote “{t.name}”?</b>
                     <ul className="list-disc pl-5 text-sm">
-                      <li>From now on, a fix of this type <b>starts when its notice is dropped</b>. Nobody presses Approve.</li>
+                      <li>{opsMode() === "MOCK" ? SAMPLE_PROMOTE_BULLET : <>From now on, a fix of this type <b>starts when its notice is dropped</b>. Nobody presses Approve.</>}</li>
                       <li>Same fixed command, the same batches with a health check, the same read-back, scanner check, proof and Audit line.</li>
                       <li>Never a critical fix. Never a fix that needs a restart. Never while other work runs on the servers.</li>
                       <li>One fix that does not hold ends the promotion at once. Any person can stop it here.</li>
@@ -104,7 +104,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                     {opsMode() === "MOCK" && <span data-testid="earned-no-auto" className="text-sm text-muted">{SAMPLE_NO_AUTO}</span>}
                     {now.named && <span className="text-sm text-muted">Only a manager can promote: {now.managers.join(", ") || "the people list has no manager"}. Pick your name at the top of the page.</span>}
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>{opsMode() === "MOCK" ? `⭐ ${SAMPLE_MANAGER} promotes: run with no Approve` : "⭐ Promote: run with no Approve"}</Button>
+                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>{opsMode() === "MOCK" ? SAMPLE_PROMOTE_BUTTON : "⭐ Promote: run with no Approve"}</Button>
                       <Button variant="quiet" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
                     </div>
                   </div>
@@ -114,7 +114,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                 )}
                 {state === "promoted" && ask === "stop" && (
                   <div className="flex flex-wrap items-center gap-2 rounded-2xl border-2 border-warn p-4">
-                    <span>Stop it? A fix of this type then waits for Approve again.</span>
+                    <span>{opsMode() === "MOCK" ? SAMPLE_STOP_ASK : "Stop it? A fix of this type then waits for Approve again."}</span>
                     <Button variant="go" data-testid="earned-stop-yes" disabled={busy} onClick={() => void decide(t, "stop")}>Yes, stop</Button>
                     <Button variant="quiet" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
                   </div>

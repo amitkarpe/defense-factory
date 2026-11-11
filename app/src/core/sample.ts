@@ -29,6 +29,15 @@ export const SAMPLE_FIRST_ENDED = "First approval of a critical fix. It ended be
 export const SAMPLE_FIRST_KIND = "First approval of a critical fix";
 
 /** Validation #91/5: on sample data a promoted fix type does not start by itself. The lab starts it when its notice is dropped. */
+/** The Earned automation card on sample data says what really happens: nothing starts by itself. The lab wording stays as it is. */
+export const SAMPLE_CARD_INTRO = "A fix type with a clean record can be promoted. In the lab a promoted type runs with no Approve. On sample data you still press Approve.";
+export const SAMPLE_PROMOTED_PILL = "⚡ Promoted · sample: press Approve";
+export const SAMPLE_PROMOTE_BULLET = "From now on this fix type is promoted. On sample data you still press Approve. In the lab its fixes start when the notice is dropped.";
+export const SAMPLE_PROMOTE_BUTTON = `⭐ ${SAMPLE_MANAGER} promotes this fix type`;
+export const SAMPLE_STOP_ASK = "Stop the promotion? In the lab a fix of this type then waits for Approve again.";
+/** The Audit tab's name for a sample promotion, and its outcome. A lab line keeps "runs with no Approve". */
+export const SAMPLE_PROMOTED_KIND = "Fix type promoted (sample: press Approve)";
+export const SAMPLE_PROMOTED_OUTCOME = "From now on this fix type counts as promoted. On sample data you still press Approve. In the lab its fixes start with no Approve.";
 export const SAMPLE_NO_AUTO = "On sample data a promoted fix type does not start by itself: press Approve. In the lab it starts when its notice is dropped.";
 
 /** True for a proof that was made from sample data. */
