@@ -115,6 +115,8 @@ export function looksBinary(text: string): boolean {
   return bad >= 8 || (head.length > 0 && bad / head.length > 0.02);
 }
 export const NOT_TEXT = "this is not a text file. Use CSV, Excel or JSON";
+/** On sample data: the page also reads a mail file with a table attached (validation #91/6). The lab names its own ways. */
+export const NOT_TEXT_SAMPLE = `${NOT_TEXT}, or a mail file (.eml) with one of these attached`;
 /** Sample mode reads tables only. A notice as text goes to the AI agent, and that runs in the lab (validation #64). */
 export const TEXT_IN_LAB = "a notice as text is read in the lab only, by the AI agent. Here, use CSV, Excel or JSON";
 

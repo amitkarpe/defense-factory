@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned, opsMode } from "../backend.ts";
-import { SAMPLE_MANAGER, SAMPLE_PROMOTE_WHY } from "../core/sample.ts";
+import { SAMPLE_MANAGER, SAMPLE_NO_AUTO, SAMPLE_PROMOTE_WHY } from "../core/sample.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -78,7 +78,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                 {t.demoted && !t.promoted && <span data-testid="earned-demoted" className="rounded-xl bg-warn-bg p-3 text-sm text-warn">⛔ Demoted {when(t.demoted.at)} by {t.demoted.who}. {t.demoted.why}</span>}
                 {t.promoted && (
                   <span data-testid="earned-promoted" className="text-sm">
-                    Promoted {when(t.promoted.at)} by <b>{t.promoted.who}</b>. Limit: at most {plural(t.promoted.limit, "server")} in one run. Never a critical fix. Never a restart. Started with no Approve since: {plural(t.promoted.runs, "fix run")}.
+                    Promoted {when(t.promoted.at)} by <b>{t.promoted.who}</b>. Limit: at most {plural(t.promoted.limit, "server")} in one run. Never a critical fix. Never a restart. {sample ? SAMPLE_NO_AUTO : `Started with no Approve since: ${plural(t.promoted.runs, "fix run")}.`}
                   </span>
                 )}
 
@@ -101,6 +101,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                       servers in one run
                     </label>
                     {opsMode() === "MOCK" && <span data-testid="earned-why-manager" className="text-sm text-muted">{SAMPLE_PROMOTE_WHY}</span>}
+                    {opsMode() === "MOCK" && <span data-testid="earned-no-auto" className="text-sm text-muted">{SAMPLE_NO_AUTO}</span>}
                     {now.named && <span className="text-sm text-muted">Only a manager can promote: {now.managers.join(", ") || "the people list has no manager"}. Pick your name at the top of the page.</span>}
                     <div className="flex flex-wrap gap-2">
                       <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>{opsMode() === "MOCK" ? `⭐ ${SAMPLE_MANAGER} promotes: run with no Approve` : "⭐ Promote: run with no Approve"}</Button>

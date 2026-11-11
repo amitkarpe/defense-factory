@@ -19,5 +19,17 @@ export const SAMPLE_PROMOTE_WHY = "You are the L1 ops engineer. Only a manager c
  */
 export const SAMPLE_TEAM_LEADER = "Team leader";
 
+// The first approval of a critical sample fix (validation #91/2, #91/4). Its log line says where it stands: it waits, the Team leader
+// decided, or it ended because the page was reloaded (the waiting fix lives in the page only, as in the lab bridge's memory).
+export const SAMPLE_FIRST_WAITS = "First approval of a critical fix. It waits for the Team leader's approval. Nothing has run yet.";
+export const SAMPLE_FIRST_APPROVED = "First approval of a critical fix. The Team leader gave the second approval: see the approved line.";
+export const SAMPLE_FIRST_DECLINED = "First approval of a critical fix. The Team leader did not approve it. Nothing ran.";
+export const SAMPLE_FIRST_ENDED = "First approval of a critical fix. It ended before the Team leader's approval: the page was reloaded, or 6 hours passed. Nothing ran. Drop the file again.";
+/** The Audit label of a sample first approval, and the kind filter's name for it: one name (validation #91/4). */
+export const SAMPLE_FIRST_KIND = "First approval of a critical fix";
+
+/** Validation #91/5: on sample data a promoted fix type does not start by itself. The lab starts it when its notice is dropped. */
+export const SAMPLE_NO_AUTO = "On sample data a promoted fix type does not start by itself: press Approve. In the lab it starts when its notice is dropped.";
+
 /** True for a proof that was made from sample data. */
 export const isSampleProof = (proof: { doer?: string }): boolean => proof.doer === SAMPLE_DOER;
