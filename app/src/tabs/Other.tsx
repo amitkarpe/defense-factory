@@ -4,14 +4,14 @@ import type { PatchProof } from "../core/patching.ts";
 import type { ImageProof } from "../core/images.ts";
 import type { RuleProof } from "../core/rules.ts";
 import type { TidyProof } from "../core/costs.ts";
-import { AUDIT_PAGE, filterLog, searchLog, searchWords } from "../core/transfer.ts";
+import { AUDIT_PAGE, filterLog, namesOn, searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
 import { afterRollback, leftOutText, NO_APPROVAL, OPERATOR, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { batchLines } from "../core/batches.ts";
-import { SAMPLE_TEAM_LEADER } from "../core/sample.ts";
+import { SAMPLE_FIRST_KIND, SAMPLE_FIRST_WAITS, SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -21,8 +21,15 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved",
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
   promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
-/** The label of one log line. On sample data the Team leader gives the second approval of a critical fix. */
-const kindText = (e: LedgerEntry) => (e.kind === "approved-1" && e.mode !== "LAB" ? `☝️ First approval. Waits for the ${SAMPLE_TEAM_LEADER}` : KIND[e.kind]);
+/**
+ * The label of one log line. A sample first approval (validation #91/2, #91/4) starts with the kind filter's own name, and
+ * says "waits" only while the page still holds it; its outcome says how it ended.
+ */
+const kindText = (e: LedgerEntry) => (e.kind === "approved-1" && e.mode !== "LAB"
+  ? `☝️ ${SAMPLE_FIRST_KIND}${e.outcome === SAMPLE_FIRST_WAITS ? `. Waits for the ${SAMPLE_TEAM_LEADER}` : ""}` : KIND[e.kind]);
+/** The kind filter's option: the label without its emoji, and the sample name when the log's first approvals are sample lines. */
+const kindOption = (k: LedgerEntry["kind"], entries: LedgerEntry[]) => (k === "approved-1" && entries.find((e) => e.kind === k)?.mode === "MOCK" ? SAMPLE_FIRST_KIND
+  : KIND[k].replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\uFE0F\u200D]*\s+/u, ""));
 
 /** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
@@ -49,7 +56,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
   const [shown, setShown] = useState(AUDIT_PAGE);
   const searched = useMemo(() => searchLog(entries, query), [entries, query]);
   const kinds = useMemo(() => [...new Set(entries.map((e) => e.kind))], [entries]);
-  const people = useMemo(() => [...new Set(entries.map((e) => e.who))].sort(), [entries]);
+  const people = useMemo(() => [...new Set(entries.flatMap(namesOn))].sort(), [entries]);
   // A pick that is not in the log any more (after Clear, or the switch between sample data and the lab) counts as "any".
   const kind = kinds.includes(pickedKind as LedgerEntry["kind"]) ? pickedKind : "";
   const who = people.includes(pickedWho) ? pickedWho : "";
@@ -97,7 +104,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
           <select aria-label="Kind of line" data-testid="audit-kind" value={kind} onChange={narrow(setKind)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
             <option value="">All kinds</option>
             {/* The option has no emoji: a test or a reader that looks for a log line by its full label finds the line only, not the filter. */}
-            {kinds.map((k) => <option key={k} value={k}>{KIND[k].replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\uFE0F\u200D]*\s+/u, "")}</option>)}
+            {kinds.map((k) => <option key={k} value={k}>{kindOption(k, entries)}</option>)}
           </select>
           <select aria-label="Person" data-testid="audit-who" value={who} onChange={narrow(setWho)} className="rounded-full border-2 border-line bg-surface px-4 py-2">
             <option value="">Everyone</option>

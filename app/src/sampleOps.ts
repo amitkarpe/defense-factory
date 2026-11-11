@@ -5,10 +5,10 @@
 import type { Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
-import { addEntry, OPERATOR, type LedgerEntry, type Store } from "./core/ledger.ts";
+import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
 import { countRules, fixOffers, fixSetText, fixTargets, groupFails, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, type FixId, type RuleFinding, type RuleProof, type RuleSeverity } from "./core/rules.ts";
-import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, MAX_LIMIT, recordText, type TypeRecord } from "./core/earned.ts";
+import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
 import { SAMPLE_DOER, SAMPLE_MANAGER } from "./core/sample.ts";
@@ -31,7 +31,6 @@ interface Sample {
   boxes: Box[]; images: { name: string; createdAt: string; builder: string }[]; lastScanAt?: string; lastInstallAt?: string; lastPatchProof?: PatchProof; lastImageProof?: ImageProof;
   findings: RuleFinding[] | null; ruleAt?: string; lastRuleProof?: RuleProof;
   raw: RawCosts; costCheck: { at: string; waste: Waste[]; gaps: { kind: string; missing: number; of: number }[] } | null; lastTidyProof?: TidyProof;
-  promoted?: { entryId: string; at: string; who: string; limit: number; runs: number }; demoted?: { at: string; who: string; why: string };
   active: { id: string; card: "patch" | "image" | "rule" | "cost" } | null;
 }
 
@@ -331,11 +330,23 @@ function tidy(set: string): { jobId: string } {
 
 // ---------- earned automation ----------
 
+/**
+ * The promotion of a sample fix type, read from the sample log: a reload keeps it, as the Audit line does (validation #91/2).
+ * "Clear the sample log" ends it with the log. A sample promotion never runs anything by itself.
+ */
+function promotion(type: string): { promoted?: Promotion; demoted?: { at: string; who: string; why: string } } {
+  const last = lastPromotion(readLedger(store), type, "MOCK");
+  if (!last) return {};
+  return last.kind === "promoted" ? { promoted: { entryId: last.id, at: last.at, who: last.who, limit: last.earned?.limit ?? DEFAULT_LIMIT, runs: 0 } }
+    : { demoted: { at: last.at, who: last.who, why: last.outcome } };
+}
+
 function earned(): Earned {
   const types: TypeRecord[] = FIX_TYPES.map((info) => {
     const clean = info.id === "package";
+    const { promoted, demoted } = clean ? promotion(info.id) : {};
     return { ...info, streak: clean ? CLEAN_FIXES + 1 : 0, streakRuns: clean ? CLEAN_RUNS : 0, open: 0, fixes: clean ? 8 : 0, runs: clean ? 3 : 0, failures: 0, rollbacks: 0, agreed: clean ? 6 : 0, disagreed: 0,
-      clean, ...(clean && S.promoted ? { promoted: S.promoted } : {}), ...(clean && !S.promoted && S.demoted ? { demoted: S.demoted } : {}) };
+      clean, ...(promoted ? { promoted } : {}), ...(!promoted && demoted ? { demoted } : {}) };
   });
   const timings: Timing[] = [{ type: "package", runs: 6, fastest: 40, usual: 90, slowest: 150 }];
   return { types, timings, rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT, named: false, managers: [SAMPLE_MANAGER] };
@@ -349,19 +360,15 @@ function promote(type: string, limit: number): void {
   const asked = Math.round(Number(limit));
   if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} servers.`);
   // As in the lab: only a manager promotes. On sample data the sample manager does it, never the ops engineer.
-  const line = log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
+  log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
     outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec, true)}` });
-  S.promoted = { entryId: line.id, at: line.at, who: SAMPLE_MANAGER, limit: asked, runs: 0 };
-  S.demoted = undefined;
 }
 
 function demote(type: string): void {
   const rec = earned().types.find((t) => t.id === type);
   if (!rec?.promoted) throw new Error("This fix type is not promoted.");
   const outcome = "Stopped by a person. A fix of this type waits for Approve again.";
-  const line = log({ kind: "demoted", what: rec.name, outcome, earned: { type: rec.id, why: "stopped" } });
-  S.promoted = undefined;
-  S.demoted = { at: line.at, who: OPERATOR, why: outcome };
+  log({ kind: "demoted", what: rec.name, outcome, earned: { type: rec.id, why: "stopped" } });
 }
 
 /** The same calls as the lab bridge, answered from invented data. */

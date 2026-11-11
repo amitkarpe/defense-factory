@@ -1,7 +1,7 @@
 // Where the page gets its answers. Two choices with the same shape:
 // sample data inside the browser, or the local bridge to the personal lab.
 
-import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
+import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
@@ -15,11 +15,11 @@ import type { Trail } from "./core/trail.ts";
 import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
-import type { FixType, TypeRecord } from "./core/earned.ts";
+import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
 import { plural } from "./core/plural.ts";
-import { isSampleProof, SAMPLE_DOER, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
+import { isSampleProof, SAMPLE_DOER, SAMPLE_FIRST_APPROVED, SAMPLE_FIRST_DECLINED, SAMPLE_FIRST_ENDED, SAMPLE_FIRST_WAITS, SAMPLE_NO_AUTO, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
 import { criticalCves, criticalWhy } from "./core/critical.ts";
 
 export interface FileInput { name: string; text: string }
@@ -78,7 +78,10 @@ const SAMPLE_PAUSE_MS = 700;
 
 export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store): Backend {
   /** Critical sample fixes after their first approval. Kept in memory, like the lab's. */
-  const waiting = new Map<string, { answer: DropAnswer; chosen: FixGroup[]; plan: Plan; why: string[]; receivedAt: string; at: number }>();
+  const waiting = new Map<string, { answer: DropAnswer; chosen: FixGroup[]; plan: Plan; why: string[]; receivedAt: string; at: number; entryId: string }>();
+  // A first approval that still waits in the log belongs to a page that is gone (a reload): nothing can approve it now.
+  // Its line says so, so that the Audit agrees with the page (validation #91/2).
+  for (const e of readLedger(store)) if (e.kind === "approved-1" && e.mode === "MOCK" && e.outcome === SAMPLE_FIRST_WAITS) updateEntry(store, e.id, { outcome: SAMPLE_FIRST_ENDED });
   /** When each notice arrived: the 7-day clock of a critical fix starts there, as in the lab. */
   const arrived = new WeakMap<DropAnswer, string>();
   const whatOf = (chosen: FixGroup[]) => `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(countServers(chosen), "server")}`;
@@ -98,7 +101,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
     mode: "MOCK",
     async drop(inputs, extraProblems, names = []) {
       // Sample data reads tables only: the real reason comes first for a picture or a text notice (validation #64).
-      const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT}`] }
+      const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT_SAMPLE}`] }
         : isTableFile(f.name, f.text) ? parseAdvisory(f.text, f.name) : { items: [], problems: [`${f.name}: ${TEXT_IN_LAB}`] }));
       const result = mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
@@ -116,7 +119,10 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
         answers: inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
-      const answer: DropAnswer = { files, itemCount: result.items.length, problems: result.problems, match };
+      // A promoted fix type (validation #91/5): the lab may start it by itself; sample data never does. The page says why it waits.
+      const promoted = lastPromotion(readLedger(store), "package", "MOCK");
+      const auto = promoted?.kind === "promoted" && match.groups.length ? { skipped: autoPick(match.groups, promoted.earned?.limit ?? DEFAULT_LIMIT).why || SAMPLE_NO_AUTO } : null;
+      const answer: DropAnswer = { files, itemCount: result.items.length, problems: result.problems, match, ...(auto ? { auto } : {}) };
       arrived.set(answer, dropped.at);
       return answer;
     },
@@ -125,11 +131,11 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       // A critical fix (Goal 8): this is the first approval, by the L1 ops engineer. Nothing runs; the Team leader gives the second one.
       const why = chosen.filter((g) => g.critical).map((g) => `${g.pkg}: ${g.critical}`);
       if (why.length) {
-        addEntry(store, { kind: "approved-1", mode: "MOCK", who: OPERATOR, what: whatOf(chosen),
-          outcome: "First approval of a critical fix. It waits for the Team leader's approval. Nothing has run yet." });
-        for (const [id, p] of waiting) if (Date.now() - p.at > 6 * 3600_000) waiting.delete(id); // as in the lab: a first approval lasts 6 hours
+        const [first] = addEntry(store, { kind: "approved-1", mode: "MOCK", who: OPERATOR, what: whatOf(chosen), outcome: SAMPLE_FIRST_WAITS });
+        // As in the lab: a first approval lasts 6 hours. Its line says that it ended.
+        for (const [id, p] of waiting) if (Date.now() - p.at > 6 * 3600_000) { waiting.delete(id); updateEntry(store, p.entryId, { outcome: SAMPLE_FIRST_ENDED }); }
         const pendingId = `sample-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-        waiting.set(pendingId, { answer, chosen, plan, why, receivedAt: arrived.get(answer) ?? plan.createdAt, at: Date.now() });
+        waiting.set(pendingId, { answer, chosen, plan, why, receivedAt: arrived.get(answer) ?? plan.createdAt, at: Date.now(), entryId: first.id });
         return { pendingId, plan, first: OPERATOR, managers: [SAMPLE_TEAM_LEADER], why, servers: countServers(chosen) };
       }
       return run(answer, chosen, plan, onUpdate);
@@ -140,6 +146,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       // The same rule as the lab: the person who gave the first approval cannot give the second one.
       if (manager !== SAMPLE_TEAM_LEADER) throw new Error(`On sample data only the ${SAMPLE_TEAM_LEADER} gives the second approval.`);
       waiting.delete(pending.pendingId);
+      updateEntry(store, p.entryId, { outcome: SAMPLE_FIRST_APPROVED });
       // What runs is what the engineer approved: the kept plan, not the one the page sends back.
       return run(p.answer, p.chosen, p.plan, onUpdate, { approver: OPERATOR, secondApprover: manager, critical: { why: p.why, receivedAt: p.receivedAt }, doer: SAMPLE_DOER });
     },
@@ -147,6 +154,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const p = waiting.get(pending.pendingId);
       if (!p) throw new Error("This approval is not known any more.");
       waiting.delete(pending.pendingId);
+      updateEntry(store, p.entryId, { outcome: SAMPLE_FIRST_DECLINED });
       addEntry(store, { kind: "declined", mode: "MOCK", who: SAMPLE_TEAM_LEADER, what: whatOf(p.chosen),
         outcome: `Nothing ran. The Team leader's approval was not given. Reason: ${reason}${notFixed(p.chosen)}` });
     },

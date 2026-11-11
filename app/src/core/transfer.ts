@@ -33,9 +33,17 @@ export function searchLog(entries: LedgerEntry[], query: string): LedgerEntry[] 
   return entries.filter((e) => { const text = textOf(e); return words.every((w) => text.includes(w)); });
 }
 
+/**
+ * The people a line names: who wrote it, and who approved it (validation #91/3). The "approved" line of a critical fix is written
+ * by the second approver, and its text names the first one too: both find it.
+ */
+export function namesOn(e: LedgerEntry): string[] {
+  const p = e.proof ?? e.patch ?? e.image ?? e.rules ?? e.tidy;
+  return [...new Set([e.who, p?.approver, e.proof?.secondApprover].filter((n): n is string => !!n))];
+}
 /** The Audit filter: lines of one kind and/or one person ("" means any). Newest first stays. */
 export function filterLog(entries: LedgerEntry[], kind: string, who: string): LedgerEntry[] {
-  return entries.filter((e) => (!kind || e.kind === kind) && (!who || e.who === who));
+  return entries.filter((e) => (!kind || e.kind === kind) && (!who || namesOn(e).includes(who)));
 }
 /** How many lines the Audit shows before "Show more". */
 export const AUDIT_PAGE = 25;

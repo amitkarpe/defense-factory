@@ -5,6 +5,14 @@ import type { LedgerEntry } from "./ledger.ts";
 import type { FixGroup } from "./match.ts";
 import { plural } from "./plural.ts";
 
+/**
+ * The newest promotion or demotion of a fix type in a log (newest first), or null. The sample page reads its promotion
+ * from here, so a reload keeps it, as the Audit line does (validation #91/2).
+ */
+export function lastPromotion(entries: LedgerEntry[], type: string, mode: LedgerEntry["mode"]): LedgerEntry | null {
+  return entries.find((e) => (e.kind === "promoted" || e.kind === "demoted") && e.mode === mode && e.earned?.type === type) ?? null;
+}
+
 /** What a fix does on a server. "package": a package update with no restart. "package-restart": the same, then a restart. */
 export type FixType = "package" | "package-restart";
 

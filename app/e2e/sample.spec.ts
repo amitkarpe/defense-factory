@@ -18,7 +18,7 @@ test("sample data: drop, approve, proof, audit", async ({ page }) => {
   await expect(page.getByTestId("second-approve")).toHaveText("✅ Team leader approval: fix 7 servers");
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByText("First approval of a critical fix. It waits for the Team leader's approval. Nothing has run yet.")).toBeVisible();
-  await expect(page.getByText("☝️ First approval. Waits for the Team leader")).toBeVisible();
+  await expect(page.getByText("☝️ First approval of a critical fix. Waits for the Team leader", { exact: true })).toBeVisible();
   await page.getByRole("tab", { name: "Security" }).click();
   await teamLeaderApproves(page);
   await page.getByRole("button", { name: "Open the proof page" }).click();
