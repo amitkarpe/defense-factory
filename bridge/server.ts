@@ -14,7 +14,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, notFixed, leftOutText, showSeconds, snapshotFallback, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, showSeconds, snapshotFallback, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -500,7 +500,8 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   run.state = "done";
   const rest = leftOutSum(leftOut);
   const sick = proof.batches?.find((b) => b.sick?.length);
-  const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
+  const outcome = (sum.fixed === sum.total && !sick ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
+    : sum.fixed === sum.total ? `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed`
     : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`)
     + (sick ? `. The health check after a batch did not pass: ${sick.note}` : "") + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
@@ -727,7 +728,7 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   let stopped = false;
   for (const u of todo) {
     // A package roll-back is not started after one that did not complete. A server that goes back to its snapshot does not depend on the others.
-    if (stopped && u.how !== "snapshot") { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
+    if (stopped && u.how !== "snapshot") { settle(u, "failed", NOT_STARTED_NOTE); continue; }
     const id = ids.get(u.server) ?? "";
     let state: Undo["state"] = "failed", note = "The roll-back did not complete. It was not tried again.";
     try {

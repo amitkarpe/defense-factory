@@ -99,8 +99,11 @@ export function snapshotUndo(server: string, changed: TargetResult[]): Undo {
  * After a roll-back: a package change that could not be undone on the server (the earlier version is gone, or the result is not known)
  * can still go back with the snapshot taken before the fix. Returns the new offers, one for each such server that has a snapshot.
  */
+export const NOT_STARTED_NOTE = "Not started, because an earlier roll-back did not complete. A person decides.";
+
 export function snapshotFallback(results: TargetResult[], undo: Undo[], snapshots: string[]): Undo[] {
-  const stuck = new Set(undo.filter((u) => !u.how && (u.state === "failed" || u.state === "unknown")).map((u) => u.server));
+  // An undo that was never tried (NOT_STARTED_NOTE) does not count: the package roll-back is not out of ways yet.
+  const stuck = new Set(undo.filter((u) => !u.how && (u.state === "unknown" || (u.state === "failed" && u.note !== NOT_STARTED_NOTE))).map((u) => u.server));
   return [...stuck].filter((server) => snapshots.includes(server) && !undo.some((u) => u.server === server && u.how === "snapshot"))
     .map((server) => snapshotUndo(server, results.filter((r) => r.server === server && r.status === "fixed" && r.change?.packages.length)))
     .filter((u) => u.packages.length > 0);
