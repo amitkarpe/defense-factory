@@ -3,19 +3,23 @@
 // This server hands it to the page on loopback only. It is not a bridge: no AWS call, no model call, no other file.
 import { readFileSync, statSync } from "node:fs";
 import { alasFor, loadAlas } from "../bridge/alas.ts";
+import { osvFor } from "../bridge/osv.ts";
 
 export const PILOT_URL = "/pilot-inventory.json";
 /** The Amazon Linux advisories for the CVE numbers of a notice (?cve=A,B). Read from the cache file that lab/tools/alas-refresh.sh makes. */
 export const ALAS_URL = "/pilot-alas.json";
+/** The OSV.dev data for the CVE numbers of the npm, pip and maven parts of a notice (?cve=A,B). Read-only, no token; cached outside Git. */
+export const OSV_URL = "/pilot-osv.json";
 const MAX_CVES = 200;
+const MAX_OSV_CVES = 40;
 export const MAX_PILOT_BYTES = 256 * 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /** A connect-style handler. It answers only PILOT_URL, and calls `next` for every other path. */
 export function pilotHandler(env = process.env) {
-  return (req, res, next) => {
+  return async (req, res, next) => {
     const [path, query = ""] = (req.url ?? "").split("?");
-    if (path !== PILOT_URL && path !== ALAS_URL) { next(); return; }
+    if (path !== PILOT_URL && path !== ALAS_URL && path !== OSV_URL) { next(); return; }
     const send = (status, body, type = "application/json; charset=utf-8") => {
       res.statusCode = status;
       res.setHeader("Content-Type", type);
@@ -32,6 +36,14 @@ export function pilotHandler(env = process.env) {
       const feed = loadAlas();
       if (!feed) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
       send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, ...alasFor(feed, cves) }));
+      return;
+    }
+    if (path === OSV_URL) {
+      // No answer from OSV.dev and no cache: 404, and the page goes on with no source for those parts (a person checks).
+      const cves = (new URLSearchParams(query).get("cve") ?? "").split(",").filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)).slice(0, MAX_OSV_CVES);
+      const feed = cves.length ? await osvFor(cves) : null;
+      if (!feed) { fail(404, "OSV.dev gave no data and none is cached."); return; }
+      send(200, JSON.stringify(feed));
       return;
     }
     const file = env.DF_PILOT_INVENTORY;
