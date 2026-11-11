@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { readEvents, trailSummary, trailWindow } from "./trail.ts";
 import { findPerson, managersFor, readPeople, secondProblem, showPerson } from "./people.ts";
 import { clockFor, criticalCves, criticalWhy, openClocks, span } from "./critical.ts";
 import assert from "node:assert/strict";
@@ -772,4 +773,39 @@ test("critical: rated critical or on the CISA list; the 72-hour and the 7-day cl
   // The reply was sent, but the fix is not done: the notice stays on the list, and after 7 days it is overdue.
   c = openClocks([drop, sent], new Date("2026-11-09T00:00:00Z"))[0];
   assert.deepEqual([c.reply.state, c.fix.state, c.fix.text], ["met", "overdue", "Overdue by 1 day"]);
+});
+
+test("AWS's own record: the events of one session of the bridge role; changes in full, reads as a count; names only", () => {
+  const event = (name: string, readOnly: boolean, session: string, more: object = {}) => ({ CloudTrailEvent: JSON.stringify({ eventTime: "2026-11-11T00:09:39Z", eventName: name, eventSource: "ssm.amazonaws.com", readOnly,
+    userIdentity: { type: "AssumedRole", arn: `arn:aws:sts::123456789012:assumed-role/defense-factory-bridge/${session}` }, ...more }) });
+  const raw = [
+    event("SendCommand", false, "Asha-Rao", { requestParameters: { documentName: "defense-factory-update-packages", instanceIds: ["i-0123456789abcdef0"] } }),
+    event("GetCommandInvocation", true, "Asha-Rao"),
+    event("SendCommand", false, "Ben-Lim", { requestParameters: { documentName: "defense-factory-update-packages" } }), // another person's session
+    event("UpdateStack", false, "Asha-Rao", { eventTime: "2026-11-11T00:01:00Z", eventSource: "cloudformation.amazonaws.com", errorCode: "AccessDenied",
+      requestParameters: { stackName: "arn:aws:cloudformation:ap-southeast-1:123456789012:stack/defense-factory-lab/abc" } }),
+    { CloudTrailEvent: "not json" },
+    { CloudTrailEvent: JSON.stringify({ eventName: "SendCommand", readOnly: false, userIdentity: { type: "IAMUser", arn: "arn:aws:iam::123456789012:user/someone" } }) }, // not the role
+  ];
+  const { writes, reads } = readEvents(raw, "defense-factory-bridge", "Asha-Rao");
+  assert.deepEqual(writes, [
+    { at: "2026-11-11T00:01:00Z", name: "UpdateStack", service: "cloudformation", detail: "defense-factory-lab", failed: "AccessDenied" },
+    { at: "2026-11-11T00:09:39Z", name: "SendCommand", service: "ssm", detail: "defense-factory-update-packages" },
+  ]);
+  assert.equal(reads, 1);
+  assert.doesNotMatch(JSON.stringify(writes), /123456789012|i-0123/); // no account number, no identifier
+
+  const line: LedgerEntry = { id: "a", at: "2026-11-11T00:08:58.000Z", kind: "approved", mode: "LAB", who: "x", what: "rsync", outcome: "Started" };
+  const running = trailWindow(line, new Date("2026-11-11T00:10:00Z")); // the work is not done: look until now
+  assert.deepEqual([running.from.toISOString(), running.to.toISOString(), running.final], ["2026-11-11T00:08:28.000Z", "2026-11-11T00:10:00.000Z", false]);
+  const done: LedgerEntry = { ...line, outcome: "2 of 2 servers fixed and checked",
+    proof: { plan: { createdAt: line.at, files: [], targets: [], digest: "d" }, results: [], finishedAt: "2026-11-11T00:10:20.000Z", openItems: [] } };
+  const later = trailWindow(done, new Date("2026-11-11T00:40:00Z"));
+  assert.deepEqual([later.to.toISOString(), later.final], ["2026-11-11T00:12:20.000Z", true]);
+  assert.equal(trailWindow({ ...line, kind: "cost-check", outcome: "x" }, new Date("2026-11-11T02:00:00Z")).to.toISOString(), "2026-11-11T00:13:58.000Z"); // one request: a few minutes
+
+  assert.equal(trailSummary({ state: "found", writes, reads, role: "defense-factory-bridge", session: "Asha-Rao" }),
+    "AWS recorded 2 changes and 1 read-only call by the role defense-factory-bridge, session Asha-Rao. 1 change failed.");
+  assert.match(trailSummary({ state: "not-yet", writes: [], reads: 0 }), /a few minutes behind/);
+  assert.match(trailSummary({ state: "no-name", writes: [], reads: 0 }), /ran as the lab user/);
 });

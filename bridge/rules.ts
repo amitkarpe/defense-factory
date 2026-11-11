@@ -13,6 +13,7 @@ import { FIX, countRules, fixOffers, fixSetText, fixTargets, groupFails, mergeCh
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
 import { PROFILE, REGION, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
+import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
 
 const PROWLER = process.env.DF_PROWLER ?? `${homedir()}/.local/bin/prowler`;
@@ -61,9 +62,10 @@ function prowler(name: string, rules: string[], waitMs: number): Promise<RuleFin
   mkdirSync(out, { recursive: true });
   const only = rules.filter((r) => /^[a-z0-9_]{3,120}$/.test(r));
   if (only.length !== rules.length) return Promise.reject(new Error("A rule name was not valid."));
-  return new Promise((resolve, reject) => {
-    execFile(PROWLER, ["aws", "--profile", PROFILE, "--region", REGION, "--output-formats", "json-ocsf", "--output-directory", out, "--output-filename", "findings",
-      "--no-banner", "--ignore-exit-code-3", ...(only.length ? ["--checks", ...only] : [])], { timeout: waitMs, maxBuffer: 64 * 1024 * 1024 }, (err, _stdout, stderr) => {
+  // Prowler runs as the bridge role when the lab account has it (Goal 15), else as the lab profile.
+  return awsEnv().then((id) => new Promise<RuleFinding[]>((resolve, reject) => {
+    execFile(PROWLER, ["aws", ...(id.profile ? ["--profile", PROFILE] : []), "--region", REGION, "--output-formats", "json-ocsf", "--output-directory", out, "--output-filename", "findings",
+      "--no-banner", "--ignore-exit-code-3", ...(only.length ? ["--checks", ...only] : [])], { timeout: waitMs, maxBuffer: 64 * 1024 * 1024, env: id.env }, (err, _stdout, stderr) => {
       let findings: RuleFinding[] | null = null;
       try { findings = readProwler(JSON.parse(readFileSync(join(out, "findings.ocsf.json"), "utf8"))); } catch { /* no file */ }
       // The raw file holds account numbers and identifiers. What the bridge keeps is the reduced list.
@@ -71,7 +73,7 @@ function prowler(name: string, rules: string[], waitMs: number): Promise<RuleFin
       if (findings) return resolve(findings);
       reject(new Error(err ? `Prowler did not finish: ${clean(String(stderr).split("\n").filter(Boolean).pop() ?? err.message)}` : "Prowler wrote no findings."));
     });
-  });
+  }));
 }
 
 /** Everything the rule card shows. Read-only: it reads the last check from this Mac. */

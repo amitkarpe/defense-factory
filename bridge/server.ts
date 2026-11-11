@@ -25,6 +25,8 @@ import { agentProblem, compare, extract, showUse, summarize as agentSummary, typ
 import { AsyncLocalStorage } from "node:async_hooks";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
+import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
+import { TrailRefusal, trailFor } from "./trail.ts";
 import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
 import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
 
@@ -658,7 +660,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
   if (req.headers.origin && !ALLOWED_ORIGINS.has(String(req.headers.origin))) throw new Refusal(403, "Not allowed.");
   if (req.method === "GET") {
     // commandsSent: how many commands this bridge has sent to servers since it started. The tests read it to prove "nothing was sent".
-    if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent() }; }
+    if (path === "/api/health") { await checkAccount(); return { ok: true, mode: "LAB", approval: APPROVAL, approver: APPROVER, region: REGION, commandsSent: commandsSent(), role: (await identityNow())?.role ?? null }; }
+    // AWS's own record of one log line (Goal 15). Read-only.
+    if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
@@ -688,7 +692,10 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // A custom header and a JSON body: another web site cannot send this without the browser asking first, and we never say yes.
     if (req.headers["x-defense-factory"] !== "page" || !String(req.headers["content-type"]).startsWith("application/json")) throw new Refusal(403, "Not allowed.");
     const body = await readBody(req);
-    return actor.run(await actorOf(req), async () => {
+    const sender = await actorOf(req);
+    // The work of this request runs in AWS under a session with the sender's name (Goal 15).
+    return actor.run(sender, () => session.run(sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), async () => {
+    await awsEnv();
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
@@ -709,7 +716,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/images/rollback") return startImageRollback(who(), APPROVAL, beforeImages);
     if (path === "/api/images/delete") return startDelete(who(), APPROVAL, beforeImages);
     throw new Refusal(404, "Not found.");
-    });
+    }));
   }
   throw new Refusal(404, "Not found.");
 }
@@ -718,7 +725,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {
-      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof CostRefusal ? e.status : 502;
+      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof CostRefusal || e instanceof TrailRefusal ? e.status : 502;
       const message = clean(e instanceof Error ? e.message : "Something went wrong.");
       if (status >= 500) log(`error ${req.method} ${req.url}: ${message}`);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });

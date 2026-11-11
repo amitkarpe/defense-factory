@@ -5,6 +5,7 @@ import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { LedgerEntry } from "../app/src/core/ledger.ts";
+import { sessionForLog } from "./identity.ts";
 
 export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${homedir()}/.local/share/defense-factory/ledger.jsonl`;
 
@@ -17,7 +18,9 @@ function write(line: Line): void {
 
 export function record(entry: Omit<LedgerEntry, "id" | "at">): LedgerEntry {
   const at = new Date().toISOString();
-  const full: LedgerEntry = { ...entry, at, id: `${at}-${Math.random().toString(36).slice(2, 8)}` };
+  // The name of the AWS session this line's work runs as (Goal 15). AWS's own record can then be found by this name.
+  const awsSession = sessionForLog();
+  const full: LedgerEntry = { ...entry, at, id: `${at}-${Math.random().toString(36).slice(2, 8)}`, ...(awsSession ? { awsSession } : {}) };
   write({ type: "entry", entry: full });
   return full;
 }

@@ -7,16 +7,14 @@
 
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
-import { homedir } from "node:os";
 import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
 import { IMAGE_NAME } from "../app/src/core/images.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
-export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
-export const REGION = "ap-southeast-1";
-const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/defense-factory/lab-account`;
+import { ACCOUNT_FILE, PROFILE, REGION, awsEnv } from "./identity.ts";
+export { PROFILE, REGION };
 const PROJECT = "defense-factory";
 export const UPDATE_DOCUMENT = "defense-factory-update-packages";
 export const CHECK_DOCUMENT = "defense-factory-check-packages";
@@ -28,10 +26,12 @@ export function clean(text: string): string {
     .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)").replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
-export function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
+export async function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
+  // As the bridge role when the lab account has it (Goal 15), else as the lab profile.
+  const id = await awsEnv();
   return new Promise((resolve, reject) => {
-    execFile("aws", [...args, "--profile", PROFILE, "--region", REGION, "--output", "json", "--no-cli-pager"],
-      { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 }, (err, stdout, stderr) => {
+    execFile("aws", [...args, ...(id.profile ? ["--profile", PROFILE] : []), "--region", REGION, "--output", "json", "--no-cli-pager"],
+      { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: id.env }, (err, stdout, stderr) => {
         if (err) return reject(new Error(clean(String(stderr) || err.message)));
         try { resolve((stdout.trim() ? JSON.parse(stdout) : null) as T); } catch { reject(new Error("AWS gave an answer that could not be read.")); }
       });
