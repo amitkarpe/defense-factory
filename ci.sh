@@ -29,7 +29,8 @@ for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileS
   DF_LAB_NAME="$lab" node "$ROOT/lab/tools/lab-name.ts" shell | grep -q "^STACK=defense-factory-lab-$lab$"
 done
 
-say "3/7 lab.sh and bridge-role.sh against a fake aws (no AWS call)"
+say "3/7 lab.sh and bridge-role.sh against a fake aws, and every AWS call scoped to its own lab (no AWS call)"
+bash "$ROOT/lab/tools/test-own-scope.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 

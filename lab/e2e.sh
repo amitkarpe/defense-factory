@@ -308,8 +308,8 @@ fi
 if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
   say "6m  More ways in: the mail folder (a forwarded mail); one mixed drop (a mail with a table attached, a scanned PDF, GitLab, MongoDB and Docker notices); the jq fix from the mail"
   [ -d "$OUT/inbox" ] || { echo "STOP: the bridge of this run has no mail folder (it was started before this run)." >&2; exit 1; }
-  jq_now() { # the installed jq on both servers, read from AWS without the bridge
-    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+  jq_now() { # the installed jq on both servers of this lab's stack, read from AWS without the bridge (never another lab's servers)
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
       --parameters '{"commands":["rpm -q jq"]}' --query Command.CommandId --output text)"
     sleep 8
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^jq-' | sort
