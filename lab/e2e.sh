@@ -202,7 +202,8 @@ fi
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
-  pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || true
+  # A failed check is kept and ends the run as failed, after the clean-up below (Codex P1 on PR 30).
+  pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || SCANNER_FAILED=1
   state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
@@ -348,4 +349,5 @@ if [ -z "${DF_E2E_KEEP:-}" ]; then
 else
   say "7/7 Kept the servers. They delete themselves when idle."
 fi
+if [ -n "${SCANNER_FAILED:-}" ]; then say "FAILED: the scanner browser test did not pass. Scanner: $state. Evidence: $OUT"; exit 1; fi
 say "Done. Scanner: $state. Evidence: $OUT"

@@ -288,18 +288,20 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
           </p>
         )}
         <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-left">
-            <thead><tr className="text-sm uppercase tracking-wide text-muted">
+          {/* On a phone each row is a small card: the table never needs to scroll sideways (validation #57/7). */}
+          <table className="w-full border-collapse text-left max-sm:block">
+            <thead className="max-sm:hidden"><tr className="text-sm uppercase tracking-wide text-muted">
               <th className="border-b border-line py-2 pr-4">Server</th><th className="border-b border-line py-2 pr-4">Fix</th>
               <th className="border-b border-line py-2 pr-4">Result</th><th className="border-b border-line py-2">Check</th>
             </tr></thead>
-            <tbody>
+            <tbody className="max-sm:block">
               {proof.results.map((r) => (
-                <tr key={`${r.server}-${r.pkg}`}>
-                  <td className="border-b border-line py-2 pr-4 font-bold">{r.server}</td>
-                  <td className="border-b border-line py-2 pr-4">{r.pkg} → {r.fixedVersion}{r.cves?.length ? <span data-testid="proof-cves" className="block text-sm text-muted">{r.cves.join(", ")}</span> : null}</td>
-                  <td className="border-b border-line py-2 pr-4 whitespace-nowrap">{result[r.status] ?? r.status}</td>
-                  <td className="border-b border-line py-2 text-muted">{r.note}</td>
+                <tr key={`${r.server}-${r.pkg}`} data-testid="proof-row" className="max-sm:block max-sm:border-b max-sm:border-line max-sm:py-2">
+                  <td className="border-b border-line py-2 pr-4 font-bold max-sm:block max-sm:border-0 max-sm:py-0">{r.server}</td>
+                  <td className="border-b border-line py-2 pr-4 max-sm:block max-sm:border-0 max-sm:py-0">{r.pkg} → {r.fixedVersion}{r.cves?.length ? <span data-testid="proof-cves" className="block text-sm text-muted">{r.cves.join(", ")}</span> : null}
+                    {r.how ? <span data-testid="proof-how" className="block text-sm text-muted">🔧 {r.how}</span> : null}</td>
+                  <td className="border-b border-line py-2 pr-4 whitespace-nowrap max-sm:block max-sm:border-0 max-sm:py-0">{result[r.status] ?? r.status}</td>
+                  <td className="border-b border-line py-2 text-muted max-sm:block max-sm:border-0 max-sm:py-0">{r.note}</td>
                 </tr>
               ))}
             </tbody>

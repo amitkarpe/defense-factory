@@ -74,8 +74,9 @@ export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): Match
  * - "needs a person": shown with the date it was first seen. It stays open.
  * A row with some known and some new CVE numbers is split in two: the new part is a normal row.
  */
-export function seenBefore(rows: RegisterRow[], entries: LedgerEntry[]): RegisterRow[] {
-  const confirms = entries.filter((e) => e.mode === "LAB" && (e.kind === "hosted" || e.kind === "not-ours") && e.notice);
+/** `testMode`: the bridge runs with test approvals. Only then does a test confirmation count; a person's always does (Codex P1 on PR 40). */
+export function seenBefore(rows: RegisterRow[], entries: LedgerEntry[], testMode = false): RegisterRow[] {
+  const confirms = entries.filter((e) => e.mode === "LAB" && (e.kind === "hosted" || e.kind === "not-ours") && e.notice && (e.approval !== "TEST" || testMode));
   const known = new Map<string, Before>();
   const oldestFirst = entries.filter((e) => e.mode === "LAB" && e.answers?.length).sort((a, b) => a.at.localeCompare(b.at));
   for (const drop of oldestFirst) {

@@ -13,13 +13,14 @@ export const FIX_DAYS = 7;
  * "rated": the notice or the scanner rates it critical (a score of 9.0 or more).
  * "exploited": it is on the CISA list of flaws that attackers use (the Known Exploited Vulnerabilities catalog).
  */
-export interface CriticalCve { cve: string; why: "rated" | "exploited"; /** The day CISA added it to the list. */ since?: string }
+export interface CriticalCve { cve: string; why: "rated" | "exploited" | "unknown"; /** The day CISA added it to the list. */ since?: string }
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 /** "29 Sep 2025", the same on every computer. */
 const day = (iso: string) => { const d = new Date(iso); return Number.isNaN(d.getTime()) ? iso : `${d.getUTCDate()} ${MONTHS[d.getUTCMonth()]} ${d.getUTCFullYear()}`; };
 
 export function criticalText(c: CriticalCve): string {
+  if (c.why === "unknown") return `${c.cve} could not be checked against the CISA list of flaws that attackers use, so it is treated as critical.`;
   return c.why === "exploited" ? `${c.cve} is on the CISA list of flaws that attackers use${c.since ? ` (since ${day(c.since)})` : ""}.` : `${c.cve} is rated critical.`;
 }
 
@@ -27,13 +28,15 @@ export function criticalText(c: CriticalCve): string {
  * The critical CVE numbers of a drop. `rows`: the rows of the notices and the findings of the scanner, each with its rating.
  * `exploited`: CVE number -> the day CISA listed it. "On the CISA list" is named first: it is the stronger reason.
  */
-export function criticalCves(rows: { cve: string; severity: Severity }[], exploited: Map<string, string>): CriticalCve[] {
+export function criticalCves(rows: { cve: string; severity: Severity }[], exploited: Map<string, string>, unknown: string[] = []): CriticalCve[] {
   const out = new Map<string, CriticalCve>();
+  const notChecked = new Set(unknown);
   for (const r of rows) {
     if (out.get(r.cve)?.why === "exploited") continue;
     const since = exploited.get(r.cve);
     if (since !== undefined) out.set(r.cve, { cve: r.cve, why: "exploited", ...(since ? { since } : {}) });
     else if (r.severity === "critical") out.set(r.cve, { cve: r.cve, why: "rated" });
+    else if (notChecked.has(r.cve) && !out.has(r.cve)) out.set(r.cve, { cve: r.cve, why: "unknown" });
   }
   return [...out.values()].sort((a, b) => a.cve.localeCompare(b.cve));
 }

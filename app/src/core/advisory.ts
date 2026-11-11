@@ -115,6 +115,17 @@ export function looksBinary(text: string): boolean {
   return bad >= 8 || (head.length > 0 && bad / head.length > 0.02);
 }
 export const NOT_TEXT = "this is not a text file. Use CSV, Excel or JSON";
+/** Sample mode reads tables only. A notice as text goes to the AI agent, and that runs in the lab (validation #64). */
+export const TEXT_IN_LAB = "a notice as text is read in the lab only, by the AI agent. Here, use CSV, Excel or JSON";
+
+/** Files that are a table go straight to the parser. Anything else is free text, for the AI reader in the lab. */
+export function isTableFile(name: string, text: string): boolean {
+  if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
+  try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
+}
+
+/** A reason that is about the columns of a table that was read: only then does the column hint help. */
+export const isColumnProblem = (problem: string): boolean => /: (the first line must name the columns|no column for )/.test(problem);
 
 /** Reads one advisory file. `source` is the file name, shown to the user. */
 export function parseAdvisory(text: string, source: string): ParseResult {

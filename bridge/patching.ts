@@ -129,7 +129,9 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
   if (!missing.length) throw new PatchRefusal(400, "No approved patch is missing. Nothing to install.");
   if (typeof body.set !== "string" || body.set !== digest(missing)) throw new PatchRefusal(409, "The list of patches changed. Scan again, then approve.");
   const restart = body.restart === true;
-  const snapshot = lastScan && Date.now() - lastScan.at < FRESH_MS ? lastScan.snapshot : randomUUID();
+  // The install uses the scan's own snapshot: the exact patch list the approver saw. No fresh scan, no install (Codex P1 on PR 50).
+  if (!lastScan || Date.now() - lastScan.at >= FRESH_MS) throw new PatchRefusal(409, "The scan is too old, or the bridge was restarted. Scan again, then approve.");
+  const snapshot = lastScan.snapshot;
   const targets = list.filter((i) => before.some((s) => s.server === i.name && (s.missing > 0 || s.failed > 0)));
 
   // The decision is on disk before anything is sent to a server.

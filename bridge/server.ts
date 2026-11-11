@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { MAX_BYTES, NOT_TEXT, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
+import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
@@ -21,11 +21,11 @@ import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startS
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
-import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
+import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
-import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
+import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
@@ -67,11 +67,6 @@ interface Match { files: string[]; match: MatchResult; used: boolean; at: number
   dropId: string;
   /** The no-action outcomes a person already confirmed for this drop. */
   confirmed: Set<string> }
-/** Files that are a table go straight to the parser. Anything else is free text for the AI reader. */
-const isTable = (name: string, text: string) => {
-  if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
-  try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
-};
 interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[]; /** The batches of this run, while it runs (Goal 17). */ batches?: Batch[]; /** The servers with a snapshot from before the fix. */ snapshots?: string[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();
@@ -89,9 +84,18 @@ async function loadRegister(): Promise<Register | null> {
   } catch { return null; }
 }
 
-async function doMatch(inputs: { name: string; text: string }[]) {
+/** Short strings from the page: the reasons for files it could not open, and the names of every file dropped. */
+const fromPage = (list: unknown, max: number): string[] => {
+  if (!Array.isArray(list)) return [];
+  // More than 20 is refused, not cut: a cut list would leave dropped files out of the log (Codex P2 on PR 65).
+  if (list.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
+  return list.map((x) => clean(String(x)).slice(0, max)).filter(Boolean);
+};
+
+async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = []) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
-  const problems: string[] = [];
+  // A file the page could not open (a broken Excel file, a macro file) is an open item in the log too (validation #61/14).
+  const problems: string[] = [...pageProblems];
   const parsed: ReturnType<typeof parseAdvisory>[] = [];
   const perFile: Parameters<typeof answersFor>[0] = [];
   const notes: AgentNote[] = [];
@@ -106,8 +110,9 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
     // A picture or another binary file is refused here, as in sample mode: it never goes to the AI agent, and no tokens are spent.
     if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text or PDF`); continue; }
-    if (isTable(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
+    if (isTableFile(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
+    if (text.length > AGENT_TEXT_LIMIT) { problems.push(`${name}: the text is longer than ${AGENT_TEXT_LIMIT.toLocaleString("en-GB")} characters, more than the AI agent reads. A person reads it, or splits it`); continue; }
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
     try {
@@ -145,7 +150,10 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   for (const g of listed.groups) for (const s of g.servers) for (const p of g.packages ?? []) want.get(s.name)?.add(p.name);
   const silent = new Set(servers.flatMap((s) => merged.items.filter((i) => !findings.some((f) => f.server === s.name && f.cve === i.cve)).map((i) => `${s.name}|${i.pkg}`)));
   // A product in the register is not a package on a server: nothing is asked of any server for it.
-  const register = await loadRegister();
+  // A register with no usable product (too large, not JSON, no list) calls nothing "hosted" or "not ours" (Codex P1 on PR 38).
+  const loaded = await loadRegister();
+  if (loaded && !loaded.products.length) merged.problems.push(...loaded.problems.map((p) => `Product register: ${p} No row is called "hosted" or "not ours".`));
+  const register = loaded?.products.length ? loaded : null;
   const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
   for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
@@ -172,11 +180,12 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     // "Not ours" needs an answer from every online server. With none online, a person checks.
     match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
-    match = { ...match, register: seenBefore(match.register ?? [], log0) };
+    match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
-  const exploited = await knownExploited(cves).catch(() => new Map<string, string>());
-  const critical = criticalCves([...merged.items, ...findings], exploited);
+  // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
+  const lookup = await knownExploited(cves).catch(() => ({ exploited: new Map<string, string>(), unknown: cves }));
+  const critical = criticalCves([...merged.items, ...findings], lookup.exploited, lookup.unknown);
   if (critical.length) {
     match = { ...match, groups: match.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) };
   }
@@ -193,7 +202,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   // Also not when a "hosted" or "not ours" row still waits for its first confirm.
   const confirmedBefore = (match.register ?? []).filter((r) => r.outcome !== "person" && r.before);
   const nothingNew = (handled.length > 0 || confirmedBefore.length > 0) && !match.groups.length && !match.needsPerson.length && !match.unchecked?.length
-    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread);
+    && !match.register?.some((r) => r.outcome === "person" || !r.before) && !perFile.some((f) => f.unread)
+    && !unreadRows(merged.problems).length; // a file or row that could not be read is never "already handled"
   const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
@@ -202,7 +212,7 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
   const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
-  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: files.join(", ") || "No readable file",
+  const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: (dropped.length ? dropped : files).join(", ") || "No readable file",
     outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
       : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}${sameText ? `.${sameText}` : ""}`,
@@ -623,6 +633,8 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
   const line = promotedLine(type);
   const promoted = line && earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
   if (!line || !promoted || promoted.entryId !== line.id) return null;
+  // One automatic run at a time: an open one (no proof yet) must end first.
+  if (openAutoRuns(ledger.readAll()).length) return { skipped: "Not started by itself: an earlier automatic fix has no proof yet. This notice waits for Approve." };
   const pick = autoPick(m.match.groups, promoted.limit);
   if (!pick.groups.length) return pick.why ? { skipped: pick.why } : null;
   let plan: Plan, ready: { ids: Map<string, string>; servers: string[] };
@@ -633,6 +645,12 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
     if (e instanceof Refusal) return { skipped: `Not started by itself: ${e.message} This notice waits for Approve.` };
     throw e;
   }
+  // Stop may have been pressed during the waits above: read the promotion again, with no wait before begin (Codex P1 on PR 62).
+  const after = ledger.readAll();
+  const still = earnedRecord(after).find((t) => t.id === type)?.promoted;
+  if (still?.entryId !== promoted.entryId) return { skipped: "Not started by itself: the promotion was stopped. This notice waits for Approve." };
+  // Read again too: another notice may have started an automatic run during the waits.
+  if (openAutoRuns(after).length) return { skipped: "Not started by itself: an earlier automatic fix has no proof yet. This notice waits for Approve." };
   m.used = true;
   const auto: AutoRun = { type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at };
   const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
@@ -659,19 +677,23 @@ async function startRollback(body: { entryId?: string }) {
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
-  await checkAccount(true);
-  // Only the same servers count: a new server with the same name never had this change.
-  const born = Date.parse(proof.plan.createdAt);
-  const ids = new Map((await instances()).filter((s) => Date.parse(s.launched) < born).map((i) => [i.name, i.id]));
-  const servers = [...new Set(offered.map((u) => u.server))];
-  const gone = servers.filter((s) => !ids.has(s));
-  if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
-  for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+  // Reserved before the first wait: a second click in another tab is refused above (Codex P1 on PR 31).
   rollingBack.add(entryId);
-  // The decision is on disk before anything is sent to a server.
-  patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
-  const line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
-    what: `Roll back ${offered.map((u) => (u.how === "snapshot" ? `${u.server} to the snapshot taken before the fix (${u.pkg})` : `${u.pkg} on ${u.server}`)).join(", ")}`, outcome: "Started" });
+  let ids: Map<string, string>, line: ReturnType<typeof ledger.record>;
+  try {
+    await checkAccount(true);
+    // Only the same servers count: a new server with the same name never had this change.
+    const born = Date.parse(proof.plan.createdAt);
+    ids = new Map((await instances()).filter((s) => Date.parse(s.launched) < born).map((i) => [i.name, i.id]));
+    const servers = [...new Set(offered.map((u) => u.server))];
+    const gone = servers.filter((s) => !ids.has(s));
+    if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
+    for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+    // The decision is on disk before anything is sent to a server.
+    patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
+    line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
+      what: `Roll back ${offered.map((u) => (u.how === "snapshot" ? `${u.server} to the snapshot taken before the fix (${u.pkg})` : `${u.pkg} on ${u.server}`)).join(", ")}`, outcome: "Started" });
+  } catch (e) { rollingBack.delete(entryId); throw e; }
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
   return { ok: true };
@@ -902,7 +924,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/replied") return replied(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
-    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[]);
+    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120));
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);
