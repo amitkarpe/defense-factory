@@ -218,6 +218,33 @@ export function clearLedger(store: Store): void {
   try { store.removeItem(KEY); } catch { /* nothing to clear */ }
 }
 
+const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const COUNTED = /\b(\d+|no|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[a-z-]+\s+){0,2}?(?:items?|issues?|findings?|packages?|problems?|things?)\b/gi;
+const OPEN_WORDS = /\b(open|remain|remains|remaining|left|unresolved|outstanding|pending)\b/i;
+
+/**
+ * True when the AI summary of a proof gives no wrong number of open items. A sentence that counts items and speaks of
+ * them as open must count all `open` items of the proof; a summary that gives no number is fine (validation #64/5).
+ */
+export function summaryCountOk(summary: string, open: number): boolean {
+  for (const sentence of summary.split(/(?<=[.!?])\s+/)) {
+    if (!OPEN_WORDS.test(sentence)) continue;
+    for (const m of sentence.matchAll(COUNTED)) {
+      const word = m[1].toLowerCase();
+      const n = /^\d+$/.test(word) ? Number(word) : word === "zero" ? 0 : NUMBER_WORDS.indexOf(word);
+      if (n !== open) return false;
+    }
+  }
+  return true;
+}
+
+/** The open items of a proof by kind, for the AI summary: it copies these numbers and does not count by itself. */
+export function openCounts(openItems: string[], leftOut: LeftOut[] = []): { still_open_total: number; skipped_on_purpose: number; needs_a_person: number; could_not_read: number; not_fixed: number } {
+  const kind = (k: LeftOut["kind"]) => leftOut.filter((l) => l.kind === k).length;
+  return { still_open_total: openItems.length, skipped_on_purpose: kind("skipped"), needs_a_person: kind("person"), could_not_read: kind("unread"),
+    not_fixed: openItems.length - leftOut.length };
+}
+
 export function summarize(results: TargetResult[]): { fixed: number; total: number; open: string[] } {
   const servers = new Map<string, boolean>();
   const open: string[] = [];
