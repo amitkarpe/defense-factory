@@ -249,6 +249,9 @@ if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
     python3 "$HERE/tools/trail-readback.py" test-agent-as-Sample-Manager "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
   fi
   python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
+  if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
+    python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
+  fi
 fi
 
 if [ -z "${DF_E2E_KEEP:-}" ]; then
