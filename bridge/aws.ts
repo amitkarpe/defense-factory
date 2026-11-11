@@ -12,6 +12,7 @@ import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
 import { IMAGE_NAME } from "../app/src/core/images.ts";
+import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
 import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT } from "../app/src/core/labname.ts";
@@ -27,11 +28,8 @@ const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
 const LAB_TAGS = { Lab: LAB.name, Owner: LAB.name };
 
-/** Removes account numbers and resource identifiers from text before it can reach the page or a log. */
-export function clean(text: string): string {
-  return text.replace(/arn:aws[^\s"']*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
-    .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)").replace(/\s+/g, " ").trim().slice(0, 300);
-}
+/** Removes account numbers and resource identifiers from text before it can reach the page or a log (core/reader.ts). */
+export { clean };
 
 export async function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
   // As the bridge role when the lab account has it (Goal 15), else as the lab profile.
