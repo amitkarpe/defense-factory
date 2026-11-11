@@ -15,7 +15,11 @@ export function batchesOf<T>(servers: T[], size = BATCH_SIZE): T[][] {
 /** What one server said in the health check. `answered` is false when the command did not come back. */
 export interface HealthFacts { answered: boolean; /** What systemd says about the whole system: "running", "degraded", "starting"… */ state: string; /** The services that are in a failed state. */ failed: string[] }
 
-/** Reads the answer of the health document: one "health-state" line, and one "failed-unit" line for each failed service. */
+/**
+ * Reads the answer of the health document: one "health-state" line, and one "failed-unit" line for each failed service.
+ * A "failed-job" line is a job that a timer starts: it runs again by itself, so it is not counted (for example the
+ * scanner's own job, which can fail once right after a restart, before the network is up).
+ */
 export function parseHealth(output: string): HealthFacts {
   const state = /^health-state (\S+)$/m.exec(output)?.[1] ?? "";
   const failed = [...output.matchAll(/^failed-unit (\S+)$/gm)].map((m) => m[1]).sort();

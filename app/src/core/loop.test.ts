@@ -111,3 +111,11 @@ test("a package change that cannot be undone on the server can still go back wit
   assert.deepEqual(snapshotFallback(results, after, ["b"]), []);
   assert.deepEqual(snapshotFallback(results, [undo("a", "sudo", "unknown")], ["a"]).length, 1);
 });
+
+test("a failed job that a timer starts is not held against the fix; a failed service is", () => {
+  const after = parseHealth("health-state degraded\nfailed-job inspector-vm-scanner.service\n");
+  assert.deepEqual(after.failed, []);
+  assert.equal(healthProblem({ answered: true, state: "running", failed: [] }, after), "");
+  const broken = parseHealth("health-state degraded\nfailed-job inspector-vm-scanner.service\nfailed-unit sshd.service\n");
+  assert.equal(healthProblem({ answered: true, state: "running", failed: [] }, broken), "A service failed after the fix: sshd.service.");
+});

@@ -202,20 +202,21 @@ cmd_fault() {
     Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
   [ "$id" != "None" ] || die "Server $STACK-$server is not running."
   local gone=/etc/systemd/system/df-planted-gone bin=/usr/local/sbin/df-planted
-  # A planted fault is a small check that a timer runs every 5 seconds. It looks at the packages on the server, so it also holds after a restart.
+  # A planted fault looks at the packages on the server every few seconds, so it also holds after a restart.
+  # "unhealthy" is a service that stops with an error after a package change. "gone" is a small job that a timer runs.
   local timer="printf '%s\\n' '[Timer]' 'OnCalendar=*:*:0/5' 'AccuracySec=1s' '[Install]' 'WantedBy=timers.target'"
   local -a cmds=("set -f")
   case "$pkg" in
     clear) # every planted fault goes away
       cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
-        "systemctl disable --now df-planted-fault.timer df-planted-gone.timer 2>/dev/null || true"
+        "systemctl disable --now df-planted-fault.service df-planted-gone.timer 2>/dev/null || true"
         "rm -f $unit.service $unit.timer $gone.service $gone.timer $bin-fault $bin-gone /etc/df-planted-fault.mark" "systemctl daemon-reload"
         "systemctl reset-failed 'df-planted-*' 2>/dev/null || true" "sync" "echo fault-cleared") ;;
     unhealthy) # The fix itself works. But after the next package change on this server one service fails, also after a restart.
       cmds+=("rpm -qa --last | head -1 > /etc/df-planted-fault.mark"
-        "printf '%s\\n' '#!/bin/sh' '[ \"\$(rpm -qa --last | head -1)\" = \"\$(cat /etc/df-planted-fault.mark)\" ]' > $bin-fault" "chmod 755 $bin-fault"
-        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: fails after a package change' '[Service]' 'Type=oneshot' 'ExecStart=$bin-fault' > $unit.service"
-        "$timer > $unit.timer" "systemctl daemon-reload" "systemctl enable --now df-planted-fault.timer" "sync" "echo fault-set") ;;
+        "printf '%s\\n' '#!/bin/sh' 'while [ \"\$(rpm -qa --last | head -1)\" = \"\$(cat /etc/df-planted-fault.mark)\" ]; do sleep 3; done' 'exit 1' > $bin-fault" "chmod 755 $bin-fault"
+        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: a service that stops with an error after a package change' '[Service]' 'Type=simple' 'ExecStart=$bin-fault' '[Install]' 'WantedBy=multi-user.target' > $unit.service"
+        "systemctl daemon-reload" "systemctl enable --now df-planted-fault.service" "sync" "echo fault-set") ;;
     gone) # After the next change of this package, the version that is installed now cannot be installed again: an undo of its update fails.
       [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$ ]] || die "Usage: lab/lab.sh fault <server> gone <package>"
       cmds+=("q='%{NAME}-%{VERSION}-%{RELEASE}'" "v=\$(rpm -q --qf \$q $name)"

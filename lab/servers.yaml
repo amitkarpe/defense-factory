@@ -233,7 +233,7 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: "2.2"
-        description: The health check after a fix. Says what systemd reports for the whole system, and names each failed service. Changes nothing.
+        description: The health check after a fix. Says what systemd reports for the whole system, and names each failed service. A failed job that a timer starts is named apart. Changes nothing.
         mainSteps:
           - action: aws:runShellScript
             name: health
@@ -242,7 +242,10 @@ Resources:
               runCommand:
                 - touch /var/lib/defense-factory/last-used || true
                 - echo "health-state $(systemctl is-system-running 2>/dev/null || true)"
-                - systemctl list-units --failed --no-legend --plain 2>/dev/null | awk '{print "failed-unit " $1}' || true
+                # A job that a timer starts runs again by itself (for example the scanner's own job, which can fail once right after a restart).
+                # It is named as "failed-job", and is not held against the fix. Every other failed unit is a "failed-unit".
+                - |
+                  for u in $(systemctl list-units --failed --no-legend --plain 2>/dev/null | awk '{print $1}'); do if systemctl show -p TriggeredBy --value "$u" 2>/dev/null | grep -q '\.timer'; then echo "failed-job $u"; else echo "failed-unit $u"; fi; done
 
   ScanNow:
     Type: AWS::SSM::Document
