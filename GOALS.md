@@ -7,18 +7,18 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Active since 11 Nov 2026 (the manager's queue).
+**Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Done 12 Nov 2026 ([pull request 82](https://github.com/amitkarpe/defense-factory/pull/82), [pull request 93](https://github.com/amitkarpe/defense-factory/pull/93)). Next in the manager's queue: Goals 12, 13 and 16 are parked (Amit, 12 Nov 2026).
 
 | | |
 |---|---|
 | **GOAL** | A live agent sidebar to watch the agent, an always-on switch for the "why" sentence, Refine when the Audit tab grows, and the agent's cost in dollars |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: research and discovery (a library's licence, the AG-UI fit), then the refined plan in the Issue |
-| **STOP CONDITION** | The five milestones are merged; the page on the Mac shows each item; evidence in Issue #44. Then Goal 16 starts |
+| **MINIMUM USEFUL ACTION** | None: the goal is done |
+| **STOP CONDITION** | Met: the five milestones are merged; one full lab run on the final head passed; evidence in Issue #44 |
 
 ## Plan
 
-The five milestones are in [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
+The five milestones are in [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) and are all merged.
 
 ## Roadmap: the next ten goals
 
@@ -39,7 +39,7 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | done. On Amit's page no fix type is promoted yet: the manager or Amit promotes there |
 | 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
 | 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | queued, number 13 of 13. The demo stays private, in this repository |
-| 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | active |
+| 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | done |
 | 15 | [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) | Lab | Lab trust: AWS's own record for each action, a role for the bridge, the person as the name of the AWS session | done. A real sign-in stays open |
 | 16 | [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) | Later surface | S3 buckets | queued, number 11 of 13 |
 | 17 | [Issue #48](https://github.com/amitkarpe/defense-factory/issues/48) | 3 | The loop, more exact: re-check timing per fix type; undo after a restart; batches | done |
@@ -56,6 +56,7 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 12 Nov 2026 — Goal 14 done ([Issue #44](https://github.com/amitkarpe/defense-factory/issues/44); [pull request 82](https://github.com/amitkarpe/defense-factory/pull/82), [pull request 93](https://github.com/amitkarpe/defense-factory/pull/93)): the page, a little smarter. The agent's cost in dollars (Nova 2 Lite list price, read from the harness, shown as an estimate), an always-on "why" switch, an Audit filter (newest 25, "Show more"), and a watch-only agent sidebar: AG-UI-shaped events over one local server-sent-events route (`GET /api/agent/events`, this Mac only, no chat box, no tool). No library was added (FUTURE rows 16 to 18). One full lab run on the final head passed (exit 0, fresh stack deleted, zero left); a real notice on the live stream showed RUN_STARTED, the step, the tokens and dollars, the row count and RUN_FINISHED. The proof also found a real bug: the #95 package-name pattern made both package documents fail on every server (the SSM agent's regex limit); fixed in [pull request 106](https://github.com/amitkarpe/defense-factory/pull/106). Issue #77 (sample Operations) is done too.
 - 11 Nov 2026 — Goal 18 done ([Issue #49](https://github.com/amitkarpe/defense-factory/issues/49); [pull request 72](https://github.com/amitkarpe/defense-factory/pull/72)): more ways in. A `.eml` mail dropped on the page, or saved in a mail folder on this Mac (`DF_INBOX_DIR`, no mailbox login; a read mail moves to `read`), is read with its attachments and a forwarded mail. A scanned PDF is read on this Mac (Apple Vision, 30 pages at most; the page says how many pages were not read). GitLab, MongoDB, Docker and npm notices get an answer by version: the version in the product register against the fixed version of its own release line; a prerelease always goes to a person. Reviews: `/code-review` 10 findings (7 fixed, 3 left, small), Codex 3 findings (all fixed). Full lab e2e on `07c781e` passed (exit 0, step 6m included), the lab was read back empty; then main (PR 78) was merged in and the manager approved that head with no re-run (validator cycle 5 tests the combined main). 100 unit tests. Next: Goal 14.
 - 11 Nov 2026 — Goal 19 ([Issue #73](https://github.com/amitkarpe/defense-factory/issues/73)), milestones 1 to 4 in code (fixer, no lab, no AWS call): `DF_LAB_NAME` (default `worker1`, table `lab/labs.json`) sets the stack, the servers, the five fixed commands, the weekly scan, the tag `Lab`, the evidence folder, the log of another lab, the AWS session name and the ports; every query and delete keeps to its own stack or `Lab` tag. Stacks carry `Owner`, `Lab` and `TTL` (3 hours); `lab.sh up` refuses a 5th lab stack; `lab.sh janitor` deletes only expired lab stacks. One lock per lab replaces the account-wide `lab.lock`. `./ci.sh` runs every check that needs no AWS: 81 unit tests, `lab.sh` against a fake `aws` (5 checks), 22 browser tests in sample mode. Milestone 5 (two labs at once in the lab) is next, by worker1.
 - 11 Nov 2026 — Goal 17 done ([Issue #48](https://github.com/amitkarpe/defense-factory/issues/48); [pull request 68](https://github.com/amitkarpe/defense-factory/pull/68)): the loop, more exact. The scanner's timing is learned per fix type from the log. A fix runs in batches (the first server alone, then two at a time) with a health check after each batch. Each server gets a snapshot of its disk before its fix; a restart fix, and a package change whose earlier version is gone, go back to it. One full run on fresh lab servers, 17:17 to 18:35 SGT: 21 browser tests passed; on four servers a bind fix ran in three batches; a planted unhealthy server stopped a wget fix, its package roll-back failed, and the snapshot took the server back; a kernel fix that restarted a server went back to its snapshot; all read back from AWS; no snapshot was left. Deleted and read back at 18:36 SGT.
