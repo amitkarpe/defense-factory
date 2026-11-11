@@ -10,6 +10,8 @@ export interface AdvisoryItem {
   severity: Severity;
   title: string;
   source: string;
+  /** Where a package lives, when the file says so: "npm" in a GitHub advisory. Not used to match servers. */
+  ecosystem?: string;
 }
 
 export interface ParseResult {
@@ -24,8 +26,10 @@ export const MAX_ROWS = 500;
 const CVE = /^CVE-\d{4}-\d{4,7}$/;
 const PKG = /^[A-Za-z0-9@][A-Za-z0-9@._+/-]{0,99}$/;
 const VERSION = /^[0-9][A-Za-z0-9.+:~_-]{0,59}$/;
+const ECOSYSTEM = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,29}$/;
+const CVE_IN_TEXT = /CVE-\d{4}-\d{4,7}/i;
 
-const ALIASES: Record<keyof Omit<AdvisoryItem, "source">, string[]> = {
+const ALIASES: Record<keyof Omit<AdvisoryItem, "source" | "ecosystem">, string[]> = {
   cve: ["cve", "cve_id", "cveid", "id", "vulnerability", "vulnerability_id"],
   pkg: ["package", "pkg", "package_name", "name", "software", "component"],
   fixedVersion: ["fixed_version", "fixed", "fix_version", "fixed_in", "patched_version", "upgrade_to"],
@@ -92,12 +96,45 @@ function toItem(record: Record<string, unknown>, label: string, source: string, 
   if (!fixedVersion) { problems.push(`${label}: no fixed version for ${pkg}`); return null; }
   if (!VERSION.test(fixedVersion)) { problems.push(`${label}: the fixed version for ${pkg} is not a version number`); return null; }
   if (!CVE.test(cve)) { problems.push(`${label}: no valid CVE number for ${pkg}`); return null; }
+  const ecosystem = typeof record.ecosystem === "string" ? record.ecosystem.trim() : "";
   return {
     cve, pkg, fixedVersion,
     severity: toSeverity(pick(record, "severity")),
     title: pick(record, "title").slice(0, 200),
     source,
+    ...(ECOSYSTEM.test(ecosystem) ? { ecosystem } : {}),
   };
+}
+
+const str = (value: unknown): string => (typeof value === "string" || typeof value === "number" ? String(value).trim() : "");
+
+/**
+ * A GitHub security advisory (GHSA format, as the API or the advisory page gives it): one CVE number and one summary at the top,
+ * and a list of `vulnerabilities`, each with a `package` (name and ecosystem) and a `first_patched_version`. One row per package.
+ * Null when the entry is not of this shape. A package with no patched version gets no row: the row reader says so (no fixed version).
+ */
+function advisoryRecords(entry: Record<string, unknown>): Record<string, unknown>[] | null {
+  const vulns = entry.vulnerabilities;
+  if (!Array.isArray(vulns) || !vulns.some((v) => normalizeKeys(v)?.package && typeof normalizeKeys(v)?.package === "object")) return null;
+  const fromIds = (Array.isArray(entry.identifiers) ? entry.identifiers : []).map((i) => normalizeKeys(i)).find((i) => str(i?.type).toUpperCase() === "CVE");
+  const cve = str(entry.cve_id) || str(fromIds?.value);
+  return vulns.slice(0, MAX_ROWS).flatMap((v): Record<string, unknown>[] => {
+    const vuln = normalizeKeys(v);
+    const pkg = normalizeKeys(vuln?.package);
+    if (!vuln || !pkg) return [];
+    const patched = typeof vuln.first_patched_version === "object" ? normalizeKeys(vuln.first_patched_version)?.identifier : vuln.first_patched_version;
+    const record: Record<string, unknown> = Object.create(null);
+    Object.assign(record, { cve, package: str(pkg.name), fixed_version: str(patched), severity: str(entry.severity), title: str(entry.summary), ecosystem: str(pkg.ecosystem) });
+    return [record];
+  });
+}
+
+/** "Windows 10 Version 1607 for x64-based Systems" is one product for us: windows. The versions and the bit sizes are the same flaw. */
+function microsoftProduct(product: string): string {
+  const p = product.trim().toLowerCase();
+  if (/^windows\b/.test(p)) return "windows";
+  if (/^(microsoft )?office\b/.test(p)) return "office";
+  return p.replace(/^microsoft\s+/, "").replace(/\s+/g, "-").replace(/[^a-z0-9@._+/-]/g, "").replace(/^[^a-z0-9@]+/, "").slice(0, 100);
 }
 
 function normalizeKeys(obj: unknown): Record<string, unknown> | null {
@@ -145,23 +182,29 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
     let data: unknown;
     try { data = JSON.parse(trimmed); } catch { return { items: [], problems: [`${source}: this is not valid JSON`] }; }
-    const list = Array.isArray(data) ? data : (normalizeKeys(data)?.items ?? normalizeKeys(data)?.vulnerabilities);
+    const top = Array.isArray(data) ? null : normalizeKeys(data);
+    // One GitHub advisory is an object, a list of them is an array: both are read (validation, Goal 20).
+    const list = Array.isArray(data) ? data : top && advisoryRecords(top) ? [data] : (top?.items ?? top?.vulnerabilities);
     if (!Array.isArray(list)) return { items: [], problems: [`${source}: no list of items found`] };
     if (!list.length) return { items: [], problems: [`${source}: no items in this file`] };
     list.forEach((entry, i) => {
       const record = normalizeKeys(entry);
-      if (record) records.push({ record, label: `${source}, item ${i + 1}` });
+      const advisory = record && advisoryRecords(record);
+      if (record && advisory) advisory.forEach((r, j) => records.push({ record: r, label: `${source}, ${str(record.ghsa_id) || `advisory ${i + 1}`}, package ${j + 1}` }));
+      else if (record) records.push({ record, label: `${source}, item ${i + 1}` });
       else problems.push(`${source}, item ${i + 1}: not a record`);
     });
   } else {
     const rows = splitCsv(clean);
     const header = (rows[0] ?? []).map(norm);
     const known = new Set(Object.values(ALIASES).flat());
-    if (!header.some((h) => known.has(h))) {
+    // A Microsoft security update export: Product, Max Severity, Article (the KB number) and Details (the CVE number). It has no version column.
+    const microsoft = ["product", "article", "details"].every((h) => header.includes(h));
+    if (!microsoft && !header.some((h) => known.has(h))) {
       return { items: [], problems: [`${source}: the first line must name the columns (${COLUMNS})`] };
     }
     // The three columns every row needs. Without one of them no row can be read: say it once, not for every row.
-    const missing = (["cve", "pkg", "fixedVersion"] as const).filter((f) => !header.some((h) => ALIASES[f].includes(h)));
+    const missing = (["cve", "pkg", "fixedVersion"] as const).filter((f) => !microsoft && !header.some((h) => ALIASES[f].includes(h)));
     if (missing.length) {
       const names = { cve: "cve", pkg: "package", fixedVersion: "fixed_version" };
       return { items: [], problems: [`${source}: no column for ${missing.map((f) => names[f]).join(" and ")}. The columns here are: ${header.filter(Boolean).slice(0, 8).join(", ")}`] };
@@ -171,6 +214,14 @@ export function parseAdvisory(text: string, source: string): ParseResult {
     rows.slice(1).forEach((cells, i) => {
       const record: Record<string, unknown> = Object.create(null);
       header.forEach((h, c) => { if (h && cells[c] !== undefined) record[h] = cells[c]; });
+      if (microsoft) {
+        const kb = str(record.article).replace(/^KB/i, "");
+        record.cve = CVE_IN_TEXT.exec(str(record.details))?.[0] ?? "";
+        record.package = microsoftProduct(str(record.product));
+        record.severity = str(record.max_severity);
+        record.fixed_version = /^\d+$/.test(kb) ? kb : "0"; // no KB number: no version, as for a notice that names none. The scanner decides.
+        record.title = [str(record.impact), /^\d+$/.test(kb) ? `KB${kb}` : ""].filter(Boolean).join(", ");
+      }
       records.push({ record, label: `${source}, row ${i + 2}` });
     });
   }

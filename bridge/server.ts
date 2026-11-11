@@ -5,13 +5,14 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { noActionNotice, noActionReason } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerInstalled, answerSilent, answersFor, readBackAgrees, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
-import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from "../app/src/core/register.ts";
+import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register, type RegisterRow } from "../app/src/core/register.ts";
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
@@ -112,6 +113,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
   const fixedBy = new Map<string, string[]>();
+  // A notice that says itself "no action is needed" for EC2 (Goal 20): file -> the quoted sentence.
+  const noActionBy = new Map<string, string>();
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
@@ -130,6 +133,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
       const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
       for (const r of found.rows) fixedBy.set(`${r.package}|${r.cve}`, fixedIn(text, r.fixed_version));
+      const noAction = noActionNotice(text);
+      if (noAction && rows.items.length) noActionBy.set(name, noAction);
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -152,6 +157,11 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const servers = await instances();
   const cves = [...new Set(merged.items.map((i) => i.cve))];
   const findings = await findingsFor(cves, servers);
+  // A notice that says "no action is needed for EC2" gives no fix from its own text: the rows with no open finding on any server leave the
+  // matching, and are answered below as "no action", with the notice's words. A live finding always wins (it stays in the matching).
+  const liveCves = new Set(findings.map((f) => f.cve));
+  const quiet = merged.items.filter((i) => noActionBy.has(i.source) && !liveCves.has(i.cve));
+  if (quiet.length) merged.items = merged.items.filter((i) => !quiet.includes(i));
   const listed = matchFindings(merged.items, findings);
   // Ask each server what is installed: for the packages in the fix groups, and for every advisory
   // package the scanner is silent about on that server.
@@ -199,6 +209,15 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     // No register: nothing is called hosted or not ours, but an installed, scanner-silent row still needs a fixed version from a source other than the notice.
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
+  }
+  if (quiet.length) {
+    const rows = new Map<string, RegisterRow>();
+    for (const i of quiet) {
+      const reason = noActionReason(noActionBy.get(i.source)!);
+      const row = rows.get(`${i.source}|${i.pkg}`) ?? rows.set(`${i.source}|${i.pkg}`, { outcome: "hosted", name: i.pkg, names: [i.pkg], cves: [], reason }).get(`${i.source}|${i.pkg}`)!;
+      if (!row.cves.includes(i.cve)) row.cves.push(i.cve);
+    }
+    match = { ...match, register: [...(match.register ?? []), ...seenBefore([...rows.values()], log0, APPROVAL === "TEST")] };
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
   // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
