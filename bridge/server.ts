@@ -111,7 +111,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       const found = await extract(text, use);
       if (found.dropped) problems.push(`${name}: ${plural(found.dropped, "row")} from the AI reader did not match the text and were dropped`);
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
-      const rows = parseAdvisory(JSON.stringify(found.rows), name);
+      // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
+      const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -145,10 +146,10 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
   for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
-  let match = dropAlreadyFixed(listed, now);
   // A server and package that is in a fix group already takes the silent CVE into that group: one row, never fixed and open at once.
-  const folded = foldBehind(match, olderThanAdvisory(merged.items, findings, now), merged.items);
-  match = folded.match;
+  // This comes before "already fixed", so that check uses the raised target: a server below the advisory's version stays in the fix.
+  const folded = foldBehind(listed, olderThanAdvisory(merged.items, findings, now), merged.items);
+  let match = dropAlreadyFixed(folded.match, now);
   const behind = folded.behind;
   if (behind.length) {
     const named = new Set(behind.flatMap((p) => p.cves.map((c) => `${p.pkg} (${c})`)));

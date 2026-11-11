@@ -188,10 +188,10 @@ export function foldBehind(match: MatchResult, behind: PersonItem[], items: Advi
   const left: PersonItem[] = [];
   for (const p of behind) {
     const pkg = p.pkg.toLowerCase();
-    // The group of this package: it holds a CVE of an advisory row for this package (the scanner may name it "curl-minimal" for "curl").
-    const rowCves = new Set(items.filter((i) => i.pkg.toLowerCase() === pkg).map((i) => i.cve));
-    const g = groups.find((x) => x.servers.some((s) => s.name === p.server)
-      && (x.pkg.toLowerCase() === pkg || x.cves.some((c) => rowCves.has(c)) || !!x.packages?.some((q) => q.name.toLowerCase() === pkg)));
+    // The group of this package, by its name: the same name, or a package of the same family ("curl-minimal" for "curl").
+    // A shared CVE number is not enough: one CVE can be in another package that bundles this one.
+    const same = (name: string) => { const n = name.toLowerCase(); return n === pkg || n.startsWith(`${pkg}-`); };
+    const g = groups.find((x) => x.servers.some((s) => s.name === p.server) && (same(x.pkg) || !!x.packages?.some((q) => same(q.name))));
     if (!g) { left.push(p); continue; }
     for (const c of p.cves) if (!g.cves.includes(c)) g.cves.push(c);
     g.cves.sort();

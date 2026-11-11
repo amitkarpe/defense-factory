@@ -23,9 +23,9 @@ function labDrop() {
   ];
   const now = new Map([["defense-factory-lab-a", installed("1:3.2.2-1.amzn2023.0.1")], ["defense-factory-lab-b", installed("1:3.2.2-1.amzn2023.0.1")]]);
   // The bridge's drop, step by step.
-  let match = dropAlreadyFixed(matchFindings(items, findings), now);
-  const folded = foldBehind(match, olderThanAdvisory(items, findings, now), items);
-  match = { ...folded.match, needsPerson: [...match.needsPerson, ...folded.behind] };
+  const folded = foldBehind(matchFindings(items, findings), olderThanAdvisory(items, findings, now), items);
+  let match = dropAlreadyFixed(folded.match, now);
+  match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
   return { items, match, before: olderThanAdvisory(items, findings, now) };
 }
 
@@ -74,12 +74,33 @@ test("#61/1: when the read-back is older than the advisory, the fix row says so,
   assert.ok(summarize(results).open.length > 0);
 });
 
-test("#61/1: a \"needs a person\" item that a chosen fix covers is not left out on the proof (a guard on old lists)", () => {
-  const { match } = labDrop();
-  const old = { ...match, needsPerson: [{ server: "defense-factory-lab-b", pkg: "openssl", cves: ["CVE-2026-14457"], reason: "The scanner shows no finding, but 3.2.2 is older." }] };
-  assert.deepEqual(leftOutOf(old, match.groups, [], "x"), []);
-  // Not chosen: it stays open, as skipped and as needs a person.
-  assert.deepEqual(leftOutOf(old, [], [], "x").map((l) => l.kind), ["skipped", "person"]);
+test("#61/1: a server at the scanner's fixed version but below the advisory's stays in the fix, not \"already fixed\" and \"needs a person\"", () => {
+  const items = [row("CVE-2026-11111", "openssl", "3.2.2-1.amzn2023.0.2"), row("CVE-2026-14457", "openssl", "3.5.8-1.amzn2023.0.1")];
+  const pkgs = [{ name: "openssl", installed: "1:3.2.2-1.amzn2023.0.1", fixed: "1:3.2.2-1.amzn2023.0.2" }];
+  const findings: Finding[] = [{ server: "defense-factory-lab-b", cve: "CVE-2026-11111", severity: "high", packages: pkgs }];
+  // The scanner is behind: lab-b already has the scanner's fix, but not the advisory's.
+  const now = new Map([["defense-factory-lab-b", installed("1:3.2.2-1.amzn2023.0.2")]]);
+  const folded = foldBehind(matchFindings(items, findings), olderThanAdvisory(items, findings, now), items);
+  const match = dropAlreadyFixed(folded.match, now);
+  assert.deepEqual(folded.behind, []);
+  assert.deepEqual(match.alreadyFixed, []);
+  assert.deepEqual(match.groups.map((g) => [g.pkg, g.fixedVersion, g.servers.map((s) => s.name)]), [["openssl", "3.5.8-1.amzn2023.0.1", ["defense-factory-lab-b"]]]);
+});
+
+test("#61/1: a CVE shared with another package does not pull an item into that package's fix", () => {
+  const items = [row("CVE-2026-1", "openssl", "3.0.8"), row("CVE-2026-2", "openssl", "3.5.8")];
+  const findings: Finding[] = [{ server: "s", cve: "CVE-2026-1", severity: "high", packages: [{ name: "nodejs", installed: "18.1.0", fixed: "18.2.0" }] }];
+  const now = new Map<string, Installed>([["s", { kernel: "", packages: new Map([["openssl", ["3.0.1"]], ["nodejs", ["18.1.0"]]]) }]]);
+  const folded = foldBehind(matchFindings(items, findings), olderThanAdvisory(items, findings, now), items);
+  assert.equal(folded.match.groups[0].fixedVersion, "18.2.0");
+  assert.deepEqual(folded.behind.map((p) => [p.server, p.pkg]), [["s", "openssl"]]);
+});
+
+test("#61/5: a picture is not text; a mail with one bad character still is", async () => {
+  const { looksBinary } = await import("./advisory.ts");
+  assert.ok(looksBinary("\u0089PNG\r\n\u001a\n\u0000\u0000\u0000\rIHDR"));
+  assert.ok(looksBinary("\uFFFD".repeat(20) + "abc"));
+  assert.ok(!looksBinary("Subject: Patch now \uFFFD\nPlease update OpenSSH. CVE-2024-6387."));
 });
 
 test("#61/1: a server that the scanner is silent about and that has no fix group still needs a person", () => {

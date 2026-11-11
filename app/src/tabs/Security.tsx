@@ -60,6 +60,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [doubt, setDoubt] = useState(false);
   /** The names of the files dropped last, also those that could not be read. */
   const [dropped, setDropped] = useState<string[]>([]);
+  /** The sample log is cleared only after a second click, as in Audit. */
+  const [clearing, setClearing] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
   useProofUpdates(backend, proof, setProof);
@@ -79,7 +81,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   /** Everything that needs no restart. Restart fixes start unticked: a person decides those. */
   const safeIds = (a: DropAnswer) => a.match.groups.filter((g) => !g.restart).map((g) => g.id);
 
-  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = []) {
+  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = [], names: string[] = []) {
+    setDropped(names);
     setBusy(true);
     setError("");
     try {
@@ -112,7 +115,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     if (!list?.length) return;
     const inputs: FileInput[] = [];
     const tooBig: string[] = [];
-    setDropped(Array.from(list).map((f) => f.name));
+    // Taken now: the file input is reset right after this call starts, and its list empties with it.
+    const names = Array.from(list).map((f) => f.name);
     setBusy(true);
     for (const file of Array.from(list)) {
       if (isPdf(file)) {
@@ -135,7 +139,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       } else if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
       else inputs.push({ name: file.name, text: await file.text() });
     }
-    await load(inputs, tooBig);
+    await load(inputs, tooBig, names);
   }
 
   function toggle(set: Set<string>, id: string): Set<string> {
@@ -387,7 +391,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
 
         {!lab && handled.length > 0 && onClearSample && (
           <p data-testid="sample-again" className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-2 p-4">
-            🔁 Start the demo again: clear the sample log. <Button size="sm" onClick={() => { onClearSample(); setStep("drop"); }}>Clear sample log</Button>
+            🔁 Start the demo again: clear the sample log.
+            {clearing
+              ? <><b>Clear the whole sample log?</b> <Button size="sm" onClick={() => { onClearSample(); setClearing(false); setStep("drop"); }}>Yes, clear it</Button>
+                  <Button size="sm" variant="quiet" onClick={() => setClearing(false)}>Cancel</Button></>
+              : <Button size="sm" onClick={() => setClearing(true)}>Clear sample log</Button>}
           </p>
         )}
         {handled.length > 0 && (

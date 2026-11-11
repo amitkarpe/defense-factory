@@ -107,8 +107,13 @@ function normalizeKeys(obj: unknown): Record<string, unknown> | null {
   return out;
 }
 
-/** A picture, a PDF or another binary file read as text. */
-export const looksBinary = (text: string): boolean => /\u0000|\uFFFD/.test(text.replace(/^\uFEFF/, "").slice(0, 4096));
+/** A picture, a PDF or another binary file read as text: a zero byte, or many characters that are not text. One stray bad character in a mail is still text. */
+export function looksBinary(text: string): boolean {
+  const head = text.replace(/^\uFEFF/, "").slice(0, 4096);
+  if (head.includes("\u0000")) return true;
+  const bad = head.match(/\uFFFD/g)?.length ?? 0;
+  return bad >= 8 || (head.length > 0 && bad / head.length > 0.02);
+}
 export const NOT_TEXT = "this is not a text file. Use CSV, Excel or JSON";
 
 /** Reads one advisory file. `source` is the file name, shown to the user. */

@@ -39,6 +39,8 @@ test("#61/8: the sample demo can run twice in a row", async ({ page }) => {
   await expect(page.getByTestId("handled")).toContainText("Handled before");
   await expect(page.getByTestId("sample-again")).toContainText("Start the demo again: clear the sample log.");
   await page.getByTestId("sample-again").getByRole("button", { name: "Clear sample log" }).click();
+  await expect(page.getByTestId("sample-again")).toContainText("Clear the whole sample log?");
+  await page.getByTestId("sample-again").getByRole("button", { name: "Yes, clear it" }).click();
   await page.getByRole("button", { name: "Use the sample file" }).click();
   await expect(page.getByRole("heading", { name: "7 servers need a fix" })).toBeVisible();
   await expect(page.getByTestId("handled")).toHaveCount(0);
