@@ -113,9 +113,9 @@ Run above stays as it was. This part is a second run of the **pilot sample** (no
 |---|---|---|---|
 | A6 lodash (GitHub advisory JSON) | "no package name", no owner | **Needs a person**, owner Development team, fixed in 4.18.0 | pilot sample, end to end |
 | A9 Windows, Office (Microsoft export) | "Could not read" | **Not ours** (2 rows), with the source lines | pilot sample, end to end |
-| A10 kernel (AWS bulletin) | Fix, restart, 2 servers | **Hosted, no action**: "No action: the notice says so", with the quoted sentence | unit test only. The AI reader runs in the lab: re-run A10 there to prove it |
+| A10 kernel (AWS bulletin) | Fix, restart, 2 servers | **Needs a person (one source only)**, with the quoted "no action" sentence. No fix. If no server had the kernel it would say "No action: the notice says so" | unit tests only. The AI reader runs in the lab |
 
-Agreement: **10 of 11 = 91 %** proven (was 8 of 11 = 73 %). With A10 proven in the lab, **11 of 11**. A6 counted as agree before, but for the wrong reason; now it agrees for the right one. 0 false all-clears. A notice's "no action" never hides a live scanner finding.
+Agreement: **10 of 11 = 91 %** (was 8 of 11 = 73 %). A10 does not agree with the expected "Hosted, no action" on purpose: the kernel is installed on our servers, a notice's "no action" is one source, so a person checks. That is the safe direction: 0 false all-clears, no fix. A6 counted as agree before, but for the wrong reason; now it agrees for the right one. A live scanner finding is never changed by a notice's "no action".
 
 ## Limits of this result
 
