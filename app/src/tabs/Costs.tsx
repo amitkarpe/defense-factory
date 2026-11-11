@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste } from "../backend.ts";
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
-import { Button, Card, Pill, when } from "../ui.tsx";
+import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -173,13 +173,13 @@ export function TidyProofPage({ proof, onBack }: { proof: TidyProof; onBack: () 
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.startedAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
         </dl>
-        <table className="w-full text-left">
-          <thead><tr className="text-sm text-muted"><th className="py-1">Leftover</th><th>What</th><th>A month</th><th>Result</th></tr></thead>
-          <tbody>
+        <table className={`w-full text-left ${PHONE.table}`}>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Leftover</th><th>What</th><th>A month</th><th>Result</th></tr></thead>
+          <tbody className={PHONE.body}>
             {proof.results.map((r) => (
-              <tr key={`${r.kind}|${r.name}`} data-testid="cost-proof-row" data-kind={r.kind} data-status={r.status} className="border-t border-line align-top">
-                <td className="py-2 pr-4 font-bold">{r.name}</td><td>{wasteLabel(r.kind)}{r.size ? ` · ${r.size} GiB` : ""}</td><td className="tabular pr-4">{usd(r.monthly)}</td>
-                <td>{STATUS[r.status]}{r.note && r.status !== "deleted" ? `. ${r.note}` : ""}</td>
+              <tr key={`${r.kind}|${r.name}`} data-testid="cost-proof-row" data-kind={r.kind} data-status={r.status} className={`border-t border-line align-top ${PHONE.row}`}>
+                <td className={`py-2 pr-4 font-bold ${PHONE.cell}`}>{r.name}</td><td data-label="What" className={PHONE.cell}>{wasteLabel(r.kind)}{r.size ? ` · ${r.size} GiB` : ""}</td><td data-label="A month" className={`tabular pr-4 ${PHONE.cell}`}>{usd(r.monthly)}</td>
+                <td data-label="Result" className={PHONE.cell}>{STATUS[r.status]}{r.note && r.status !== "deleted" ? `. ${r.note}` : ""}</td>
               </tr>
             ))}
           </tbody>

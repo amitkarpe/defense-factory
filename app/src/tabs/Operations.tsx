@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching } from "../backend.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
-import { Button, Card, Check, Pill, when } from "../ui.tsx";
+import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 import { MonthlyImage } from "./Images.tsx";
 import type { ImageProof } from "../core/images.ts";
@@ -271,17 +271,17 @@ export function PatchProofPage({ proof, onBack }: { proof: PatchProof; onBack: (
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.startedAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
         </dl>
-        <table className="w-full text-left">
-          <thead><tr className="text-sm text-muted"><th className="py-1">Server</th><th>Before</th><th>After</th><th>Result</th></tr></thead>
-          <tbody>
+        <table className={`w-full text-left ${PHONE.table}`}>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Server</th><th>Before</th><th>After</th><th>Result</th></tr></thead>
+          <tbody className={PHONE.body}>
             {proof.results.map((r) => {
               const b = beforeOf.get(r.server), a = afterOf.get(r.server);
               return (
-                <tr key={r.server} data-testid={`patch-proof-${r.server}`} data-before={b?.missing ?? ""} data-after={a?.missing ?? ""} data-pending={a?.restartPending ?? ""} data-status={r.status} className="border-t border-line align-top">
-                  <td className="py-2 font-bold">{r.server}</td>
-                  <td>{b ? `${b.missing} missing` : "?"}</td>
-                  <td>{a ? `${a.missing} missing${a.restartPending ? `, restart pending for ${a.restartPending}` : ""}${a.failed ? `, ${a.failed} failed` : ""}` : "?"}</td>
-                  <td>{STATUS[r.status]}{r.status !== "installed" && r.note ? `. ${r.note}` : ""}</td>
+                <tr key={r.server} data-testid={`patch-proof-${r.server}`} data-before={b?.missing ?? ""} data-after={a?.missing ?? ""} data-pending={a?.restartPending ?? ""} data-status={r.status} className={`border-t border-line align-top ${PHONE.row}`}>
+                  <td className={`py-2 font-bold ${PHONE.cell}`}>{r.server}</td>
+                  <td data-label="Before" className={PHONE.cell}>{b ? `${b.missing} missing` : "?"}</td>
+                  <td data-label="After" className={PHONE.cell}>{a ? `${a.missing} missing${a.restartPending ? `, restart pending for ${a.restartPending}` : ""}${a.failed ? `, ${a.failed} failed` : ""}` : "?"}</td>
+                  <td data-label="Result" className={PHONE.cell}>{STATUS[r.status]}{r.status !== "installed" && r.note ? `. ${r.note}` : ""}</td>
                 </tr>
               );
             })}

@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules } from "../backend.ts";
 import { FIX, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
-import { Button, Card, Check, Pill, when } from "../ui.tsx";
+import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (/(ch|x)$/.test(word) ? "es" : "s")}`;
@@ -203,24 +203,24 @@ export function RuleProofPage({ proof, onBack }: { proof: RuleProof; onBack: () 
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.startedAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
         </dl>
-        <table className="w-full text-left">
-          <thead><tr className="text-sm text-muted"><th className="py-1">Fix</th><th>Resource</th><th>Result</th></tr></thead>
-          <tbody>
+        <table className={`w-full text-left ${PHONE.table}`}>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Fix</th><th>Resource</th><th>Result</th></tr></thead>
+          <tbody className={PHONE.body}>
             {proof.results.map((r) => (
-              <tr key={`${r.fix}|${r.resource}`} data-testid={`rule-proof-fix-${r.fix}`} data-resource={r.resource} data-status={r.status} className="border-t border-line align-top">
-                <td className="py-2 font-bold">{FIX[r.fix].label}</td><td>{r.resource}</td><td>{STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</td>
+              <tr key={`${r.fix}|${r.resource}`} data-testid={`rule-proof-fix-${r.fix}`} data-resource={r.resource} data-status={r.status} className={`border-t border-line align-top ${PHONE.row}`}>
+                <td className={`py-2 font-bold ${PHONE.cell}`}>{FIX[r.fix].label}</td><td data-label="Resource" className={PHONE.cell}>{r.resource}</td><td data-label="Result" className={PHONE.cell}>{STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        <table className="w-full text-left">
-          <thead><tr className="text-sm text-muted"><th className="py-1">Rule (Prowler)</th><th>Resource</th><th>Before</th><th>After</th></tr></thead>
-          <tbody>
+        <table className={`w-full text-left ${PHONE.table}`}>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Rule (Prowler)</th><th>Resource</th><th>Before</th><th>After</th></tr></thead>
+          <tbody className={PHONE.body}>
             {proof.rows.map((r) => (
-              <tr key={`${r.rule}|${r.resource}`} data-testid="rule-proof-row" data-rule={r.rule} data-resource={r.resource} data-after={r.after} data-picked={String(r.picked)} className="border-t border-line align-top">
-                <td className="py-2">{r.title} <span className="text-sm text-muted">· {r.severity}{r.picked ? "" : " · not in this approval"}</span></td>
-                <td>{r.resource}</td><td className="text-crit">Fail</td>
-                <td className={r.after === "FAIL" ? "text-crit" : "text-ok"}>{r.after === "PASS" ? "Pass" : r.after === "FAIL" ? "Fail" : "Not listed any more"}</td>
+              <tr key={`${r.rule}|${r.resource}`} data-testid="rule-proof-row" data-rule={r.rule} data-resource={r.resource} data-after={r.after} data-picked={String(r.picked)} className={`border-t border-line align-top ${PHONE.row}`}>
+                <td className={`py-2 ${PHONE.cell}`}>{r.title} <span className="text-sm text-muted">· {r.severity}{r.picked ? "" : " · not in this approval"}</span></td>
+                <td data-label="Resource" className={PHONE.cell}>{r.resource}</td><td data-label="Before" className={`text-crit ${PHONE.cell}`}>Fail</td>
+                <td data-label="After" className={`${r.after === "FAIL" ? "text-crit" : "text-ok"} ${PHONE.cell}`}>{r.after === "PASS" ? "Pass" : r.after === "FAIL" ? "Fail" : "Not listed any more"}</td>
               </tr>
             ))}
           </tbody>
