@@ -55,8 +55,9 @@ test.describe("on a phone", () => {
     // No cell of a table reaches past the phone's edge. (The rest of the page is not the subject here.)
     const edges = await page.locator("td:visible").evaluateAll((cells) => cells.map((c) => Math.round(c.getBoundingClientRect().right)));
     expect(Math.max(...edges)).toBeLessThanOrEqual(375);
-    const label = await page.locator(`${rows} td[data-label]`).first().evaluate((el) => getComputedStyle(el, "::before").content);
-    expect(label).toMatch(/^"[A-Za-z ]+"$/);
+    // Every cell but the first of a row names its column, and no label is empty.
+    const labels = await page.locator(`${rows}`).first().locator("td").evaluateAll((cells) => cells.map((c, i) => (i === 0 ? "first" : getComputedStyle(c, "::before").content)));
+    expect(labels.slice(1).every((l) => /^"[A-Za-z ]+"$/.test(l))).toBe(true);
   }
 
   test("#66: the proof pages of patching, image, rules and costs fit a phone", async ({ page }) => {
@@ -77,5 +78,17 @@ test.describe("on a phone", () => {
     await page.getByRole("tab", { name: "Audit" }).tap();
     await page.getByTestId("trail-open").first().tap();
     await cards(page, '[data-testid="trail-write"]');
+  });
+});
+
+test.describe("on a desktop", () => {
+  test.use({ viewport: { width: 1280, height: 800 } });
+  test("#66: on a wide screen the proof tables are still tables with a header", async ({ page }) => {
+    await fakeLab(page);
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Operations/ }).click();
+    await page.getByTestId("patch-last-proof").click();
+    await expect(page.locator("table:visible thead").first()).toBeVisible();
+    expect(await page.locator('[data-testid^="patch-proof-lab"] td').first().evaluate((el) => getComputedStyle(el).display)).toBe("table-cell");
   });
 });

@@ -74,16 +74,16 @@ export const TabPanel = RTabs.Content;
 const zone = (d: Date) => (Intl.DateTimeFormat().resolvedOptions().timeZone === "Asia/Singapore" ? "SGT"
   : new Intl.DateTimeFormat(undefined, { timeZoneName: "short" }).formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "");
 
-/** A date and time for people, in this computer's time zone, with the zone named. */
 /** Tables on a phone (375 px): the header is hidden, every row is a card, every cell is a line with its column name in front (validation #57/7, #66). */
 export const PHONE = {
   table: "max-sm:block",
   head: "max-sm:hidden",
   body: "max-sm:block",
   row: "max-sm:block max-sm:py-2",
-  cell: "max-sm:block max-sm:py-0 max-sm:before:mr-2 max-sm:before:text-sm max-sm:before:text-muted max-sm:before:content-[attr(data-label)]",
+  cell: "max-sm:block max-sm:break-words max-sm:py-0 max-sm:[&[data-label]]:before:mr-2 max-sm:before:text-sm max-sm:before:text-muted max-sm:before:content-[attr(data-label)]",
 } as const;
 
+/** A date and time for people, in this computer's time zone, with the zone named. */
 export function when(iso: string): string {
   const d = new Date(iso);
   return Number.isNaN(d.getTime()) ? iso : `${d.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })} ${zone(d)}`.trim();
