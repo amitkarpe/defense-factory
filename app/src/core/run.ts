@@ -11,7 +11,7 @@ export interface Target {
   packages?: { name: string; fixed: string }[];
   /** True when the server must restart for the fix to take effect. */
   restart?: boolean;
-  /** The CVE numbers this fix closes, for the scanner's second check. Absent on sample data. */
+  /** The CVE numbers this fix closes: for the proof, and for the scanner's second check. */
   cves?: string[];
 }
 
@@ -76,7 +76,7 @@ export const DEFAULT_MAX_CHECKS = 3;
 export function targetsOf(groups: FixGroup[]): Target[] {
   return groups.flatMap((g) => g.servers.map((s) => ({
     server: s.name, pkg: g.pkg, fixedVersion: g.fixedVersion,
-    ...(g.packages ? { packages: g.packages, cves: g.cves } : {}), ...(g.restart ? { restart: true } : {}),
+    cves: g.cves, ...(g.packages ? { packages: g.packages } : {}), ...(g.restart ? { restart: true } : {}),
   })));
 }
 

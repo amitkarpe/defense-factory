@@ -33,6 +33,10 @@ const ALIASES: Record<keyof Omit<AdvisoryItem, "source">, string[]> = {
   title: ["title", "summary", "description"],
 };
 
+/** The column names we read, for people: the first name of each column. Other common names are accepted too. */
+export const COLUMNS = "cve, package, fixed_version, severity, title";
+export const COLUMN_HELP = `Columns we read: ${COLUMNS}. Other names are accepted too, for example cve_id, package_name, fixed_in.`;
+
 function norm(key: string): string {
   return key.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[\s-]+/g, "_");
 }
@@ -112,6 +116,8 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   const clean = text.replace(/^﻿/, "");
   const trimmed = clean.trim();
   if (!trimmed) return { items: [], problems: [`${source}: the file is empty`] };
+  // A picture, a PDF or another binary file read as text: say so, instead of a column problem.
+  if (/\u0000|\uFFFD/.test(clean.slice(0, 4096))) return { items: [], problems: [`${source}: this is not a text file. Use CSV, Excel or JSON`] };
 
   let records: { record: Record<string, unknown>; label: string }[] = [];
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -129,7 +135,13 @@ export function parseAdvisory(text: string, source: string): ParseResult {
     const header = (rows[0] ?? []).map(norm);
     const known = new Set(Object.values(ALIASES).flat());
     if (!header.some((h) => known.has(h))) {
-      return { items: [], problems: [`${source}: the first line must name the columns (cve, package, fixed_version, severity)`] };
+      return { items: [], problems: [`${source}: the first line must name the columns (${COLUMNS})`] };
+    }
+    // The three columns every row needs. Without one of them no row can be read: say it once, not for every row.
+    const missing = (["cve", "pkg", "fixedVersion"] as const).filter((f) => !header.some((h) => ALIASES[f].includes(h)));
+    if (missing.length) {
+      const names = { cve: "cve", pkg: "package", fixedVersion: "fixed_version" };
+      return { items: [], problems: [`${source}: no column for ${missing.map((f) => names[f]).join(" and ")}. The columns here are: ${header.filter(Boolean).slice(0, 8).join(", ")}`] };
     }
     rows.slice(1).forEach((cells, i) => {
       const record: Record<string, unknown> = Object.create(null);

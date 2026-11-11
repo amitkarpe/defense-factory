@@ -57,11 +57,12 @@ export const Tabs = RTabs.Root;
 export function TabList({ children }: { children: ReactNode }) {
   return <RTabs.List className="flex gap-2 overflow-x-auto rounded-full border border-line bg-surface p-1.5" aria-label="Sections">{children}</RTabs.List>;
 }
-export function Tab({ value, children }: { value: string; children: ReactNode }) {
+/** `short` is the label on a phone, so that all tabs fit on one line at 375 px. */
+export function Tab({ value, children, short }: { value: string; children: ReactNode; short?: ReactNode }) {
   return (
     <RTabs.Trigger value={value}
-      className="flex-1 whitespace-nowrap rounded-full px-5 py-3 text-lg font-bold text-muted transition-colors data-[state=active]:bg-brand-soft data-[state=active]:text-brand">
-      {children}
+      className="flex-1 whitespace-nowrap rounded-full px-3 py-3 text-base font-bold text-muted transition-colors sm:px-5 sm:text-lg data-[state=active]:bg-brand-soft data-[state=active]:text-brand">
+      {short ? <><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{children}</span></> : children}
     </RTabs.Trigger>
   );
 }

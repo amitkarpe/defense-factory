@@ -29,7 +29,6 @@ test("sample data: an Excel file reads like a CSV; a file that is not Excel is r
   await page.getByRole("button", { name: "Other files" }).click();
   // A text file that only has the .xlsx name.
   await page.locator("#advisory-files").setInputFiles({ name: "broken.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", buffer: Buffer.from("this is not a spreadsheet") });
-  await expect(page.getByTestId("review")).toHaveText("Nothing to fix automatically");
-  await page.getByText("1 row could not be read").click();
-  await expect(page.getByText("broken.xlsx: this is not a readable Excel file (.xlsx)")).toBeVisible();
+  await expect(page.getByTestId("review")).toHaveText("❌ Could not read this file");
+  await expect(page.getByTestId("could-not-read")).toContainText("broken.xlsx: this is not a readable Excel file (.xlsx)");
 });

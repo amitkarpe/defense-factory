@@ -19,6 +19,17 @@ import type { TidyProof } from "./core/costs.ts";
 import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 
+/**
+ * Lab or sample is a deliberate choice, never a surprise. `npm run lab` starts the page in the lab;
+ * `npm run dev` and plain `vite` start it on sample data, also when a bridge happens to run.
+ * The switch in the header changes it, and the choice is kept in this browser across a reload.
+ */
+const MODE_KEY = "defense-factory.mode";
+function startInLab(): boolean {
+  try { const saved = localStorage.getItem(MODE_KEY); if (saved === "lab" || saved === "sample") return saved === "lab"; } catch { /* nothing saved */ }
+  return import.meta.env.VITE_DF_MODE === "lab";
+}
+
 export function App() {
   const [tab, setTab] = useState("security");
   const [sampleEntries, setSampleEntries] = useState<LedgerEntry[]>(() => readLedger(localStorage));
@@ -29,9 +40,13 @@ export function App() {
   const [imageProof, setImageProof] = useState<ImageProof | null>(null);
   const [ruleProof, setRuleProof] = useState<RuleProof | null>(null);
   const [tidyProof, setTidyProof] = useState<TidyProof | null>(null);
-  // The lab is used when the local bridge answers. Without it the page runs on sample data.
+  // The lab is used when it was chosen and the local bridge answers. Otherwise the page runs on sample data.
   const [health, setHealth] = useState<LabHealth | null>(null);
-  const [useLab, setUseLab] = useState(false);
+  const [useLab, setUseLab] = useState(startInLab);
+  const choose = (toLab: boolean) => {
+    setUseLab(toLab);
+    try { localStorage.setItem(MODE_KEY, toLab ? "lab" : "sample"); } catch { /* the choice holds until a reload */ }
+  };
   const [servers, setServers] = useState<LabServer[] | null>(null);
   const lab = useLab && health !== null;
   // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
@@ -51,7 +66,7 @@ export function App() {
   }, []);
 
   useEffect(() => {
-    void labHealth().then((h) => { setHealth(h); setUseLab(h !== null); if (h) refresh(); });
+    void labHealth().then((h) => { setHealth(h); if (h) refresh(); });
   }, [refresh]);
   useEffect(() => {
     if (!lab) return;
@@ -71,7 +86,8 @@ export function App() {
 
   const backend = useMemo(() => (lab ? labBackend() : sampleBackend(SAMPLE_SERVERS, mockProvider, localStorage)), [lab]);
   useProofUpdates(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
-  const entries = useMemo(() => [...labEntries, ...sampleEntries].sort((a, b) => b.at.localeCompare(a.at)), [labEntries, sampleEntries]);
+  // Sample lines and lab lines are never mixed: the Audit tab shows the lines of the mode on screen.
+  const entries = useMemo(() => [...(lab ? labEntries : sampleEntries)].sort((a, b) => b.at.localeCompare(a.at)), [lab, labEntries, sampleEntries]);
   // `now` is the tick: the clocks are worked out again every 30 seconds, and after every change of the log, from the time at that moment.
   const clocks = useMemo(() => { void now; return lab ? openClocks(labEntries, new Date()) : []; }, [lab, labEntries, now]);
   const named = lab && !!people?.file;
@@ -91,7 +107,7 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
-          {health && <Button size="sm" variant="quiet" onClick={() => setUseLab(!useLab)}>{lab ? "Use sample data" : "Use the lab"}</Button>}
+          {health && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => choose(!lab)}>{lab ? "Use sample data" : "Use the lab"}</Button>}
         </div>
       </header>
 
@@ -107,7 +123,7 @@ export function App() {
         <Tabs value={tab} onValueChange={(t) => { setTab(t); if (t === "audit") refresh(); }} className="flex flex-col gap-6">
           <TabList>
             <Tab value="security">🔒 Security</Tab>
-            <Tab value="operations">⚙️ Operations</Tab>
+            <Tab value="operations" short="⚙️ Ops">⚙️ Operations</Tab>
             <Tab value="audit">🧾 Audit</Tab>
           </TabList>
           {/* forceMount keeps the Security step alive while you look at another tab. */}
@@ -117,7 +133,7 @@ export function App() {
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
           <TabPanel value="audit">
-            <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={sampleEntries.length > 0}
+            <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); refresh(); }} />
           </TabPanel>
         </Tabs>
