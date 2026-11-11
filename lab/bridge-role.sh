@@ -36,8 +36,13 @@ can_take() { aws sts assume-role --role-arn "arn:aws:iam::$EXPECTED:role/$ROLE" 
 
 cmd_up() {
   check_account
+  # Lifecycle tags (POLICY): the role is kept on purpose, so its end date is a review date, 90 days after the last "up".
+  local created ttl
+  created="$(date -u +%F)"
+  ttl="$(date -u -v+90d +%F 2>/dev/null || date -u -d "+90 days" +%F)"
   aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
-    --tags project=defense-factory owner=amit environment=lab > /dev/null
+    --tags project=defense-factory owner=amit environment=lab purpose=bridge-role phase=15 version=1 \
+      created="$created" ttl="$ttl" cleanup=review > /dev/null
   record "up: stack $(stack_status)"
   for _ in $(seq 1 12); do can_take && { echo "The bridge role is ready. Start the bridge again to use it."; return 0; }; sleep 5; done
   die "The role was created, but it cannot be taken yet. Try: lab/bridge-role.sh status"

@@ -8,7 +8,7 @@ import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileIn
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
-import { MAX_PDF_BYTES, isPdf, pdfText } from "../pdf.ts";
+import { MAX_PDF_BYTES, PdfRefusal, isPdf, pdfText } from "../pdf.ts";
 import { countOutcomes, type Outcome } from "../core/notice.ts";
 import type { RegisterRow } from "../core/register.ts";
 import type { Clock } from "../core/critical.ts";
@@ -123,8 +123,10 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         // A PDF notice: only its text goes on. The AI agent reads that text like any other notice.
         if (file.size > MAX_PDF_BYTES) { tooBig.push(`${file.name}: the PDF is larger than 5 MB`); continue; }
         let text = "";
-        try { text = await pdfText(file); } catch { /* handled below */ }
-        if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
+        let refused = "";
+        try { text = await pdfText(file); } catch (e) { if (e instanceof PdfRefusal) refused = e.message; /* else handled below */ }
+        if (refused) tooBig.push(`${file.name}: ${refused}`);
+        else if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
         else if (text.length > MAX_BYTES) tooBig.push(`${file.name}: the PDF has more than 256 KB of text`);
         else inputs.push({ name: file.name, text });
       } else if (/\.xl(s|sm|sb|t|tm)$/i.test(file.name)) {
@@ -336,7 +338,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
     const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
     // Every file that was dropped, also those the page could not open.
-    const shownFiles = files.length ? files : dropped;
+    const shownFiles = dropped.length ? dropped : files;
     const title = couldNotRead ? `❌ Could not read ${shownFiles.length > 1 ? "these files" : "this file"}`
       : allHandled && !unreadList.length ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
