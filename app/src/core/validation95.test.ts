@@ -48,10 +48,12 @@ for (const name of NAMES) {
     assert.ok(!re.test(list(41)), "41 names fail");
   });
 
-  test(`#95: ${name} keeps the bridge's length limit for one name (81 characters)`, () => {
+  // The SSM agent compiles the pattern with Go's regexp, which refuses nested counts above 1000 in total
+  // ({0,80} inside a group repeated {0,39} is 3120): the document then Fails with code -1 on every server, and every check and fix with it.
+  // The 81-character limit of one name stays in the bridge (runDocument).
+  test(`#95: ${name} pattern has no count inside a counted group (the SSM agent's regex engine)`, () => {
     const re = packagesPattern(name);
-    assert.ok(re.test("a".repeat(81)), "81 characters pass");
-    assert.ok(!re.test("a".repeat(82)), "82 characters fail");
-    assert.ok(!re.test(`curl ${"a".repeat(82)}`), "82 characters fail in a later word");
+    assert.ok(!/\{[^}]*\}[^()]*\)\{/.test(re.source), "a count inside a group that has a count");
+    assert.ok(re.test("a".repeat(200)), "a long name is the bridge's to refuse");
   });
 }
