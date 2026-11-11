@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned } from "../backend.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
+import { OriginPill } from "./Other.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 type State = "promoted" | "ready" | "earning" | "never";
@@ -36,10 +37,15 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
 
   return (
     <Card className="flex flex-col gap-4" data-testid="earned">
-      <div className="flex flex-col gap-1">
-        <span className="text-4xl leading-none" aria-hidden="true">⚡</span>
-        <b className="mt-2 text-xl">Earned automation</b>
-        <span className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away at once.</span>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex items-center gap-3">
+          <span className="text-4xl leading-none" aria-hidden="true">⚡</span>
+          <div>
+            <b className="text-2xl">Earned automation</b>
+            <p className="text-muted">A fix type with a clean record can run with no Approve. One fix that does not hold takes that away at once.</p>
+          </div>
+        </div>
+        <OriginPill mode="LAB" />
       </div>
       {problem && <p data-testid="earned-problem" role="alert" className="rounded-2xl bg-warn-bg p-3 text-warn">⚠️ {problem}</p>}
       {!now && !problem && <p className="text-muted">Reading the log…</p>}

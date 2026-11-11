@@ -140,6 +140,20 @@ In the lab (Goal 15, lab trust: the bridge role and AWS's own record):
 - When the action is more than 15 minutes old, its record is kept in the log, so it does not end after 90 days.
 - Limits, said plainly: event history is a few minutes behind; two actions of the same person at the same time share their read-only calls; a line from before the role has no session name and no record by name.
 
+In the lab (Goal 11, earned automation: a proven fix type runs with no Approve):
+
+- **Fix types.** A fix from a notice is one of two types: a package update with no restart, or a package update with a restart. Each type has its own record.
+- **The record** comes from the log alone. One fix counts when the fixed command ran, the version was read back from the server, and the scanner agrees. Only lab lines of this Mac count: a sample line and a line from a memory file never do.
+- **A clean record: 5 fixes in a row, from at least 2 runs.** A fix that did not complete, a roll-back, or a scanner that still reports the finding sets the count back to 0. A fix that waits for the scanner does not count yet.
+- **The card "Earned automation"** on the Operations tab shows, for each type: the fixes in a row, the runs, the runs that did not complete, the roll-backs, and how often the scanner agreed.
+- **Promote.** Only a type with a clean record can be promoted, and only the no-restart type. With a people list, only a manager can promote; the bridge checks the name. The promotion is one line in the log, with the name, the record at that time and the limit. Under `POLICY.md` ("Manager"), the promotion is the manager's or Amit's decision, and it is also written on the Issue.
+- **A promoted type starts with no Approve** when its notice is dropped. It is all or nothing for one notice: when the notice also has a critical fix or a fix that needs a restart, or touches more servers than the limit of the promotion (default 2), or other work runs on the servers, nothing starts by itself and the page says why. Then the notice waits for Approve, as before.
+- **The same safety as an approved fix**: the same fixed command, one server at a time, stop at the first problem, the read-back, the scanner check, the proof and the Audit line. The proof says "Nobody. No Approve: promoted fix type", who dropped the notice, and who promoted the type.
+- **One fix that does not hold ends the promotion at once.** The bridge writes the "demoted" line by itself. The count starts again at 0.
+- **The switch**: any person can stop the automation of a type with one button. The record stays, so a manager can promote it again.
+- A critical fix keeps its two approvals. A restart fix always waits for Approve. Weekly patching, the monthly image, rule fixes and the tidy-up always wait for Approve.
+- A promotion in a lab test is a test promotion by an agent. It is written in the log of that test, not in the owner's log.
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
