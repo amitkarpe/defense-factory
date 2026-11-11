@@ -587,8 +587,11 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
     throw e;
   }
   // Stop may have been pressed during the waits above: read the promotion again, with no wait before begin (Codex P1 on PR 62).
-  const still = earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
+  const after = ledger.readAll();
+  const still = earnedRecord(after).find((t) => t.id === type)?.promoted;
   if (still?.entryId !== promoted.entryId) return { skipped: "Not started by itself: the promotion was stopped. This notice waits for Approve." };
+  // Read again too: another notice may have started an automatic run during the waits.
+  if (openAutoRuns(after).length) return { skipped: "Not started by itself: an earlier automatic fix has no proof yet. This notice waits for Approve." };
   m.used = true;
   const auto: AutoRun = { type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at };
   const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
@@ -612,7 +615,7 @@ async function startRollback(body: { entryId?: string }) {
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
   // Reserved before the first wait: a second click in another tab is refused above (Codex P1 on PR 31).
   rollingBack.add(entryId);
-  let ids: Map<string, string>;
+  let ids: Map<string, string>, line: ReturnType<typeof ledger.record>;
   try {
     await checkAccount(true);
     // Only the same servers count: a new server with the same name never had this change.
@@ -622,11 +625,11 @@ async function startRollback(body: { entryId?: string }) {
     const gone = servers.filter((s) => !ids.has(s));
     if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
     for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+    // The decision is on disk before anything is sent to a server.
+    patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
+    line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
+      what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
   } catch (e) { rollingBack.delete(entryId); throw e; }
-  // The decision is on disk before anything is sent to a server.
-  patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
-  const line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
-    what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
   return { ok: true };

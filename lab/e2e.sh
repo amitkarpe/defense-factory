@@ -290,5 +290,5 @@ if [ -z "${DF_E2E_KEEP:-}" ]; then
 else
   say "7/7 Kept the servers. They delete themselves when idle."
 fi
+if [ -n "${SCANNER_FAILED:-}" ]; then say "FAILED: the scanner browser test did not pass. Scanner: $state. Evidence: $OUT"; exit 1; fi
 say "Done. Scanner: $state. Evidence: $OUT"
-if [ -n "${SCANNER_FAILED:-}" ]; then say "FAILED: the scanner browser test did not pass. See $OUT"; exit 1; fi

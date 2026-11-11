@@ -41,7 +41,7 @@ cmd_up() {
   created="$(date -u +%F)"
   ttl="$(date -u -v+90d +%F 2>/dev/null || date -u -d "+90 days" +%F)"
   aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
-    --tags project=defense-factory owner=amit environment=lab purpose=bridge-role phase=15 version=1 \
+    --tags project=defense-factory owner=amit environment=lab purpose=bridge-role \
       created="$created" ttl="$ttl" cleanup=review > /dev/null
   record "up: stack $(stack_status)"
   for _ in $(seq 1 12); do can_take && { echo "The bridge role is ready. Start the bridge again to use it."; return 0; }; sleep 5; done
