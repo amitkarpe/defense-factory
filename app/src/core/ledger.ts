@@ -10,6 +10,7 @@ import type { RuleProof } from "./rules.ts";
 import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
+import type { Batch } from "./batches.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -36,6 +37,8 @@ export interface ScannerCheck {
   asked?: number;
   /** Seconds from the end of the fix to the scanner's agreement. */
   seconds?: number;
+  /** What was usual for this type of fix when it ended, in seconds: learned from earlier fixes in the log (Goal 17). */
+  usual?: number;
 }
 
 /** "40 seconds", "about 6 minutes". */
@@ -53,23 +56,57 @@ export function scannerPause(elapsedMs: number, capMs = 180_000): number {
 }
 
 /**
- * A roll-back that the page offers after a fix stopped half-way: it takes back one confirmed
+ * A roll-back that the page offers after a fix stopped half-way: it takes back a confirmed
  * change on a server where a later fix did not complete. A person decides; nothing rolls back alone.
+ * `how` (Goal 17): "snapshot" puts the whole server back to the disk snapshot taken before the fix; the server restarts once.
+ * It is used for a fix that restarted the server, and when the earlier version of a package is gone. Absent: the package change is undone on the server.
  */
 export interface Undo extends Change {
   server: string;
   pkg: string;
+  /** The server's number for the change. 0 on a snapshot roll-back. */
   transaction: number;
   state: "offered" | "running" | "done" | "failed" | "unknown";
   note: string;
+  how?: "snapshot";
 }
 
-/** The roll-backs to offer: confirmed changes on servers where another fix of the same run did not complete. Restart fixes are left to a person. */
-export function undosFor(results: TargetResult[]): Undo[] {
-  const broken = new Set(results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map((r) => r.server));
-  return results.filter((r) => broken.has(r.server) && r.status === "fixed" && !r.restart && r.change?.transaction && r.change.packages.length)
-    .map((r) => ({ server: r.server, pkg: r.pkg, transaction: r.change!.transaction!, packages: r.change!.packages, state: "offered" as const, note: "" }))
-    .reverse(); // the newest change goes back first
+/**
+ * The roll-backs to offer: confirmed changes on servers where another fix of the same run did not complete,
+ * or that were not healthy after their batch (`sick`).
+ * A server with a restart fix goes back as a whole, to the snapshot taken before the fix (`snapshots`: the servers that have one).
+ * With no snapshot, a restart fix is left to a person, as before.
+ */
+export function undosFor(results: TargetResult[], sick: string[] = [], snapshots: string[] = []): Undo[] {
+  const broken = new Set([...results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map((r) => r.server), ...sick]);
+  const out: Undo[] = [];
+  for (const server of new Set(results.map((r) => r.server))) {
+    if (!broken.has(server)) continue;
+    const changed = results.filter((r) => r.server === server && r.status === "fixed" && r.change?.packages.length);
+    if (changed.some((r) => r.restart) && snapshots.includes(server)) { out.push(snapshotUndo(server, changed)); continue; }
+    out.push(...changed.filter((r) => !r.restart && r.change?.transaction)
+      .map((r) => ({ server: r.server, pkg: r.pkg, transaction: r.change!.transaction!, packages: r.change!.packages, state: "offered" as const, note: "" })));
+  }
+  return out.reverse(); // the newest change goes back first
+}
+
+/** One roll-back of a whole server to the snapshot taken before the fix. It covers every change of the run on that server. */
+export function snapshotUndo(server: string, changed: TargetResult[]): Undo {
+  return { server, pkg: changed.map((r) => r.pkg).join(", "), transaction: 0, packages: changed.flatMap((r) => r.change?.packages ?? []), how: "snapshot", state: "offered", note: "" };
+}
+
+/**
+ * After a roll-back: a package change that could not be undone on the server (the earlier version is gone, or the result is not known)
+ * can still go back with the snapshot taken before the fix. Returns the new offers, one for each such server that has a snapshot.
+ */
+export const NOT_STARTED_NOTE = "Not started, because an earlier roll-back did not complete. A person decides.";
+
+export function snapshotFallback(results: TargetResult[], undo: Undo[], snapshots: string[]): Undo[] {
+  // An undo that was never tried (NOT_STARTED_NOTE) does not count: the package roll-back is not out of ways yet.
+  const stuck = new Set(undo.filter((u) => !u.how && (u.state === "unknown" || (u.state === "failed" && u.note !== NOT_STARTED_NOTE))).map((u) => u.server));
+  return [...stuck].filter((server) => snapshots.includes(server) && !undo.some((u) => u.server === server && u.how === "snapshot"))
+    .map((server) => snapshotUndo(server, results.filter((r) => r.server === server && r.status === "fixed" && r.change?.packages.length)))
+    .filter((u) => u.packages.length > 0);
 }
 
 /**
@@ -144,6 +181,10 @@ export interface Proof {
   secondApprover?: string;
   /** On a critical fix: why it was critical, and when the notice arrived (the 7-day clock starts there). */
   critical?: { why: string[]; receivedAt: string };
+  /** The batches of the fix (Goal 17): the first server alone, then two at a time, each with its health check. Lab only. */
+  batches?: Batch[];
+  /** The servers whose disk has a snapshot from just before the fix (Goal 17). A roll-back can use it. Names only. */
+  snapshots?: string[];
   /** Set when the fix started with no Approve (Goal 11): the promotion that allowed it. `approver` is then the person who dropped the notice. */
   auto?: AutoRun;
 }

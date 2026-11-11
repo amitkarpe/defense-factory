@@ -5,11 +5,14 @@
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
+#   lab/lab.sh servers 4   For a fix in batches: adds two more servers (c and d). "servers 2" deletes them again.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
 #   lab/lab.sh fault a 'sudo*'      For the failure test: the next update of these packages fails on server a.
-#   lab/lab.sh fault a clear        Removes that again.
+#   lab/lab.sh fault b unhealthy    For the health-check test: after the next package change on server b one service fails, also after a restart.
+#   lab/lab.sh fault c gone sudo    For the snapshot test: after the next update of sudo on server c, its earlier version cannot be installed again.
+#   lab/lab.sh fault a clear        Removes every planted fault again.
 #   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
 #   lab/lab.sh rule-fault clear     Removes that again.
 #   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
@@ -66,13 +69,13 @@ cmd_show() {
   check_account; resolve
   cat <<TXT
 Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
-  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME
+  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
   1 weekly patch scan (scan only, no cost)
-  4 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now
+  5 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now, health check
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.
@@ -106,11 +109,12 @@ cmd_up() {
 cmd_update() {
   check_account
   [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
-  local out
+  local out servers="ParameterKey=Servers,UsePreviousValue=true"
+  [ -z "${SERVERS:-}" ] || servers="ParameterKey=Servers,ParameterValue=$SERVERS"
   if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
     --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
       ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
-      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true \
+      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true "$servers" \
       ParameterKey=InstanceType,UsePreviousValue=true ParameterKey=IdleMinutes,UsePreviousValue=true \
       ParameterKey=MaxMinutes,UsePreviousValue=true ParameterKey=Created,UsePreviousValue=true \
       ParameterKey=Ttl,UsePreviousValue=true --query StackId --output text 2>&1)"; then
@@ -135,7 +139,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; cmd_leftovers clear; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -145,7 +149,20 @@ cmd_down() {
   record "down complete: stack $STACK"
   echo "Stack $STACK: $(stack_status)"
   delete_images
+  delete_before_fix
   cmd_leftovers clear
+}
+
+# The snapshots from before a fix (Goal 17) are not in the stack: the bridge takes one of each server right before its fix,
+# and deletes it when no roll-back can use it any more. "down" deletes the ones that are left. Only this project's, by tag.
+BEFORE_FIX_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=before-fix")
+delete_before_fix() {
+  local snap
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
+    aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
+    record "snapshot from before a fix deleted: $snap"
+  done
+  echo "Snapshots from before a fix: $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'length(Snapshots)' --output text)"
 }
 
 # The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.
@@ -177,18 +194,42 @@ delete_images() {
 # packages, so the next fix for them fails on purpose. It touches only a server of this stack.
 cmd_fault() {
   check_account
-  local server="$1" pkg="$2" id line cmd
-  case "$server" in a|b) ;; *) die "Usage: lab/lab.sh fault <a|b> <package pattern|clear>" ;; esac
+  local server="$1" pkg="$2" name="${3:-}" id cmd params
+  local unit=/etc/systemd/system/df-planted-fault
+  case "$server" in a|b|c|d) ;; *) die "Usage: lab/lab.sh fault <a|b|c|d> <package pattern|unhealthy|gone <package>|clear>" ;; esac
   [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9._+*-]{0,80}$ ]] || die "Not a package pattern."
   id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-$server" \
     Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
   [ "$id" != "None" ] || die "Server $STACK-$server is not running."
-  line="sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
-  if [ "$pkg" = "clear" ]; then line="$line; echo fault-cleared"; else line="$line; echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf; echo fault-set"; fi
+  local gone=/etc/systemd/system/df-planted-gone bin=/usr/local/sbin/df-planted
+  # A planted fault looks at the packages on the server every few seconds, so it also holds after a restart.
+  # "unhealthy" is a service that stops with an error after a package change. "gone" is a small job that a timer runs.
+  local timer="printf '%s\\n' '[Timer]' 'OnCalendar=*:*:0/5' 'AccuracySec=1s' '[Install]' 'WantedBy=timers.target'"
+  local -a cmds=("set -f")
+  case "$pkg" in
+    clear) # every planted fault goes away
+      cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf"
+        "systemctl disable --now df-planted-fault.service df-planted-gone.timer 2>/dev/null || true"
+        "rm -f $unit.service $unit.timer $gone.service $gone.timer $bin-fault $bin-gone /etc/df-planted-fault.mark" "systemctl daemon-reload"
+        "systemctl reset-failed 'df-planted-*' 2>/dev/null || true" "sync" "echo fault-cleared") ;;
+    unhealthy) # The fix itself works. But after the next package change on this server one service fails, also after a restart.
+      cmds+=("rpm -qa --last | head -1 > /etc/df-planted-fault.mark"
+        "printf '%s\\n' '#!/bin/sh' 'while [ \"\$(rpm -qa --last | head -1)\" = \"\$(cat /etc/df-planted-fault.mark)\" ]; do sleep 3; done' 'exit 1' > $bin-fault" "chmod 755 $bin-fault"
+        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: a service that stops with an error after a package change' '[Service]' 'Type=simple' 'ExecStart=$bin-fault' '[Install]' 'WantedBy=multi-user.target' > $unit.service"
+        "systemctl daemon-reload" "systemctl enable --now df-planted-fault.service" "sync" "echo fault-set") ;;
+    gone) # After the next change of this package, the version that is installed now cannot be installed again: an undo of its update fails.
+      [[ "$name" =~ ^[A-Za-z0-9][A-Za-z0-9._+-]{0,80}$ ]] || die "Usage: lab/lab.sh fault <server> gone <package>"
+      cmds+=("q='%{NAME}-%{VERSION}-%{RELEASE}'" "v=\$(rpm -q --qf \$q $name)"
+        "printf '%s\\n' '#!/bin/sh' \"[ \\\"\\\$(rpm -q --qf \$q $name)\\\" = \\\"\$v\\\" ] || grep -q ^excludepkgs= /etc/dnf/dnf.conf || echo \\\"excludepkgs=\$v*\\\" >> /etc/dnf/dnf.conf\" > $bin-gone" "chmod 755 $bin-gone"
+        "printf '%s\\n' '[Unit]' 'Description=Defense Factory planted fault: the earlier version of a package is gone' '[Service]' 'Type=oneshot' 'ExecStart=$bin-gone' > $gone.service"
+        "$timer > $gone.timer" "systemctl daemon-reload" "systemctl enable --now df-planted-gone.timer" "sync" "cat $bin-gone" "echo fault-set") ;;
+    *) cmds+=("sed -i '/^excludepkgs=/d' /etc/dnf/dnf.conf" "echo 'excludepkgs=$pkg' >> /etc/dnf/dnf.conf" "echo fault-set") ;;
+  esac
+  params="$(python3 -c 'import json,sys; print(json.dumps({"commands": sys.argv[1:]}))' "${cmds[@]}")"
   cmd="$(aws ssm send-command --document-name AWS-RunShellScript --instance-ids "$id" --comment "defense-factory lab fault" \
-    --parameters "{\"commands\":[\"$line\"]}" --query Command.CommandId --output text)"
+    --parameters "$params" --query Command.CommandId --output text)"
   aws ssm wait command-executed --command-id "$cmd" --instance-id "$id"
-  record "fault on $STACK-$server: $pkg"
+  record "fault on $STACK-$server: $pkg $name"
   echo "$STACK-$server: $(aws ssm get-command-invocation --command-id "$cmd" --instance-id "$id" --query StandardOutputContent --output text)"
 }
 
@@ -246,11 +287,12 @@ case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
   update) cmd_update ;;
+  servers) case "${2:-}" in 2|4) SERVERS="$2" cmd_update ;; *) die "Usage: lab/lab.sh servers <2|4>" ;; esac ;;
   status) cmd_status ;;
   down) cmd_down ;;
   images) cmd_images ;;
-  fault) cmd_fault "${2:-}" "${3:-}" ;;
+  fault) cmd_fault "${2:-}" "${3:-}" "${4:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

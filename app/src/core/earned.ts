@@ -82,14 +82,15 @@ export function earnedRecord(entries: LedgerEntry[], now = new Date()): TypeReco
         const rolled = results.filter((r) => r.status === "rolled-back").length;
         const broken = results.some((r) => r.status === "not-fixed" || r.status === "needs-person");
         const scanner = e.proof.scanner?.state;
-        const bad = broken ? "A fix did not complete." : rolled ? "A fix was rolled back." : fixed && scanner === "disagrees" ? "The scanner still reported the finding after the fix." : "";
+        const sick = !!e.proof.batches?.some((b) => b.sick?.length); // a server was not healthy after its fix (Goal 17)
+        const bad = broken ? "A fix did not complete." : sick ? "A server was not healthy after the fix." : rolled ? "A fix was rolled back." : fixed && scanner === "disagrees" ? "The scanner still reported the finding after the fix." : "";
         steps.push({ at: e.proof.finishedAt, apply: (r) => {
           r.runs += 1; r.fixes += fixed; r.rollbacks += rolled;
           if (fixed && scanner === "agrees") r.agreed += 1;
           if (fixed && scanner === "disagrees") r.disagreed += 1;
           if (r.promoted && e.auto?.promotionId === r.promoted.entryId) r.promoted.runs += 1;
           if (bad) {
-            if (broken) r.failures += 1;
+            if (broken || sick) r.failures += 1;
             r.streak = 0; r.streakRuns = 0; r.open = 0;
             r.lastBreak = { at: e.proof!.finishedAt, why: bad };
             if (r.promoted) { r.demoted = { at: e.proof!.finishedAt, who: "Defense Factory, by itself", why: bad }; delete r.promoted; }

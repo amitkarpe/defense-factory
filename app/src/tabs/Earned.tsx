@@ -5,6 +5,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned } from "../backend.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
+import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 
@@ -68,6 +69,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                 <span className="text-sm text-muted">
                   All time: {plural(t.fixes, "fix")} in {plural(t.runs, "run")} · {plural(t.failures, "run")} did not complete · {plural(t.rollbacks, "roll-back")} · the scanner agreed {plural(t.agreed, "time")}{t.disagreed ? `, disagreed ${plural(t.disagreed, "time")}` : ""}
                 </span>
+                <span data-testid="earned-timing" className="text-sm text-muted">⏱️ {timingLine(t.id, now.timings ?? [])}</span>
                 {state === "earning" && <span className="text-sm text-muted">The rule: {now.rule.fixes} fixes in a row from at least {now.rule.runs} runs. Each one is read back from the server and confirmed by the scanner.</span>}
                 {state === "never" && <span className="text-sm text-muted">{t.never}</span>}
                 {t.demoted && !t.promoted && <span data-testid="earned-demoted" className="rounded-xl bg-warn-bg p-3 text-sm text-warn">⛔ Demoted {when(t.demoted.at)} by {t.demoted.who}. {t.demoted.why}</span>}
@@ -85,7 +87,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                     <b>Promote “{t.name}”?</b>
                     <ul className="list-disc pl-5 text-sm">
                       <li>From now on, a fix of this type <b>starts when its notice is dropped</b>. Nobody presses Approve.</li>
-                      <li>Same fixed command, one server at a time, the same read-back, scanner check, proof and Audit line.</li>
+                      <li>Same fixed command, the same batches with a health check, the same read-back, scanner check, proof and Audit line.</li>
                       <li>Never a critical fix. Never a fix that needs a restart. Never while other work runs on the servers.</li>
                       <li>One fix that does not hold ends the promotion at once. Any person can stop it here.</li>
                     </ul>

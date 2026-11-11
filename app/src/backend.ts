@@ -16,6 +16,7 @@ import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readL
 import { sampleHandled } from "./core/memory.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 import type { FixType, TypeRecord } from "./core/earned.ts";
+import type { Timing } from "./core/timing.ts";
 
 export interface FileInput { name: string; text: string }
 export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
@@ -94,7 +95,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const proof: Proof = { plan, results, finishedAt: new Date().toISOString(), openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}) };
       const rest = leftOutSum(leftOut);
       updateEntry(store, entryId, { proof, outcome: (sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
-        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "") });
+        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`) + (rest ? `. ${rest}` : "") });
       return proof;
     },
     async decline(answer, chosen, reason) {
@@ -192,7 +193,7 @@ export const labTidy = (set: string): Promise<{ jobId: string }> => call("/api/c
 export const labCostJob = (id: string): Promise<CostJob> => call<CostJob>(`/api/costs/jobs/${id}`);
 
 /** Earned automation (Operations tab): the record of each fix type, and who may promote. */
-export interface Earned { types: TypeRecord[]; rule: { fixes: number; runs: number }; defaultLimit: number; maxLimit: number; named: boolean; managers: string[] }
+export interface Earned { types: TypeRecord[]; /** Learned scanner timing per fix type (Goal 17). */ timings: Timing[]; rule: { fixes: number; runs: number }; defaultLimit: number; maxLimit: number; named: boolean; managers: string[] }
 export const labEarned = (): Promise<Earned> => call<Earned>("/api/earned");
 export const labPromote = (type: FixType, limit: number): Promise<void> => call("/api/earned/promote", { type, limit }).then(() => undefined);
 export const labDemote = (type: FixType): Promise<void> => call("/api/earned/demote", { type }).then(() => undefined);

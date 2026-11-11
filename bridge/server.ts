@@ -14,8 +14,8 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, notFixed, leftOutText, openCounts, scannerPause, showSeconds, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
+import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
@@ -23,6 +23,8 @@ import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from 
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
+import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
@@ -46,6 +48,8 @@ const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
 const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);
+const HEALTH_PAUSE_MS = Number(process.env.DF_HEALTH_PAUSE_MS ?? 10_000);
+const HEALTH_WAIT_MS = Number(process.env.DF_HEALTH_WAIT_MS ?? 120_000);
 /** The longest pause between two looks at the scanner, and how long to go on looking after a fix. */
 const SCANNER_PAUSE_MS = Number(process.env.DF_SCANNER_PAUSE_MS ?? 180_000);
 const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
@@ -64,7 +68,7 @@ interface Match { files: string[]; match: MatchResult; used: boolean; at: number
   dropId: string;
   /** The no-action outcomes a person already confirmed for this drop. */
   confirmed: Set<string> }
-interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[] }
+interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[]; /** The batches of this run, while it runs (Goal 17). */ batches?: Batch[]; /** The servers with a snapshot from before the fix. */ snapshots?: string[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();
 const newId = () => crypto.randomUUID();
@@ -393,22 +397,56 @@ function replied(body: { dropId?: string; file?: string }) {
 async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: FixGroup[], ids: Map<string, string>, entryId: string, names: RunNames) {
   const provider = labProvider(ids, runId);
   const slot = new Map(plan.targets.map((t, i) => [`${t.server}|${t.pkg}`, i]));
+  let unhealthy = false;
   try {
-    // One server at a time, and on one server one fix after another. Each fix is confirmed (and after a
-    // restart the server is back and healthy) before the next one starts. A fix that is not confirmed
-    // stops the run: the servers after it are not touched.
-    let stoppedAt = "";
-    for (const server of run.servers) {
-      const mine = plan.targets.filter((t) => t.server === server);
-      if (stoppedAt) {
-        for (const t of mine) run.results[slot.get(`${t.server}|${t.pkg}`)!] = { ...t, status: "not-started", checks: 0, note: `Not touched, because the fix did not complete on ${stoppedAt}.` };
+    // In batches (Goal 17): the first server alone, then two at a time. On one server one fix runs after another, and each
+    // fix is confirmed before the next one starts. After a batch every server of it gets a health check. A fix that is not
+    // confirmed, or a server that is not healthy, stops the run: the batches after it are not touched.
+    let stopped = "";
+    const batches = batchesOf(run.servers);
+    run.batches = batches.map((servers): Batch => ({ servers, state: "waiting", note: "" }));
+    for (const [n, batch] of batches.entries()) {
+      const mark = run.batches[n];
+      const mine = (server: string) => plan.targets.filter((t) => t.server === server);
+      if (stopped) {
+        mark.state = "not-started"; mark.note = stopped;
+        for (const t of batch.flatMap(mine)) run.results[slot.get(`${t.server}|${t.pkg}`)!] = { ...t, status: "not-started", checks: 0, note: `Not touched, because ${stopped}` };
         continue;
       }
-      const part = await runPlan({ ...plan, targets: mine }, provider, {
+      mark.state = "running";
+      // A snapshot of each server's disk, right before its fix (Goal 17). A roll-back can put the server back to it.
+      // With no snapshot the fix still runs; then only a package change can be undone.
+      await Promise.all(batch.map(async (server) => {
+        const snap = await snapshotBefore(ids.get(server) ?? "", server, entryId);
+        log(`run ${runId} snapshot before the fix, ${server}: ${snap.ok ? "taken" : `none. ${snap.error ?? ""}`}`);
+        if (snap.ok) (run.snapshots ??= []).push(server);
+      }));
+      // The health of each server before its fix: a service that had failed before is not held against the fix.
+      const tag = `defense-factory run ${runId} health`;
+      const before = new Map(await Promise.all(batch.map(async (server) => [server, await healthOf(ids.get(server) ?? "", tag)] as const)));
+      const parts = await Promise.all(batch.map((server) => runPlan({ ...plan, targets: mine(server) }, provider, {
         pauseMs: CHECK_PAUSE_MS, stopOnProblem: true,
         onUpdate: (now) => { for (const r of now) run.results[slot.get(`${r.server}|${r.pkg}`)!] = r; },
-      });
-      if (part.some((r) => r.status !== "fixed")) stoppedAt = server;
+      })));
+      const broken = batch.filter((_, i) => parts[i].some((r) => r.status !== "fixed"));
+      // Every server of the batch whose fixes completed gets its health check, also when another server of the batch did not complete:
+      // a restart fix that left it not healthy must still be found, so that the page can offer the way back.
+      const problems = (await Promise.all(batch.filter((s) => !broken.includes(s)).map(async (server) => {
+        const why = healthProblem(before.get(server), await healthAfter(ids.get(server) ?? "", tag));
+        log(`run ${runId} health ${server}: ${why || "healthy"}`);
+        return why ? { server, why } : undefined;
+      }))).filter((p): p is { server: string; why: string } => !!p);
+      const sickText = problems.map((p) => `${p.server}: ${p.why}`).join(" ");
+      if (problems.length) { mark.sick = problems.map((p) => p.server); unhealthy = true; }
+      if (broken.length) {
+        stopped = `the fix did not complete on ${broken.join(", ")}.`;
+        mark.state = "stopped"; mark.note = `The fix did not complete on ${broken.join(", ")}.${sickText ? ` ${sickText}` : ""}`;
+        continue;
+      }
+      if (problems.length) {
+        stopped = `the health check after the fix did not pass (${sickText})`;
+        mark.state = "unhealthy"; mark.note = sickText;
+      } else { mark.state = "healthy"; mark.note = "Each server answered, and no service failed after the fix."; }
     }
   } catch (e) {
     log(`run ${runId} stopped: ${(e as Error).message}`);
@@ -423,9 +461,16 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
     ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),
     ...(names.auto ? { auto: names.auto } : {}),
+    ...(run.batches ? { batches: run.batches.map((b) => (b.state === "waiting" || b.state === "running" ? { ...b, state: "stopped" as const, note: "The run stopped early." } : b)) } : {}),
   };
-  const undo = undosFor(run.results);
+  const sickServers = (run.batches ?? []).flatMap((b) => b.sick ?? []);
+  const undo = undosFor(run.results, sickServers, run.snapshots ?? []);
   if (undo.length) proof.undo = undo;
+  // The snapshots are kept only while a roll-back can use them. A fix that completed needs none: they are deleted now.
+  if (run.snapshots?.length) {
+    if (undo.length) proof.snapshots = [...run.snapshots].sort();
+    else void deleteSnapshotsBefore(entryId).then((n) => log(`run ${runId}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; no roll-back is open`));
+  }
   // Ask the scanner on each fully fixed server once to look again now; by itself it looks only every three hours.
   // After a restart it looks again by itself, so a server whose last fix was a restart fix is not asked.
   const lastFix = (server: string) => run.results.filter((r) => r.server === server).pop();
@@ -437,9 +482,11 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     log(`run ${runId} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
   }));
   const restarted = fixedServers.some((s) => lastFix(s)?.restart);
+  // Learned timing (Goal 17): what earlier fixes of this type showed. The page says what is usual while it waits.
+  const usual = timingText(learnedTiming(ledger.readAll()).find((t) => t.type === timingType(proof)));
   proof.scanner = { state: "waiting", at: new Date().toISOString(), ...(asked ? { asked } : {}),
-    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; this takes a few minutes.`
-      : restarted ? "Amazon Inspector has not looked again yet. After a restart it looks again by itself; this takes a few minutes."
+    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
+      : restarted ? `Amazon Inspector has not looked again yet. After a restart it looks again by itself; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
       : "Amazon Inspector has not looked again yet. By itself it looks every three hours." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
@@ -455,12 +502,16 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   run.proof = proof;
   run.state = "done";
   const rest = leftOutSum(leftOut);
-  const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
-    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "");
+  const sick = proof.batches?.find((b) => b.sick?.length);
+  const outcome = (sum.fixed === sum.total && !sick ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
+    : sum.fixed === sum.total ? `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed`
+    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`)
+    + (sick ? `. The health check after a batch did not pass: ${sick.note}` : "") + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
   const broken = [...new Set(run.results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map(typeOf))];
   demoteAfter(broken, `A fix of this type did not complete (${whatOf(chosen, run.servers)}).`);
+  if (unhealthy) demoteAfter([...new Set(run.results.map(typeOf))], `A server was not healthy after a fix of this type (${whatOf(chosen, run.servers)}).`);
   void confirmWithScanner(entryId, proof, run);
 }
 
@@ -476,6 +527,9 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   const born = Date.parse(proof.plan.createdAt);
   const fixedAt = Date.parse(proof.finishedAt);
   const asked = proof.scanner?.asked;
+  // Learned timing (Goal 17): the looks follow what earlier fixes of this type showed. This fix is not in that timing yet.
+  const timing = learnedTiming(ledger.readAll().filter((e) => e.id !== entryId)).find((t) => t.type === timingType(proof));
+  const learned = !!timingText(timing);
   const save = (scanner: ScannerCheck) => {
     const next = patchProof(entryId, (p) => (p.scanner?.state === "waiting" ? { ...p, scanner: { ...scanner, ...(asked ? { asked } : {}) } } : p)) ?? proof;
     if (run) run.proof = next;
@@ -485,7 +539,7 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   if (!pairs.size) return save({ state: "not-checked", at: at(), note: "Nothing was fixed, so there was nothing for the scanner to confirm." });
   let left = pairs.size;
   while (Date.now() - fixedAt < SCANNER_MAX_MS) {
-    await sleep(scannerPause(Date.now() - fixedAt, SCANNER_PAUSE_MS));
+    await sleep(learnedPause(Date.now() - fixedAt, timing, SCANNER_PAUSE_MS));
     if (proofOf(entryId)?.scanner?.state !== "waiting") return; // settled elsewhere, for example by a roll-back
     try {
       // Only the same servers count: a new server with the same name was never fixed by this run.
@@ -494,8 +548,8 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       left = (await findingsFor(cves, same)).filter((f) => pairs.has(`${f.server}|${f.cve}`)).length;
       if (left === 0) {
         const seconds = Math.round((Date.now() - fixedAt) / 1000);
-        return save({ state: "agrees", at: at(), seconds,
-          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.` });
+        return save({ state: "agrees", at: at(), seconds, ...(learned ? { usual: timing!.usual } : {}),
+          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.${learned ? ` Usual for this type of fix: ${showSeconds(timing!.usual)}.` : ""}` });
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
@@ -513,12 +567,24 @@ function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undef
   return next;
 }
 
+/**
+ * The health of a server after its fix. A server that restarted needs a moment: while it does not answer or is still
+ * starting, the check is asked again every 10 seconds, until about two minutes have passed. It reads only.
+ */
+async function healthAfter(instanceId: string, comment: string): Promise<HealthFacts> {
+  const until = Date.now() + HEALTH_WAIT_MS;
+  let h = await healthOf(instanceId, comment);
+  while (stillStarting(h) && Date.now() < until) { await sleep(HEALTH_PAUSE_MS); h = await healthOf(instanceId, comment); }
+  return h;
+}
+
 // ---------- earned automation (Goal 11) ----------
 
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
 async function earnedNow() {
   const list = await loadPeople();
-  return { types: earnedRecord(ledger.readAll()), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
+  const entries = ledger.readAll();
+  return { types: earnedRecord(entries), timings: learnedTiming(entries), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
     named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
 }
 
@@ -608,10 +674,19 @@ const rollingBack = new Set<string>();
 /** Takes back the confirmed changes of a fix that stopped half-way. A person asks for it; each change is undone once and read back. */
 async function startRollback(body: { entryId?: string }) {
   const entryId = String(body.entryId ?? "");
+  // A roll-back that failed can leave a second offer: the snapshot (Goal 17). The page shows it at once, while the first
+  // roll-back still writes its last lines. A person who presses it in that moment waits for it here, up to 15 seconds.
+  // (A full lab run pressed that fast, and was refused.)
+  // What the person saw when pressing: if new offers appear while it waits, they never saw them, so the press is refused (they press again).
+  const offerKey = () => JSON.stringify((ledger.readAll().find((e) => e.id === entryId)?.proof?.undo ?? []).filter((u) => u.state === "offered").map((u) => `${u.server}|${u.how ?? ""}|${u.transaction}`));
+  const seen = rollingBack.has(entryId) ? offerKey() : "";
+  for (let i = 0; i < 60 && rollingBack.has(entryId); i++) await sleep(250);
+  if (seen && offerKey() !== seen) throw new Refusal(409, "The roll-back offers changed while this press waited. Look at the page, then press again.");
   const entry = ledger.readAll().find((e) => e.id === entryId);
   const proof = entry?.proof;
   const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
-  if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
+  if (rollingBack.has(entryId)) throw new Refusal(409, "A roll-back of this fix is still running. Wait until it is done.");
+  if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length) throw new Refusal(409, "There is no roll-back to run for this fix.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
@@ -631,7 +706,7 @@ async function startRollback(body: { entryId?: string }) {
     // The decision is on disk before anything is sent to a server.
     patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
     line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
-      what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
+      what: `Roll back ${offered.map((u) => (u.how === "snapshot" ? `${u.server} to the snapshot taken before the fix (${u.pkg})` : `${u.pkg} on ${u.server}`)).join(", ")}`, outcome: "Started" });
   } catch (e) { rollingBack.delete(entryId); throw e; }
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
@@ -641,19 +716,49 @@ async function startRollback(body: { entryId?: string }) {
 async function finishRollback(entryId: string, lineId: string, ids: Map<string, string>) {
   const todo = proofOf(entryId)?.undo?.filter((u) => u.state === "running") ?? [];
   const tag = `defense-factory roll-back ${lineId.slice(-6)}`;
-  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
-    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction ? { ...x, state, note } : x)),
-    results: state !== "done" ? p.results : p.results.map((r) => (r.server === u.server && r.pkg === u.pkg
-      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r)) }));
+  // A package change that could not be undone on the server (the earlier version is gone) can still go back with the snapshot
+  // taken before the fix (Goal 17). That offer is written together with the result, so the page never misses it.
+  const withFallback = (p: Proof): Proof => {
+    const more = snapshotFallback(p.results, p.undo ?? [], p.snapshots ?? []);
+    return more.length ? { ...p, undo: [...(p.undo ?? []), ...more] } : p;
+  };
+  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => withFallback({ ...p,
+    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction && x.how === u.how && x.state === "running" ? { ...x, state, note } : x)),
+    results: state !== "done" ? p.results : p.results.map((r) => (u.how === "snapshot"
+      ? (r.server === u.server && r.status === "fixed" ? { ...r, status: "rolled-back" as const, note: `${r.note} Then the server went back to the snapshot taken before the fix.` } : r)
+      : (r.server === u.server && r.pkg === u.pkg
+        ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r))) }));
   let stopped = false;
   for (const u of todo) {
-    if (stopped) { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
+    // A package roll-back is not started after one that did not complete. A server that goes back to its snapshot does not depend on the others.
+    if (stopped && u.how !== "snapshot") { settle(u, "failed", NOT_STARTED_NOTE); continue; }
     const id = ids.get(u.server) ?? "";
     let state: Undo["state"] = "failed", note = "The roll-back did not complete. It was not tried again.";
     try {
+      if (u.how === "snapshot") {
+        // The whole server goes back to the snapshot taken before the fix. AWS replaces the disk and restarts the server. Sent once.
+        const r = await restoreBefore(id, u.server, entryId, 15 * 60_000);
+        log(`${tag} ${u.server} to the snapshot: ${r.status} ${r.status === "Success" ? "" : r.error ?? ""}`);
+        if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the server went back to the snapshot. It was not tried again."; }
+        else if (r.status !== "Success") note = `The server did not go back to the snapshot. ${clean(r.error ?? "")} It was not tried again.`;
+        else {
+          await healthAfter(id, `${tag} health`);
+          const c = await runDocument(CHECK_DOCUMENT, id, [...new Set(u.packages.map((k) => k.name))], false, 90_000, `${tag} check`);
+          const has = c.status === "Success" ? parseCheck(c.output).packages : new Map<string, string[]>();
+          const back = u.packages.every((k) => newest(has.get(k.name)) === k.from);
+          state = back ? "done" : "failed";
+          note = back ? `The server went back to the snapshot taken before the fix, and restarted once. Checked: ${u.packages.map((k) => `${k.name} is ${k.from} again`).join(", ")}.`
+            : "The server went back to the snapshot, but it does not show the earlier versions. It was not tried again.";
+        }
+        settle(u, state, note);
+        if (state !== "done") stopped = true;
+        continue;
+      }
       const r = await undoUpdate(id, u.transaction, 10 * 60_000, tag);
       log(`${tag} ${u.server} ${u.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.error ?? ""}`);
       if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the roll-back ran. It was not tried again."; }
+      // The package manager says so when the earlier version cannot be installed again (Goal 17). The page then offers the snapshot.
+      else if (/Cannot find rpm nevra|No package .* available/.test(`${r.output} ${r.error ?? ""}`)) note = "The roll-back did not complete: the server cannot get the earlier version any more. It was not tried again.";
       if (r.status === "Success") {
         await sleep(CHECK_PAUSE_MS);
         const c = await runDocument(CHECK_DOCUMENT, id, u.packages.map((k) => k.name), false, 90_000, `${tag} check`);
@@ -673,11 +778,19 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
     const r = await scanNow(ids.get(server) ?? "", `${tag} scan again`);
     log(`${tag} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
   }));
-  const proof = patchProof(entryId, (p) => (!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
+  const proof = patchProof(entryId, (p) => withFallback(!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
     ? { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." } } : p));
   const servers = new Set(todo.map((u) => u.server)).size;
-  const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}` : "The roll-back did not complete. A person decides";
-  ledger.patch(lineId, { outcome, ...(proof ? { proof } : {}) });
+  const after = proof;
+  const more = (after?.undo ?? []).filter((u) => u.how === "snapshot" && u.state === "offered");
+  const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}`
+    : more.length ? `The roll-back did not complete. ${plural(more.length, "server")} can go back to the snapshot taken before the fix` : "The roll-back did not complete. A person decides";
+  ledger.patch(lineId, { outcome, ...(after ? { proof: after } : {}) });
+  // The snapshots are kept only while a roll-back can still use them.
+  if (done && after?.snapshots?.length && !after.undo?.some((u) => u.state === "offered")) {
+    const n = await deleteSnapshotsBefore(entryId);
+    log(`${tag}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; the roll-back is done`);
+  }
   log(`${tag} finished: ${outcome}`);
 }
 
