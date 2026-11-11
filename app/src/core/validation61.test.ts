@@ -131,4 +131,10 @@ test("#64/4: a send of a check document that changes nothing counts as a read-on
   const { writes, reads } = readEvents([send("defense-factory-check-packages"), send("defense-factory-scan-now"), send("defense-factory-update-packages")], "defense-factory-bridge", "s");
   assert.deepEqual(writes.map((w) => w.detail), ["defense-factory-update-packages"]);
   assert.equal(reads, 2);
+  // A patch scan line: its AWS-RunPatchBaseline send (Operation=Scan, hidden by AWS) is a read too.
+  assert.deepEqual(readEvents([send("AWS-RunPatchBaseline")], "defense-factory-bridge", "s", true), { writes: [], reads: 1 });
+  assert.equal(readEvents([send("AWS-RunPatchBaseline")], "defense-factory-bridge", "s").writes.length, 1);
+  // A check send that AWS refused stays in the list, so its failure shows.
+  const refused = { CloudTrailEvent: JSON.stringify({ ...JSON.parse(send("defense-factory-check-packages").CloudTrailEvent), errorCode: "AccessDenied" }) };
+  assert.deepEqual(readEvents([refused], "defense-factory-bridge", "s").writes.map((w) => w.failed), ["AccessDenied"]);
 });
