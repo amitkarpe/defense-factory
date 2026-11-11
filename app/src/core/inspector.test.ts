@@ -2,7 +2,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { closedFixed, closedFixedOf, type ClosedFinding } from "./inspector.ts";
-import { otherFixedOf, safeBecause } from "./alas.ts";
+import { otherFixedOf, pickFixed, safeBecause } from "./alas.ts";
+import { stricter } from "./rpm.ts";
 import { parseAdvisory } from "./advisory.ts";
 import { dropAlreadyFixed, foldBehind, matchFindings, olderThanAdvisory, type Installed } from "./lab.ts";
 import { answerInstalled, answersFor, readBackAgrees } from "./notice.ts";
@@ -13,7 +14,8 @@ const csv = (fixed: string) => `CVE,Package,Fixed version,Severity,Title\nCVE-20
 const server = (have: string): Map<string, Installed> => new Map([["lab-a", { kernel: "", packages: new Map([["exampled", [have]]]) }]]);
 
 /** The lab path of the bridge: the notice, one server, the sources in order scanner (none), closed finding, ALAS (none). */
-function kinds(noticeFixed: string, have: string, rows: ClosedFinding[], alasFixed: string[] = []) {
+/** `alasFixed` undefined: no usable ALAS (stale or missing). `[]`: a fresh ALAS that is silent about this CVE. */
+function kinds(noticeFixed: string, have: string, rows: ClosedFinding[], alasFixed?: string[]) {
   const items = parseAdvisory(csv(noticeFixed), "notice.csv").items;
   const now = server(have);
   const folded = foldBehind(matchFindings(items, []), olderThanAdvisory(items, [], now), items);
@@ -21,7 +23,7 @@ function kinds(noticeFixed: string, have: string, rows: ClosedFinding[], alasFix
   if (folded.behind.length) match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
   const fixedOf = (name: string, cve: string) => items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
   const closed = closedFixedOf(closedFixed(rows, TODAY));
-  const agrees = readBackAgrees(now, otherFixedOf(() => [], alasFixed.length ? () => alasFixed : undefined, closed));
+  const agrees = readBackAgrees(now, otherFixedOf(() => [], alasFixed ? () => alasFixed : undefined, closed));
   const i = answerInstalled(match.notHere, ["lab-a"], now, () => true, fixedOf, agrees);
   match = { ...match, notHere: i.left, safe: [...(match.safe ?? []), ...i.safe], register: [...(match.register ?? []), ...i.register] };
   return answersFor([{ file: "notice.csv", items }], match)[0].rows.map((r) => r.outcome);
@@ -44,13 +46,39 @@ test("closed findings: the highest fixed version wins; a record older than 7 day
 
 test("closed findings + read-back: a notice that says '0.0.1' stays a person unless Amazon Inspector names a fixed version and the server is at or above it", () => {
   const closed = [row("0:2.4.1-3.amzn2023.0.2")];
-  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", []), ["person"]); // no closed finding: one source only
-  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", closed), ["safe"]);
-  assert.deepEqual(kinds("0.0.1", "2.5.0-1.amzn2023", closed), ["safe"]);
-  assert.deepEqual(kinds("0.0.1", "2.4.1-2.amzn2023.0.9", closed), ["person"]); // the server is below Amazon Inspector's fixed version
-  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [row("0:2.4.1-3.amzn2023.0.2", "2026-10-01T00:00:00Z")]), ["person"]); // an old record is no source
+  // A closed finding counts together with a FRESH ALAS (here one that is silent about this CVE), never alone (Issue #119, F5).
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [], []), ["person"]); // no closed finding: one source only
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", closed, []), ["safe"]);
+  assert.deepEqual(kinds("0.0.1", "2.5.0-1.amzn2023", closed, []), ["safe"]);
+  assert.deepEqual(kinds("0.0.1", "2.4.1-2.amzn2023.0.9", closed, []), ["person"]); // the server is below Amazon Inspector's fixed version
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [row("0:2.4.1-3.amzn2023.0.2", "2026-10-01T00:00:00Z")], []), ["person"]); // an old record is no source
   // A first, partial fix and a later one: the server on the first is not safe.
-  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [row("0:2.4.1-3.amzn2023.0.2"), row("0:2.4.1-7.amzn2023.0.1")]), ["person"]);
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", [row("0:2.4.1-3.amzn2023.0.2"), row("0:2.4.1-7.amzn2023.0.1")], []), ["person"]);
+});
+
+test("F5 (validator cycle 7): a closed finding alone never closes a row: with ALAS stale or missing a re-fix could be hidden, so the row is a person", () => {
+  const closed = [row("0:2.4.1-3.amzn2023.0.2")];
+  assert.deepEqual(kinds("0.0.1", "2.4.1-3.amzn2023.0.2", closed), ["person"]); // no usable ALAS
+  assert.deepEqual(kinds("0.0.1", "2.5.0-1.amzn2023", closed), ["person"]); // even a server above the closed fix
+  const pick = pickFixed(() => [], undefined, closedFixedOf(closedFixed(closed, TODAY)));
+  assert.equal(pick("exampled", "CVE-2026-1111"), undefined);
+  // the live scanner finding still answers alone
+  assert.deepEqual(pickFixed((n) => (n === "exampled" ? ["0:3.0.0-1"] : []), undefined, closedFixedOf({}))("exampled", "CVE-2026-1111"), { fixed: ["0:3.0.0-1"], from: "live" });
+});
+
+test("F7 (validator cycle 7): a fixed version with no release does not win a tie against one with a release", () => {
+  assert.equal(stricter("1.9.15", "1.9.15-1.p5.amzn2023.0.3"), "1.9.15-1.p5.amzn2023.0.3");
+  assert.equal(stricter("1.9.15-1.p5.amzn2023.0.3", "1.9.15"), "1.9.15-1.p5.amzn2023.0.3");
+  assert.equal(stricter("1.9.15-1", "1.9.15-1"), "1.9.15-1");
+  assert.equal(stricter("1.9.14-9", "1.9.15"), "1.9.15"); // a higher version still wins on its own
+  const closed = closedFixedOf(closedFixed([row("1.9.15")], TODAY));
+  const alas = () => ["1.9.15-1.p5.amzn2023.0.3"];
+  assert.deepEqual(pickFixed(() => [], alas, closed)("exampled", "CVE-2026-1111"), { fixed: ["1.9.15-1.p5.amzn2023.0.3"], from: "alas" });
+  assert.deepEqual(kinds("0.0.1", "1.9.15-1.p5.amzn2023.0.1", [row("1.9.15")], ["1.9.15-1.p5.amzn2023.0.3"]), ["person"]); // server below ALAS's release
+  assert.deepEqual(kinds("0.0.1", "1.9.15-1.p5.amzn2023.0.3", [row("1.9.15")], ["1.9.15-1.p5.amzn2023.0.3"]), ["safe"]);
+  // two closed findings: the one with a release is the one to be at or above
+  assert.deepEqual(closedFixed([row("1.9.15"), row("1.9.15-1.p5.amzn2023.0.3")], TODAY)["exampled|CVE-2026-1111"], ["1.9.15-1.p5.amzn2023.0.3"]);
+  assert.deepEqual(closedFixed([row("1.9.15-1.p5.amzn2023.0.3"), row("1.9.15")], TODAY)["exampled|CVE-2026-1111"], ["1.9.15-1.p5.amzn2023.0.3"]);
 });
 
 test("the sources: a live finding answers alone; a closed finding and ALAS give the highest of the two, and the row says which", () => {
