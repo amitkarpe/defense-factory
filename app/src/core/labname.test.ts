@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { documentName, expiredStacks, isOwn, labDataDir, labFor, labOfStack, labSession, labStacks, mayCreate, ownStackFilter, ownTagFilters, ownTagQuery,
-  serverLetter, serverName, stackTags, type LabTable, type StackRow } from "./labname.ts";
+  serverLetter, serverName, type LabTable, type StackRow } from "./labname.ts";
 import { CHECK_DOCUMENT, readEvents } from "./trail.ts";
 import { findWaste } from "./costs.ts";
 import { readProwler } from "./rules.ts";
@@ -99,10 +99,6 @@ test("#73/1: the cost card and the rule card of one lab never offer to change an
     resources: [{ type: "AwsEc2SecurityGroup", name: "sg", labels, data: { metadata: { id: "sg-0123456789abcdef0" } } }] });
   const read = readProwler([finding(["project:defense-factory", "Lab:worker1"]), finding(["project:defense-factory", "Lab:validator"])], "worker1");
   assert.deepEqual(read.map((f) => [f.ours, !!f.fix]), [[true, true], [false, false]]);
-});
-
-test("#73/2: the tags of a new stack: Owner, Lab, and a TTL three hours on", () => {
-  assert.deepEqual(stackTags(validator, "validator", 3, new Date("2026-11-11T10:00:00.123Z")), { Owner: "validator", Lab: "validator", TTL: "2026-11-11T13:00:00Z" });
 });
 
 const tagged = (tags: Record<string, string>) => Object.entries(tags).map(([Key, Value]) => ({ Key, Value }));

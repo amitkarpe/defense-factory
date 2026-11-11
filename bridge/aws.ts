@@ -14,7 +14,7 @@ import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } fr
 import { IMAGE_NAME } from "../app/src/core/images.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
-import { documentName, ownStackFilter, ownTagQuery, PROJECT } from "../app/src/core/labname.ts";
+import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsEnv } from "./identity.ts";
 import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
@@ -296,7 +296,7 @@ interface RawImage { ImageId: string; Name?: string; State?: string; CreationDat
 export async function ownImages(): Promise<OwnImage[]> {
   await checkAccount();
   const rows = await aws<RawImage[]>(["ec2", "describe-images", "--owners", "self",
-    "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`, "--query", "Images"]);
+    "--filters", ...ownTagFilters(LAB, IMAGE_PURPOSE), "--query", "Images"]);
   return (rows ?? []).filter((r) => IMAGE_NAME.test(r.Name ?? "")).map((r) => {
     const tag = (key: string) => r.Tags?.find((t) => t.Key === key)?.Value ?? "";
     return { id: r.ImageId, name: r.Name as string, state: r.State ?? "", createdAt: r.CreationDate ?? "", builder: tag("builder"), installed: Number(tag("patches-installed")) || 0,
@@ -306,7 +306,7 @@ export async function ownImages(): Promise<OwnImage[]> {
 
 /** How many snapshots carry the tags of this project's images. For the read-back after a delete. */
 export async function ownImageSnapshots(): Promise<number> {
-  return (await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`,
+  return (await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--filters", ...ownTagFilters(LAB, IMAGE_PURPOSE),
     "--query", "length(Snapshots)"])) ?? 0;
 }
 
@@ -546,7 +546,7 @@ export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ stat
 // ---------- the snapshot before a fix (Goal 17) ----------
 
 const tagValue = (text: string) => text.replace(/[^A-Za-z0-9 _.:/=+@-]/g, "-").slice(0, 200);
-const beforeFix = (run: string) => [`Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, "Name=tag:purpose,Values=before-fix", `Name=tag:run,Values=${tagValue(run)}`];
+const beforeFix = (run: string) => [...ownTagFilters(LAB, "before-fix"), `Name=tag:run,Values=${tagValue(run)}`];
 
 /**
  * Takes a snapshot of the root disk of one of our own running servers, right before a fix. One call, and no wait:

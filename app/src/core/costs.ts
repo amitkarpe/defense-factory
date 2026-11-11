@@ -1,6 +1,7 @@
 // Cost and tidy-up (Goal 10): what costs money for nothing in the lab account, in dollars, and the tidy-up of
 // this project's own leftovers. Pure logic. The bridge reads AWS and runs the two fixed delete operations.
 
+import { isOwn } from "./labname.ts";
 import type { Approval } from "./ledger.ts";
 import { plural } from "./plural.ts";
 import { isSampleProof } from "./sample.ts";
@@ -47,7 +48,7 @@ export interface Waste {
 
 const tag = (tags: Tag[] | null | undefined, key: string) => tags?.find((t) => t.Key === key)?.Value ?? "";
 /** Ours: this project's tag, and in the lab also this lab's tag (Goal 19), so one lab never deletes another lab's leftover. */
-const isOursIn = (lab?: string) => (tags: Tag[] | null | undefined) => tag(tags, "project") === "defense-factory" && (!lab || tag(tags, "Lab") === lab);
+const isOursIn = (lab?: string) => (tags: Tag[] | null | undefined) => isOwn(tags, lab ? { name: lab } : undefined);
 const cents = (n: number) => Math.round(n * 100) / 100;
 const diskCost = (v: { size: number; type: string }) => cents(v.size * (PRICE.disk[v.type] ?? PRICE.diskOther));
 const LABEL: Record<WasteKind, string> = { disk: "A disk that no server uses", snapshot: "A snapshot that no image uses", "stopped-server": "A stopped server that still pays for its disks", address: "A public address that nothing uses",

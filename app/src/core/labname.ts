@@ -117,11 +117,6 @@ export function isOwn(tags: Tags, lab?: Pick<Lab, "name">): boolean {
   return !lab || tagOf(tags, "Lab") === lab.name;
 }
 
-/** The tags of a new stack: Owner, Lab and TTL (Goal 19), next to the tags the project had before. */
-export function stackTags(lab: Pick<Lab, "name">, owner: string, ttlHours: number, now = new Date()): Record<string, string> {
-  return { Owner: owner, Lab: lab.name, TTL: new Date(now.getTime() + ttlHours * 3_600_000).toISOString().replace(/\.\d{3}Z$/, "Z") };
-}
-
 // ---------- the guardrails: at most four stacks, and the janitor ----------
 
 /** One CloudFormation stack, as `describe-stacks` lists it. */
