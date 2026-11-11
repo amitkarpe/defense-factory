@@ -5,6 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
@@ -112,6 +113,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
   const fixedBy = new Map<string, string[]>();
+  // A notice that says itself "no action is needed" for EC2 (Goal 20): file -> the quoted sentence.
+  const noActionBy = new Map<string, NoActionSaid>();
   for (const f of inputs) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
@@ -130,6 +133,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
       const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
       for (const r of found.rows) fixedBy.set(`${r.package}|${r.cve}`, fixedIn(text, r.fixed_version));
+      const noAction = noActionNotice(text);
+      if (noAction && rows.items.length) noActionBy.set(name, noAction);
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -199,6 +204,13 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     // No register: nothing is called hosted or not ours, but an installed, scanner-silent row still needs a fixed version from a source other than the notice.
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
+  }
+  // A notice that says "no action is needed for EC2" is one source (Goal 20): it never clears a package that a server has.
+  // Installed and the scanner silent: a person, with the quote. Not installed anywhere: "no action". A live finding wins. It covers the CVE numbers the sentence names, or all of the notice's.
+  if (noActionBy.size) {
+    const quoteOf = new Map<string, string>();
+    for (const i of merged.items) { const w = noActionBy.get(i.source); if (w && (!w.cves.length || w.cves.includes(i.cve))) quoteOf.set(i.cve, w.quote); }
+    match = applyNoAction(match, (cve) => quoteOf.get(cve) ?? null);
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
   // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
