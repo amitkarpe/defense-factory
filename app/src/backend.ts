@@ -27,6 +27,8 @@ export interface DropAnswer {
   files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
   /** What the AI agent read from free-text files. Absent on sample data. */
   notes?: AgentNote[];
+  /** What the AI agent used for this drop, with its cost in dollars. Example: "AI agent: 1 call, 900 tokens in, 120 out, about USD 0.0007". Lab only. */
+  agent?: string;
   /** The log line of this drop, and the answer for each dropped file. Lab only. */
   dropId?: string;
   answers?: NoticeAnswer[];

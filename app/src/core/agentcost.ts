@@ -1,0 +1,29 @@
+// What the AI agent costs, in dollars (Goal 14). Pure logic: tokens times the list price of the model.
+// An estimate, not a bill. A model that is not in the table shows tokens only; the page never guesses a price.
+
+/** USD per 1,000 tokens. Amazon Nova 2 Lite, global inference profile, billed in ap-southeast-1, from the AWS Price List API (read 11 Nov 2026). */
+export const AGENT_PRICE: Record<string, { in: number; out: number; name: string }> = {
+  "global.amazon.nova-2-lite-v1:0": { in: 0.00041, out: 0.00339, name: "Nova 2 Lite" },
+};
+/** The model that lab/agent.sh creates when DF_AGENT_MODEL is not set. */
+export const DEFAULT_AGENT_MODEL = "global.amazon.nova-2-lite-v1:0";
+
+export interface AgentUseFacts { calls: number; tokensIn: number; tokensOut: number }
+
+/** The cost in USD, or null when the price of this model is not known. */
+export function agentDollars(model: string, tokensIn: number, tokensOut: number): number | null {
+  const p = AGENT_PRICE[model];
+  return p ? (tokensIn / 1000) * p.in + (tokensOut / 1000) * p.out : null;
+}
+
+/** "USD 0.0038", or "under USD 0.0001" for a very small sum. */
+export function showDollars(usd: number): string {
+  return usd < 0.0001 ? "under USD 0.0001" : `USD ${usd < 0.01 ? usd.toFixed(4) : usd.toFixed(2)}`;
+}
+
+/** The one line for the page and the log: calls, tokens, and the dollars when the price is known. */
+export function showAgentUse(u: AgentUseFacts, model: string = DEFAULT_AGENT_MODEL): string {
+  const usd = agentDollars(model, u.tokensIn, u.tokensOut);
+  return `AI agent: ${u.calls} call${u.calls === 1 ? "" : "s"}, ${u.tokensIn.toLocaleString("en-US")} tokens in, ${u.tokensOut.toLocaleString("en-US")} out`
+    + (usd === null ? "" : `, about ${showDollars(usd)} (${AGENT_PRICE[model].name} list price)`);
+}

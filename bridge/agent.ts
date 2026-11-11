@@ -6,6 +6,7 @@
 import { PROFILE, REGION, aws, clean } from "./aws.ts";
 import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
+import { showAgentUse } from "../app/src/core/agentcost.ts";
 
 const NAME = "defense_factory_advisory_reader";
 /** The same value as in lab/agent.sh. */
@@ -14,14 +15,19 @@ export interface AgentUse { calls: number; tokensIn: number; tokensOut: number }
 export interface AgentRow { cve: string; package: string; fixed_version: string; severity: string; title: string }
 
 let arn: { value: string | null; at: number } | null = null;
+/** The model the agent was made with, read from AgentCore (get-harness). "" when not known: the page then shows tokens only, no price. */
+let model = "";
 let client: { send: (command: unknown) => Promise<{ stream?: AsyncIterable<Record<string, any>> }> } | null = null;
 let Invoke: (new (input: unknown) => unknown) | null = null;
 
 /** Finds the agent by name. Null when it was not created (lab/agent.sh up) or is not ready. */
 async function agentArn(): Promise<string | null> {
   if (arn && Date.now() - arn.at < 60_000) return arn.value;
-  const rows = await aws<[string, string][]>(["bedrock-agentcore-control", "list-harnesses", "--query", `harnesses[?harnessName=='${NAME}'].[arn,status]`]).catch(() => []);
-  arn = { value: rows?.[0]?.[1] === "READY" ? rows[0][0] : null, at: Date.now() };
+  const rows = await aws<[string, string, string][]>(["bedrock-agentcore-control", "list-harnesses", "--query", `harnesses[?harnessName=='${NAME}'].[arn,status,harnessId]`]).catch(() => []);
+  const ready = rows?.[0]?.[1] === "READY";
+  arn = { value: ready ? rows[0][0] : null, at: Date.now() };
+  // The price follows the model the agent really uses (Codex P2 on PR 82), not a setting of this bridge.
+  model = ready ? await aws<string>(["bedrock-agentcore-control", "get-harness", "--harness-id", rows[0][2], "--query", "harness.model.bedrockModelConfig.modelId"]).then((m) => (typeof m === "string" ? m : "")).catch(() => "") : "";
   return arn.value;
 }
 
@@ -107,4 +113,4 @@ export async function summarize(facts: unknown, use: AgentUse): Promise<string> 
   return short((await ask("SUMMARIZE", `FACTS_JSON ${JSON.stringify(facts)}`, use)).summary, 400);
 }
 
-export const showUse = (u: AgentUse) => `AI agent: ${u.calls} call${u.calls === 1 ? "" : "s"}, ${u.tokensIn.toLocaleString("en-US")} tokens in, ${u.tokensOut.toLocaleString("en-US")} out`;
+export const showUse = (u: AgentUse) => showAgentUse(u, model);

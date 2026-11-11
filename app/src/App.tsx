@@ -19,6 +19,7 @@ import { TidyProofPage } from "./tabs/Costs.tsx";
 import type { TidyProof } from "./core/costs.ts";
 import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
+import { setAlwaysWhy, useAlwaysWhy } from "./why.ts";
 
 /**
  * Lab or sample is a deliberate choice, never a surprise. `npm run lab` starts the page in the lab;
@@ -54,6 +55,7 @@ export function App() {
   setOpsSample(!lab); // the Operations cards answer from invented data unless the lab is on screen (Issue #77)
   // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
   const [people, setPeople] = useState<PeopleList | null>(null);
+  const alwaysWhy = useAlwaysWhy();
   const [me, setMe] = useState("");
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
@@ -110,6 +112,7 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
+          <label className="flex items-center gap-2 text-sm font-bold"><input data-testid="always-why" type="checkbox" className="size-5" checked={alwaysWhy} onChange={(e) => setAlwaysWhy(e.target.checked)} /> Always show why</label>
           {health && !askLab && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => (lab ? choose(false) : setAskLab(true))}>{lab ? "Use sample data" : "Use the lab"}</Button>}
           {/* One confirm on the way to real servers (validation #61/9). The way back to sample data needs none. */}
           {health && askLab && (

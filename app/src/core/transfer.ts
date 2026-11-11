@@ -33,6 +33,13 @@ export function searchLog(entries: LedgerEntry[], query: string): LedgerEntry[] 
   return entries.filter((e) => { const text = textOf(e); return words.every((w) => text.includes(w)); });
 }
 
+/** The Audit filter: lines of one kind and/or one person ("" means any). Newest first stays. */
+export function filterLog(entries: LedgerEntry[], kind: string, who: string): LedgerEntry[] {
+  return entries.filter((e) => (!kind || e.kind === kind) && (!who || e.who === who));
+}
+/** How many lines the Audit shows before "Show more". */
+export const AUDIT_PAGE = 25;
+
 // ---------- export and import ----------
 
 export const EXPORT_FORMAT = "defense-factory-memory";
