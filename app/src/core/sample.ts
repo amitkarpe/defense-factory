@@ -4,10 +4,14 @@
 /** The doer of every sample proof. */
 export const SAMPLE_DOER = "Sample data. Nothing real ran.";
 
-/** On sample data only a manager promotes, as in the lab (the bridge refuses the ops engineer). This is the sample manager. */
-export const SAMPLE_MANAGER = "Sample Manager (Manager)";
-/** What the ops engineer reads before the sample manager promotes. */
-export const SAMPLE_PROMOTE_WHY = "You are the ops engineer. Only a manager can promote a fix type; in the lab the bridge refuses the ops engineer. On sample data the sample manager promotes it.";
+// The people of sample data, by role (Amit, 11 Nov 2026, for the demo films). The rules are the lab's: the engineer drops
+// notices and approves fixes; only a manager promotes a fix type. The lab keeps its own names (the people list, or "Ops engineer (you)").
+/** The person at the page on sample data: drops notices, approves fixes, can stop automation. */
+export const SAMPLE_ENGINEER = "L1 ops engineer (you)";
+/** On sample data only a manager promotes, as in the lab (the bridge refuses the ops engineer). */
+export const SAMPLE_MANAGER = "Manager";
+/** What the engineer reads before the manager promotes. */
+export const SAMPLE_PROMOTE_WHY = "You are the L1 ops engineer. Only a manager can promote a fix type; in the lab the bridge refuses the ops engineer. On sample data the Manager promotes it.";
 
 /** True for a proof that was made from sample data. */
 export const isSampleProof = (proof: { doer?: string }): boolean => proof.doer === SAMPLE_DOER;

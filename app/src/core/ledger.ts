@@ -12,6 +12,7 @@ import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
 import type { Batch } from "./batches.ts";
 import { plural } from "./plural.ts";
+import { SAMPLE_ENGINEER } from "./sample.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -231,7 +232,8 @@ export interface LedgerEntry {
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 
 const KEY = "defense-factory.ledger.v1";
-export const OPERATOR = "Ops engineer (you)";
+/** The person of the page's own log, which only sample data writes (the lab bridge names its own people). */
+export const OPERATOR = SAMPLE_ENGINEER;
 
 export function readLedger(store: Store): LedgerEntry[] {
   try {

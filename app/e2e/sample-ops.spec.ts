@@ -106,11 +106,11 @@ test("sample data: earned automation promotes a clean fix type and stops it agai
   await type.getByTestId("earned-promote").click();
   // As in the lab: the ops engineer does not promote. The page says why; the sample manager promotes (Issue #77).
   await expect(page.getByTestId("earned-why-manager")).toContainText("Only a manager can promote a fix type");
-  await expect(page.getByTestId("earned-promote-yes")).toHaveText("⭐ Sample Manager (Manager) promotes: run with no Approve");
+  await expect(page.getByTestId("earned-promote-yes")).toHaveText("⭐ Manager promotes: run with no Approve");
   await page.getByTestId("earned-promote-yes").click();
   await expect(type).toHaveAttribute("data-state", "promoted");
-  await expect(type.getByTestId("earned-promoted")).toContainText("by Sample Manager (Manager).");
-  await expect(type.getByTestId("earned-promoted")).not.toContainText("Ops engineer");
+  await expect(type.getByTestId("earned-promoted")).toContainText("by Manager.");
+  await expect(type.getByTestId("earned-promoted")).not.toContainText("ops engineer");
   await type.getByTestId("earned-stop").click();
   await page.getByTestId("earned-stop-yes").click();
   await expect(type).toHaveAttribute("data-state", "ready");
