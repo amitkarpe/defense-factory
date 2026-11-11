@@ -2,7 +2,7 @@
 // The inventory is the one source for "what is installed" and for "what the register says". It is a table that a person brought,
 // so every answer names where it came from, and a row that nothing in the inventory can answer goes to a person.
 
-import { alasFixedOf, otherFixedOf, safeBecause, type AlasFeed } from "./alas.ts";
+import { alasAdvisoryOf, alasFixedOf, otherFixedOf, safeBecause, type AlasFeed } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import type { Installed } from "./lab.ts";
@@ -43,7 +43,7 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   const otherFixed = otherFixedOf(() => [], alas);
   const agrees = readBackAgrees(now, otherFixed, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   /** A safe row says which source closed it, what is installed and how old the feed is. */
-  const because = <T extends MatchResult>(m: T): T => (m.safe?.length ? { ...m, safeBecause: safeBecause(m.safe, now, () => [], alas, feed?.fetchedAt, today) } : m);
+  const because = <T extends MatchResult>(m: T): T => (m.safe?.length ? { ...m, safeBecause: safeBecause(m.safe, now, () => [], alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory), today) } : m);
   if (inv.register) {
     return because({ ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) });
   }

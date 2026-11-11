@@ -14,7 +14,17 @@ import { versionsOf, type Installed } from "./lab.ts";
 export type AlasIndex = Record<string, string[]>;
 
 /** The index with the time the cache file was made: how old the feed is shows on a row that it closed. */
-export interface AlasFeed { index: AlasIndex; fetchedAt: string }
+export interface AlasFeed {
+  index: AlasIndex;
+  fetchedAt: string;
+  /** "name|CVE" -> the id of the advisory that names the version in `index` ("ALAS2023-2023-412"), so a person can open it. Left out: no id is shown. */
+  advisory?: Record<string, string>;
+}
+
+/** An Amazon Linux 2023 advisory id, and nothing else: the only text that is ever put into a link. */
+const ADVISORY_ID = /^ALAS2023-\d{4}-\d{3,5}$/;
+/** The public page of an advisory. Built only from an id that passed ADVISORY_ID. */
+export const advisoryUrl = (id: string): string => `https://alas.aws.amazon.com/AL2023/${id}.html`;
 
 const CVE = /^CVE-\d{4}-\d{4,7}$/i;
 /** Packages that carry no code a notice names. */
@@ -29,8 +39,15 @@ const attr = (tag: string, name: string): string => tag.match(new RegExp(`\\s${n
  * A name that is not a package name, a CVE that is not a CVE number, and a version that is empty are left out.
  */
 export function parseUpdateinfo(xml: string): AlasIndex {
-  const index = new Map<string, Set<string>>();
+  return parseAlas(xml).index;
+}
+
+/** The same reading, and also the id of the advisory behind the highest version of each package and CVE (the lowest id when two advisories name that version). */
+export function parseAlas(xml: string): { index: AlasIndex; advisory: Record<string, string> } {
+  const index = new Map<string, Map<string, string>>();
   for (const update of xml.split("</update>")) {
+    const rawId = update.match(/<id>\s*([^<\s]*)\s*<\/id>/)?.[1] ?? "";
+    const id = ADVISORY_ID.test(rawId) ? rawId : "";
     const cves = [...new Set([...update.matchAll(/<reference\b[^>]*>/g)]
       .filter((m) => attr(m[0], "type") === "cve").map((m) => attr(m[0], "id").toUpperCase()).filter((c) => CVE.test(c)))];
     if (!cves.length) continue;
@@ -40,12 +57,18 @@ export function parseUpdateinfo(xml: string): AlasIndex {
       const fixed = `${epoch && epoch !== "0" ? `${epoch}:` : ""}${version}${release ? `-${release}` : ""}`;
       for (const cve of cves) {
         const key = `${name}|${cve}`;
-        (index.get(key) ?? index.set(key, new Set()).get(key)!).add(fixed);
+        const seen = index.get(key) ?? index.set(key, new Map()).get(key)!;
+        const had = seen.get(fixed);
+        if (had === undefined || (id && (!had || id < had))) seen.set(fixed, id);
       }
     }
   }
-  const highest = (versions: Set<string>) => [...versions].reduce((a, b) => (compareVersionRelease(parseEvr(b), parseEvr(a)) > 0 ? b : a));
-  return Object.fromEntries([...index].map(([key, versions]) => [key, [highest(versions)]]));
+  const highest = (versions: Map<string, string>) => [...versions.keys()].reduce((a, b) => (compareVersionRelease(parseEvr(b), parseEvr(a)) > 0 ? b : a));
+  const top = [...index].map(([key, versions]) => { const v = highest(versions); return [key, v, versions.get(v)!] as const; });
+  return {
+    index: Object.fromEntries(top.map(([key, v]) => [key, [v]])),
+    advisory: Object.fromEntries(top.filter(([, , id]) => id).map(([key, , id]) => [key, id])),
+  };
 }
 
 /**
@@ -74,6 +97,18 @@ export function otherFixedOf(scanner: (name: string, cve: string) => string[], a
   };
 }
 
+/** The advisory id for a package and a CVE, tried the same way as the version (`name`, then `name-minimal`). Not a real id (a feed from the page): undefined. */
+export function alasAdvisoryOf(advisory: Record<string, string> | undefined): (name: string, cve: string) => string | undefined {
+  return (name, cve) => {
+    const id = cve.toUpperCase();
+    for (const candidate of [name, `${name}-minimal`]) {
+      const found = advisory?.[`${candidate}|${id}`];
+      if (found && ADVISORY_ID.test(found)) return found;
+    }
+    return undefined;
+  };
+}
+
 const DAY_MS = 24 * 3600 * 1000;
 /** A feed older than this is said to be old on the row. It still counts: the refresh script is a person's call, and the row names the date. */
 export const FEED_OLD_DAYS = 7;
@@ -82,10 +117,11 @@ const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-G
 /**
  * For each row that a source other than the notice closed (the entries "name (CVE-…)" that are safe), the words for Ops: where the fixed version came from,
  * what is installed, and how old the feed is. Keyed by the CVE number. A row that no other source names gets nothing.
- * Example: "ALAS (Amazon) fixed in 3.0.5-1.amzn2023.0.4, installed 3.2.2-1.amzn2023.0.1, feed from 12 Nov 2026."
+ * Example: "ALAS2023-2023-412 (Amazon) fixed in 3.0.5-1.amzn2023.0.4, installed 3.2.2-1.amzn2023.0.1, feed from 12 Nov 2026."
+ * The advisory id is there when the feed has one; the page turns it into a link to Amazon's own page.
  */
 export function safeBecause(entries: string[], now: Map<string, Installed>, scanner: (name: string, cve: string) => string[], alas: ((name: string, cve: string) => string[]) | undefined,
-  fetchedAt: string | undefined, today = new Date()): Record<string, string> {
+  fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined, today = new Date()): Record<string, string> {
   const out: Record<string, string> = {};
   for (const entry of entries) {
     const m = entry.match(/^(.*) \((CVE-[^)]+)\)$/);
@@ -95,7 +131,8 @@ export function safeBecause(entries: string[], now: Map<string, Installed>, scan
     const fixed = live.length ? live : alas?.(name, cve) ?? [];
     if (!fixed.length) continue;
     const have = [...new Set([...now.values()].flatMap((s) => versionsOf(s, name)))];
-    const source = live.length ? "The scanner's finding for this CVE" : "ALAS (Amazon)";
+    const id = live.length ? undefined : advisoryOf?.(name, cve);
+    const source = live.length ? "The scanner's finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
     const feed = live.length || !fetchedAt ? ""
       : `, feed from ${showDate(fetchedAt)}${today.getTime() - Date.parse(fetchedAt) > FEED_OLD_DAYS * DAY_MS ? `, older than ${FEED_OLD_DAYS} days` : ""}`;
     out[cve] = `${source} fixed in ${fixed.join(" or ")}, installed ${have.join(", ")}${feed}.`;

@@ -5,7 +5,7 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { alasFixedOf, otherFixedOf, safeBecause } from "../app/src/core/alas.ts";
+import { alasAdvisoryOf, alasFixedOf, otherFixedOf, safeBecause } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
@@ -212,7 +212,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
   // A safe row says which source closed it, what is installed and how old the feed is, for Ops.
-  if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt) };
+  if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory)) };
   // A notice that says "no action is needed for EC2" is one source (Goal 20): it never clears a package that a server has.
   // Installed and the scanner silent: a person, with the quote. Not installed anywhere: "no action". A live finding wins. It covers the CVE numbers the sentence names, or all of the notice's.
   if (noActionBy.size) {

@@ -31,7 +31,7 @@ export function pilotHandler(env = process.env) {
       const cves = (new URLSearchParams(query).get("cve") ?? "").split(",").filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)).slice(0, MAX_CVES);
       const feed = loadAlas();
       if (!feed) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
-      send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, index: alasFor(feed.index, cves) }));
+      send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, ...alasFor(feed, cves) }));
       return;
     }
     const file = env.DF_PILOT_INVENTORY;

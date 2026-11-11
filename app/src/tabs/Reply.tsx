@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { AdvisoryText } from "./AdvisoryText.tsx";
 import type { LedgerEntry, Proof } from "../core/ledger.ts";
 import { clockFor } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
@@ -83,7 +84,7 @@ export function ReplyPage({ entries, dropId, file, onBack, onOpenProof, now, onR
               </div>
               <p className="tabular text-sm text-muted">{l.cves.join(", ")}</p>
               <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-4 gap-y-1">
-                <dt className="text-muted">Applies to</dt><dd>{l.appliesTo}</dd>
+                <dt className="text-muted">Applies to</dt><dd><AdvisoryText text={l.appliesTo} /></dd>
                 <dt className="text-muted">What was done</dt><dd className="font-bold">{l.done}</dd>
                 {l.at && <><dt className="text-muted">When</dt><dd className="tabular">{when(l.at)}{l.by ? `, by ${l.by}` : ""}</dd></>}
                 {l.proof && <><dt className="text-muted">Proof</dt><dd>
