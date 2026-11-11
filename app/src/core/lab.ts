@@ -198,12 +198,15 @@ export function foldBehind(match: MatchResult, behind: PersonItem[], items: Advi
     g.cves.sort();
     const want = items.filter((i) => i.pkg.toLowerCase() === pkg && p.cves.includes(i.cve)).map((i) => i.fixedVersion)
       .reduce<string | undefined>((a, b) => higher(a, b), undefined);
-    if (want && compareVersionRelease(parseEvr(want), parseEvr(g.fixedVersion)) > 0) {
-      const lead = g.packages?.find((q) => q.name === g.pkg);
-      if (lead) lead.fixed = want;
+    // The package the advisory names is raised: its own entry, else the lead of its family (Codex P1 on PR 63).
+    const own = g.packages?.find((q) => q.name.toLowerCase() === pkg) ?? (same(g.pkg) ? g.packages?.find((q) => q.name === g.pkg) : undefined)
+      ?? g.packages?.find((q) => same(q.name));
+    const now = own?.fixed ?? g.fixedVersion;
+    if (want && compareVersionRelease(parseEvr(want), parseEvr(now)) > 0) {
+      if (own) own.fixed = want;
       else g.packages = [...(g.packages ?? []), { name: g.pkg, fixed: want }];
-      g.fixedVersion = showEvr(parseEvr(want));
-      g.why = `${g.why} The advisory asks for ${g.fixedVersion} or newer, so that is the target.`;
+      if (!own || own.name === g.pkg) g.fixedVersion = showEvr(parseEvr(want));
+      g.why = `${g.why} The advisory asks for ${own?.name ?? g.pkg} ${showEvr(parseEvr(want))} or newer, so that is the target.`;
     }
   }
   return { match: { ...match, groups }, behind: left };

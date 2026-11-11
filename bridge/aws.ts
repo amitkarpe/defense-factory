@@ -534,9 +534,11 @@ const exploitedCache = new Map<string, string | null>();
  * Amazon Inspector's own vulnerability database answers, one CVE number for each call. Returns CVE number -> the day CISA listed it.
  * A CVE number that could not be looked up is left out: the rating of the notice and of the scanner still counts.
  */
-export async function knownExploited(cves: string[]): Promise<Map<string, string>> {
+/** CVE number -> the day CISA listed it. `unknown`: CVE numbers that could not be checked (over the limit, or the call failed). */
+export async function knownExploited(cves: string[]): Promise<{ exploited: Map<string, string>; unknown: string[] }> {
   await checkAccount();
-  const ask = [...new Set(cves)].filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c)).slice(0, 80);
+  const valid = [...new Set(cves)].filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c));
+  const ask = valid.slice(0, 200);
   const todo = ask.filter((c) => !exploitedCache.has(c));
   for (let i = 0; i < todo.length; i += 4) {
     await Promise.all(todo.slice(i, i + 4).map(async (cve) => {
@@ -549,5 +551,5 @@ export async function knownExploited(cves: string[]): Promise<Map<string, string
   }
   const out = new Map<string, string>();
   for (const c of ask) { const since = exploitedCache.get(c); if (since) out.set(c, since); }
-  return out;
+  return { exploited: out, unknown: [...valid.slice(200), ...ask.filter((c) => !exploitedCache.has(c))] };
 }

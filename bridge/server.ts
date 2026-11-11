@@ -21,9 +21,9 @@ import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startS
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
-import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
+import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
-import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
+import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
@@ -82,7 +82,12 @@ async function loadRegister(): Promise<Register | null> {
 }
 
 /** Short strings from the page: the reasons for files it could not open, and the names of every file dropped. */
-const fromPage = (list: unknown, max: number): string[] => (Array.isArray(list) ? list.slice(0, 20).map((x) => clean(String(x)).slice(0, max)).filter(Boolean) : []);
+const fromPage = (list: unknown, max: number): string[] => {
+  if (!Array.isArray(list)) return [];
+  // More than 20 is refused, not cut: a cut list would leave dropped files out of the log (Codex P2 on PR 65).
+  if (list.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
+  return list.map((x) => clean(String(x)).slice(0, max)).filter(Boolean);
+};
 
 async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = []) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
@@ -104,6 +109,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text or PDF`); continue; }
     if (isTableFile(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
+    if (text.length > AGENT_TEXT_LIMIT) { problems.push(`${name}: the text is longer than ${AGENT_TEXT_LIMIT.toLocaleString("en-GB")} characters, more than the AI agent reads. A person reads it, or splits it`); continue; }
     const why = await agentProblem();
     if (why) { problems.push(`${name}: this is free text. ${why}`); continue; }
     try {
@@ -141,7 +147,10 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   for (const g of listed.groups) for (const s of g.servers) for (const p of g.packages ?? []) want.get(s.name)?.add(p.name);
   const silent = new Set(servers.flatMap((s) => merged.items.filter((i) => !findings.some((f) => f.server === s.name && f.cve === i.cve)).map((i) => `${s.name}|${i.pkg}`)));
   // A product in the register is not a package on a server: nothing is asked of any server for it.
-  const register = await loadRegister();
+  // A register with no usable product (too large, not JSON, no list) calls nothing "hosted" or "not ours" (Codex P1 on PR 38).
+  const loaded = await loadRegister();
+  if (loaded && !loaded.products.length) merged.problems.push(...loaded.problems.map((p) => `Product register: ${p} No row is called "hosted" or "not ours".`));
+  const register = loaded?.products.length ? loaded : null;
   const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
   for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
@@ -168,11 +177,12 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     // "Not ours" needs an answer from every online server. With none online, a person checks.
     match = { ...match, notHere: [], ...answerSilent(match.notHere, register, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name)) };
     // Memory for the rows that are left: an earlier notice with the same CVE number and the same outcome.
-    match = { ...match, register: seenBefore(match.register ?? [], log0) };
+    match = { ...match, register: seenBefore(match.register ?? [], log0, APPROVAL === "TEST") };
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
-  const exploited = await knownExploited(cves).catch(() => new Map<string, string>());
-  const critical = criticalCves([...merged.items, ...findings], exploited);
+  // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
+  const lookup = await knownExploited(cves).catch(() => ({ exploited: new Map<string, string>(), unknown: cves }));
+  const critical = criticalCves([...merged.items, ...findings], lookup.exploited, lookup.unknown);
   if (critical.length) {
     match = { ...match, groups: match.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) };
   }
@@ -564,6 +574,8 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
   const line = promotedLine(type);
   const promoted = line && earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
   if (!line || !promoted || promoted.entryId !== line.id) return null;
+  // One automatic run at a time: an open one (no proof yet) must end first.
+  if (openAutoRuns(ledger.readAll()).length) return { skipped: "Not started by itself: an earlier automatic fix has no proof yet. This notice waits for Approve." };
   const pick = autoPick(m.match.groups, promoted.limit);
   if (!pick.groups.length) return pick.why ? { skipped: pick.why } : null;
   let plan: Plan, ready: { ids: Map<string, string>; servers: string[] };
@@ -574,6 +586,12 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
     if (e instanceof Refusal) return { skipped: `Not started by itself: ${e.message} This notice waits for Approve.` };
     throw e;
   }
+  // Stop may have been pressed during the waits above: read the promotion again, with no wait before begin (Codex P1 on PR 62).
+  const after = ledger.readAll();
+  const still = earnedRecord(after).find((t) => t.id === type)?.promoted;
+  if (still?.entryId !== promoted.entryId) return { skipped: "Not started by itself: the promotion was stopped. This notice waits for Approve." };
+  // Read again too: another notice may have started an automatic run during the waits.
+  if (openAutoRuns(after).length) return { skipped: "Not started by itself: an earlier automatic fix has no proof yet. This notice waits for Approve." };
   m.used = true;
   const auto: AutoRun = { type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at };
   const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
@@ -595,19 +613,23 @@ async function startRollback(body: { entryId?: string }) {
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
-  await checkAccount(true);
-  // Only the same servers count: a new server with the same name never had this change.
-  const born = Date.parse(proof.plan.createdAt);
-  const ids = new Map((await instances()).filter((s) => Date.parse(s.launched) < born).map((i) => [i.name, i.id]));
-  const servers = [...new Set(offered.map((u) => u.server))];
-  const gone = servers.filter((s) => !ids.has(s));
-  if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
-  for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+  // Reserved before the first wait: a second click in another tab is refused above (Codex P1 on PR 31).
   rollingBack.add(entryId);
-  // The decision is on disk before anything is sent to a server.
-  patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
-  const line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
-    what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
+  let ids: Map<string, string>, line: ReturnType<typeof ledger.record>;
+  try {
+    await checkAccount(true);
+    // Only the same servers count: a new server with the same name never had this change.
+    const born = Date.parse(proof.plan.createdAt);
+    ids = new Map((await instances()).filter((s) => Date.parse(s.launched) < born).map((i) => [i.name, i.id]));
+    const servers = [...new Set(offered.map((u) => u.server))];
+    const gone = servers.filter((s) => !ids.has(s));
+    if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not the same running server any more. Nothing was rolled back.`);
+    for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is running on these servers. Wait until it is done.");
+    // The decision is on disk before anything is sent to a server.
+    patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
+    line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
+      what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
+  } catch (e) { rollingBack.delete(entryId); throw e; }
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
   return { ok: true };

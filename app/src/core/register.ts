@@ -66,13 +66,18 @@ const holds = (words: string, name: string) => name !== "" && ` ${words} `.inclu
 export function askRegister(nameInNotice: string, register: Register): RegisterAnswer {
   const words = key(nameInNotice);
   let best: { product: Product; length: number } | undefined;
+  let tie: Product | undefined;
   for (const product of register.products) {
     for (const candidate of [product.name, ...product.also, ...product.parts]) {
       const k = key(candidate);
-      if (holds(words, k) && (!best || k.length > best.length)) best = { product, length: k.length };
+      if (!holds(words, k)) continue;
+      if (!best || k.length > best.length) { best = { product, length: k.length }; tie = undefined; }
+      else if (k.length === best.length && product !== best.product) tie = product;
     }
   }
   if (!best) return { outcome: "not-ours", reason: "It is not in the product register and no server has it." };
+  // Two products match equally well: the order of the file must not decide (Codex P1 on PR 36).
+  if (tie) return { outcome: "person", product: best.product, reason: `It matches both ${best.product.name} and ${tie.name} in the product register. A person decides which one it is.` };
   const p = best.product;
   const owner = p.owner ? ` Owner: ${p.owner}.` : "";
   return p.patchedBy === "vendor"

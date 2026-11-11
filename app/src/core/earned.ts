@@ -54,11 +54,27 @@ interface Step { at: string; apply: (r: TypeRecord) => void }
  * A fix counts when the server shows the fixed version and the scanner agrees. A fix that did not complete, a roll-back
  * or a scanner that still reports the finding sets the count back to 0, and ends a promotion at once.
  */
-export function earnedRecord(entries: LedgerEntry[]): TypeRecord[] {
+/** An automatic run with no proof after this long did not finish (the bridge stopped): its outcome is unknown. */
+export const AUTO_RUN_LIMIT_MS = 3 * 3600_000;
+
+/** Automatic runs that have no proof yet. While one is open, no other run starts by itself. */
+export const openAutoRuns = (entries: LedgerEntry[], now = new Date()): LedgerEntry[] => entries.filter((e) => e.mode === "LAB" && !e.imported && e.kind === "approved" && e.auto && !e.proof
+  && now.getTime() - Date.parse(e.at) <= AUTO_RUN_LIMIT_MS); // an older one is a break in the record instead (earnedRecord)
+
+export function earnedRecord(entries: LedgerEntry[], now = new Date()): TypeRecord[] {
   const mine = entries.filter((e) => e.mode === "LAB" && !e.imported);
   return FIX_TYPES.map((info) => {
     const steps: Step[] = [];
     for (const e of mine) {
+      // An automatic run that never wrote its proof: a break in the record, and the end of its promotion (Codex P1 on PR 62).
+      if (e.kind === "approved" && !e.proof && e.auto?.type === info.id && now.getTime() - Date.parse(e.at) > AUTO_RUN_LIMIT_MS) {
+        const why = "An automatic fix did not finish, so its outcome is unknown.";
+        steps.push({ at: e.at, apply: (r) => {
+          r.streak = 0; r.streakRuns = 0; r.open = 0; r.lastBreak = { at: e.at, why };
+          if (r.promoted) { r.demoted = { at: e.at, who: "Defense Factory, by itself", why }; delete r.promoted; }
+        } });
+        continue;
+      }
       if (e.kind === "approved" && e.proof) {
         const results = e.proof.results.filter((r) => typeOf(r) === info.id);
         if (!results.length) continue;
