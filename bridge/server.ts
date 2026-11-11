@@ -5,6 +5,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
+import { alasFixedOf, otherFixedOf, safeBecause } from "../app/src/core/alas.ts";
+import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
@@ -193,7 +195,11 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // which a silent scanner does not have) and a version read back from the server at or above it. The notice alone never closes a row (Issue #99, R5).
   const scannerFixed = (name: string, cve: string) => findings.filter((f) => f.cve === cve).flatMap((f) => f.packages.filter((p) => p.name === name).map((p) => p.fixed)).filter(Boolean);
   const fixedOf = (name: string, cve: string) => fixedBy.get(`${name}|${cve}`) ?? merged.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion);
-  const agrees = readBackAgrees(now, scannerFixed);
+  // The lab servers run Amazon Linux 2023, so ALAS (Amazon's own advisories, cached by lab/tools/alas-refresh.sh) is the second source after the scanner.
+  // No cache file: no second source, and the row stays with a person. The notice is never one of them.
+  const feed = loadAlas();
+  const alas = feed ? alasFixedOf(feed.index) : undefined;
+  const agrees = readBackAgrees(now, otherFixedOf(scannerFixed, alas));
   if (register) {
     merged.problems.push(...register.problems.map((p) => `Product register: ${p}`));
     // "Not ours" needs an answer from every online server. With none online, a person checks.
@@ -205,6 +211,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
+  // A safe row says which source closed it, what is installed and how old the feed is, for Ops.
+  if (match.safe?.length) match = { ...match, safeBecause: safeBecause(match.safe, now, scannerFixed, alas, feed?.fetchedAt) };
   // A notice that says "no action is needed for EC2" is one source (Goal 20): it never clears a package that a server has.
   // Installed and the scanner silent: a person, with the quote. Not installed anywhere: "no action". A live finding wins. It covers the CVE numbers the sentence names, or all of the notice's.
   if (noActionBy.size) {

@@ -593,7 +593,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </p>
         )}
         {(match.safe?.length ?? 0) > 0 && (
-          <p data-testid="safe" className="rounded-2xl bg-ok-bg p-4 text-ok">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
+          <div className="flex flex-col gap-1 rounded-2xl bg-ok-bg p-4 text-ok">
+            <p data-testid="safe">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
+            {/* For Ops: which source closed each row, what is installed, how old the feed is. */}
+            {Object.entries(match.safeBecause ?? {}).map(([cve, why]) => <p key={cve} data-testid="safe-source" className="text-sm">{cve}: {why}</p>)}
+          </div>
         )}
         {(match.current?.length ?? 0) > 0 && (
           <ul data-testid="current" className="flex flex-col gap-1 rounded-2xl bg-ok-bg p-4 text-ok">

@@ -2,15 +2,20 @@
 // The file lives outside Git. Its path comes from the environment variable DF_PILOT_INVENTORY.
 // This server hands it to the page on loopback only. It is not a bridge: no AWS call, no model call, no other file.
 import { readFileSync, statSync } from "node:fs";
+import { alasFor, loadAlas } from "../bridge/alas.ts";
 
 export const PILOT_URL = "/pilot-inventory.json";
+/** The Amazon Linux advisories for the CVE numbers of a notice (?cve=A,B). Read from the cache file that lab/tools/alas-refresh.sh makes. */
+export const ALAS_URL = "/pilot-alas.json";
+const MAX_CVES = 200;
 export const MAX_PILOT_BYTES = 256 * 1024;
 const LOOPBACK = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
 
 /** A connect-style handler. It answers only PILOT_URL, and calls `next` for every other path. */
 export function pilotHandler(env = process.env) {
   return (req, res, next) => {
-    if ((req.url ?? "").split("?")[0] !== PILOT_URL) { next(); return; }
+    const [path, query = ""] = (req.url ?? "").split("?");
+    if (path !== PILOT_URL && path !== ALAS_URL) { next(); return; }
     const send = (status, body, type = "application/json; charset=utf-8") => {
       res.statusCode = status;
       res.setHeader("Content-Type", type);
@@ -21,6 +26,14 @@ export function pilotHandler(env = process.env) {
     const fail = (status, message) => send(status, JSON.stringify({ error: message }));
     if (!LOOPBACK.has(req.socket?.remoteAddress ?? "")) { fail(403, "The pilot inventory is served to this Mac only."); return; }
     if (req.method !== "GET") { fail(405, "Only GET."); return; }
+    if (path === ALAS_URL) {
+      // No cache file: 404, and the page goes on with no second source (a person checks). Never a download here: the refresh script does that.
+      const cves = (new URLSearchParams(query).get("cve") ?? "").split(",").filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)).slice(0, MAX_CVES);
+      const feed = loadAlas();
+      if (!feed) { fail(404, "No Amazon Linux advisories are cached. Run lab/tools/alas-refresh.sh."); return; }
+      send(200, JSON.stringify({ fetchedAt: feed.fetchedAt, index: alasFor(feed.index, cves) }));
+      return;
+    }
     const file = env.DF_PILOT_INVENTORY;
     if (!file) { fail(404, "DF_PILOT_INVENTORY is not set."); return; }
     try {

@@ -117,6 +117,16 @@ Run above stays as it was. This part is a second run of the **pilot sample** (no
 
 Agreement: **10 of 11 = 91 %** (was 8 of 11 = 73 %). A10 does not agree with the expected "Hosted, no action" on purpose: the kernel is installed on our servers, a notice's "no action" is one source, so a person checks. That is the safe direction: 0 false all-clears, no fix. A6 counted as agree before, but for the wrong reason; now it agrees for the right one. A live scanner finding is never changed by a notice's "no action".
 
+## After Goal 20 phase B, step 1 (Issue #99): ALAS as a second source
+
+Third run of the **pilot sample** on the same A1–A10 files (no AWS, AI reader off), 12 Nov 2026, with the cached Amazon Linux 2023 advisories (ALAS, public feed, no account) served to the page.
+
+- **Agreement: 10 of 11 = 91 %**, same as after Goal 20. **False all-clears: 0.** The page text of all ten notices is the same as in the run before. Honest reading: on this sample no row is "installed, scanner silent" with a notice the pilot can read, so ALAS had nothing to decide.
+- Where ALAS does decide (the invented example notice, `lab/pilot/advisory-pilot-example.csv`, on the AL2023 inventory with the real feed): openssl, curl and kernel were "Needs a person (one source only)". They are now **Already on a safe version**, because Amazon's own advisories name a fixed version below what the server has (curl 8.3.0-1 backport, openssl 3.0.5-1, kernel 6.1.77-99). Nobody typed those numbers: the notice's own "fixed in" is never the second source.
+- When Amazon names several advisories for one CVE and package, the **highest** version counts (one package name is one line on AL2023, so a server on a first, incomplete fix is not safe). The safe row says its source for Ops: "ALAS (Amazon) fixed in X, installed Y, feed from <date>", and "older than 7 days" when the cache is old.
+- The hostile notice ("fixed in 0.0.1") still stays with a person when ALAS is silent about the CVE, or names a version above the server's. Tests: `alas.test.ts` and `pilot.spec.ts`.
+- A notice that says a higher version than the server has stays a person (Amazon often backports under an older number): a look by a person, never an all-clear.
+
 ## Limits of this result
 
 - 10 advisories show a direction, not a rate. All rows are **Agent** rows: no real user yet.
