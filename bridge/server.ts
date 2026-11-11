@@ -481,7 +481,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const rest = leftOutSum(leftOut);
   const sick = proof.batches?.find((b) => b.state === "unhealthy");
   const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
-    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`)
+    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`)
     + (sick ? `. The health check after a batch did not pass: ${sick.note}` : "") + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
@@ -710,6 +710,8 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
       const r = await undoUpdate(id, u.transaction, 10 * 60_000, tag);
       log(`${tag} ${u.server} ${u.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.error ?? ""}`);
       if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the roll-back ran. It was not tried again."; }
+      // The package manager says so when the earlier version cannot be installed again (Goal 17). The page then offers the snapshot.
+      else if (/Cannot find rpm nevra|No package .* available/.test(`${r.output} ${r.error ?? ""}`)) note = "The roll-back did not complete: the server cannot get the earlier version any more. It was not tried again.";
       if (r.status === "Success") {
         await sleep(CHECK_PAUSE_MS);
         const c = await runDocument(CHECK_DOCUMENT, id, u.packages.map((k) => k.name), false, 90_000, `${tag} check`);

@@ -4,7 +4,7 @@ import { defineConfig } from "@playwright/test";
 // The lab test also expects the bridge and running lab servers (see e2e/lab.spec.ts).
 const baseURL = process.env.DF_E2E_URL ?? "http://127.0.0.1:4400";
 // A lab test chooses the lab on purpose, the way a person presses "Use the lab". The page never picks it by itself.
-const labRun = Object.keys(process.env).some((k) => /^DF_E2E_(LAB|COSTS|CRITICAL|IMAGES|RULES|PATCHING|TRAIL|EARNED)$/.test(k) && process.env[k]);
+const labRun = Object.keys(process.env).some((k) => /^DF_E2E_(LAB|COSTS|CRITICAL|IMAGES|RULES|PATCHING|TRAIL|EARNED|LOOP)$/.test(k) && process.env[k]);
 const storageState = labRun ? { cookies: [], origins: [{ origin: baseURL, localStorage: [{ name: "defense-factory.mode", value: "lab" }] }] } : undefined;
 export default defineConfig({
   testDir: "e2e",

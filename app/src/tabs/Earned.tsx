@@ -87,7 +87,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                     <b>Promote “{t.name}”?</b>
                     <ul className="list-disc pl-5 text-sm">
                       <li>From now on, a fix of this type <b>starts when its notice is dropped</b>. Nobody presses Approve.</li>
-                      <li>Same fixed command, one server at a time, the same read-back, scanner check, proof and Audit line.</li>
+                      <li>Same fixed command, the same batches with a health check, the same read-back, scanner check, proof and Audit line.</li>
                       <li>Never a critical fix. Never a fix that needs a restart. Never while other work runs on the servers.</li>
                       <li>One fix that does not hold ends the promotion at once. Any person can stop it here.</li>
                     </ul>

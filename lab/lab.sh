@@ -69,13 +69,13 @@ cmd_show() {
   check_account; resolve
   cat <<TXT
 Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
-  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME
+  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
   1 weekly patch scan (scan only, no cost)
-  4 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now
+  5 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now, health check
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.
@@ -139,7 +139,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; cmd_leftovers clear; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -149,7 +149,20 @@ cmd_down() {
   record "down complete: stack $STACK"
   echo "Stack $STACK: $(stack_status)"
   delete_images
+  delete_before_fix
   cmd_leftovers clear
+}
+
+# The snapshots from before a fix (Goal 17) are not in the stack: the bridge takes one of each server right before its fix,
+# and deletes it when no roll-back can use it any more. "down" deletes the ones that are left. Only this project's, by tag.
+BEFORE_FIX_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=before-fix")
+delete_before_fix() {
+  local snap
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
+    aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
+    record "snapshot from before a fix deleted: $snap"
+  done
+  echo "Snapshots from before a fix: $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'length(Snapshots)' --output text)"
 }
 
 # The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.

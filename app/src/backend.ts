@@ -92,7 +92,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const proof: Proof = { plan, results, finishedAt: new Date().toISOString(), openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}) };
       const rest = leftOutSum(leftOut);
       updateEntry(store, entryId, { proof, outcome: (sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
-        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "") });
+        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`) + (rest ? `. ${rest}` : "") });
       return proof;
     },
     async decline(answer, chosen, reason) {

@@ -16,6 +16,10 @@
 #          -> the scanner agrees, with the measured time on the proof                 [faster agreement]
 #          -> earned automation: the no-restart fix type has a clean record; the manager promotes it; a vim notice is fixed
 #             with no Approve; a bind fix that is broken on purpose ends the promotion at once            [earned automation]
+#          -> the loop on four servers: two more fresh servers; a bind fix in three batches with a health check, and the
+#             learned scanner timing; a planted unhealthy server stops a wget fix, its package roll-back fails (the earlier
+#             version is gone), the snapshot takes the server back; a kernel fix that restarted a server goes back to
+#             its snapshot; read-back from AWS; no snapshot left; the two servers deleted                 [the loop, more exact]
 #          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
@@ -43,6 +47,7 @@
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
 #   DF_E2E_SKIP_EARNED=1       do not run earned automation (it needs the scanner's agreement on the main fix)
+#   DF_E2E_SKIP_LOOP=1         do not run the four-server step (batches, learned timing, the roll-back to the snapshot; about 30 minutes)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -230,6 +235,60 @@ if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ "$state" != "skipped" ]; then
     || { echo "STOP: bind changed, but its fix was broken on purpose." >&2; exit 1; }
   say "    read back from AWS, without the bridge: vim before $(grep -E '^vim-minimal' "$OUT/earned-before.txt" | sort -u | tr '\n' ' '), after $(grep -E '^vim-minimal' "$OUT/earned-after.txt" | sort -u | tr '\n' ' '); bind as before: $(grep -E '^bind-utils' "$OUT/earned-after.txt" | sort -u | tr '\n' ' ')"
   say "    bridge log: $(grep -c 'earned: .* promoted by' "$OUT/bridge.log" || true) promotion; $(grep -c 'no Approve: promoted fix type' "$OUT/bridge.log" || true) fixes started with no Approve; $(grep -c 'demoted by itself' "$OUT/bridge.log" || true) demotion by the bridge itself"
+fi
+
+if [ -z "${DF_E2E_SKIP_LOOP:-}" ]; then
+  say "6b  The loop, more exact: two more fresh servers (c and d); a fix in batches with a health check; learned scanner timing; the roll-back to the snapshot"
+  "$HERE/lab.sh" servers 4 >> "$OUT/lab-up.log" 2>&1
+  ready=""
+  for _ in $(seq 1 60); do
+    curl -fs 127.0.0.1:4400/api/servers > "$OUT/servers-four.json" 2>/dev/null || true
+    ready="$(python3 -c 'import json,sys
+try: s=json.load(open(sys.argv[1]))["servers"]
+except Exception: s=[]
+print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers-four.json")"
+    [ -n "$ready" ] && break
+    sleep 20
+  done
+  [ -n "$ready" ] || { echo "STOP: the four servers or the scanner were not ready in 20 minutes." >&2; exit 1; }
+  on_server() { # on_server <a|b|c|d> <command>: what the server answers, read from AWS without the bridge
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:Name,Values=defense-factory-lab-$1" \
+      --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands": [sys.argv[1]]}))' "$2")" --query Command.CommandId --output text)"
+    sleep 8
+    aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[0].CommandPlugins[0].Output' --output text | tr '\n' ' '
+  }
+  loop_now() { local s; for s in a b c d; do echo "$s $(on_server "$s" 'rpm -q bind-utils wget; echo "running-kernel $(uname -r)"')"; done; }
+  snapshots_left() { aws ec2 describe-snapshots --owner-ids self --filters Name=tag:project,Values=defense-factory Name=tag:purpose,Values=before-fix --query 'length(Snapshots)' --output text; }
+  loop_now > "$OUT/loop-before.txt"
+  # 1. No fault: a bind fix on four servers, in three batches.
+  pw env DF_E2E_LOOP=batches DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  # 2. Server b: one service fails after the next package change, and the earlier wget cannot be installed again.
+  "$HERE/lab.sh" fault b unhealthy >> "$OUT/steps.log" 2>&1
+  "$HERE/lab.sh" fault b gone wget >> "$OUT/steps.log" 2>&1
+  pw env DF_E2E_LOOP=gone DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  "$HERE/lab.sh" fault b clear >> "$OUT/steps.log" 2>&1
+  # 3. Server c: one service fails after the next package change, also after a restart.
+  "$HERE/lab.sh" fault c unhealthy >> "$OUT/steps.log" 2>&1
+  pw env DF_E2E_LOOP=restart DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  "$HERE/lab.sh" fault c clear >> "$OUT/steps.log" 2>&1
+  loop_now > "$OUT/loop-after.txt"
+  # Independent proof, from AWS without the bridge.
+  line() { grep "^$2 " "$OUT/loop-$1.txt"; }
+  word() { line "$1" "$2" | tr ' ' '\n' | grep "^$3" | head -1; }
+  for s in a b c d; do
+    [ "$(word before "$s" bind-utils)" != "$(word after "$s" bind-utils)" ] && [ -n "$(word after "$s" bind-utils)" ] || { echo "STOP: bind was not updated on server $s." >&2; exit 1; }
+  done
+  for s in a c; do [ "$(word before "$s" wget)" != "$(word after "$s" wget)" ] || { echo "STOP: wget was not updated on server $s." >&2; exit 1; }; done
+  for s in b d; do [ "$(word before "$s" wget)" = "$(word after "$s" wget)" ] || { echo "STOP: wget changed on server $s. Server b went back to its snapshot, and server d was never touched." >&2; exit 1; }; done
+  for s in c d; do
+    [ "$(line before "$s" | sed 's/.*running-kernel //')" = "$(line after "$s" | sed 's/.*running-kernel //')" ] || { echo "STOP: the kernel changed on server $s. Server c went back to its snapshot, and server d was never touched." >&2; exit 1; }
+  done
+  [ "$(snapshots_left)" = "0" ] || { echo "STOP: snapshots from before a fix are left." >&2; exit 1; }
+  say "    read back from AWS, without the bridge: bind on 4 of 4 servers $(word before a bind-utils) -> $(word after a bind-utils); wget updated on a and c, b back on $(word after b wget) (snapshot), d not touched; c and d run the earlier kernel $(line after c | sed 's/.*running-kernel //'); snapshots from before a fix that are left: 0"
+  say "    bridge log: $(grep -c 'snapshot before the fix, .*: taken' "$OUT/bridge.log" || true) snapshots taken before a fix; $(grep -c 'to the snapshot: Success' "$OUT/bridge.log" || true) servers put back to a snapshot; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed; $(grep -c 'health .*failed after the fix' "$OUT/bridge.log" || true) did not"
+  # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
+  "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
+  say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=defense-factory-lab-c,defense-factory-lab-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
