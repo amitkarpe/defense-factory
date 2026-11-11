@@ -40,7 +40,7 @@ test("#91/2b and #91/5: a promotion stays after a reload, and a sample drop says
   await expect(type.getByTestId("earned-promoted")).toContainText("by Manager.");
   await expect(type.getByTestId("earned-promoted")).toContainText("On sample data a promoted fix type does not start by itself");
   await page.getByRole("tab", { name: "Audit" }).click();
-  await expect(auditLine(page, "⭐ Fix type promoted: runs with no Approve")).toHaveCount(1);
+  await expect(auditLine(page, "⭐ Fix type promoted (sample: press Approve)")).toHaveCount(1);
   // The sample notice has a critical fix: the lab would not start it by itself either, and the page gives that reason.
   await page.getByRole("tab", { name: "Security" }).click();
   await page.getByRole("button", { name: "Use the sample file" }).click();

@@ -135,4 +135,14 @@ test("sample data: no text on the Earned automation card claims that a promoted 
   expect(await bad()).toEqual([]); // the badge and the promoted line
   await type.getByTestId("earned-stop").click();
   expect(await bad()).toEqual([]); // the stop question
+  // The Audit tab too (manager, 12 Nov 2026): the promoted line, its outcome and the kind filter say what sample data does.
+  await page.getByRole("tab", { name: "Audit" }).click();
+  const line = page.getByTestId("audit-line").filter({ hasText: "Fix type promoted" });
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText("⭐ Fix type promoted (sample: press Approve)");
+  await expect(line).toContainText("On sample data you still press Approve.");
+  const page$ = page.locator("main, body").first();
+  const auditBad = (await page$.innerText()).split(/(?<=[.!?])\s+|\n+/).filter((t) => claim.test(t) && !/in the lab|on sample data|sample: press approve/i.test(t));
+  expect(auditBad).toEqual([]);
+  await expect(page.getByTestId("audit-kind").locator("option", { hasText: "Fix type promoted" })).toHaveText("Fix type promoted (sample: press Approve)");
 });

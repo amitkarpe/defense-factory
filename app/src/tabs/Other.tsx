@@ -11,7 +11,7 @@ import { afterRollback, leftOutText, NO_APPROVAL, OPERATOR, snapshotLine, summar
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { batchLines } from "../core/batches.ts";
-import { SAMPLE_FIRST_KIND, SAMPLE_FIRST_WAITS, SAMPLE_TEAM_LEADER } from "../core/sample.ts";
+import { SAMPLE_FIRST_KIND, SAMPLE_FIRST_WAITS, SAMPLE_PROMOTED_KIND, SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -26,9 +26,11 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
  * says "waits" only while the page still holds it; its outcome says how it ended.
  */
 const kindText = (e: LedgerEntry) => (e.kind === "approved-1" && e.mode !== "LAB"
-  ? `☝️ ${SAMPLE_FIRST_KIND}${e.outcome === SAMPLE_FIRST_WAITS ? `. Waits for the ${SAMPLE_TEAM_LEADER}` : ""}` : KIND[e.kind]);
+  ? `☝️ ${SAMPLE_FIRST_KIND}${e.outcome === SAMPLE_FIRST_WAITS ? `. Waits for the ${SAMPLE_TEAM_LEADER}` : ""}`
+  : e.kind === "promoted" && e.mode !== "LAB" ? `⭐ ${SAMPLE_PROMOTED_KIND}` : KIND[e.kind]);
 /** The kind filter's option: the label without its emoji, and the sample name when the log's first approvals are sample lines. */
 const kindOption = (k: LedgerEntry["kind"], entries: LedgerEntry[]) => (k === "approved-1" && entries.find((e) => e.kind === k)?.mode === "MOCK" ? SAMPLE_FIRST_KIND
+  : k === "promoted" && entries.find((e) => e.kind === k)?.mode === "MOCK" ? SAMPLE_PROMOTED_KIND
   : KIND[k].replace(/^\p{Extended_Pictographic}[\p{Extended_Pictographic}\uFE0F\u200D]*\s+/u, ""));
 
 /** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */

@@ -11,7 +11,7 @@ import { countRules, fixOffers, fixSetText, fixTargets, groupFails, ruleOutcome,
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
-import { SAMPLE_DOER, SAMPLE_MANAGER } from "./core/sample.ts";
+import { SAMPLE_DOER, SAMPLE_MANAGER, SAMPLE_PROMOTED_OUTCOME } from "./core/sample.ts";
 
 const store: Store = {
   getItem: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
@@ -361,7 +361,7 @@ function promote(type: string, limit: number): void {
   if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} servers.`);
   // As in the lab: only a manager promotes. On sample data the sample manager does it, never the ops engineer.
   log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
-    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec, true)}` });
+    outcome: `${SAMPLE_PROMOTED_OUTCOME} Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec, true)}` });
 }
 
 function demote(type: string): void {

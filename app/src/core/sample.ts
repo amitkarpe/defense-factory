@@ -35,6 +35,9 @@ export const SAMPLE_PROMOTED_PILL = "⚡ Promoted · sample: press Approve";
 export const SAMPLE_PROMOTE_BULLET = "From now on this fix type is promoted. On sample data you still press Approve. In the lab its fixes start when the notice is dropped.";
 export const SAMPLE_PROMOTE_BUTTON = `⭐ ${SAMPLE_MANAGER} promotes this fix type`;
 export const SAMPLE_STOP_ASK = "Stop the promotion? In the lab a fix of this type then waits for Approve again.";
+/** The Audit tab's name for a sample promotion, and its outcome. A lab line keeps "runs with no Approve". */
+export const SAMPLE_PROMOTED_KIND = "Fix type promoted (sample: press Approve)";
+export const SAMPLE_PROMOTED_OUTCOME = "From now on this fix type counts as promoted. On sample data you still press Approve. In the lab its fixes start with no Approve.";
 export const SAMPLE_NO_AUTO = "On sample data a promoted fix type does not start by itself: press Approve. In the lab it starts when its notice is dropped.";
 
 /** True for a proof that was made from sample data. */
