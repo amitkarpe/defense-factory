@@ -3,7 +3,7 @@ import { COLUMN_HELP, MAX_BYTES, isColumnProblem } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
-import { summarize, unreadRows, type Proof } from "../core/ledger.ts";
+import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
 import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type PendingFix } from "../backend.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
@@ -602,10 +602,12 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     );
   }
 
-  // The proof is the newer one after a roll-back: a change that was taken back is not counted as fixed.
-  const sum = summarize(proof?.results ?? results);
+  // The proof is the newer one after a roll-back: a change that was taken back is not counted as fixed. A copy from before a
+  // completed roll-back is worked out again from its roll-backs, so the numbers and rows match the proof page (validation #75/2).
+  const shown = proof ? afterRollback(proof) : null;
+  const sum = summarize(shown?.results ?? results);
   // A server that was fixed but not healthy after its batch stops the run (Goal 17).
-  const sickBatch = proof?.batches?.find((b) => b.sick?.length);
+  const sickBatch = shown?.batches?.find((b) => b.sick?.length);
   const allFixed = sum.fixed === sum.total && !sickBatch;
   return (
     <div className="flex flex-col gap-5">
@@ -614,21 +616,21 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.{sickBatch ? " A server was not healthy after the fix." : ""}</p>
       </div>
       {autoBanner}
-      {proof && lab && <PartialState proof={proof} onRollBack={backend.rollBack ? async () => {
+      {shown && proof && lab && <PartialState proof={shown} onRollBack={backend.rollBack ? async () => {
         await backend.rollBack!(proof);
         const next = await backend.latest?.(proof);
         if (next) setProof(next);
         onLedger();
       } : undefined} />}
-      {proof?.scanner && (
-        <p data-testid="second-check" className={proof.scanner.state === "agrees" ? "font-bold text-ok" : "text-muted"}>
-          {proof.scanner.state === "agrees" ? "✅" : proof.scanner.state === "waiting" ? "⏳" : "🔎"} Second check: {proof.scanner.note}
+      {shown?.scanner && (
+        <p data-testid="second-check" className={shown.scanner.state === "agrees" ? "font-bold text-ok" : "text-muted"}>
+          {shown.scanner.state === "agrees" ? "✅" : shown.scanner.state === "waiting" ? "⏳" : "🔎"} Second check: {shown.scanner.note}
         </p>
       )}
-      {proof && proof.openItems.length > 0 && (
+      {shown && shown.openItems.length > 0 && (
         <div className="rounded-3xl bg-warn-bg p-5 text-warn">
           <p className="font-bold">🙋 Still open</p>
-          <ul className="mt-1">{proof.openItems.map((o) => <li key={o}>{o}</li>)}</ul>
+          <ul className="mt-1">{shown.openItems.map((o) => <li key={o}>{o}</li>)}</ul>
         </div>
       )}
       <div className="flex flex-wrap gap-3">

@@ -14,7 +14,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -490,15 +490,8 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
       : "Amazon Inspector has not looked again yet. By itself it looks every three hours." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
-  if (!(await agentProblem())) {
-    try {
-      const text = await agentSummary({ advisory: plan.files, servers_fixed: sum.fixed, servers_total: sum.total, ...openCounts(sum.open, leftOut),
-        results: run.results.map((r) => ({ server: r.server, package: r.pkg, result: r.status, note: r.note })), still_open: proof.openItems }, use);
-      // A summary that counts the open items wrongly is left out: the proof lists them itself (validation #64/5).
-      if (summaryCountOk(text, proof.openItems.length)) proof.summary = text;
-      else log(`run ${runId} summary left out: it gives a wrong number of open items (${proof.openItems.length} open)`);
-    } catch (e) { log(`run ${runId} summary skipped: ${(e as Error).message}`); }
-  }
+  const text = await summaryOf(proof, use, `run ${runId}`);
+  if (text) proof.summary = text;
   run.proof = proof;
   run.state = "done";
   const rest = leftOutSum(leftOut);
@@ -521,7 +514,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
  * It works from the proof alone, so it can pick up again after the bridge restarts.
  */
 async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
-  const pairs = new Set(proof.results.filter((r) => r.status === "fixed").flatMap((r) => (r.cves ?? []).map((c) => `${r.server}|${c}`)));
+  const pairs = scannerPairs(proof.results);
   const cves = [...new Set([...pairs].map((p) => p.split("|")[1]))];
   const servers = new Set([...pairs].map((p) => p.split("|")[0]));
   const born = Date.parse(proof.plan.createdAt);
@@ -545,7 +538,10 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       // Only the same servers count: a new server with the same name was never fixed by this run.
       const same = (await instances()).filter((s) => servers.has(s.name) && Date.parse(s.launched) < born);
       if (!same.length) return save({ state: "not-checked", at: at(), note: "The servers were deleted before Amazon Inspector looked again." });
-      left = (await findingsFor(cves, same)).filter((f) => pairs.has(`${f.server}|${f.cve}`)).length;
+      // A server that was rolled back since the fix is not part of the check any more (validation #75/1).
+      const now = scannerPairs(proofOf(entryId)?.results ?? proof.results);
+      if (!now.size) return save({ state: "not-checked", at: at(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." });
+      left = (await findingsFor(cves, same)).filter((f) => now.has(`${f.server}|${f.cve}`)).length;
       if (left === 0) {
         const seconds = Math.round((Date.now() - fixedAt) / 1000);
         return save({ state: "agrees", at: at(), seconds, ...(learned ? { usual: timing!.usual } : {}),
@@ -553,8 +549,25 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
-  demoteAfter([...new Set(proof.results.filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
+  // The fixes as they are now: a fix that was rolled back is not held against its type (#75 code review).
+  demoteAfter([...new Set((proofOf(entryId)?.results ?? proof.results).filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
   save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
+}
+
+/**
+ * Two sentences by the AI agent from the facts of a proof, or undefined when it cannot write them. A summary that counts
+ * the open items wrongly is left out: the proof lists them itself (validation #64/5). Also used again after a roll-back (#75/1).
+ */
+async function summaryOf(proof: Proof, use: AgentUse, tag: string): Promise<string | undefined> {
+  if (await agentProblem()) return undefined;
+  const sum = summarize(proof.results);
+  try {
+    const text = await agentSummary({ advisory: proof.plan.files, servers_fixed: sum.fixed, servers_total: sum.total, ...openCounts(sum.open, proof.leftOut ?? []),
+      results: proof.results.map((r) => ({ server: r.server, package: r.pkg, result: r.status, note: r.note })), still_open: proof.openItems }, use);
+    if (summaryCountOk(text, proof.openItems.length, serverCounts(proof))) return text;
+    log(`${tag} summary left out: it gives a wrong number of open items or servers (${proof.openItems.length} open)`);
+  } catch (e) { log(`${tag} summary skipped: ${(e as Error).message}`); }
+  return undefined;
 }
 
 const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;
@@ -722,12 +735,9 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
     const more = snapshotFallback(p.results, p.undo ?? [], p.snapshots ?? []);
     return more.length ? { ...p, undo: [...(p.undo ?? []), ...more] } : p;
   };
-  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => withFallback({ ...p,
-    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction && x.how === u.how && x.state === "running" ? { ...x, state, note } : x)),
-    results: state !== "done" ? p.results : p.results.map((r) => (u.how === "snapshot"
-      ? (r.server === u.server && r.status === "fixed" ? { ...r, status: "rolled-back" as const, note: `${r.note} Then the server went back to the snapshot taken before the fix.` } : r)
-      : (r.server === u.server && r.pkg === u.pkg
-        ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r))) }));
+  // The results, "Still open", the scanner note and the summary follow the roll-back in the same write (validation #75/1).
+  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => withFallback(afterRollback({ ...p,
+    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction && x.how === u.how && x.state === "running" ? { ...x, state, note } : x)) })));
   let stopped = false;
   for (const u of todo) {
     // A package roll-back is not started after one that did not complete. A server that goes back to its snapshot does not depend on the others.
@@ -781,7 +791,13 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const proof = patchProof(entryId, (p) => withFallback(!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
     ? { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." } } : p));
   const servers = new Set(todo.map((u) => u.server)).size;
-  const after = proof;
+  // The summary from before the roll-back counted the servers as they were then: the AI agent writes it again from the new facts.
+  let after = proof;
+  if (after && !after.summary && after.results.some((r) => r.status === "rolled-back")) {
+    const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
+    const text = await summaryOf(after, use, tag);
+    if (text) after = patchProof(entryId, (p) => (p.summary ? p : { ...p, summary: text })) ?? after;
+  }
   const more = (after?.undo ?? []).filter((u) => u.how === "snapshot" && u.state === "offered");
   const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}`
     : more.length ? `The roll-back did not complete. ${plural(more.length, "server")} can go back to the snapshot taken before the fix` : "The roll-back did not complete. A person decides";

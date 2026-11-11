@@ -7,10 +7,10 @@ import type { TidyProof } from "../core/costs.ts";
 import { searchLog, searchWords } from "../core/transfer.ts";
 import { labExport, labImport, labTrail } from "../backend.ts";
 import type { Trail } from "../core/trail.ts";
-import { leftOutText, summarize } from "../core/ledger.ts";
+import { afterRollback, leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
-import { BATCH_LABEL } from "../core/batches.ts";
+import { batchLines } from "../core/batches.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -216,7 +216,9 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
   );
 }
 
-export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void }) {
+export function ProofPage({ proof: given, onBack }: { proof: Proof; onBack: () => void }) {
+  // A copy of the proof from before a completed roll-back is shown as it is now (validation #75/1).
+  const proof = afterRollback(given);
   const sum = summarize(proof.results);
   // The left-out items have their own block above; "Still open" shows the rest.
   const shown = new Set((proof.leftOut ?? []).map(leftOutText));
@@ -258,7 +260,11 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
           <div data-testid="proof-batches" className="flex flex-col gap-1 rounded-2xl bg-surface-2 p-4">
             <b>🧩 In {proof.batches.length} batches, with a health check after each one</b>
             <ol className="list-decimal pl-6 text-sm">
-              {proof.batches.map((b) => <li key={b.servers.join()} data-testid="proof-batch" data-state={b.state}><b>{b.servers.join(", ")}</b>: {BATCH_LABEL[b.state]}. {b.note}</li>)}
+              {proof.batches.map((b) => (
+                <li key={b.servers.join()} data-testid="proof-batch" data-state={b.state}>
+                  {batchLines(b).map((l, i) => <span key={l.servers.join()} data-testid="proof-batch-line" data-state={l.state}>{i > 0 ? " " : ""}<b>{l.servers.join(", ")}</b>: {l.label}.{i === 0 ? ` ${b.note}` : ""}</span>)}
+                </li>
+              ))}
             </ol>
           </div>
         )}

@@ -102,6 +102,10 @@ test.describe("lab: health stop, the earlier version is gone, snapshot", () => {
     await expect(back).toContainText("The server went back to the snapshot taken before the fix, and restarted once. Checked: wget is", { timeout: 25 * 60_000 });
     await expect(state).toContainText("↩️ wget: rolled back to");
     await expect(page.getByTestId("roll-back")).toHaveCount(0);
+    // Validation #75: the result screen and "Still open" follow the roll-back. b is open again with its CVE, next to d.
+    await expect(page.getByText("2 of 4 servers are on the safe version.")).toBeVisible();
+    await expect(page.getByText(`${B}: wget. Rolled back: `)).toBeVisible();
+    await expect(page.getByText(`${D}: wget.`)).toBeVisible();
     await page.screenshot({ path: `${shots}/l7-back-to-snapshot.png`, fullPage: true });
 
     // 4. Audit: the batches on the proof say where the run stopped.
@@ -112,6 +116,9 @@ test.describe("lab: health stop, the earlier version is gone, snapshot", () => {
     await expect(batches).toHaveCount(3);
     await expect(batches.nth(0)).toHaveAttribute("data-state", "healthy");
     await expect(batches.nth(1)).toHaveAttribute("data-state", "unhealthy");
+    // Validation #75: only b is "not healthy"; c passed its health check.
+    await expect(batches.nth(1).getByTestId("proof-batch-line").nth(0)).toContainText(`${B}: ⚠️ Fixed, but not healthy.`);
+    await expect(batches.nth(1).getByTestId("proof-batch-line").nth(1)).toContainText(`${C}: ✅ Fixed, healthy.`);
     await expect(batches.nth(2)).toHaveAttribute("data-state", "not-started");
     await page.screenshot({ path: `${shots}/l8-proof-stopped.png`, fullPage: true });
   });

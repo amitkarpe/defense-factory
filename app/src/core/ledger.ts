@@ -260,26 +260,48 @@ export function clearLedger(store: Store): void {
 }
 
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-const COUNTED = /\b(\d+|no|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[a-z-]+\s+){0,2}?(?:items?|issues?|findings?|packages?|problems?|things?)\b/gi;
+const COUNTED = /\b(\d+|no|zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\s+(?:[a-z-]+\s+){0,2}?(items?|issues?|findings?|packages?|problems?|things?|servers?)\b/gi;
 const OPEN_WORDS = /\b(open|remain|remains|remaining|left|unresolved|outstanding|pending)\b/i;
+/** "fixed" or "patched", not "not fixed". */
+const FIXED_WORDS = /\b(?<!not\s)(?<!n't\s)(?:fixed|patched)\b/i;
+
+const countOf = (word: string) => (/^\d+$/.test(word) ? Number(word) : word === "zero" ? 0 : NUMBER_WORDS.indexOf(word));
 
 /**
  * True when the AI summary of a proof gives no wrong number of open items (validation #64/5). In a sentence that speaks
  * of open items, the count nearest before the open word ("four items remain open") must be all `open` items of the proof.
  * A breakdown after it ("two skipped, two need a person") and a summary that gives no number are fine.
+ * With `servers` (validation #75/1) a count of servers is checked too: "one server remains open" against the open servers,
+ * and "three servers were fixed" against the fixed servers.
  */
-export function summaryCountOk(summary: string, open: number): boolean {
+export function summaryCountOk(summary: string, open: number, servers?: { open: number; fixed: number }): boolean {
   for (const sentence of summary.split(/(?<=[.!?])\s+/)) {
-    const at = sentence.search(OPEN_WORDS);
-    if (at < 0) continue;
     const counts = [...sentence.matchAll(COUNTED)];
-    const m = counts.filter((c) => c.index! < at).pop() ?? counts[0];
-    if (!m) continue;
-    const word = m[1].toLowerCase();
-    const n = /^\d+$/.test(word) ? Number(word) : word === "zero" ? 0 : NUMBER_WORDS.indexOf(word);
-    if (n !== open) return false;
+    const nearest = (at: number) => counts.filter((c) => c.index! < at).pop();
+    const isServer = (m: RegExpMatchArray) => m[2].toLowerCase().startsWith("server");
+    const at = sentence.search(OPEN_WORDS);
+    if (at >= 0) {
+      const m = nearest(at) ?? counts[0];
+      if (!m) continue;
+      if (isServer(m)) { if (servers && countOf(m[1].toLowerCase()) !== servers.open) return false; continue; }
+      if (countOf(m[1].toLowerCase()) !== open) return false;
+      continue;
+    }
+    const fixedAt = sentence.search(FIXED_WORDS);
+    if (fixedAt < 0 || !servers) continue;
+    // Only a count that is the subject of "fixed" ("three servers were fixed"), not one of another clause ("on four servers; two were fixed").
+    const m = nearest(fixedAt);
+    const between = m ? sentence.slice(m.index! + m[0].length, fixedAt) : "";
+    if (m && isServer(m) && !/[;,:]/.test(between) && between.length <= 24 && countOf(m[1].toLowerCase()) !== servers.fixed) return false;
   }
   return true;
+}
+
+/** The servers that a proof leaves open (a result that is not fixed, or an item left out) and the servers it fixed. */
+export function serverCounts(proof: Proof): { open: number; fixed: number } {
+  const sum = summarize(proof.results);
+  const open = new Set([...proof.results.filter((r) => r.status !== "fixed").map((r) => r.server), ...(proof.leftOut ?? []).flatMap((l) => l.servers)]);
+  return { open: open.size, fixed: sum.fixed };
 }
 
 /** The open items of a proof by kind, for the AI summary: it copies these numbers and does not count by itself. */
@@ -294,7 +316,56 @@ export function summarize(results: TargetResult[]): { fixed: number; total: numb
   for (const r of results) {
     const ok = r.status === "fixed";
     servers.set(r.server, (servers.get(r.server) ?? true) && ok);
-    if (!ok) open.push(`${r.server}: ${r.pkg}. ${r.note}`);
+    // A change that was taken back leaves its CVEs open again: they are named (validation #75/1).
+    if (!ok) open.push(`${r.server}: ${r.pkg}.${r.status === "rolled-back" && r.cves?.length ? ` Rolled back: ${r.cves.join(", ")} ${r.cves.length === 1 ? "is" : "are"} open again.` : ""} ${r.note}`);
   }
   return { fixed: [...servers.values()].filter(Boolean).length, total: servers.size, open };
+}
+
+/**
+ * The results after the roll-backs that completed (Goal 17): a server that went back to its snapshot, or a package change
+ * that was taken back, is "rolled-back". Each result changes once; the rest stay as they are.
+ */
+export function rolledBackResults(results: TargetResult[], undo: Undo[] = []): TargetResult[] {
+  return results.map((r) => {
+    if (r.status !== "fixed") return r;
+    const u = undo.find((x) => x.state === "done" && x.server === r.server && (x.how === "snapshot" || x.pkg === r.pkg));
+    if (!u) return r;
+    return { ...r, status: "rolled-back" as const, note: u.how === "snapshot" ? `${r.note} Then the server went back to the snapshot taken before the fix.`
+      : `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` };
+  });
+}
+
+/**
+ * A proof after a roll-back (validation #75/1): everything it says is worked out again from the results, so a server that went
+ * back is "Still open" with its CVEs, is not counted as fixed, and is not in the scanner's second check. An AI summary that
+ * was written before the roll-back is removed: it counted the servers as they were then (the bridge writes a new one).
+ * The same proof comes back unchanged when no roll-back completed since it was written.
+ */
+export function afterRollback(proof: Proof): Proof {
+  const results = rolledBackResults(proof.results, proof.undo);
+  const back = results.filter((r, i) => r !== proof.results[i]);
+  // A proof with no roll-back keeps its own list as it was written (an old proof may hold lines this code does not make).
+  if (!results.some((r) => r.status === "rolled-back")) return proof;
+  const openItems = [...summarize(results).open, ...(proof.leftOut ?? []).map(leftOutText)];
+  if (!back.length && openItems.length === proof.openItems.length && openItems.every((o, i) => o === proof.openItems[i])) return proof;
+  const next: Proof = { ...proof, results, openItems };
+  if (back.length) {
+    delete next.summary;
+    const s = proof.scanner;
+    // The scanner looked at these servers while they were fixed. That no longer holds for them. One sentence names them all.
+    if (s && (s.state === "agrees" || s.state === "disagrees")) {
+      const said = /^(.*?) Rolled back after this check, so not part of it: (.*)\.$/.exec(s.note);
+      const servers = [...new Set([...(said ? said[2].split(", ") : []), ...back.map((r) => r.server)])];
+      next.scanner = { ...s, note: `${said ? said[1] : s.note} Rolled back after this check, so not part of it: ${servers.join(", ")}.` };
+    }
+    if (!results.some((r) => r.status === "fixed") && s?.state === "waiting")
+      next.scanner = { ...s, state: "not-checked", note: "The changes were rolled back, so there was nothing for the scanner to confirm." };
+  }
+  return next;
+}
+
+/** The CVEs on each server that are fixed now: the scanner's second check looks only for these. A rolled-back server is not in it. */
+export function scannerPairs(results: TargetResult[]): Set<string> {
+  return new Set(results.filter((r) => r.status === "fixed").flatMap((r) => (r.cves ?? []).map((c) => `${r.server}|${c}`)));
 }
