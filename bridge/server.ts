@@ -649,7 +649,8 @@ async function startRollback(body: { entryId?: string }) {
   const entry = ledger.readAll().find((e) => e.id === entryId);
   const proof = entry?.proof;
   const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
-  if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length || rollingBack.has(entryId)) throw new Refusal(409, "There is no roll-back to run for this fix.");
+  if (rollingBack.has(entryId)) throw new Refusal(409, "A roll-back of this fix is still running. Wait until it is done.");
+  if (!entry || !proof || entry.mode !== "LAB" || entry.kind !== "approved" || !offered.length) throw new Refusal(409, "There is no roll-back to run for this fix.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
@@ -676,12 +677,12 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const todo = proofOf(entryId)?.undo?.filter((u) => u.state === "running") ?? [];
   const tag = `defense-factory roll-back ${lineId.slice(-6)}`;
   // A package change that could not be undone on the server (the earlier version is gone) can still go back with the snapshot
-  // taken before the fix (Goal 17). That offer is written together with the result, so the page never misses it.
+  // taken before the fix (Goal 17). That offer is written last, when this roll-back is over: a person who sees it can press it at once.
   const withFallback = (p: Proof): Proof => {
     const more = snapshotFallback(p.results, p.undo ?? [], p.snapshots ?? []);
     return more.length ? { ...p, undo: [...(p.undo ?? []), ...more] } : p;
   };
-  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => withFallback({ ...p,
+  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
     undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction && x.how === u.how && x.state === "running" ? { ...x, state, note } : x)),
     results: state !== "done" ? p.results : p.results.map((r) => (u.how === "snapshot"
       ? (r.server === u.server && r.status === "fixed" ? { ...r, status: "rolled-back" as const, note: `${r.note} Then the server went back to the snapshot taken before the fix.` } : r)
@@ -737,7 +738,8 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
     const r = await scanNow(ids.get(server) ?? "", `${tag} scan again`);
     log(`${tag} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
   }));
-  const proof = patchProof(entryId, (p) => (!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
+  rollingBack.delete(entryId); // before the offer is written: a full lab run pressed the new offer while this roll-back was still closing, and was refused
+  const proof = patchProof(entryId, (p) => withFallback(!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
     ? { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." } } : p));
   const servers = new Set(todo.map((u) => u.server)).size;
   const after = proof;
