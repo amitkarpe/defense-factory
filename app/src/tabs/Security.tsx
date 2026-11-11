@@ -546,6 +546,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         {(match.safe?.length ?? 0) > 0 && (
           <p data-testid="safe" className="rounded-2xl bg-ok-bg p-4 text-ok">✅ Already on a safe version: {match.safe!.join("; ")}.</p>
         )}
+        {(match.current?.length ?? 0) > 0 && (
+          <ul data-testid="current" className="flex flex-col gap-1 rounded-2xl bg-ok-bg p-4 text-ok">
+            {match.current!.map((r) => <li key={`${r.product}-${r.cves.join()}`}>✅ <b>{r.product ?? r.name}</b> ({r.cves.join(", ")}): {r.reason} <span className="text-sm">The version comes from the product register.</span></li>)}
+          </ul>
+        )}
         {(match.notHere.length > 0 || otherProblems.length > 0) && (
           <details className="text-muted">
             <summary className="cursor-pointer">
