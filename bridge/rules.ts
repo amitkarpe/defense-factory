@@ -16,6 +16,7 @@ import { PROFILE, REGION, checkAccount, clean, closeInbound, monitorServer, prot
 import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
+import { LAB } from "./lab.ts";
 
 const PROWLER = process.env.DF_PROWLER ?? `${homedir()}/.local/bin/prowler`;
 /** The findings stay on this Mac, next to the log, outside Git. Only the newest check is kept. */
@@ -67,7 +68,7 @@ function prowler(name: string, rules: string[], waitMs: number): Promise<RuleFin
     execFile(PROWLER, ["aws", ...(id.profile ? ["--profile", PROFILE] : []), "--region", REGION, "--output-formats", "json-ocsf", "--output-directory", out, "--output-filename", "findings",
       "--no-banner", "--ignore-exit-code-3", ...(only.length ? ["--checks", ...only] : [])], { timeout: waitMs, maxBuffer: 64 * 1024 * 1024, env: id.env }, (err, _stdout, stderr) => {
       let findings: RuleFinding[] | null = null;
-      try { findings = readProwler(JSON.parse(readFileSync(join(out, "findings.ocsf.json"), "utf8"))); } catch { /* no file */ }
+      try { findings = readProwler(JSON.parse(readFileSync(join(out, "findings.ocsf.json"), "utf8")), LAB.name); } catch { /* no file */ }
       // The raw file holds account numbers and identifiers. What the bridge keeps is the reduced list.
       rmSync(out, { recursive: true, force: true });
       if (findings) return resolve(findings);

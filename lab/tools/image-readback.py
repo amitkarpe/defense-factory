@@ -6,10 +6,12 @@
 The file holds what the page showed: {"servers": {name: {"image": image name or "base image"}}, "images": [image names]}.
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names only.
 """
-import json, subprocess, sys
+import json, os, subprocess, sys
 
-STACK = "defense-factory-lab"
-OURS = ["Name=tag:project,Values=defense-factory", "Name=tag:purpose,Values=monthly-image"]
+# The lab of this run (Goal 19): lab/e2e.sh exports both. Default: the lab worker1.
+LAB = os.environ.get("DF_LAB_NAME", "worker1")
+STACK = os.environ.get("DF_LAB_STACK", f"defense-factory-lab-{LAB}")
+OURS = ["Name=tag:project,Values=defense-factory", f"Name=tag:Lab,Values={LAB}", "Name=tag:purpose,Values=monthly-image"]
 
 
 def aws(*args):

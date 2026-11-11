@@ -14,12 +14,18 @@ import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } fr
 import { IMAGE_NAME } from "../app/src/core/images.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
+import { documentName, ownStackFilter, ownTagQuery, PROJECT } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsEnv } from "./identity.ts";
+import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
-const PROJECT = "defense-factory";
-export const UPDATE_DOCUMENT = "defense-factory-update-packages";
-export const CHECK_DOCUMENT = "defense-factory-check-packages";
-export const UNDO_DOCUMENT = "defense-factory-undo-update";
+// Goal 19: every name below is this lab's own (DF_LAB_NAME). Another lab's stack, servers and commands are never used here.
+export const UPDATE_DOCUMENT = documentName(LAB, "update-packages");
+export const CHECK_DOCUMENT = documentName(LAB, "check-packages");
+export const UNDO_DOCUMENT = documentName(LAB, "undo-update");
+/** "this project's and this lab's", for a `--query` on a resource with Tags. */
+const OWN = ownTagQuery(LAB);
+/** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
+const LAB_TAGS = { Lab: LAB.name, Owner: LAB.name };
 
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log. */
 export function clean(text: string): string {
@@ -53,14 +59,14 @@ export async function checkAccount(force = false): Promise<void> {
 /** `image`: the identifier of the image the server was started from. Like `id`, it stays in the bridge. */
 export interface Instance { name: string; id: string; launched: string; image: string }
 
-/** Running servers that this project made. Names are safe to show; identifiers stay in the bridge. */
+/** Running servers of this lab's own stack. Names are safe to show; identifiers stay in the bridge. Another lab's servers are never listed. */
 export async function instances(): Promise<Instance[]> {
   await checkAccount();
   const rows = await aws<[string | null, string, string, string][]>(["ec2", "describe-instances",
-    "--filters", `Name=tag:project,Values=${PROJECT}`, "Name=instance-state-name,Values=running",
+    "--filters", `Name=tag:project,Values=${PROJECT}`, ownStackFilter(LAB), "Name=instance-state-name,Values=running",
     "--query", "Reservations[].Instances[].[Tags[?Key==`Name`]|[0].Value,InstanceId,LaunchTime,ImageId]"]);
   const seen = new Set<string>();
-  return (rows ?? []).filter(([name]) => !!name && name.startsWith(PROJECT) && !seen.has(name) && !!seen.add(name))
+  return (rows ?? []).filter(([name]) => !!name && name.startsWith(`${LAB.stack}-`) && !seen.has(name) && !!seen.add(name))
     .map(([name, id, launched, image]) => ({ name: name as string, id, launched, image })).sort((a, b) => a.name.localeCompare(b.name));
 }
 
@@ -186,7 +192,7 @@ export function parseUpdate(output: string): { was: Map<string, string[]>; now: 
   return { was, now, transaction };
 }
 
-export const HEALTH_DOCUMENT = "defense-factory-health";
+export const HEALTH_DOCUMENT = documentName(LAB, "health");
 
 /** The health check of one server (Goal 17): does it answer, and which services are in a failed state. Reads only. */
 export async function healthOf(instanceId: string, comment: string): Promise<HealthFacts> {
@@ -196,7 +202,7 @@ export async function healthOf(instanceId: string, comment: string): Promise<Hea
   } catch { return { answered: false, state: "", failed: [] }; }
 }
 
-export const SCAN_DOCUMENT = "defense-factory-scan-now";
+export const SCAN_DOCUMENT = documentName(LAB, "scan-now");
 
 /**
  * Asks the Amazon Inspector scanner on one of our own servers to look again now. Amazon Inspector
@@ -265,7 +271,7 @@ export async function missingPatches(list: Instance[]): Promise<Map<string, RawP
   return out;
 }
 
-export const PATCH_SCHEDULE = "defense-factory-weekly-patch-scan";
+export const PATCH_SCHEDULE = LAB.schedule;
 export interface PatchSchedule { expression: string; lastRun?: string; status?: string }
 /** The weekly scan that this project's stack owns, when the stack has one. Read-only. */
 export async function patchSchedule(): Promise<PatchSchedule | null> {
@@ -278,7 +284,7 @@ export async function patchSchedule(): Promise<PatchSchedule | null> {
 
 // ---------- the monthly image (Goal 7) ----------
 
-export const STACK = "defense-factory-lab";
+export const STACK = LAB.stack;
 const IMAGE_PURPOSE = "monthly-image";
 const refusedByAws = (text: string) => /InvalidParameter|InvalidAMI|InvalidInstanceID|InvalidSnapshot|IncorrectInstanceState|UnauthorizedOperation|AccessDenied|AuthFailure|ValidationError|MissingParameter|ExpiredToken|RequestExpired|InsufficientCapabilities/.test(text);
 
@@ -286,11 +292,11 @@ const refusedByAws = (text: string) => /InvalidParameter|InvalidAMI|InvalidInsta
 export interface OwnImage { id: string; name: string; state: string; createdAt: string; builder: string; installed: number; snapshots: string[] }
 interface RawImage { ImageId: string; Name?: string; State?: string; CreationDate?: string; Tags?: { Key: string; Value: string }[]; BlockDeviceMappings?: { Ebs?: { SnapshotId?: string } }[] }
 
-/** The images that this project made. Read-only. An image of other work is never in this list. */
+/** The images that this lab made. Read-only. An image of other work, or of another lab, is never in this list. */
 export async function ownImages(): Promise<OwnImage[]> {
   await checkAccount();
   const rows = await aws<RawImage[]>(["ec2", "describe-images", "--owners", "self",
-    "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`, "--query", "Images"]);
+    "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`, "--query", "Images"]);
   return (rows ?? []).filter((r) => IMAGE_NAME.test(r.Name ?? "")).map((r) => {
     const tag = (key: string) => r.Tags?.find((t) => t.Key === key)?.Value ?? "";
     return { id: r.ImageId, name: r.Name as string, state: r.State ?? "", createdAt: r.CreationDate ?? "", builder: tag("builder"), installed: Number(tag("patches-installed")) || 0,
@@ -300,7 +306,7 @@ export async function ownImages(): Promise<OwnImage[]> {
 
 /** How many snapshots carry the tags of this project's images. For the read-back after a delete. */
 export async function ownImageSnapshots(): Promise<number> {
-  return (await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`,
+  return (await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--filters", `Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, `Name=tag:purpose,Values=${IMAGE_PURPOSE}`,
     "--query", "length(Snapshots)"])) ?? 0;
 }
 
@@ -312,7 +318,7 @@ export async function createImage(instanceId: string, name: string, builder: str
   if (!IMAGE_NAME.test(name)) return { status: "NotSent", error: "The image name was not valid." };
   try { if (!(await instances()).some((i) => i.id === instanceId && i.name === builder)) return { status: "NotSent", error: "This is not a running server of this project." }; }
   catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  const tags = Object.entries({ Name: name, project: PROJECT, owner: "amit", environment: "lab", purpose: IMAGE_PURPOSE, cleanup: "delete", created: name.replace(/^.*-(\d{4})(\d{2})(\d{2})-\d{6}$/, "$1-$2-$3"),
+  const tags = Object.entries({ Name: name, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: IMAGE_PURPOSE, cleanup: "delete", created: name.replace(/^.*-(\d{4})(\d{2})(\d{2})-\d{6}$/, "$1-$2-$3"),
     builder, "patches-installed": String(Math.max(0, Math.floor(installed))) }).map(([k, v]) => `{Key=${k},Value=${v}}`).join(",");
   try {
     await aws<string>(["ec2", "create-image", "--instance-id", instanceId, "--name", name, "--description", "Defense Factory monthly image: a patched lab server.",
@@ -418,7 +424,7 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
   let snapshots = 0;
   try {
     for (const snap of image.snapshots) {
-      const ours = await aws<number>(["ec2", "describe-snapshots", "--snapshot-ids", snap, "--query", `length(Snapshots[?Tags[?Key=='project' && Value=='${PROJECT}']])`]);
+      const ours = await aws<number>(["ec2", "describe-snapshots", "--snapshot-ids", snap, "--query", `length(Snapshots[?${OWN}])`]);
       if (!ours) continue;
       // Right after the image is gone AWS can still call the snapshot "in use". That is a clear refusal, so asking again is safe.
       for (let tries = 0; tries < 5; tries++) {
@@ -452,8 +458,8 @@ export async function closeInbound(groupId: string): Promise<{ status: SendStatu
   try {
     await checkAccount(true);
     if (!/^sg-[0-9a-f]{8,17}$/.test(groupId)) return { status: "NotSent", removed: 0, error: "This is not a security group." };
-    const ours = await aws<number>(["ec2", "describe-security-groups", "--group-ids", groupId, "--query", `length(SecurityGroups[?Tags[?Key=='project' && Value=='${PROJECT}']])`]);
-    if (!ours) return { status: "NotSent", removed: 0, error: "This is not a security group of this project." };
+    const ours = await aws<number>(["ec2", "describe-security-groups", "--group-ids", groupId, "--query", `length(SecurityGroups[?${OWN}])`]);
+    if (!ours) return { status: "NotSent", removed: 0, error: "This is not a security group of this lab." };
     rules = (await aws<string[]>(["ec2", "describe-security-group-rules", "--filters", `Name=group-id,Values=${groupId}`,
       "--query", "SecurityGroupRules[?!IsEgress && (CidrIpv4=='0.0.0.0/0' || CidrIpv6=='::/0')].SecurityGroupRuleId"])) ?? [];
   } catch (e) { return { status: "NotSent", removed: 0, error: (e as Error).message }; }
@@ -463,11 +469,11 @@ export async function closeInbound(groupId: string): Promise<{ status: SendStatu
   catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /InvalidPermission|InvalidGroup|InvalidSecurityGroupRuleId/.test(text) ? "NotSent" : "Unknown", removed: 0, error: text }; }
 }
 
-/** Turns on termination protection for one stack of this project. The stack must carry this project's tag and name. Changes nothing else. */
+/** Turns on termination protection for this lab's own stack. The stack must be this lab's and carry this project's tag. Changes nothing else. */
 export async function protectStack(name: string): Promise<{ status: SendStatus; error?: string }> {
   try {
     await checkAccount(true);
-    if (!/^defense-factory[a-z0-9-]{0,100}$/.test(name)) return { status: "NotSent", error: "This is not a stack of this project." };
+    if (name !== STACK) return { status: "NotSent", error: "This is not the stack of this lab." };
     const ours = await aws<number>(["cloudformation", "describe-stacks", "--stack-name", name, "--query", `length(Stacks[?Tags[?Key=='project' && Value=='${PROJECT}']])`]);
     if (!ours) return { status: "NotSent", error: "This is not a stack of this project." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
@@ -507,7 +513,7 @@ export async function costsRaw(): Promise<RawCosts> {
   return { volumes: volumes ?? [], snapshots: snapshots ?? [], servers: servers ?? [], addresses: (addresses ?? []).map((a) => ({ id: a.id, associated: !!a.assoc, tags: a.tags })), images: images ?? [] };
 }
 
-const OURS = `Tags[?Key=='project' && Value=='${PROJECT}']`;
+const OURS = OWN;
 
 /** Deletes one disk of this project that no server uses. Checked right here: it carries this project's tag and it is not attached. */
 export async function deleteLeftoverDisk(volumeId: string): Promise<{ status: SendStatus; error?: string }> {
@@ -515,7 +521,7 @@ export async function deleteLeftoverDisk(volumeId: string): Promise<{ status: Se
     await checkAccount(true);
     if (!/^vol-[0-9a-f]{8,17}$/.test(volumeId)) return { status: "NotSent", error: "This is not a disk." };
     const ok = await aws<number>(["ec2", "describe-volumes", "--volume-ids", volumeId, "--query", `length(Volumes[?State=='available' && length(Attachments)==\`0\` && ${OURS}])`]);
-    if (!ok) return { status: "NotSent", error: "This is not an unused disk of this project." };
+    if (!ok) return { status: "NotSent", error: "This is not an unused disk of this lab." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
   sent += 1;
   try { await aws(["ec2", "delete-volume", "--volume-id", volumeId]); return { status: "Success" }; }
@@ -528,7 +534,7 @@ export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ stat
     await checkAccount(true);
     if (!/^snap-[0-9a-f]{8,17}$/.test(snapshotId)) return { status: "NotSent", error: "This is not a snapshot." };
     const ours = await aws<number>(["ec2", "describe-snapshots", "--owner-ids", "self", "--snapshot-ids", snapshotId, "--query", `length(Snapshots[?${OURS}])`]);
-    if (!ours) return { status: "NotSent", error: "This is not a snapshot of this project." };
+    if (!ours) return { status: "NotSent", error: "This is not a snapshot of this lab." };
     const used = await aws<number>(["ec2", "describe-images", "--owners", "self", "--filters", `Name=block-device-mapping.snapshot-id,Values=${snapshotId}`, "--query", "length(Images)"]);
     if (used) return { status: "NotSent", error: "An image uses this snapshot." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
@@ -540,7 +546,7 @@ export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ stat
 // ---------- the snapshot before a fix (Goal 17) ----------
 
 const tagValue = (text: string) => text.replace(/[^A-Za-z0-9 _.:/=+@-]/g, "-").slice(0, 200);
-const beforeFix = (run: string) => ["Name=tag:project,Values=defense-factory", "Name=tag:purpose,Values=before-fix", `Name=tag:run,Values=${tagValue(run)}`];
+const beforeFix = (run: string) => [`Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${LAB.name}`, "Name=tag:purpose,Values=before-fix", `Name=tag:run,Values=${tagValue(run)}`];
 
 /**
  * Takes a snapshot of the root disk of one of our own running servers, right before a fix. One call, and no wait:
@@ -554,7 +560,7 @@ export async function snapshotBefore(instanceId: string, server: string, run: st
       "--query", "Reservations[0].Instances[0].[RootDeviceName,BlockDeviceMappings[].[DeviceName,Ebs.VolumeId]]"]);
     const volume = disks.find(([name]) => name === root)?.[1];
     if (!volume) return { ok: false, error: "The root disk was not found." };
-    const tags = Object.entries({ Name: `defense-factory-before-fix-${server}`, project: PROJECT, owner: "amit", environment: "lab", purpose: "before-fix", run: tagValue(run), server,
+    const tags = Object.entries({ Name: `defense-factory-before-fix-${server}`, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: "before-fix", run: tagValue(run), server,
       created: new Date().toISOString().slice(0, 10), cleanup: "delete" }).map(([Key, Value]) => ({ Key, Value }));
     sent += 1;
     await aws(["ec2", "create-snapshot", "--volume-id", volume, "--description", `Defense Factory: ${server} before a fix`,

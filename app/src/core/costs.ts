@@ -46,7 +46,8 @@ export interface Waste {
 }
 
 const tag = (tags: Tag[] | null | undefined, key: string) => tags?.find((t) => t.Key === key)?.Value ?? "";
-const isOurs = (tags: Tag[] | null | undefined) => tag(tags, "project") === "defense-factory";
+/** Ours: this project's tag, and in the lab also this lab's tag (Goal 19), so one lab never deletes another lab's leftover. */
+const isOursIn = (lab?: string) => (tags: Tag[] | null | undefined) => tag(tags, "project") === "defense-factory" && (!lab || tag(tags, "Lab") === lab);
 const cents = (n: number) => Math.round(n * 100) / 100;
 const diskCost = (v: { size: number; type: string }) => cents(v.size * (PRICE.disk[v.type] ?? PRICE.diskOther));
 const LABEL: Record<WasteKind, string> = { disk: "A disk that no server uses", snapshot: "A snapshot that no image uses", "stopped-server": "A stopped server that still pays for its disks", address: "A public address that nothing uses",
@@ -58,7 +59,8 @@ export const wasteLabel = (kind: WasteKind) => LABEL[kind];
  * an image older than 90 days (its snapshots still cost).
  * Only a disk or a snapshot with this project's tag can be deleted here. Everything else is a list for a person.
  */
-export function findWaste(raw: RawCosts, now = new Date()): Waste[] {
+export function findWaste(raw: RawCosts, now = new Date(), lab?: string): Waste[] {
+  const isOurs = isOursIn(lab);
   const out: Waste[] = [];
   const named = (tags: Tag[] | null | undefined, kind: WasteKind) => tag(tags, "Name") || (kind === "disk" ? "a disk with no name" : kind === "snapshot" ? "a snapshot with no name" : kind === "address" ? "an address with no name" : kind === "old-image" ? "an image with no name" : "a server with no name");
   for (const v of raw.volumes) {

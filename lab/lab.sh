@@ -17,6 +17,11 @@
 #   lab/lab.sh rule-fault clear     Removes that again.
 #   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
 #   lab/lab.sh leftovers clear      Deletes those again.
+#   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
+#   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
+#
+# One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
+# defense-factory-lab-<name>, its servers <stack>-a … -d, and every query and delete here keeps to that stack and the tag Lab=<name>.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
@@ -24,7 +29,12 @@ export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
 export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 
-STACK="defense-factory-lab"
+HERE="$(cd "$(dirname "$0")" && pwd)"
+# The names of this lab: LAB, STACK, the ports, the fixed commands, MAX_STACKS, TTL_HOURS. Checked by the tool; nothing else is read.
+LAB_NAMES="$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
+eval "$LAB_NAMES"
+OWNER="${DF_LAB_OWNER:-$LAB}"
+TTL_HOURS="${DF_LAB_TTL_HOURS:-$TTL_HOURS}"
 VPC_NAME="${DF_LAB_VPC_NAME:-amit-lab}"
 SUBNET_NAME="${DF_LAB_SUBNET_NAME:-public}"
 INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-AmazonSSMRoleForInstancesQuickSetup}"
@@ -33,8 +43,10 @@ IDLE_MINUTES="${DF_LAB_IDLE_MINUTES:-60}"
 MAX_MINUTES="${DF_LAB_MAX_MINUTES:-240}"
 # The expected account number lives outside Git, in this file, on the owner's Mac.
 ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
-EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}"
-HERE="$(cd "$(dirname "$0")" && pwd)"
+EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
+# One lock per lab (Goal 19), not one for the whole account: two workers with two names never wait for each other.
+LOCK_DIR="${DF_LAB_LOCK_DIR:-$HOME/.AGENTS-temp/defense-factory/locks}"
+LOCK="$LOCK_DIR/$LAB.lock"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
@@ -65,17 +77,30 @@ stack_status() {
 
 record() { mkdir -p "$EVIDENCE_DIR"; echo "$(date -u +%FT%TZ) $*" >> "$EVIDENCE_DIR/record.log"; }
 
+# Every stack of the account with its status and tags, as the lab-name tool reads them. Read-only.
+all_stacks() { aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}' --output json; }
+
+# The lock of this lab. Taken by "up" (atomic: noclobber), freed by "down" and "unlock". It holds who and when.
+take_lock() {
+  mkdir -p "$LOCK_DIR"
+  if ! (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT stack $STACK" > "$LOCK") 2>/dev/null; then
+    die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name. Pick another DF_LAB_NAME, or 'unlock' after a run that stopped."
+  fi
+}
+free_lock() { rm -f "$LOCK"; }
+
 cmd_show() {
   check_account; resolve
   cat <<TXT
-Would create, in the personal lab ($AWS_REGION), one stack named $STACK:
+Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LAB, owner $OWNER, TTL $TTL_HOURS hours):
   2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
   1 launch template (no cost)
   1 weekly patch scan (scan only, no cost)
-  5 fixed Systems Manager commands (no cost): update named packages, check named packages, undo one update, scan again now, health check
+  5 fixed Systems Manager commands (no cost), named $STACK-…: update named packages, check named packages, undo one update, scan again now, health check
+Page and bridge of this lab: ports $PAGE_PORT and $BRIDGE_PORT. Lab stacks in the account: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS.
 Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
 Current stack state: $(stack_status)
 Nothing was created.
@@ -86,9 +111,14 @@ cmd_up() {
   check_account; resolve
   local status; status="$(stack_status)"
   [ "$status" = "NONE" ] || die "Stack $STACK already exists ($status). Run 'status', or 'down' first."
-  local created ttl
+  # At most MAX_STACKS lab stacks in the account (Goal 19). A 5th is refused before anything is made.
+  local may; may="$(all_stacks | node "$HERE/tools/lab-name.ts" may-create)" || die "$may"
+  take_lock
+  local created ttl lab_ttl
   created="$(date -u +%F)"
   ttl="$(date -u -v+"${MAX_MINUTES}"M +%FT%TZ 2>/dev/null || date -u -d "+${MAX_MINUTES} minutes" +%FT%TZ)"
+  # The stack's own end (Goal 19): after TTL_HOURS the janitor of any lab may delete it. The servers end themselves at MAX_MINUTES.
+  lab_ttl="$(date -u -v+"${TTL_HOURS}"H +%FT%TZ 2>/dev/null || date -u -d "+${TTL_HOURS} hours" +%FT%TZ)"
   aws cloudformation create-stack --stack-name "$STACK" \
     --template-body "file://$HERE/servers.yaml" \
     --parameters "ParameterKey=VpcId,ParameterValue=$VPC_ID" "ParameterKey=SubnetId,ParameterValue=$SUBNET_ID" \
@@ -98,8 +128,9 @@ cmd_up() {
     --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
       Key=purpose,Value=phase1-patch-demo Key=phase,Value=1 Key=version,Value=1 \
       Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
-    --on-failure DELETE --query StackId --output text > /dev/null
-  record "up requested: stack $STACK, ttl $ttl"
+      Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$lab_ttl" \
+    --on-failure DELETE --query StackId --output text > /dev/null || { free_lock; die "The stack was not created."; }
+  record "up requested: stack $STACK, lab $LAB, owner $OWNER, TTL $lab_ttl, servers end by $ttl"
   echo "Creating $STACK. Waiting until it is ready..."
   aws cloudformation wait stack-create-complete --stack-name "$STACK"
   record "up complete: $(aws cloudformation describe-stack-resources --stack-name "$STACK" --query 'StackResources[].[ResourceType,PhysicalResourceId]' --output text | tr '\n' ';')"
@@ -139,7 +170,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; free_lock; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -151,11 +182,22 @@ cmd_down() {
   delete_images
   delete_before_fix
   cmd_leftovers clear
+  free_lock
 }
 
 # The snapshots from before a fix (Goal 17) are not in the stack: the bridge takes one of each server right before its fix,
 # and deletes it when no roll-back can use it any more. "down" deletes the ones that are left. Only this project's, by tag.
-BEFORE_FIX_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=before-fix")
+own_filters() { echo "Name=tag:project,Values=defense-factory Name=tag:Lab,Values=$LAB Name=tag:purpose,Values=$1"; }
+BEFORE_FIX_FILTERS=()
+IMAGE_FILTERS=()
+LEFTOVER_FILTERS=()
+# The filters of this lab's own images, snapshots and leftovers: the project tag and Lab=<name>.
+set_filters() {
+  read -r -a BEFORE_FIX_FILTERS <<< "$(own_filters before-fix)"
+  read -r -a IMAGE_FILTERS <<< "$(own_filters monthly-image)"
+  read -r -a LEFTOVER_FILTERS <<< "$(own_filters tidy-up-test)"
+}
+set_filters
 delete_before_fix() {
   local snap
   for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
@@ -167,7 +209,6 @@ delete_before_fix() {
 
 # The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.
 # Only images and snapshots with this project's tags and this project's kind of name are counted or deleted.
-IMAGE_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=monthly-image")
 
 cmd_images() {
   check_account
@@ -259,20 +300,19 @@ cmd_rule_fault() {
 # For the tidy-up test only (Goal 10). It plants two leftovers of this project, so that the cost card has
 # something real to show and to delete: a 1 GiB disk that no server uses, and a snapshot of it that no image uses.
 # Both carry this project's tags and the purpose "tidy-up-test". They cost about USD 0.15 a month until deleted.
-LEFTOVER_FILTERS=("Name=tag:project,Values=defense-factory" "Name=tag:purpose,Values=tidy-up-test")
 cmd_leftovers() {
   check_account
   local tags zone disk snap id
   case "${1:-}" in
     plant)
       [ "$(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text)" = "0" ] || die "Leftovers are already planted. Run 'leftovers clear' first."
-      tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)}"
+      tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER}"
       zone="$(aws ec2 describe-availability-zones --query 'AvailabilityZones[0].ZoneName' --output text)"
       disk="$(aws ec2 create-volume --availability-zone "$zone" --size 1 --volume-type gp3 --encrypted \
-        --tag-specifications "ResourceType=volume,Tags=[{Key=Name,Value=defense-factory-leftover-disk},$tags]" --query VolumeId --output text)"
+        --tag-specifications "ResourceType=volume,Tags=[{Key=Name,Value=$STACK-leftover-disk},$tags]" --query VolumeId --output text)"
       aws ec2 wait volume-available --volume-ids "$disk"
       snap="$(aws ec2 create-snapshot --volume-id "$disk" --description "Defense Factory tidy-up test. Delete it." \
-        --tag-specifications "ResourceType=snapshot,Tags=[{Key=Name,Value=defense-factory-leftover-snapshot},$tags]" --query SnapshotId --output text)"
+        --tag-specifications "ResourceType=snapshot,Tags=[{Key=Name,Value=$STACK-leftover-snapshot},$tags]" --query SnapshotId --output text)"
       aws ec2 wait snapshot-completed --snapshot-ids "$snap"
       record "leftovers planted: $disk $snap" ;;
     clear)
@@ -281,6 +321,31 @@ cmd_leftovers() {
     *) die "Usage: lab/lab.sh leftovers <plant|clear>" ;;
   esac
   echo "Planted leftovers of this project: $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text) disks, $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Snapshots)' --output text) snapshots"
+}
+
+# Goal 19: deletes the lab stacks of this project whose TTL is over, of any lab, with what each one left
+# (its images, its snapshots from before a fix, its planted leftovers). Only stacks named defense-factory-lab-<name>
+# (or the one legacy stack) that carry this project's tag. A stack with no TTL is listed and left for a person.
+cmd_janitor() {
+  check_account
+  local listed expired name lab own_lab="$LAB" n=0
+  listed="$(all_stacks)"
+  expired="$(node "$HERE/tools/lab-name.ts" expired <<< "$listed")" || die "Could not read the stacks."
+  while read -r name lab; do
+    [ -n "$name" ] || continue
+    n=$((n + 1))
+    echo "Expired: $name (lab ${lab/-/legacy}). Deleting it."
+    aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$name" > /dev/null
+    aws cloudformation delete-stack --stack-name "$name"
+    record "janitor: delete requested: stack $name"
+    aws cloudformation wait stack-delete-complete --stack-name "$name"
+    record "janitor: delete complete: stack $name"
+    # What that lab made outside its stack. The legacy stack had no Lab tag; its images and snapshots stay for 'down' of that time.
+    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; rm -f "$LOCK_DIR/$lab.lock"; fi
+  done <<< "$expired"
+  LAB="$own_lab"; set_filters
+  # Read-back: no expired lab stack is left.
+  echo "Expired lab stacks deleted: $n. Expired lab stacks left: $(all_stacks | node "$HERE/tools/lab-name.ts" expired | grep -c . || true). Lab stacks now: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS."
 }
 
 case "${1:-}" in
@@ -294,5 +359,7 @@ case "${1:-}" in
   fault) cmd_fault "${2:-}" "${3:-}" "${4:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
-  *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  janitor) cmd_janitor ;;
+  unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free." ;;
+  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

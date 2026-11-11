@@ -18,7 +18,10 @@ STACK="defense-factory-kb"
 ROLE="defense-factory-kb"
 VECTORS="defense-factory-kb-vectors"
 ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
-EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}"
+# Shared by every lab (Goal 19): the knowledge base spike and its role stay one per account, so no lab adds IAM. Only the evidence folder follows DF_LAB_NAME.
+LAB="$(node "$(cd "$(dirname "$0")" && pwd)/tools/lab-name.ts" shell | sed -n 's/^LAB=//p')"
+[ -n "$LAB" ] || exit 1
+EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SAMPLES="$HERE/scenarios"
 

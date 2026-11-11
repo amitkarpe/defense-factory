@@ -1,0 +1,47 @@
+// The lab name for the shell scripts (Goal 19, Issue #73). One source: app/src/core/labname.ts and lab/labs.json.
+// No AWS call. Run with node (it strips the types).
+//
+//   node lab/tools/lab-name.ts shell                 Prints the names and ports of this lab (DF_LAB_NAME) as shell lines.
+//   node lab/tools/lab-name.ts may-create < stacks.json   Prints "ok", or the reason this lab may not make its stack (exit 3).
+//   node lab/tools/lab-name.ts expired < stacks.json      Prints one line per expired lab stack: "<stack> <lab>" (lab "-" for the legacy stack).
+//   node lab/tools/lab-name.ts count < stacks.json        Prints how many lab stacks of this project exist.
+// stacks.json: the answer of `aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}'`.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { DOCUMENT_KINDS, documentName, expiredStacks, labFor, labOfStack, labStacks, mayCreate, type LabTable, type StackRow } from "../../app/src/core/labname.ts";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const table = JSON.parse(readFileSync(join(here, "..", "labs.json"), "utf8")) as LabTable;
+const stacks = (): StackRow[] => {
+  const raw = JSON.parse(readFileSync(0, "utf8") || "[]") as unknown;
+  return Array.isArray(raw) ? raw as StackRow[] : [];
+};
+
+try {
+  const lab = labFor(table, process.env);
+  const cmd = process.argv[2];
+  if (cmd === "shell") {
+    // Every value is checked by labFor (a lab name, a stack name of it, numbers), so the lines are safe to eval.
+    const lines: [string, string | number][] = [["LAB", lab.name], ["STACK", lab.stack], ["PAGE_PORT", lab.page], ["BRIDGE_PORT", lab.bridge], ["SPARE_PORT", lab.spare],
+      ["SCHEDULE", lab.schedule], ["MAX_STACKS", table.maxStacks], ["TTL_HOURS", table.ttlHours],
+      ...DOCUMENT_KINDS.map((k): [string, string] => [`DOC_${k.replace(/-/g, "_").toUpperCase()}`, documentName(lab, k)])];
+    for (const [k, v] of lines) console.log(`${k}=${v}`);
+  } else if (cmd === "may-create") {
+    const r = mayCreate(stacks(), lab, table.maxStacks);
+    console.log(r.ok ? "ok" : r.why);
+    process.exitCode = r.ok ? 0 : 3;
+  } else if (cmd === "expired") {
+    const { expired, noTtl } = expiredStacks(stacks());
+    for (const r of expired) console.log(`${r.name} ${labOfStack(r) || "-"}`);
+    for (const r of noTtl) console.error(`Not deleted: ${r.name} has no TTL tag. A person decides.`);
+  } else if (cmd === "count") {
+    console.log(labStacks(stacks()).length);
+  } else {
+    console.error("Usage: node lab/tools/lab-name.ts <shell|may-create|expired|count>");
+    process.exitCode = 2;
+  }
+} catch (e) {
+  console.error(`STOP: ${(e as Error).message}`);
+  process.exitCode = 1;
+}

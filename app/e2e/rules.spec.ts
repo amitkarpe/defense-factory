@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { STACK } from "./lab-names.ts";
 import { writeFileSync } from "node:fs";
 import { savePdf } from "./helpers.ts";
 
@@ -30,9 +31,9 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
 
   // 2. This project's resources: three fixes on offer. The open inbound rule and the stack are ticked; the one that costs money is not.
   const inbound = card.getByTestId("rule-offer-close-inbound"), stack = card.getByTestId("rule-offer-protect-stack"), monitor = card.getByTestId("rule-offer-monitor-server");
-  await expect(inbound).toContainText("defense-factory-lab-no-inbound");
+  await expect(inbound).toContainText(`${STACK}-no-inbound`);
   await expect(inbound).toHaveAttribute("data-targets", "1");
-  await expect(stack).toContainText("defense-factory-lab");
+  await expect(stack).toContainText(STACK);
   await expect(monitor).toHaveAttribute("data-targets", "2");
   await expect(inbound.getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
   await expect(stack.getByRole("checkbox")).toHaveAttribute("aria-checked", "true");

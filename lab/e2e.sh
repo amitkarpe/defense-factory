@@ -55,19 +55,26 @@
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
+#   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
+#                              Two runs with two names run at the same time and never touch each other's servers.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 export AWS_PROFILE="${DF_LAB_PROFILE:-amit}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
-OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab}/e2e-$(date -u +%Y%m%dT%H%M%SZ)"
+# The names and ports of this lab (LAB, STACK, PAGE_PORT, BRIDGE_PORT, SPARE_PORT, DOC_*). The bridge, the page and the tests get the same lab.
+LAB_NAMES="$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
+eval "$LAB_NAMES"
+export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
+PAGE="127.0.0.1:$PAGE_PORT"
+OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
 cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
 trap cleanup EXIT
 
-stack() { aws cloudformation describe-stacks --stack-name defense-factory-lab --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
+stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
 
 if [ "$(stack)" = "NONE" ]; then
   say "1/7 Creating fresh lab servers"
@@ -83,7 +90,7 @@ fi
 START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
 say "2/7 Starting the bridge (test approvals) and the page"
-if curl -fs 127.0.0.1:4401/api/health > "$OUT/health.json" 2>/dev/null; then
+if curl -fs "127.0.0.1:$BRIDGE_PORT/api/health" > "$OUT/health.json" 2>/dev/null; then
   grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: a bridge is running without test approvals. Stop it first." >&2; exit 1; }
 else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
@@ -92,16 +99,16 @@ else
   mkdir -p "$OUT/inbox"
   (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
-if ! curl -fs -o /dev/null 127.0.0.1:4400/; then
-  (cd "$ROOT/app" && VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port 4400 --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
+if ! curl -fs -o /dev/null "$PAGE/"; then
+  (cd "$ROOT/app" && VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 fi
-for _ in $(seq 1 30); do curl -fs 127.0.0.1:4400/api/health > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
+for _ in $(seq 1 30); do curl -fs "$PAGE/api/health" > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
 grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page cannot reach the bridge." >&2; exit 1; }
 
 say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
 ready=""
 for _ in $(seq 1 90); do
-  curl -fs 127.0.0.1:4400/api/servers > "$OUT/servers.json" 2>/dev/null || true
+  curl -fs "$PAGE"/api/servers > "$OUT/servers.json" 2>/dev/null || true
   ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
@@ -113,14 +120,14 @@ done
 say "    ready: $(python3 -c 'import json,sys; print(", ".join("%s %d findings" % (x["name"], x["findings"]) for x in json.load(open(sys.argv[1]))["servers"]))' "$OUT/servers.json")"
 
 versions() { # the installed versions on both servers, read from AWS without the bridge
-  local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+  local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
     --parameters '{"commands":["echo host $(hostname)","rpm -q sudo openssl curl-minimal kernel","echo running $(uname -r)"]}' --query Command.CommandId --output text)"
   sleep 8
   aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,Status,CommandPlugins[0].Output]' --output text \
     | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g'
 }
 
-pw() { (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; }
+pw() { (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; }
 # The main fix comes from the PDF notice. The memory step drops the same file again.
 MAIN_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"
 MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"
@@ -151,8 +158,8 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   # Independent proof: after the roll-back both servers have the versions they had before, and server b never got an update command.
   cmp -s <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-before.txt" | sort) <(grep -E '^(sudo|openssl|curl|kernel)' "$OUT/failure-after.txt" | sort) \
     || { echo "STOP: after the roll-back the versions are not the versions from before." >&2; exit 1; }
-  b_id="$(aws ec2 describe-instances --filters Name=tag:Name,Values=defense-factory-lab-b Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
-  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters key=DocumentName,value=defense-factory-update-packages --query 'length(Commands)' --output json)"
+  b_id="$(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-b" Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  b_updates="$(aws ssm list-commands --instance-id "$b_id" --filters "key=DocumentName,value=$DOC_UPDATE_PACKAGES" --query 'length(Commands)' --output json)"
   [ "$b_updates" = "0" ] || { echo "STOP: server b got an update command during the failure path." >&2; exit 1; }
   say "    roll-back proved: versions as before on both servers; update commands sent to server b: $b_updates"
 fi
@@ -160,7 +167,7 @@ fi
 if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   say "4c  Critical path: one item rated critical, one on the CISA list. Two approvals by name, the clock, the fix, the proof"
   rsync_now() { # the installed rsync on both servers, read from AWS without the bridge
-    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
       --parameters '{"commands":["rpm -q rsync"]}' --query Command.CommandId --output text)"
     sleep 8
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^rsync' | sort
@@ -181,7 +188,7 @@ if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
   say "4r  Restart fix (the kernel, from the table file): one server at a time, the next one only after the first is back"
   mkdir -p "$OUT/restart"
   pw env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
-  grep -E "(update|check) defense-factory-lab-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
+  grep -E "(update|check) $STACK-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
 fi
 
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
@@ -200,9 +207,9 @@ if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
   say "5s  Ask the memory; export it; import the same file again"
   pw env DF_E2E_TOOLS=1 DF_E2E_FIXED=openssl DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory-tools.spec.ts
   say "5m  Move the memory: a second bridge with an empty log imports the file and must give the same answers"
-  (cd "$ROOT/app" && DF_BRIDGE_PORT=4402 DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger-moved.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge-moved.log" 2>&1) & MOVED=$!; STARTED+=($MOVED)
-  for _ in $(seq 1 30); do curl -fs -o /dev/null 127.0.0.1:4402/api/health && break; sleep 1; done
-  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" 4401 4402 | tee -a "$OUT/steps.log"
+  (cd "$ROOT/app" && DF_BRIDGE_PORT="$SPARE_PORT" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger-moved.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge-moved.log" 2>&1) & MOVED=$!; STARTED+=($MOVED)
+  for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SPARE_PORT/api/health" && break; sleep 1; done
+  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" "$BRIDGE_PORT" "$SPARE_PORT" | tee -a "$OUT/steps.log"
   kill "$MOVED" 2>/dev/null || true
 fi
 
@@ -210,7 +217,7 @@ if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
   # A failed check is kept and ends the run as failed, after the clean-up below (Codex P1 on PR 30).
   pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || SCANNER_FAILED=1
-  state="$(curl -fs 127.0.0.1:4400/api/ledger | python3 -c 'import json,sys
+  state="$(curl -fs "$PAGE"/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
 print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", the scanner was asked to look again on %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
@@ -222,7 +229,7 @@ fi
 if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ "$state" != "skipped" ]; then
   say "6e  Earned automation (Operations tab): a clean record, a promotion by the manager, a vim fix with no Approve, a planted bind failure that demotes"
   pkgs_now() { # the installed vim and bind on both servers, read from AWS without the bridge
-    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets Key=tag:project,Values=defense-factory \
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
       --parameters '{"commands":["rpm -q vim-minimal bind-utils"]}' --query Command.CommandId --output text)"
     sleep 8
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^(vim-minimal|bind-utils)' | sort
@@ -249,7 +256,7 @@ if [ -z "${DF_E2E_SKIP_LOOP:-}" ]; then
   "$HERE/lab.sh" servers 4 >> "$OUT/lab-up.log" 2>&1
   ready=""
   for _ in $(seq 1 60); do
-    curl -fs 127.0.0.1:4400/api/servers > "$OUT/servers-four.json" 2>/dev/null || true
+    curl -fs "$PAGE"/api/servers > "$OUT/servers-four.json" 2>/dev/null || true
     ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
@@ -259,13 +266,13 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   done
   [ -n "$ready" ] || { echo "STOP: the four servers or the scanner were not ready in 20 minutes." >&2; exit 1; }
   on_server() { # on_server <a|b|c|d> <command>: what the server answers, read from AWS without the bridge
-    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:Name,Values=defense-factory-lab-$1" \
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:Name,Values=$STACK-$1" \
       --parameters "$(python3 -c 'import json,sys; print(json.dumps({"commands": [sys.argv[1]]}))' "$2")" --query Command.CommandId --output text)"
     sleep 8
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[0].CommandPlugins[0].Output' --output text | tr '\n' ' '
   }
   loop_now() { local s; for s in a b c d; do echo "$s $(on_server "$s" 'rpm -q bind-utils wget; echo "running-kernel $(uname -r)"')"; done; }
-  snapshots_left() { aws ec2 describe-snapshots --owner-ids self --filters Name=tag:project,Values=defense-factory Name=tag:purpose,Values=before-fix --query 'length(Snapshots)' --output text; }
+  snapshots_left() { aws ec2 describe-snapshots --owner-ids self --filters Name=tag:project,Values=defense-factory "Name=tag:Lab,Values=$LAB" Name=tag:purpose,Values=before-fix --query 'length(Snapshots)' --output text; }
   loop_now > "$OUT/loop-before.txt"
   # 1. No fault: a bind fix on four servers, in three batches.
   pw env DF_E2E_LOOP=batches DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
@@ -295,7 +302,7 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   say "    bridge log: $(grep -c 'snapshot before the fix, .*: taken' "$OUT/bridge.log" || true) snapshots taken before a fix; $(grep -c 'to the snapshot: Success' "$OUT/bridge.log" || true) servers put back to a snapshot; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed; $(grep -E 'run [^ ]+ health [^ ]+: ' "$OUT/bridge.log" | grep -vc ': healthy$' || true) did not"
   # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
-  say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=defense-factory-lab-c,defense-factory-lab-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
+  say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
 
 if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
@@ -356,18 +363,18 @@ if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "    read back from AWS, without the bridge:"
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
 fi
-curl -fs 127.0.0.1:4400/api/ledger > "$OUT/ledger.json" || true
+curl -fs "$PAGE"/api/ledger > "$OUT/ledger.json" || true
 
 if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   say "6t  AWS's own record (Audit tab): the events of the critical fix, of its first approval, of the tidy-up and of a cost check"
   pw env DF_E2E_TRAIL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/trail.spec.ts
   say "    read back from AWS CloudTrail, without the bridge:"
   if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
-    python3 "$HERE/tools/trail-readback.py" test-agent-as-Sample-Manager "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
+    python3 "$HERE/tools/trail-readback.py" "test-agent-as-Sample-Manager@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
   fi
-  python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" SendCommand defense-factory-update-packages | tee -a "$OUT/steps.log"
+  python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
   if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
-    python3 "$HERE/tools/trail-readback.py" test-agent "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
+    python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
   fi
 fi
 

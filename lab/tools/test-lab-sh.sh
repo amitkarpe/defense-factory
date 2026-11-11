@@ -1,0 +1,93 @@
+#!/bin/bash
+# Goal 19 (Issue #73): lab/lab.sh against a fake `aws`, with no AWS call. Part of ./ci.sh.
+# It proves: up refuses a 5th lab stack and a second run of one lab name (the lock); up tags the stack Owner, Lab, TTL;
+# down and janitor ask only for their own lab's resources; janitor deletes only expired lab stacks of this project.
+set -euo pipefail
+
+HERE="$(cd "$(dirname "$0")" && pwd)"
+LAB_SH="$(dirname "$HERE")/lab.sh"
+T="$(mktemp -d)"
+trap '/bin/rm -rf "$T"' EXIT
+mkdir -p "$T/bin" "$T/locks" "$T/evidence"
+echo 111122223333 > "$T/account"
+
+# The fake aws: it writes every call to calls.log and answers from stacks.json. Nothing leaves this Mac.
+cat > "$T/bin/aws" <<'FAKE'
+#!/bin/bash
+echo "aws $*" >> "$DF_FAKE/calls.log"
+case "$*" in
+  "sts get-caller-identity"*) echo 111122223333 ;;
+  "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json") cat "$DF_FAKE/stacks.json" ;;
+  "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
+  "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
+  "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
+  "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
+  "iam get-instance-profile"*) echo profile ;;
+  *"--query length("*) echo 0 ;;
+  *) ;;
+esac
+FAKE
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/sleep"
+chmod +x "$T/bin/aws" "$T/bin/sleep"
+
+run() { # run <lab> <command...>: lab.sh with the fake aws, the test's own lock folder and evidence folder
+  local lab="$1"; shift
+  # BASH_ENV is cleared: a profile that it names could put the real aws first on the PATH again.
+  env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME="$lab" DF_LAB_ACCOUNT_FILE="$T/account" DF_LAB_LOCK_DIR="$T/locks" DF_LAB_EVIDENCE_DIR="$T/evidence" \
+    bash "$LAB_SH" "$@"
+}
+stacks() { echo "$1" > "$T/stacks.json"; : > "$T/calls.log"; }
+fail() { echo "FAIL: $*" >&2; echo "--- calls:" >&2; cat "$T/calls.log" >&2; exit 1; }
+ok() { echo "ok - $*"; }
+st() { echo "{\"name\":\"$1\",\"status\":\"${3:-CREATE_COMPLETE}\",\"tags\":[{\"Key\":\"project\",\"Value\":\"defense-factory\"},{\"Key\":\"TTL\",\"Value\":\"$2\"}]}"; }
+PAST="2020-01-01T00:00:00Z" FUTURE="2099-01-01T00:00:00Z"
+
+# 1. A 5th lab stack is refused, before anything is created.
+stacks "[$(st defense-factory-lab-worker1 $FUTURE),$(st defense-factory-lab-validator $FUTURE),$(st defense-factory-lab-fixer $FUTURE),$(st defense-factory-lab $FUTURE)]"
+if out="$(run main up 2>&1)"; then fail "up of a 5th lab stack did not stop"; fi
+grep -q "already holds 4 lab stacks" <<< "$out" || fail "the refusal does not say why: $out"
+! grep -q "create-stack" "$T/calls.log" || fail "a 5th stack was created"
+[ ! -e "$T/locks/main.lock" ] || fail "a refused up left a lock"
+ok "up refuses a 5th lab stack and creates nothing"
+
+# 2. Up of a free lab: its own stack name, the tags Owner, Lab and TTL, and its own lock.
+stacks "[$(st defense-factory-lab-worker1 $FUTURE)]"
+run fixer up > /dev/null 2>&1 || fail "up of the lab fixer did not run"
+grep "create-stack" "$T/calls.log" | grep -q -- "--stack-name defense-factory-lab-fixer " || fail "up did not create defense-factory-lab-fixer"
+for tag in "Key=Lab,Value=fixer" "Key=Owner,Value=fixer" "Key=TTL,Value=20"; do grep "create-stack" "$T/calls.log" | grep -q -- "$tag" || fail "the stack has no tag $tag"; done
+grep -q "^fixer .* stack defense-factory-lab-fixer$" "$T/locks/fixer.lock" || fail "no lock for the lab fixer: $(cat "$T/locks/fixer.lock" 2>/dev/null)"
+ok "up creates defense-factory-lab-fixer with Owner, Lab and TTL, and takes the lock of the lab fixer"
+
+# 3. A second run with the same name is refused by the lock. Another name is not.
+: > "$T/calls.log"
+if out="$(run fixer up 2>&1)"; then fail "a second up of the lab fixer did not stop"; fi
+grep -q "Lab fixer is locked" <<< "$out" || fail "the lock refusal does not say why: $out"
+! grep -q "create-stack" "$T/calls.log" || fail "a second stack of the lab fixer was created"
+run validator up > /dev/null 2>&1 || fail "the lab validator was blocked by the lab fixer"
+ok "one lock per lab: a second run of fixer stops; validator runs at the same time"
+
+# 4. Down asks only for its own lab's images, snapshots and leftovers, and frees its lock.
+stacks "[]"
+run fixer down > /dev/null 2>&1 || fail "down of the lab fixer did not run"
+grep -E "describe-(images|snapshots|volumes) .*Name=tag:project" "$T/calls.log" > "$T/own.log" || fail "down asked for no images, snapshots or disks"
+! grep -v "Name=tag:Lab,Values=fixer " "$T/own.log" | grep -q . || fail "down asked without its own Lab tag: $(grep -v 'Name=tag:Lab,Values=fixer ' "$T/own.log")"
+! grep -E "validator|worker1" "$T/calls.log" | grep -q . || fail "down of fixer named another lab"
+[ ! -e "$T/locks/fixer.lock" ] || fail "down did not free the lock"
+ok "down keeps to the Lab tag fixer and frees its lock"
+
+# 5. The janitor: only expired lab stacks of this project; the legacy stack by its lower-case ttl; never a stack that is not a lab's.
+stacks "[$(st defense-factory-lab-worker1 $PAST),$(st defense-factory-lab-validator $FUTURE),$(st defense-factory-lab-main $PAST DELETE_IN_PROGRESS),
+  {\"name\":\"defense-factory-lab\",\"status\":\"CREATE_COMPLETE\",\"tags\":[{\"Key\":\"project\",\"Value\":\"defense-factory\"},{\"Key\":\"ttl\",\"Value\":\"$PAST\"}]},
+  {\"name\":\"defense-factory-agent\",\"status\":\"CREATE_COMPLETE\",\"tags\":[{\"Key\":\"project\",\"Value\":\"defense-factory\"},{\"Key\":\"TTL\",\"Value\":\"$PAST\"}]},
+  {\"name\":\"defense-factory-lab-other\",\"status\":\"CREATE_COMPLETE\",\"tags\":[{\"Key\":\"project\",\"Value\":\"someone-else\"},{\"Key\":\"TTL\",\"Value\":\"$PAST\"}]}]"
+touch "$T/locks/worker1.lock" "$T/locks/validator.lock"
+run fixer janitor > "$T/janitor.out" 2>&1 || fail "janitor did not run: $(cat "$T/janitor.out")"
+deleted="$(grep -o "delete-stack --stack-name [a-z0-9-]*" "$T/calls.log" | awk '{print $3}' | sort | tr '\n' ' ')"
+[ "$deleted" = "defense-factory-lab defense-factory-lab-worker1 " ] || fail "janitor deleted: '$deleted'"
+grep -E "describe-(images|snapshots|volumes) .*Name=tag:project" "$T/calls.log" > "$T/own.log" || fail "janitor did not clean what worker1 left"
+! grep -v "Name=tag:Lab,Values=worker1 " "$T/own.log" | grep -q . || fail "janitor cleaned without the Lab tag of worker1"
+[ ! -e "$T/locks/worker1.lock" ] && [ -e "$T/locks/validator.lock" ] || fail "janitor freed the wrong locks"
+grep -q "Expired lab stacks deleted: 2" "$T/janitor.out" || fail "janitor did not read back: $(cat "$T/janitor.out")"
+ok "janitor deletes only the expired lab stacks (worker1 and the legacy stack), cleans with worker1's Lab tag, frees only worker1's lock"
+
+echo "lab.sh with a fake aws: all checks passed"

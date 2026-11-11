@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { session, UPDATE } from "./lab-names.ts";
 
 // AWS's own record on the Audit tab (Goal 15). Runs only when asked: DF_E2E_TRAIL=1, near the end of lab/e2e.sh, when the
 // actions are old enough for CloudTrail event history (it is a few minutes behind). Needs the bridge role (lab/bridge-role.sh up).
@@ -24,8 +25,8 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   await fix.getByTestId("trail-open").click();
   const fixTrail = fix.getByTestId("trail");
   await expect(fixTrail).toHaveAttribute("data-state", "found", { timeout: 3 * 60_000 });
-  await expect(fixTrail).toContainText("by the role defense-factory-bridge, session test-agent-as-Sample-Manager.");
-  await expect(fixTrail.locator('[data-testid="trail-write"][data-name="SendCommand"]').filter({ hasText: "defense-factory-update-packages" })).toHaveCount(2); // one for each server
+  await expect(fixTrail).toContainText(`by the role defense-factory-bridge, session ${session("test-agent-as-Sample-Manager")}.`);
+  await expect(fixTrail.locator('[data-testid="trail-write"][data-name="SendCommand"]').filter({ hasText: UPDATE })).toHaveCount(2); // one for each server
   await fix.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shots}/t1-aws-record-fix.png`, fullPage: false });
 
@@ -33,8 +34,8 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   const first = line("☝️ First approval", "rsync →");
   await first.getByTestId("trail-open").click();
   await expect(first.getByTestId("trail")).toHaveAttribute("data-state", "found", { timeout: 3 * 60_000 });
-  await expect(first.getByTestId("trail").locator('[data-testid="trail-write"]').filter({ hasText: "defense-factory-update-packages" })).toHaveCount(0);
-  await expect(first.getByTestId("trail")).toContainText("session test-agent-as-Sample-Ops-One.");
+  await expect(first.getByTestId("trail").locator('[data-testid="trail-write"]').filter({ hasText: UPDATE })).toHaveCount(0);
+  await expect(first.getByTestId("trail")).toContainText(`session ${session("test-agent-as-Sample-Ops-One")}.`);
 
   // 3. The tidy-up: the two deletes are in AWS's record.
   const tidy = line("🧹 Tidy-up approved", "");
@@ -43,7 +44,7 @@ test("lab: AWS's own record. Each action on the Audit tab shows its AWS events, 
   await expect(tidyTrail).toHaveAttribute("data-state", "found", { timeout: 3 * 60_000 });
   await expect(tidyTrail.locator('[data-testid="trail-write"][data-name="DeleteVolume"]')).toHaveCount(1);
   await expect(tidyTrail.locator('[data-testid="trail-write"][data-name="DeleteSnapshot"]')).toHaveCount(1);
-  await expect(tidyTrail).toContainText("session test-agent.");
+  await expect(tidyTrail).toContainText(`session ${session("test-agent")}.`);
   await tidy.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${shots}/t2-aws-record-tidy.png`, fullPage: false });
 

@@ -6,8 +6,11 @@ import { homedir } from "node:os";
 import { dirname } from "node:path";
 import type { LedgerEntry } from "../app/src/core/ledger.ts";
 import { beganForLog, sessionForLog } from "./identity.ts";
+import { labDataDir } from "../app/src/core/labname.ts";
+import { DEFAULT_LAB, LAB } from "./lab.ts";
 
-export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${homedir()}/.local/share/defense-factory/ledger.jsonl`;
+// Goal 19: the default lab keeps the owner's log; another lab's bridge keeps its own (labs/<name>/ledger.jsonl).
+export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${labDataDir(LAB, { default: DEFAULT_LAB }, `${homedir()}/.local/share/defense-factory`)}/ledger.jsonl`;
 
 type Line = { type: "entry"; entry: LedgerEntry } | { type: "patch"; id: string; patch: Partial<LedgerEntry> };
 

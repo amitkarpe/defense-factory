@@ -42,7 +42,8 @@ function detailOf(event: { requestParameters?: Record<string, unknown> | null })
  * Systems Manager documents of this project that only read a server (lab/servers.yaml: "Changes nothing").
  * AWS marks every SendCommand as a write; a send of one of these counts as a read-only call (validation #64/4).
  */
-export const CHECK_DOCUMENTS = new Set(["defense-factory-check-packages", "defense-factory-scan-now"]);
+/** The check documents of any lab stack (Goal 19: defense-factory-lab-<name>-check-packages), and the names before Goal 19. */
+export const CHECK_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-(?:check-packages|scan-now)$/;
 
 /**
  * Log lines of a check that changes nothing. A patch scan sends AWS-RunPatchBaseline with Operation=Scan, and AWS hides
@@ -69,7 +70,7 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string, c
     if (full.userIdentity?.type !== "AssumedRole" || !String(full.userIdentity.arn ?? "").endsWith(`:assumed-role/${role}/${sessionName}`)) continue;
     if (full.eventName === "SendCommand" && !full.errorCode && HEALTH_DOCUMENT.test(String(full.requestParameters?.documentName ?? ""))) { reads += 1; continue; }
     if (full.readOnly !== false) { reads += 1; continue; }
-    if (full.eventName === "SendCommand" && !full.errorCode && (check || CHECK_DOCUMENTS.has(String(full.requestParameters?.documentName ?? "")))) { reads += 1; continue; }
+    if (full.eventName === "SendCommand" && !full.errorCode && (check || CHECK_DOCUMENT.test(String(full.requestParameters?.documentName ?? "")))) { reads += 1; continue; }
     writes.push({ at: String(full.eventTime ?? ""), name: safe(full.eventName), service: safe(String(full.eventSource ?? "").replace(/\.amazonaws\.com$/, "")),
       detail: detailOf(full), ...(full.errorCode ? { failed: safe(full.errorCode) } : {}) });
   }

@@ -6,9 +6,11 @@
 
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names and counts only.
 """
-import json, subprocess, sys
+import json, os, subprocess, sys
 
-TEST = ["Name=tag:project,Values=defense-factory", "Name=tag:purpose,Values=tidy-up-test"]
+# The lab of this run (Goal 19): lab/e2e.sh exports both. Default: the lab worker1.
+LAB = os.environ.get("DF_LAB_NAME", "worker1")
+TEST = ["Name=tag:project,Values=defense-factory", f"Name=tag:Lab,Values={LAB}", "Name=tag:purpose,Values=tidy-up-test"]
 
 
 def aws(*args):

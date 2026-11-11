@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { server } from "./lab-names.ts";
 import { dropUntilScannerReady, savePdf } from "./helpers.ts";
 
 // The loop, more exact (Goal 17), on four lab servers. Runs only when asked: DF_E2E_LOOP=batches | gone | restart,
@@ -11,7 +12,7 @@ import { dropUntilScannerReady, savePdf } from "./helpers.ts";
 //             the snapshot takes the server back to the earlier kernel.
 const part = process.env.DF_E2E_LOOP ?? "";
 const shots = process.env.DF_E2E_SHOTS ?? "test-results";
-const A = "defense-factory-lab-a", B = "defense-factory-lab-b", C = "defense-factory-lab-c", D = "defense-factory-lab-d";
+const A = server("a"), B = server("b"), C = server("c"), D = server("d");
 
 async function open(page: Page): Promise<void> {
   await page.goto("/");

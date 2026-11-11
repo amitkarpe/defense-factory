@@ -19,7 +19,7 @@ npm install
 npm run lab
 ```
 
-Then open http://127.0.0.1:4400. The page and the bridge listen on this Mac only. For the lab you also need servers (`lab/lab.sh up`). For free-text notices: `lab/agent.sh up` and `npm install` in `bridge/`.
+Then open http://127.0.0.1:4400 (the lab `worker1`; `DF_LAB_NAME=validator` uses 4410, see `lab/labs.json`). The page and the bridge listen on this Mac only. For the lab you also need servers (`lab/lab.sh up`). For free-text notices: `lab/agent.sh up` and `npm install` in `bridge/`.
 
 | Command | What it does |
 |---|---|

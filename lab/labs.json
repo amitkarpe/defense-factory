@@ -1,0 +1,12 @@
+{
+  "about": "Goal 19 (Issue #73): one lab stack per worker. DF_LAB_NAME picks a row; worker1 is the default. Read by lab/tools/lab-name.ts, the bridge and the page.",
+  "default": "worker1",
+  "maxStacks": 4,
+  "ttlHours": 3,
+  "labs": {
+    "worker1": { "page": 4400, "bridge": 4401 },
+    "validator": { "page": 4410, "bridge": 4411 },
+    "fixer": { "page": 4420, "bridge": 4421 },
+    "main": { "page": 4430, "bridge": 4431 }
+  }
+}

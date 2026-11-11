@@ -12,6 +12,8 @@ import { CHECK_DOCUMENT, baseImageName, checkAccount, clean, createImage, delete
   runDocument, runPatchBaseline, setServerImage, stackServer, stackState, waitStack, type Instance, type OwnImage } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
+import { serverLetter } from "../app/src/core/labname.ts";
+import { LAB } from "./lab.ts";
 
 const IMAGE_WAIT_MS = Number(process.env.DF_IMAGE_WAIT_MS ?? 25 * 60_000);
 const STACK_WAIT_MS = Number(process.env.DF_REPLACE_WAIT_MS ?? 15 * 60_000);
@@ -28,7 +30,8 @@ const jobs = new Map<string, Job>();
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
-const letterOf = (server: string): "a" | "b" | null => (/^defense-factory-lab-([ab])$/.exec(server)?.[1] as "a" | "b" | undefined) ?? null;
+/** The letter of a server of this lab's stack that an image can be set on (a or b); null for any other server. */
+const letterOf = (server: string): "a" | "b" | null => { const l = serverLetter(LAB, server); return l === "a" || l === "b" ? l : null; };
 
 /** True while an image is made, servers are replaced or rolled back, or images are deleted. Fixes and patching wait for it, and the other way round. */
 export const imagesBusy = () => [...jobs.values()].some((j) => j.state === "running");

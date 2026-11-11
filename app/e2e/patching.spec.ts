@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { server } from "./lab-names.ts";
 import { writeFileSync } from "node:fs";
 import { savePdf } from "./helpers.ts";
 
 // Weekly patching in the lab (Goal 6). Runs only when asked: DF_E2E_PATCHING=1, with the bridge and two lab servers up.
 // It installs every approved patch, so it runs last in lab/e2e.sh. The Approve is pressed by an agent: a TEST approval.
 const shots = process.env.DF_E2E_SHOTS ?? "test-results";
-const SERVERS = ["defense-factory-lab-a", "defense-factory-lab-b"];
+const SERVERS = [server("a"), server("b")];
 
 test.skip(!process.env.DF_E2E_PATCHING, "lab only: set DF_E2E_PATCHING=1");
 
