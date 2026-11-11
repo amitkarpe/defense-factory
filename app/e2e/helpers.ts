@@ -12,6 +12,15 @@ export async function drop(page: Page, ...files: string[]): Promise<void> {
 }
 
 /**
+ * Sample data: a critical fix (curl) waits for the second approval. The Team leader gives it, then the fix runs (Goal 8, as in the lab).
+ */
+export async function teamLeaderApproves(page: Page): Promise<void> {
+  await expect(page.getByTestId("second-approval")).toBeVisible();
+  await page.getByTestId("second-approve").click();
+  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+}
+
+/**
  * Drops a file and waits for the review step. On a new server the scanner needs a few minutes;
  * the page says so instead of calling the server safe. Do what a person would do: wait and drop again.
  */

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { teamLeaderApproves } from "./helpers.ts";
 import { readFileSync } from "node:fs";
 
 // The open Low findings after validation cycle 3, part A (#61/14, #56/9, #57/7, #57/8, #64). Sample data only: every /api call is blocked.
@@ -52,7 +53,7 @@ test("#56/9: the card and the proof say how lodash is fixed", async ({ page }) =
   await expect(page.getByTestId("how-lodash")).toHaveText("🔧 lodash is a library of the app, installed with npm. The app's npm package is updated, then the version is read back.");
   await expect(page.getByTestId("how-curl")).toContainText("curl is an OS package. The package manager (dnf) updates it");
   await page.getByRole("button", { name: /^Approve fix on/ }).click();
-  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+  await teamLeaderApproves(page); // curl is critical: the Team leader gives the second approval
   await page.getByRole("button", { name: "Open the proof page" }).click();
   await expect(page.getByTestId("proof-row").filter({ hasText: "lodash" }).first().getByTestId("proof-how")).toContainText("installed with npm");
 });
@@ -81,7 +82,7 @@ test.describe("on a phone", () => {
     await page.goto("/");
     await page.getByRole("button", { name: "Use the sample file" }).tap();
     await page.getByRole("button", { name: /^Approve fix on/ }).tap();
-    await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+    await teamLeaderApproves(page); // curl is critical: the Team leader gives the second approval
     await page.getByRole("button", { name: "Open the proof page" }).tap();
     const table = page.locator("table").first();
     const fits = await table.evaluate((t) => ({ table: t.scrollWidth, box: t.parentElement!.clientWidth }));

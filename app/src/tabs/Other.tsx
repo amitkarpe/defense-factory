@@ -11,6 +11,7 @@ import { afterRollback, leftOutText, NO_APPROVAL, snapshotLine, summarize, whoSh
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
 import { batchLines } from "../core/batches.ts";
+import { SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -20,6 +21,8 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved",
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
   promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
+/** The label of one log line. On sample data the Team leader gives the second approval of a critical fix. */
+const kindText = (e: LedgerEntry) => (e.kind === "approved-1" && e.mode !== "LAB" ? `☝️ First approval. Waits for the ${SAMPLE_TEAM_LEADER}` : KIND[e.kind]);
 
 /** Where a line or proof comes from. The test-approval badge wraps, so it fits a phone (validation #64/2, #66). */
 export function OriginPill({ mode, approval }: { mode?: string; approval?: string }) {
@@ -102,7 +105,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
         </div>
         {words.length > 0 && (
           <p data-testid="search-result" className="text-muted">
-            {found.length ? `${found.length} ${found.length === 1 ? "line" : "lines"} for ${words.join(" + ")}. Newest: ${KIND[found[0].kind]}, ${when(found[0].at)}.` : `Nothing in the log for ${words.join(" + ")}.`}
+            {found.length ? `${found.length} ${found.length === 1 ? "line" : "lines"} for ${words.join(" + ")}. Newest: ${kindText(found[0])}, ${when(found[0].at)}.` : `Nothing in the log for ${words.join(" + ")}.`}
           </p>
         )}
       </div>
@@ -113,7 +116,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
           <li key={e.id} data-testid="audit-line">
             <Card className="flex flex-col gap-1 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
-                <b className="text-xl">{e.auto ? "⚡ Ran with no Approve" : KIND[e.kind]}</b>
+                <b className="text-xl">{e.auto ? "⚡ Ran with no Approve" : kindText(e)}</b>
                 <span className="tabular text-sm text-muted">{when(e.at)}</span>
               </div>
               <span>{e.what}</span>
@@ -270,7 +273,7 @@ export function ProofPage({ proof: given, onBack }: { proof: Proof; onBack: () =
             ? <><dt className="text-muted">Approved by</dt><dd data-testid="proof-approver" className="font-bold">Nobody. No Approve: promoted fix type</dd>
               <dt className="text-muted">Notice dropped by</dt><dd className="font-bold">{proof.approver}</dd></>
             : <><dt className="text-muted">{proof.secondApprover ? "First approval" : "Approved by"}</dt><dd data-testid="proof-approver" className="font-bold">{proof.approver ?? "Ops engineer (you)"}</dd></>}
-          {proof.secondApprover && <><dt className="text-muted">Management approval</dt><dd data-testid="proof-second" className="font-bold">{proof.secondApprover}</dd></>}
+          {proof.secondApprover && <><dt className="text-muted">{proof.mode === "LAB" ? "Management approval" : "Second approval"}</dt><dd data-testid="proof-second" className="font-bold">{proof.secondApprover}</dd></>}
           {proof.doer && <><dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd></>}
           {proof.reviewer && <><dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd></>}
           <dt className="text-muted">{proof.auto ? "Started" : "Approved"}</dt><dd className="tabular font-bold">{when(proof.plan.createdAt)}</dd>
@@ -302,7 +305,7 @@ export function ProofPage({ proof: given, onBack }: { proof: Proof; onBack: () =
             <b>🚨 A critical fix: two approvals.</b>
             <ul className="text-sm">{proof.critical.why.map((w) => <li key={w}>{w}</li>)}</ul>
             <p className="text-sm">The notice arrived {when(proof.critical.receivedAt)}. This fix was finished {span(Date.parse(proof.finishedAt) - Date.parse(proof.critical.receivedAt))} later. The limit is 7 days.</p>
-            <p className="text-sm text-muted">The names were picked on this Mac. There is no sign-in: a name is not proof of who it was.</p>
+            <p className="text-sm text-muted">{proof.mode === "LAB" ? "The names were picked on this Mac. There is no sign-in: a name is not proof of who it was." : "Sample names, by role. Nobody signed in and nothing real ran."}</p>
           </div>
         )}
         {proof.summary && (
@@ -391,7 +394,7 @@ function Roles({ entry: e }: { entry: LedgerEntry }) {
   const second = e.proof?.secondApprover;
   return (
     <span data-testid="audit-roles" className="text-sm text-muted">
-      {e.proof?.auto ? <>⚡ No Approve. Notice dropped by <b>{p.approver}</b> · ⭐ Fix type promoted by <b>{e.proof.auto.promotedBy}</b></> : <>👤 Approved by <b>{p.approver}</b></>}{second ? <> · 👥 Management approval by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
+      {e.proof?.auto ? <>⚡ No Approve. Notice dropped by <b>{p.approver}</b> · ⭐ Fix type promoted by <b>{e.proof.auto.promotedBy}</b></> : <>👤 Approved by <b>{p.approver}</b></>}{second ? <> · 👥 {e.mode === "LAB" ? "Management approval" : "Second approval"} by <b>{second}</b></> : null}{p.doer ? <> · ⚙️ Done by {p.doer}</> : null}{p.reviewer ? <> · 🔎 Checked by {p.reviewer}</> : null}
     </span>
   );
 }

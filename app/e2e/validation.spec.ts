@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { teamLeaderApproves } from "./helpers.ts";
 
 // The High findings of the independent validation (Issues #56 and #57), on sample data. No AWS, no lab.
 
@@ -60,7 +61,7 @@ test("#56/2, #56/3, #56/4, #56/5: a skipped group is on the result, the proof an
   await expect(page.getByRole("heading", { name: "7 servers need a fix" })).toBeVisible();
   await page.getByRole("checkbox", { name: /Include lodash / }).click();
   await page.getByRole("button", { name: "Approve fix on 5 servers" }).click();
-  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+  await teamLeaderApproves(page); // curl is critical: the Team leader gives the second approval
   await expect(page.getByText("lab-app-1, lab-app-2: lodash → 4.17.21 skipped on purpose by L1 ops engineer (you). Not chosen.")).toBeVisible();
   await page.getByRole("button", { name: "Open the proof page" }).click();
   const left = page.getByTestId("proof-left-out");
@@ -100,7 +101,7 @@ test("#57/1: a row that cannot be read is an open item on the list, the result, 
   await expect(page.getByRole("heading", { name: "2 servers need a fix" })).toBeVisible();
   await expect(page.getByTestId("unread-row")).toContainText("Could not read: bad.csv");
   await page.getByRole("button", { name: "Approve fix on 2 servers" }).click();
-  await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60_000 });
+  await teamLeaderApproves(page); // curl is critical: the Team leader gives the second approval
   await expect(page.getByText(/Could not read: bad\.csv/)).toBeVisible();
   await page.getByRole("button", { name: "Open the proof page" }).click();
   await expect(page.getByTestId("proof-left-out")).toContainText("Not complete");

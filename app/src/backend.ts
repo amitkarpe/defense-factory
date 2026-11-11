@@ -19,7 +19,8 @@ import type { FixType, TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
 import { plural } from "./core/plural.ts";
-import { isSampleProof } from "./core/sample.ts";
+import { isSampleProof, SAMPLE_DOER, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
+import { criticalCves, criticalWhy } from "./core/critical.ts";
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
@@ -47,13 +48,13 @@ export interface Backend {
   mode: Mode;
   /** `names` are all the files that were dropped, also those the page could not open: the log names them. */
   drop(inputs: FileInput[], extraProblems: string[], names?: string[]): Promise<DropAnswer>;
-  /** Lab, with a people list: a critical fix comes back as a PendingFix. It waits for a manager, and nothing has run. */
+  /** Lab with a people list, and sample data: a critical fix comes back as a PendingFix. It waits for a manager (on sample data: the Team leader), and nothing has run. */
   approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof | PendingFix>;
   /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
   followRun?(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
-  /** The second approval of a critical fix, by the named manager. Only then the fix runs. Lab only. */
+  /** The second approval of a critical fix, by the named manager (on sample data: the Team leader). Only then the fix runs. */
   second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
-  /** Declines a critical fix that waits for the second approval. Lab only. */
+  /** Declines a critical fix that waits for the second approval. */
   declineSecond?(pending: PendingFix, reason: string): Promise<void>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
   /** The newest copy of a proof: the scanner's second check arrives minutes after the fix. Lab only. */
@@ -76,6 +77,23 @@ export interface Backend {
 const SAMPLE_PAUSE_MS = 700;
 
 export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store): Backend {
+  /** Critical sample fixes after their first approval. Kept in memory, like the lab's. */
+  const waiting = new Map<string, { answer: DropAnswer; chosen: FixGroup[]; plan: Plan; why: string[]; receivedAt: string; at: number }>();
+  /** When each notice arrived: the 7-day clock of a critical fix starts there, as in the lab. */
+  const arrived = new WeakMap<DropAnswer, string>();
+  const whatOf = (chosen: FixGroup[]) => `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(countServers(chosen), "server")}`;
+  /** Runs an approved sample fix and writes its log line. `names` are set on a critical fix with two approvals. */
+  async function run(answer: DropAnswer, chosen: FixGroup[], plan: Plan, onUpdate: (results: TargetResult[]) => void, names?: Pick<Proof, "approver" | "secondApprover" | "critical" | "doer">): Promise<Proof> {
+    const entryId = addEntry(store, { kind: "approved", mode: "MOCK", ...(names?.secondApprover ? { who: names.secondApprover } : {}), what: whatOf(chosen), outcome: "Started" })[0].id;
+    const results = await runPlan(plan, provider(), { pauseMs: SAMPLE_PAUSE_MS, onUpdate });
+    const sum = summarize(results);
+    const leftOut = leftOutOf(answer.match, chosen, answer.problems, OPERATOR);
+    const proof: Proof = { plan, results, finishedAt: new Date().toISOString(), openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}), ...names };
+    const rest = leftOutSum(leftOut);
+    updateEntry(store, entryId, { proof, outcome: (sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
+      : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`) + (rest ? `. ${rest}` : "") });
+    return proof;
+  }
   return {
     mode: "MOCK",
     async drop(inputs, extraProblems, names = []) {
@@ -85,30 +103,52 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const result = mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
-      const match = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
+      const found = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
+      // The critical path, as in the lab (Goal 8): a CVE number that the notice rates critical needs two approvals.
+      // Sample data has no CISA list to check, so only the rating counts here.
+      const critical = criticalCves(result.items, new Map());
+      const match = critical.length ? { ...found, groups: found.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) } : found;
       const files = inputs.map((f) => f.name);
       const unread = unreadRows(result.problems).length;
       const handled = match.handled?.length ?? 0;
-      addEntry(store, { kind: "drop", mode: "MOCK", what: (names.length ? names : files).join(", ") || "No readable file",
+      const [dropped] = addEntry(store, { kind: "drop", mode: "MOCK", what: (names.length ? names : files).join(", ") || "No readable file",
         outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
         answers: inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
-      return { files, itemCount: result.items.length, problems: result.problems, match };
+      const answer: DropAnswer = { files, itemCount: result.items.length, problems: result.problems, match };
+      arrived.set(answer, dropped.at);
+      return answer;
     },
     async approve(answer, chosen, onUpdate) {
       const plan = await makePlan(answer.files, chosen);
-      const count = countServers(chosen);
-      const entryId = addEntry(store, { kind: "approved", mode: "MOCK",
-        what: `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(count, "server")}`, outcome: "Started" })[0].id;
-      const results = await runPlan(plan, provider(), { pauseMs: SAMPLE_PAUSE_MS, onUpdate });
-      const sum = summarize(results);
-      const leftOut = leftOutOf(answer.match, chosen, answer.problems, OPERATOR);
-      const proof: Proof = { plan, results, finishedAt: new Date().toISOString(), openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}) };
-      const rest = leftOutSum(leftOut);
-      updateEntry(store, entryId, { proof, outcome: (sum.fixed === sum.total ? `${sum.fixed} of ${sum.total} servers fixed and checked`
-        : `${sum.fixed} of ${sum.total} servers fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`) + (rest ? `. ${rest}` : "") });
-      return proof;
+      // A critical fix (Goal 8): this is the first approval, by the L1 ops engineer. Nothing runs; the Team leader gives the second one.
+      const why = chosen.filter((g) => g.critical).map((g) => `${g.pkg}: ${g.critical}`);
+      if (why.length) {
+        addEntry(store, { kind: "approved-1", mode: "MOCK", who: OPERATOR, what: whatOf(chosen),
+          outcome: "First approval of a critical fix. It waits for the Team leader's approval. Nothing has run yet." });
+        for (const [id, p] of waiting) if (Date.now() - p.at > 6 * 3600_000) waiting.delete(id); // as in the lab: a first approval lasts 6 hours
+        const pendingId = `sample-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        waiting.set(pendingId, { answer, chosen, plan, why, receivedAt: arrived.get(answer) ?? plan.createdAt, at: Date.now() });
+        return { pendingId, plan, first: OPERATOR, managers: [SAMPLE_TEAM_LEADER], why, servers: countServers(chosen) };
+      }
+      return run(answer, chosen, plan, onUpdate);
+    },
+    async second(pending, manager, onUpdate) {
+      const p = waiting.get(pending.pendingId);
+      if (!p) throw new Error("This approval is not known any more. Drop the files again.");
+      // The same rule as the lab: the person who gave the first approval cannot give the second one.
+      if (manager !== SAMPLE_TEAM_LEADER) throw new Error(`On sample data only the ${SAMPLE_TEAM_LEADER} gives the second approval.`);
+      waiting.delete(pending.pendingId);
+      // What runs is what the engineer approved: the kept plan, not the one the page sends back.
+      return run(p.answer, p.chosen, p.plan, onUpdate, { approver: OPERATOR, secondApprover: manager, critical: { why: p.why, receivedAt: p.receivedAt }, doer: SAMPLE_DOER });
+    },
+    async declineSecond(pending, reason) {
+      const p = waiting.get(pending.pendingId);
+      if (!p) throw new Error("This approval is not known any more.");
+      waiting.delete(pending.pendingId);
+      addEntry(store, { kind: "declined", mode: "MOCK", who: SAMPLE_TEAM_LEADER, what: whatOf(p.chosen),
+        outcome: `Nothing ran. The Team leader's approval was not given. Reason: ${reason}${notFixed(p.chosen)}` });
     },
     async decline(answer, chosen, reason) {
       addEntry(store, { kind: "declined", mode: "MOCK", what: `${plural(countServers(chosen), "server")} from ${answer.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}${notFixed(chosen)}` });
