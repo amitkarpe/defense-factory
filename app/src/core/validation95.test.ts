@@ -9,7 +9,8 @@ const yaml = readFileSync(new URL("../../../lab/servers.yaml", import.meta.url),
 
 /** The allowedPattern of the Packages parameter in the named SSM document, read from the text. */
 function packagesPattern(documentName: string): RegExp {
-  const at = yaml.indexOf(`Name: ${documentName}\n`);
+  // Since Goal 19 (parallel labs) a document is named after its stack: Name: !Sub "${AWS::StackName}-update-packages".
+  const at = yaml.indexOf(`Name: !Sub "\${AWS::StackName}-${documentName.replace("defense-factory-", "")}"\n`);
   assert.ok(at >= 0, `document ${documentName} is in lab/servers.yaml`);
   const rest = yaml.slice(at);
   const next = rest.indexOf("\n  Type: ", 1);
