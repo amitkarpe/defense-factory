@@ -175,3 +175,35 @@ export function olderThanAdvisory(items: AdvisoryItem[], findings: Finding[], no
   }
   return [...out.values()].sort((a, b) => a.server.localeCompare(b.server) || a.pkg.localeCompare(b.pkg));
 }
+
+/**
+ * One row per server and package (validation #61/1 and #61/2). The scanner can list a package on a server for one CVE
+ * and be silent about another CVE of the same package. Then the server is in a fix group already: the silent CVE joins
+ * that group, and the group's target is raised to the advisory's fixed version when that is newer. The check after the
+ * fix reads the version again, so the item is closed by the same fix, or stays open as "still affected". It is never
+ * both fixed and "needs a person". Items for a server and package with no fix group stay as they are.
+ */
+export function foldBehind(match: MatchResult, behind: PersonItem[], items: AdvisoryItem[]): { match: MatchResult; behind: PersonItem[] } {
+  const groups = match.groups.map((g) => ({ ...g, cves: [...g.cves], packages: g.packages?.map((p) => ({ ...p })) }));
+  const left: PersonItem[] = [];
+  for (const p of behind) {
+    const pkg = p.pkg.toLowerCase();
+    // The group of this package: it holds a CVE of an advisory row for this package (the scanner may name it "curl-minimal" for "curl").
+    const rowCves = new Set(items.filter((i) => i.pkg.toLowerCase() === pkg).map((i) => i.cve));
+    const g = groups.find((x) => x.servers.some((s) => s.name === p.server)
+      && (x.pkg.toLowerCase() === pkg || x.cves.some((c) => rowCves.has(c)) || !!x.packages?.some((q) => q.name.toLowerCase() === pkg)));
+    if (!g) { left.push(p); continue; }
+    for (const c of p.cves) if (!g.cves.includes(c)) g.cves.push(c);
+    g.cves.sort();
+    const want = items.filter((i) => i.pkg.toLowerCase() === pkg && p.cves.includes(i.cve)).map((i) => i.fixedVersion)
+      .reduce<string | undefined>((a, b) => higher(a, b), undefined);
+    if (want && compareVersionRelease(parseEvr(want), parseEvr(g.fixedVersion)) > 0) {
+      const lead = g.packages?.find((q) => q.name === g.pkg);
+      if (lead) lead.fixed = want;
+      else g.packages = [...(g.packages ?? []), { name: g.pkg, fixed: want }];
+      g.fixedVersion = showEvr(parseEvr(want));
+      g.why = `${g.why} The advisory asks for ${g.fixedVersion} or newer, so that is the target.`;
+    }
+  }
+  return { match: { ...match, groups }, behind: left };
+}

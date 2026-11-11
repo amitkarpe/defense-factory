@@ -84,15 +84,23 @@ export const unreadRows = (problems: string[]): string[] => problems.filter((p) 
 /** Everything in the dropped files that the chosen fix leaves open. Same on sample data and in the lab. */
 export function leftOutOf(match: MatchResult, chosen: FixGroup[], problems: string[], by: string, answers: NoticeAnswer[] = []): LeftOut[] {
   const picked = new Set(chosen.map((g) => g.id));
+  // An item that a chosen fix covers (same server, all its CVEs in the fix) is closed or kept open by that fix's own row on the proof.
+  const covered = (p: MatchResult["needsPerson"][number]) => chosen.some((g) => g.servers.some((s) => s.name === p.server) && p.cves.length > 0 && p.cves.every((c) => g.cves.includes(c)));
   return [
     ...match.groups.filter((g) => !picked.has(g.id)).map((g): LeftOut => ({ kind: "skipped", what: `${g.pkg} → ${g.fixedVersion}`, servers: g.servers.map((s) => s.name), cves: g.cves, by,
       note: g.restart ? "Not chosen: it needs a restart." : "Not chosen." })),
-    ...match.needsPerson.map((p): LeftOut => ({ kind: "person", what: p.pkg, servers: [p.server], cves: p.cves, note: p.reason })),
+    ...match.needsPerson.filter((p) => !covered(p)).map((p): LeftOut => ({ kind: "person", what: p.pkg, servers: [p.server], cves: p.cves, note: p.reason })),
     ...(match.register ?? []).filter((r) => r.outcome === "person").map((r): LeftOut => ({ kind: "person", what: r.product ?? r.name, servers: [], cves: r.cves, note: r.reason })),
     ...(match.unchecked ?? []).map((u): LeftOut => ({ kind: "person", what: u, servers: [], cves: [], note: "Could not be checked, because no lab server answered." })),
     ...answers.filter((a) => a.unread).map((a): LeftOut => ({ kind: "unread", what: a.file, servers: [], cves: [], note: a.unread! })),
     ...unreadRows(problems).map((p): LeftOut => ({ kind: "unread", what: p, servers: [], cves: [], note: "Could not be read. A person reads it." })),
   ];
+}
+
+/** The CVE numbers of declined groups, for the Audit line, so a search by CVE number finds the decline too. Empty when there are none. */
+export function notFixed(groups: FixGroup[]): string {
+  const cves = [...new Set(groups.flatMap((g) => g.cves))].sort();
+  return cves.length ? `. Not fixed: ${cves.join(", ")}` : "";
 }
 
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
