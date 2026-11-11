@@ -29,8 +29,8 @@ test("pilot inventory: the answers come from the inventory (a row with one sourc
 });
 
 test("pilot inventory + ALAS: a second source the notice cannot write turns one person row to safe; a source that is silent or higher changes nothing", async ({ page }) => {
-  const person = async (alas: Record<string, string[]> | null, advisory: Record<string, string> = {}) => {
-    const body = alas && JSON.stringify({ fetchedAt: new Date().toISOString(), index: alas, advisory });
+  const person = async (alas: Record<string, string[]> | null, advisory: Record<string, string> = {}, fetchedAt = new Date().toISOString()) => {
+    const body = alas && JSON.stringify({ fetchedAt, index: alas, advisory });
     const asked: string[] = [];
     await page.route("**/pilot-inventory.json", (route) => route.fulfill({ status: 200, ...json, body: inventory }));
     await page.route("**/pilot-alas.json*", (route) => { asked.push(route.request().url()); return alas ? route.fulfill({ status: 200, ...json, body }) : route.fulfill({ status: 404, ...json, body: "{}" }); });
@@ -58,6 +58,12 @@ test("pilot inventory + ALAS: a second source the notice cannot write turns one 
   expect(await person({ "curl|CVE-2023-38545": ["8.3.0-1.amzn2023.0.2"] }, { "curl|CVE-2023-38545": "javascript:alert(1)" })).toBe("2");
   await expect(page.getByTestId("safe-source").filter({ hasText: "CVE-2023-38545" })).toContainText(/^CVE-2023-38545: ALAS \(Amazon\) fixed in/);
   await expect(page.getByTestId("safe-source").getByRole("link")).toHaveCount(0);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
+  // A feed older than 7 days is no source: Amazon's version is below what the server has, and the row still stays with a person, and says why.
+  const old = new Date(Date.now() - 10 * 24 * 3600 * 1000).toISOString();
+  expect(await person({ "curl|CVE-2023-38545": ["8.3.0-1.amzn2023.0.2"] }, {}, old)).toBe("3");
+  await expect(page.getByText(/Amazon feed is 10 days old: run lab\/tools\/alas-refresh\.sh\./).first()).toBeVisible();
+  await expect(page.getByTestId("safe-source")).toHaveCount(0);
   await page.unrouteAll({ behavior: "ignoreErrors" });
   expect(await person({ "curl|CVE-2023-38545": ["9.0.0-1.amzn2023.0.1"] })).toBe("3"); // Amazon says higher than the server has: still a person
   await page.unrouteAll({ behavior: "ignoreErrors" });

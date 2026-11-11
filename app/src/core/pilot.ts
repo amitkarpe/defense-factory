@@ -2,7 +2,7 @@
 // The inventory is the one source for "what is installed" and for "what the register says". It is a table that a person brought,
 // so every answer names where it came from, and a row that nothing in the inventory can answer goes to a person.
 
-import { alasAdvisoryOf, alasFixedOf, otherFixedOf, safeBecause, type AlasFeed } from "./alas.ts";
+import { alasAdvisoryOf, alasFixedOf, noteStaleFeed, otherFixedOf, safeBecause, staleDays, type AlasFeed } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import type { Installed } from "./lab.ts";
@@ -39,11 +39,13 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   // ALAS (Amazon's own advisories) is one, and only when every server of the inventory says it runs Amazon Linux 2023: its versions mean nothing on another system.
   // Without it nothing that the scanner would be silent about is called safe: a person checks.
   const al2023 = inv.servers.length > 0 && inv.servers.every((s) => /amazon\s+linux\s+2023|\bal2023\b/i.test(s.os));
-  const alas = feed && al2023 ? alasFixedOf(feed.index) : undefined;
+  // A feed older than 7 days is no source: the cache may miss the advisory that finishes a fix. The rows say so.
+  const stale = feed && al2023 ? staleDays(feed.fetchedAt, today) : undefined;
+  const alas = feed && al2023 && stale === undefined ? alasFixedOf(feed.index) : undefined;
   const otherFixed = otherFixedOf(() => [], alas);
   const agrees = readBackAgrees(now, otherFixed, (have, fixed) => { const c = compareVersions(have, fixed); return c !== null && c >= 0; });
   /** A safe row says which source closed it, what is installed and how old the feed is. */
-  const because = <T extends MatchResult>(m: T): T => (m.safe?.length ? { ...m, safeBecause: safeBecause(m.safe, now, () => [], alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory), today) } : m);
+  const because = <T extends MatchResult>(m0: T): T => { const m = noteStaleFeed(m0, stale); return m.safe?.length ? { ...m, safeBecause: safeBecause(m.safe, now, () => [], alas, feed?.fetchedAt, alasAdvisoryOf(feed?.advisory)) } : m; };
   if (inv.register) {
     return because({ ...match, notHere: [], ...answerSilent(entries, inv.register, names, now, (n) => PACKAGE_NAME.test(n), fixedOf, agrees) });
   }

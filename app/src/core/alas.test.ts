@@ -2,7 +2,7 @@
 // A small INVENTED updateinfo sample: the package names, numbers and advisory ids are made up. No network, no file, no AWS.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { advisoryUrl, alasAdvisoryOf, alasFixedOf, otherFixedOf, parseAlas, parseUpdateinfo, safeBecause, type AlasFeed } from "./alas.ts";
+import { advisoryUrl, alasAdvisoryOf, staleDays, alasFixedOf, otherFixedOf, parseAlas, parseUpdateinfo, safeBecause, type AlasFeed } from "./alas.ts";
 import { parseAdvisory } from "./advisory.ts";
 import { dropAlreadyFixed, foldBehind, matchFindings, olderThanAdvisory, type Installed } from "./lab.ts";
 import { answerInstalled, answersFor, readBackAgrees } from "./notice.ts";
@@ -122,12 +122,11 @@ test("ALAS: two advisories for one CVE and package: the HIGHEST version is the o
   assert.deepEqual(pilotKinds("Amazon Linux 2023", "2.4.1-3.amzn2023.0.2", "0.0.1", feed(TWO)), ["person"]);
 });
 
-test("a safe row says its source, the fixed version, what is installed and the feed date; an old feed says so", () => {
+test("a safe row says its source, the fixed version, what is installed and the feed date", () => {
   const rows = (fetchedAt: string) => pilotRows("Amazon Linux 2023", "2.4.2", "0.0.1", feed(SAMPLE, fetchedAt)); // today is 12 Nov 2026
   const fresh = rows("2026-11-10T01:00:00Z");
   assert.equal(fresh[0].outcome, "safe");
   assert.equal(fresh[0].appliesTo, "It is installed, and the version is already safe. ALAS2023-2026-001 (Amazon) fixed in 2.4.1-3.amzn2023.0.2, installed 2.4.2, feed from 10 Nov 2026.");
-  assert.match(rows("2026-11-02T01:00:00Z")[0].appliesTo, /feed from 2 Nov 2026, older than 7 days\.$/);
   // Only a row that another source closed is explained: nothing for an entry with no source.
   const now = server("2.4.2");
   assert.deepEqual(safeBecause(["exampled (CVE-2026-1111)", "other (CVE-2026-1111)"], now, () => [], alasFixedOf(parseUpdateinfo(SAMPLE)), undefined), { "CVE-2026-1111": "ALAS (Amazon) fixed in 2.4.1-3.amzn2023.0.2, installed 2.4.2." }); // no id known: no id shown
@@ -147,4 +146,21 @@ test("the row names the advisory that holds the highest version, and only a real
   assert.equal(alasAdvisoryOf({ "exampled|CVE-2026-1111": "ALAS2023-2026-020\"><script>" })("exampled", "CVE-2026-1111"), undefined);
   const rows = pilotRows("Amazon Linux 2023", "2.4.1-9.amzn2023.0.1", "0.0.1", feed(TWO));
   assert.match(rows[0].appliesTo, /^It is installed, and the version is already safe\. ALAS2023-2026-020 \(Amazon\) fixed in 2\.4\.1-7\.amzn2023\.0\.1, installed /);
+});
+
+test("a feed older than 7 days is NO source: a server on the old highest version stays with a person, and the row says why", () => {
+  // The cache is from before the later advisory (2.4.1-7) that finished the fix; its highest version is the first, incomplete one (2.4.1-3).
+  const oldCache = feed(SAMPLE, "2026-11-02T01:00:00Z"); // 10 days old on 12 Nov 2026
+  const rows = pilotRows("Amazon Linux 2023", "2.4.1-3.amzn2023.0.2", "0.0.1", oldCache);
+  assert.deepEqual(rows.map((r) => r.outcome), ["person"]);
+  assert.match(rows[0].appliesTo, /Amazon feed is 10 days old: run lab\/tools\/alas-refresh\.sh\./);
+  // Even a server far above every version in the stale feed is not called safe by it.
+  assert.deepEqual(pilotKinds("Amazon Linux 2023", "9.0.0", "0.0.1", oldCache), ["person"]);
+  // The same cache, fresh (6 days), still counts; at the edge (7 days) it counts, a minute over does not.
+  assert.deepEqual(pilotKinds("Amazon Linux 2023", "9.0.0", "0.0.1", feed(SAMPLE, "2026-11-06T13:00:00Z")), ["safe"]);
+  assert.equal(staleDays("2026-11-05T12:00:00Z", new Date("2026-11-12T12:00:00Z")), undefined);
+  assert.equal(staleDays("2026-11-05T11:59:00Z", new Date("2026-11-12T12:00:00Z")), 7);
+  assert.equal(typeof staleDays("not a date", new Date("2026-11-12T12:00:00Z")), "number"); // a date that cannot be read is too old
+  // A stale feed does not add the sentence to a row that is not "one source only" (a live scanner row is untouched).
+  assert.deepEqual(pilotKinds("Amazon Linux 2023", "9.0.0", "0.0.1", undefined), ["person"]);
 });

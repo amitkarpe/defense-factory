@@ -5,6 +5,7 @@
 
 import { compareVersionRelease, parseEvr } from "./rpm.ts";
 import { versionsOf, type Installed } from "./lab.ts";
+import type { RegisterRow } from "./register.ts";
 
 /**
  * "name|CVE-YYYY-NNNN" -> the fixed version ("version-release", with "epoch:" when the epoch is not 0), as a list of ONE: the highest.
@@ -110,8 +111,26 @@ export function alasAdvisoryOf(advisory: Record<string, string> | undefined): (n
 }
 
 const DAY_MS = 24 * 3600 * 1000;
-/** A feed older than this is said to be old on the row. It still counts: the refresh script is a person's call, and the row names the date. */
+/**
+ * A feed older than this is NO source. A stale cache can miss a later advisory that finishes a fix, so its highest version can be the first,
+ * incomplete one, and a server on it would be called safe. The row stays with a person until `lab/tools/alas-refresh.sh` has made a new cache.
+ */
 export const FEED_OLD_DAYS = 7;
+
+/** How many days old the feed is when it is too old to use, else undefined. A date that cannot be read counts as too old. */
+export function staleDays(fetchedAt: string, today = new Date()): number | undefined {
+  const age = today.getTime() - Date.parse(fetchedAt);
+  return age <= FEED_OLD_DAYS * DAY_MS ? undefined : Number.isNaN(age) ? FEED_OLD_DAYS + 1 : Math.floor(age / DAY_MS);
+}
+
+/** The sentence a person reads when the feed was left out because it is old. */
+export const staleReason = (days: number): string => `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`;
+
+/** Adds that sentence to every "one source only" row (installed, scanner silent): a fresh feed could have decided it. Other rows are not touched. */
+export function noteStaleFeed<T extends { register?: RegisterRow[] }>(match: T, days: number | undefined): T {
+  if (days === undefined || !match.register) return match;
+  return { ...match, register: match.register.map((r) => (r.outcome === "person" && r.reason.startsWith("One source only.") ? { ...r, reason: `${r.reason} ${staleReason(days)}` } : r)) };
+}
 const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Singapore" });
 
 /**
@@ -121,7 +140,7 @@ const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-G
  * The advisory id is there when the feed has one; the page turns it into a link to Amazon's own page.
  */
 export function safeBecause(entries: string[], now: Map<string, Installed>, scanner: (name: string, cve: string) => string[], alas: ((name: string, cve: string) => string[]) | undefined,
-  fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined, today = new Date()): Record<string, string> {
+  fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined): Record<string, string> {
   const out: Record<string, string> = {};
   for (const entry of entries) {
     const m = entry.match(/^(.*) \((CVE-[^)]+)\)$/);
@@ -134,7 +153,7 @@ export function safeBecause(entries: string[], now: Map<string, Installed>, scan
     const id = live.length ? undefined : advisoryOf?.(name, cve);
     const source = live.length ? "The scanner's finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
     const feed = live.length || !fetchedAt ? ""
-      : `, feed from ${showDate(fetchedAt)}${today.getTime() - Date.parse(fetchedAt) > FEED_OLD_DAYS * DAY_MS ? `, older than ${FEED_OLD_DAYS} days` : ""}`;
+      : `, feed from ${showDate(fetchedAt)}`;
     out[cve] = `${source} fixed in ${fixed.join(" or ")}, installed ${have.join(", ")}${feed}.`;
   }
   return out;
