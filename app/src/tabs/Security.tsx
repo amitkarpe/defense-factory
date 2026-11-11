@@ -9,7 +9,7 @@ import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
 import { MAX_PDF_BYTES, PdfRefusal, isPdf, pdfText } from "../pdf.ts";
-import { countOutcomes, type Outcome } from "../core/notice.ts";
+import { countOutcomes, personBySource, type Outcome } from "../core/notice.ts";
 import type { RegisterRow } from "../core/register.ts";
 import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
@@ -414,6 +414,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const otherProblems = answer.problems.filter((p) => !unreadList.includes(p));
     // Nothing at all could be read from the files: say so in red, with the reason open.
     const couldNotRead = answer.itemCount === 0 && unreadList.length > 0 && !(answer.notes?.length) && !unread.length && !sameAs.length;
+    const bySource = personBySource(answer.answers ?? [], match.needsPerson, owned);
     const people = personItems(match.needsPerson) + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
     // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
     const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
@@ -520,9 +521,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <p className="font-bold">🙋 Needs a person. {nothing ? "This tool cannot fix it." : "Not part of this fix."}</p>
             {match.scannerBehind && <p data-testid="scanner-behind">⏳ The scanner may not be finished with these servers. Drop the file again in a few minutes.</p>}
             <ul className="mt-1">
-              {match.needsPerson.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
-              {owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
-                {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
+              {/* Each file's lines under its own name when the drop has several files (validation #80/1). */}
+              {bySource.map((g) => (
+                <li key={g.file || "other"} data-testid="person-source" data-file={g.file}>
+                  {bySource.length > 1 && <p data-testid="person-source-head" className="mt-2 font-bold">📄 {g.file || "Other files"}</p>}
+                  <ul className={bySource.length > 1 ? "pl-6" : ""}>
+                    {g.people.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
+                    {g.owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
+                      {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
+                  </ul>
+                </li>
+              ))}
               {unread.map((a) => <li key={a.file} data-testid="unread"><b>{a.file}</b>: {a.unread}</li>)}
               {!couldNotRead && unreadList.map((p, i) => <li key={`u${i}`} data-testid="unread-row">❓ Could not read: {p}</li>)}
               {unchecked.length > 0 && <li data-testid="unchecked">Could not be checked, because no lab server answered: {unchecked.join("; ")}. Drop the notice again when the servers run.</li>}
