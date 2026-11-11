@@ -10,7 +10,7 @@ import type { Trail } from "../core/trail.ts";
 import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
-import { Button, Card, Pill, when } from "../ui.tsx";
+import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
   hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved",
@@ -381,12 +381,12 @@ function AwsRecord({ entry }: { entry: LedgerEntry }) {
         <div data-testid="trail" data-state={trail.state} data-writes={trail.writes.length} className="rounded-2xl bg-surface-2 p-4 text-sm">
           <p className="font-bold">{trail.note}</p>
           {trail.writes.length > 0 && (
-            <table className="mt-2 w-full text-left">
-              <thead><tr className="text-muted"><th className="pr-3">Time</th><th className="pr-3">Call</th><th>About</th></tr></thead>
-              <tbody>
+            <table className={`mt-2 w-full text-left ${PHONE.table}`}>
+              <thead className={PHONE.head}><tr className="text-muted"><th className="pr-3">Time</th><th className="pr-3">Call</th><th>About</th></tr></thead>
+              <tbody className={PHONE.body}>
                 {trail.writes.map((w, i) => (
-                  <tr key={`${w.at}-${w.name}-${i}`} data-testid="trail-write" data-name={w.name} className="border-t border-line">
-                    <td className="tabular pr-3">{when(w.at)}</td><td className="pr-3 font-bold">{w.service}: {w.name}{w.failed ? ` (failed: ${w.failed})` : ""}</td><td>{w.detail}</td>
+                  <tr key={`${w.at}-${w.name}-${i}`} data-testid="trail-write" data-name={w.name} className={`border-t border-line ${PHONE.row}`}>
+                    <td data-label="Time" className={`tabular pr-3 ${PHONE.cell}`}>{when(w.at)}</td><td data-label="Call" className={`pr-3 font-bold ${PHONE.cell}`}>{w.service}: {w.name}{w.failed ? ` (failed: ${w.failed})` : ""}</td><td data-label="About" className={PHONE.cell}>{w.detail}</td>
                   </tr>
                 ))}
               </tbody>

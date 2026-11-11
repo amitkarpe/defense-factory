@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images } from "../backend.ts";
 import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core/images.ts";
-import { Button, Card, Pill, when } from "../ui.tsx";
+import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
@@ -188,18 +188,18 @@ export function ImageProofPage({ proof, onBack }: { proof: ImageProof; onBack: (
           <dt className="text-muted">Approved</dt><dd className="tabular font-bold">{when(proof.startedAt)}</dd>
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
         </dl>
-        <table className="w-full text-left">
-          <thead><tr className="text-sm text-muted"><th className="py-1">Server</th><th>Before</th><th>After</th><th>Result</th></tr></thead>
-          <tbody>
+        <table className={`w-full text-left ${PHONE.table}`}>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Server</th><th>Before</th><th>After</th><th>Result</th></tr></thead>
+          <tbody className={PHONE.body}>
             {proof.results.map((r) => {
               const b = beforeOf.get(r.server), a = afterOf.get(r.server);
               return (
                 <tr key={r.server} data-testid={`image-proof-${r.server}`} data-from={r.from} data-to={r.to} data-after={a?.image ?? ""} data-status={r.status}
-                  data-before-missing={b?.patch?.missing ?? ""} data-after-missing={a?.patch?.missing ?? ""} data-after-pending={a?.patch?.restartPending ?? ""} className="border-t border-line align-top">
-                  <td className="py-2 font-bold">{r.server}</td>
-                  <td>{show(b?.image ?? r.from)}{b?.patch?.operation ? `: ${b.patch.missing} missing, ${b.patch.restartPending} waiting for a restart` : ""}</td>
-                  <td>{show(a?.image)}{a?.patch?.operation ? `: ${a.patch.missing} missing, ${a.patch.restartPending} waiting for a restart` : ""}</td>
-                  <td>{STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</td>
+                  data-before-missing={b?.patch?.missing ?? ""} data-after-missing={a?.patch?.missing ?? ""} data-after-pending={a?.patch?.restartPending ?? ""} className={`border-t border-line align-top ${PHONE.row}`}>
+                  <td className={`py-2 font-bold ${PHONE.cell}`}>{r.server}</td>
+                  <td data-label="Before" className={PHONE.cell}>{show(b?.image ?? r.from)}{b?.patch?.operation ? `: ${b.patch.missing} missing, ${b.patch.restartPending} waiting for a restart` : ""}</td>
+                  <td data-label="After" className={PHONE.cell}>{show(a?.image)}{a?.patch?.operation ? `: ${a.patch.missing} missing, ${a.patch.restartPending} waiting for a restart` : ""}</td>
+                  <td data-label="Result" className={PHONE.cell}>{STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</td>
                 </tr>
               );
             })}
