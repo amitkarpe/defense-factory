@@ -36,6 +36,8 @@ export interface ScannerCheck {
   asked?: number;
   /** Seconds from the end of the fix to the scanner's agreement. */
   seconds?: number;
+  /** What was usual for this type of fix when it ended, in seconds: learned from earlier fixes in the log (Goal 17). */
+  usual?: number;
 }
 
 /** "40 seconds", "about 6 minutes". */

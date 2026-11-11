@@ -14,7 +14,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, leftOutText, scannerPause, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { leftOutOf, leftOutSum, leftOutText, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -23,6 +23,7 @@ import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from 
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
+import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
@@ -421,9 +422,11 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     log(`run ${runId} scan again ${server}: ${r.asked ? `asked, command ${r.commandId}` : `not asked. ${r.why}`}`);
   }));
   const restarted = fixedServers.some((s) => lastFix(s)?.restart);
+  // Learned timing (Goal 17): what earlier fixes of this type showed. The page says what is usual while it waits.
+  const usual = timingText(learnedTiming(ledger.readAll()).find((t) => t.type === timingType(proof)));
   proof.scanner = { state: "waiting", at: new Date().toISOString(), ...(asked ? { asked } : {}),
-    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; this takes a few minutes.`
-      : restarted ? "Amazon Inspector has not looked again yet. After a restart it looks again by itself; this takes a few minutes."
+    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
+      : restarted ? `Amazon Inspector has not looked again yet. After a restart it looks again by itself; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
       : "Amazon Inspector has not looked again yet. By itself it looks every three hours." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
@@ -457,6 +460,9 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   const born = Date.parse(proof.plan.createdAt);
   const fixedAt = Date.parse(proof.finishedAt);
   const asked = proof.scanner?.asked;
+  // Learned timing (Goal 17): the looks follow what earlier fixes of this type showed. This fix is not in that timing yet.
+  const timing = learnedTiming(ledger.readAll().filter((e) => e.id !== entryId)).find((t) => t.type === timingType(proof));
+  const learned = !!timingText(timing);
   const save = (scanner: ScannerCheck) => {
     const next = patchProof(entryId, (p) => (p.scanner?.state === "waiting" ? { ...p, scanner: { ...scanner, ...(asked ? { asked } : {}) } } : p)) ?? proof;
     if (run) run.proof = next;
@@ -466,7 +472,7 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
   if (!pairs.size) return save({ state: "not-checked", at: at(), note: "Nothing was fixed, so there was nothing for the scanner to confirm." });
   let left = pairs.size;
   while (Date.now() - fixedAt < SCANNER_MAX_MS) {
-    await sleep(scannerPause(Date.now() - fixedAt, SCANNER_PAUSE_MS));
+    await sleep(learnedPause(Date.now() - fixedAt, timing, SCANNER_PAUSE_MS));
     if (proofOf(entryId)?.scanner?.state !== "waiting") return; // settled elsewhere, for example by a roll-back
     try {
       // Only the same servers count: a new server with the same name was never fixed by this run.
@@ -475,8 +481,8 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       left = (await findingsFor(cves, same)).filter((f) => pairs.has(`${f.server}|${f.cve}`)).length;
       if (left === 0) {
         const seconds = Math.round((Date.now() - fixedAt) / 1000);
-        return save({ state: "agrees", at: at(), seconds,
-          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.` });
+        return save({ state: "agrees", at: at(), seconds, ...(learned ? { usual: timing!.usual } : {}),
+          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.${learned ? ` Usual for this type of fix: ${showSeconds(timing!.usual)}.` : ""}` });
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
@@ -499,7 +505,7 @@ function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undef
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
 async function earnedNow() {
   const list = await loadPeople();
-  return { types: earnedRecord(ledger.readAll()), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
+  return { types: earnedRecord(ledger.readAll()), timings: learnedTiming(ledger.readAll()), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
     named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
 }
 
