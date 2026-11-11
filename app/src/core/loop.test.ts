@@ -76,3 +76,38 @@ test("healthy means: the server answers, is not still starting, and no service f
   assert.equal(stillStarting(parseHealth("health-state starting\n")), true);
   assert.equal(stillStarting(ok), false);
 });
+
+// The roll-back to the snapshot taken before a fix (Goal 17).
+import { snapshotFallback, undosFor, type Undo } from "./ledger.ts";
+import type { TargetResult } from "./run.ts";
+
+test("a restart fix goes back with the snapshot; a server that was not healthy is offered a roll-back too", () => {
+  const r = (server: string, pkg: string, status: string, extra: Partial<TargetResult> = {}): TargetResult =>
+    ({ server, pkg, fixedVersion: "2", status, checks: 1, note: "", ...(status === "fixed" ? { change: { transaction: pkg.length, packages: [{ name: pkg, from: "1", to: "2" }] } } : {}), ...extra }) as TargetResult;
+  // Server a: the kernel fix restarted it, then sudo did not complete. Server b was not touched.
+  const run = [r("a", "curl", "fixed"), r("a", "kernel", "fixed", { restart: true }), r("a", "sudo", "not-fixed"), r("b", "curl", "not-started")];
+  // With a snapshot: one roll-back of the whole server, for every change on it.
+  const [whole, ...none] = undosFor(run, [], ["a", "b"]);
+  assert.deepEqual(none, []);
+  assert.deepEqual([whole.server, whole.how, whole.pkg, whole.transaction, whole.packages.map((k) => k.name)], ["a", "snapshot", "curl, kernel", 0, ["curl", "kernel"]]);
+  // With no snapshot: as before, the package change is offered and the restart fix is left to a person.
+  assert.deepEqual(undosFor(run).map((u) => [u.pkg, u.how]), [["curl", undefined]]);
+  // Every fix completed, but server b was not healthy after its batch: its change can be taken back. Server a keeps its fix.
+  const healthy = [r("a", "curl", "fixed"), r("b", "curl", "fixed"), r("c", "curl", "fixed"), r("d", "curl", "not-started")];
+  assert.deepEqual(undosFor(healthy), []);
+  assert.deepEqual(undosFor(healthy, ["b"]).map((u) => [u.server, u.pkg, u.how]), [["b", "curl", undefined]]);
+});
+
+test("a package change that cannot be undone on the server can still go back with the snapshot", () => {
+  const fixed = (server: string, pkg: string): TargetResult => ({ server, pkg, fixedVersion: "2", status: "fixed", checks: 1, note: "", change: { transaction: 5, packages: [{ name: pkg, from: "1", to: "2" }] } }) as TargetResult;
+  const results = [fixed("a", "sudo"), fixed("a", "curl"), fixed("b", "sudo")];
+  const undo = (server: string, pkg: string, state: Undo["state"]): Undo => ({ server, pkg, transaction: 5, packages: [{ name: pkg, from: "1", to: "2" }], state, note: "" });
+  // The undo of sudo on server a did not complete (the earlier version is gone). Server b went back.
+  const after = [undo("a", "sudo", "failed"), undo("a", "curl", "failed"), undo("b", "sudo", "done")];
+  const offers = snapshotFallback(results, after, ["a", "b"]);
+  assert.deepEqual(offers.map((u) => [u.server, u.how, u.state, u.packages.map((k) => k.name)]), [["a", "snapshot", "offered", ["sudo", "curl"]]]);
+  // It is offered once, and only with a snapshot.
+  assert.deepEqual(snapshotFallback(results, [...after, ...offers], ["a", "b"]), []);
+  assert.deepEqual(snapshotFallback(results, after, ["b"]), []);
+  assert.deepEqual(snapshotFallback(results, [undo("a", "sudo", "unknown")], ["a"]).length, 1);
+});

@@ -14,8 +14,8 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, leftOutText, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, PACKAGE_NAME, REGION } from "./aws.ts";
+import { leftOutOf, leftOutSum, leftOutText, showSeconds, snapshotFallback, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
@@ -72,7 +72,7 @@ const isTable = (name: string, text: string) => {
   if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
   try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
 };
-interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[]; /** The batches of this run, while it runs (Goal 17). */ batches?: Batch[] }
+interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[]; /** The batches of this run, while it runs (Goal 17). */ batches?: Batch[]; /** The servers with a snapshot from before the fix. */ snapshots?: string[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();
 const newId = () => crypto.randomUUID();
@@ -397,6 +397,13 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
         continue;
       }
       mark.state = "running";
+      // A snapshot of each server's disk, right before its fix (Goal 17). A roll-back can put the server back to it.
+      // With no snapshot the fix still runs; then only a package change can be undone.
+      await Promise.all(batch.map(async (server) => {
+        const snap = await snapshotBefore(ids.get(server) ?? "", server, entryId);
+        log(`run ${runId} snapshot before the fix, ${server}: ${snap.ok ? "taken" : `none. ${snap.error ?? ""}`}`);
+        if (snap.ok) (run.snapshots ??= []).push(server);
+      }));
       // The health of each server before its fix: a service that had failed before is not held against the fix.
       const tag = `defense-factory run ${runId} health`;
       const before = new Map(await Promise.all(batch.map(async (server) => [server, await healthOf(ids.get(server) ?? "", tag)] as const)));
@@ -436,8 +443,14 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     ...(names.auto ? { auto: names.auto } : {}),
     ...(run.batches ? { batches: run.batches.map((b) => (b.state === "waiting" || b.state === "running" ? { ...b, state: "stopped" as const, note: "The run stopped early." } : b)) } : {}),
   };
-  const undo = undosFor(run.results);
+  const sickServers = (run.batches ?? []).filter((b) => b.state === "unhealthy").flatMap((b) => b.servers.filter((s) => b.note.includes(`${s}: `)));
+  const undo = undosFor(run.results, sickServers, run.snapshots ?? []);
   if (undo.length) proof.undo = undo;
+  // The snapshots are kept only while a roll-back can use them. A fix that completed needs none: they are deleted now.
+  if (run.snapshots?.length) {
+    if (undo.length) proof.snapshots = [...run.snapshots].sort();
+    else void deleteSnapshotsBefore(entryId).then((n) => log(`run ${runId}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; no roll-back is open`));
+  }
   // Ask the scanner on each fully fixed server once to look again now; by itself it looks only every three hours.
   // After a restart it looks again by itself, so a server whose last fix was a restart fix is not asked.
   const lastFix = (server: string) => run.results.filter((r) => r.server === server).pop();
@@ -647,7 +660,7 @@ async function startRollback(body: { entryId?: string }) {
   // The decision is on disk before anything is sent to a server.
   patchProof(entryId, (p) => ({ ...p, undo: p.undo?.map((u) => (u.state === "offered" ? { ...u, state: "running", note: "Rolling back…" } : u)) }));
   const line = ledger.record({ kind: "rollback", mode: "LAB", who: who(), approval: APPROVAL,
-    what: `Roll back ${offered.map((u) => `${u.pkg} on ${u.server}`).join(", ")}`, outcome: "Started" });
+    what: `Roll back ${offered.map((u) => (u.how === "snapshot" ? `${u.server} to the snapshot taken before the fix (${u.pkg})` : `${u.pkg} on ${u.server}`)).join(", ")}`, outcome: "Started" });
   log(`roll-back for ${proof.plan.digest.slice(0, 8)} started: ${line.what} (${APPROVAL})`);
   void finishRollback(entryId, line.id, ids).finally(() => rollingBack.delete(entryId));
   return { ok: true };
@@ -656,16 +669,44 @@ async function startRollback(body: { entryId?: string }) {
 async function finishRollback(entryId: string, lineId: string, ids: Map<string, string>) {
   const todo = proofOf(entryId)?.undo?.filter((u) => u.state === "running") ?? [];
   const tag = `defense-factory roll-back ${lineId.slice(-6)}`;
-  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => ({ ...p,
-    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction ? { ...x, state, note } : x)),
-    results: state !== "done" ? p.results : p.results.map((r) => (r.server === u.server && r.pkg === u.pkg
-      ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r)) }));
+  // A package change that could not be undone on the server (the earlier version is gone) can still go back with the snapshot
+  // taken before the fix (Goal 17). That offer is written together with the result, so the page never misses it.
+  const withFallback = (p: Proof): Proof => {
+    const more = snapshotFallback(p.results, p.undo ?? [], p.snapshots ?? []);
+    return more.length ? { ...p, undo: [...(p.undo ?? []), ...more] } : p;
+  };
+  const settle = (u: Undo, state: Undo["state"], note: string) => patchProof(entryId, (p) => withFallback({ ...p,
+    undo: p.undo?.map((x) => (x.server === u.server && x.transaction === u.transaction && x.how === u.how && x.state === "running" ? { ...x, state, note } : x)),
+    results: state !== "done" ? p.results : p.results.map((r) => (u.how === "snapshot"
+      ? (r.server === u.server && r.status === "fixed" ? { ...r, status: "rolled-back" as const, note: `${r.note} Then the server went back to the snapshot taken before the fix.` } : r)
+      : (r.server === u.server && r.pkg === u.pkg
+        ? { ...r, status: "rolled-back" as const, note: `${r.note} Then rolled back to ${[...new Set(u.packages.map((k) => k.from))].join(", ")}.` } : r))) }));
   let stopped = false;
   for (const u of todo) {
-    if (stopped) { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
+    // A package roll-back is not started after one that did not complete. A server that goes back to its snapshot does not depend on the others.
+    if (stopped && u.how !== "snapshot") { settle(u, "failed", "Not started, because an earlier roll-back did not complete. A person decides."); continue; }
     const id = ids.get(u.server) ?? "";
     let state: Undo["state"] = "failed", note = "The roll-back did not complete. It was not tried again.";
     try {
+      if (u.how === "snapshot") {
+        // The whole server goes back to the snapshot taken before the fix. AWS replaces the disk and restarts the server. Sent once.
+        const r = await restoreBefore(id, u.server, entryId, 15 * 60_000);
+        log(`${tag} ${u.server} to the snapshot: ${r.status} ${r.status === "Success" ? "" : r.error ?? ""}`);
+        if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the server went back to the snapshot. It was not tried again."; }
+        else if (r.status !== "Success") note = `The server did not go back to the snapshot. ${clean(r.error ?? "")} It was not tried again.`;
+        else {
+          await healthAfter(id, `${tag} health`);
+          const c = await runDocument(CHECK_DOCUMENT, id, [...new Set(u.packages.map((k) => k.name))], false, 90_000, `${tag} check`);
+          const has = c.status === "Success" ? parseCheck(c.output).packages : new Map<string, string[]>();
+          const back = u.packages.every((k) => newest(has.get(k.name)) === k.from);
+          state = back ? "done" : "failed";
+          note = back ? `The server went back to the snapshot taken before the fix, and restarted once. Checked: ${u.packages.map((k) => `${k.name} is ${k.from} again`).join(", ")}.`
+            : "The server went back to the snapshot, but it does not show the earlier versions. It was not tried again.";
+        }
+        settle(u, state, note);
+        if (state !== "done") stopped = true;
+        continue;
+      }
       const r = await undoUpdate(id, u.transaction, 10 * 60_000, tag);
       log(`${tag} ${u.server} ${u.pkg}: ${r.status} command ${r.commandId || "none"} ${r.status === "Success" ? "" : r.error ?? ""}`);
       if (r.status === "Unknown") { state = "unknown"; note = "We do not know if the roll-back ran. It was not tried again."; }
@@ -691,8 +732,16 @@ async function finishRollback(entryId: string, lineId: string, ids: Map<string, 
   const proof = patchProof(entryId, (p) => (!p.results.some((r) => r.status === "fixed") && p.scanner?.state === "waiting"
     ? { ...p, scanner: { state: "not-checked", at: new Date().toISOString(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." } } : p));
   const servers = new Set(todo.map((u) => u.server)).size;
-  const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}` : "The roll-back did not complete. A person decides";
-  ledger.patch(lineId, { outcome, ...(proof ? { proof } : {}) });
+  const after = proof;
+  const more = (after?.undo ?? []).filter((u) => u.how === "snapshot" && u.state === "offered");
+  const outcome = done ? `Rolled back and checked on ${plural(servers, "server")}`
+    : more.length ? `The roll-back did not complete. ${plural(more.length, "server")} can go back to the snapshot taken before the fix` : "The roll-back did not complete. A person decides";
+  ledger.patch(lineId, { outcome, ...(after ? { proof: after } : {}) });
+  // The snapshots are kept only while a roll-back can still use them.
+  if (done && after?.snapshots?.length && !after.undo?.some((u) => u.state === "offered")) {
+    const n = await deleteSnapshotsBefore(entryId);
+    log(`${tag}: ${n} snapshot${n === 1 ? "" : "s"} from before the fix deleted; the roll-back is done`);
+  }
   log(`${tag} finished: ${outcome}`);
 }
 

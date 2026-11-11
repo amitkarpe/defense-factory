@@ -572,12 +572,14 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   }
 
   const sum = summarize(results);
-  const allFixed = sum.fixed === sum.total;
+  // A server that was fixed but not healthy after its batch stops the run (Goal 17).
+  const sickBatch = proof?.batches?.find((b) => b.state === "unhealthy");
+  const allFixed = sum.fixed === sum.total && !sickBatch;
   return (
     <div className="flex flex-col gap-5">
       <div className={cn("rounded-3xl p-6", allFixed ? "bg-ok-bg text-ok" : "bg-warn-bg text-warn")}>
         <h2 className="text-3xl font-bold">{allFixed ? "✅ Fixed and checked again" : lab ? "⚠️ Stopped. Not everything was fixed" : "⚠️ Partly fixed"}</h2>
-        <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.</p>
+        <p className="mt-1 text-xl">{sum.fixed} of {plural(sum.total, "server")} {sum.fixed === 1 ? "is" : "are"} on the safe version.{sickBatch ? " A server was not healthy after the fix." : ""}</p>
       </div>
       {autoBanner}
       {proof && lab && <PartialState proof={proof} onRollBack={backend.rollBack ? async () => {

@@ -537,6 +537,101 @@ export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ stat
   catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
 }
 
+// ---------- the snapshot before a fix (Goal 17) ----------
+
+const tagValue = (text: string) => text.replace(/[^A-Za-z0-9 _.:/=+@-]/g, "-").slice(0, 200);
+const beforeFix = (run: string) => ["Name=tag:project,Values=defense-factory", "Name=tag:purpose,Values=before-fix", `Name=tag:run,Values=${tagValue(run)}`];
+
+/**
+ * Takes a snapshot of the root disk of one of our own running servers, right before a fix. One call, and no wait:
+ * a snapshot holds the disk as it is at the moment of the call. A roll-back can put the server back to it.
+ */
+export async function snapshotBefore(instanceId: string, server: string, run: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    await checkAccount(true);
+    if (!(await instances()).some((i) => i.id === instanceId && i.name === server)) return { ok: false, error: "This is not a running server of this project." };
+    const [root, disks] = await aws<[string, [string, string | null][]]>(["ec2", "describe-instances", "--instance-ids", instanceId,
+      "--query", "Reservations[0].Instances[0].[RootDeviceName,BlockDeviceMappings[].[DeviceName,Ebs.VolumeId]]"]);
+    const volume = disks.find(([name]) => name === root)?.[1];
+    if (!volume) return { ok: false, error: "The root disk was not found." };
+    const tags = Object.entries({ Name: `defense-factory-before-fix-${server}`, project: PROJECT, owner: "amit", environment: "lab", purpose: "before-fix", run: tagValue(run), server,
+      created: new Date().toISOString().slice(0, 10), cleanup: "delete" }).map(([Key, Value]) => ({ Key, Value }));
+    sent += 1;
+    await aws(["ec2", "create-snapshot", "--volume-id", volume, "--description", `Defense Factory: ${server} before a fix`,
+      "--tag-specifications", JSON.stringify([{ ResourceType: "snapshot", Tags: tags }]), "--query", "SnapshotId"]);
+    return { ok: true };
+  } catch (e) { return { ok: false, error: (e as Error).message }; }
+}
+
+/** The before-fix snapshots of one run: which server each one belongs to, and whether it is complete. */
+async function snapshotsBefore(run: string): Promise<{ id: string; server: string; state: string }[]> {
+  const rows = await aws<[string, string, string | null][]>(["ec2", "describe-snapshots", "--owner-ids", "self", "--filters", ...beforeFix(run),
+    "--query", "Snapshots[].[SnapshotId,State,Tags[?Key==`server`]|[0].Value]"]);
+  return (rows ?? []).map(([id, state, server]) => ({ id, state, server: server ?? "" }));
+}
+
+/** Deletes the before-fix snapshots of one run (of one server, or of all). Only snapshots that carry this project's tags and the tag of this run. */
+export async function deleteSnapshotsBefore(run: string, server?: string): Promise<number> {
+  let n = 0;
+  try {
+    await checkAccount(true);
+    for (const s of (await snapshotsBefore(run)).filter((x) => !server || x.server === server)) {
+      sent += 1;
+      try { await aws(["ec2", "delete-snapshot", "--snapshot-id", s.id]); n += 1; } catch { /* it stays; the cost check lists it */ }
+    }
+  } catch { /* nothing deleted */ }
+  return n;
+}
+
+/**
+ * Puts one of our own servers back to the snapshot taken before a fix of this run. AWS replaces the root disk with a copy
+ * of the snapshot and restarts the server. Sent once. "NotSent": nothing was asked of AWS. "Unknown": we cannot tell.
+ */
+export async function restoreBefore(instanceId: string, server: string, run: string, waitMs: number): Promise<{ status: SendStatus; error?: string }> {
+  let snapshot = "";
+  try {
+    await checkAccount(true);
+    if (!(await instances()).some((i) => i.id === instanceId && i.name === server)) return { status: "NotSent", error: "This is not a running server of this project." };
+    // The snapshot must be complete before AWS can use it. A small disk takes a minute or two.
+    for (let i = 0; i < 40; i++) {
+      const mine = (await snapshotsBefore(run)).filter((s) => s.server === server);
+      if (!mine.length) return { status: "NotSent", error: "There is no snapshot of this server from before the fix." };
+      const ready = mine.find((s) => s.state === "completed");
+      if (ready) { snapshot = ready.id; break; }
+      await sleep(10_000);
+    }
+    if (!snapshot) return { status: "NotSent", error: "The snapshot from before the fix is not complete yet." };
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  let task: string;
+  try {
+    task = await aws<string>(["ec2", "create-replace-root-volume-task", "--instance-id", instanceId, "--snapshot-id", snapshot, "--delete-replaced-root-volume",
+      "--query", "ReplaceRootVolumeTask.ReplaceRootVolumeTaskId"]);
+  } catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
+  const until = Date.now() + waitMs;
+  while (Date.now() < until) {
+    await sleep(10_000);
+    try {
+      const state = await aws<string>(["ec2", "describe-replace-root-volume-tasks", "--replace-root-volume-task-ids", task, "--query", "ReplaceRootVolumeTasks[0].TaskState"]);
+      if (state === "succeeded") {
+        await tagRootDisk(instanceId).catch(() => undefined);
+        return { status: "Success" };
+      }
+      if (state === "failed" || state === "failed-detached") return { status: "Failed", error: `AWS could not replace the disk (${state}).` };
+    } catch { /* ask again */ }
+  }
+  return { status: "Unknown", error: "AWS did not finish the replace of the disk in time." };
+}
+
+/** The new root disk gets the tags of its server, as the first disk had them. */
+async function tagRootDisk(instanceId: string): Promise<void> {
+  const [root, disks, tags] = await aws<[string, [string, string | null][], { Key: string; Value: string }[]]>(["ec2", "describe-instances", "--instance-ids", instanceId,
+    "--query", "Reservations[0].Instances[0].[RootDeviceName,BlockDeviceMappings[].[DeviceName,Ebs.VolumeId],Tags]"]);
+  const volume = disks.find(([name]) => name === root)?.[1];
+  const keep = (tags ?? []).filter((t) => !t.Key.startsWith("aws:"));
+  if (volume && keep.length) await aws(["ec2", "create-tags", "--resources", volume, "--tags", JSON.stringify(keep)]);
+}
+
 // ---------- the critical path (Goal 8) ----------
 
 const exploitedCache = new Map<string, string | null>();

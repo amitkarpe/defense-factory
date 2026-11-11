@@ -149,7 +149,9 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  if (proof.results.every((r) => r.status === "fixed")) return null;
+  // A batch whose servers were fixed, but where one was not healthy after the fix (Goal 17). The run stopped there.
+  const sick = (proof.batches ?? []).filter((b) => b.state === "unhealthy");
+  if (proof.results.every((r) => r.status === "fixed") && !sick.length && !proof.undo?.length) return null;
   const servers = [...new Set(proof.results.map((r) => r.server))];
   const offered = (proof.undo ?? []).filter((u) => u.state === "offered");
   const settled = (proof.undo ?? []).filter((u) => u.state !== "offered");
@@ -183,14 +185,17 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
           );
         })}
       </ul>
+      {sick.map((b) => <p key={b.servers.join()} data-testid="health-stop" className="font-bold text-warn">🩺 Health check after the fix: {b.note} The servers after this batch were not touched.</p>)}
       {settled.map((u) => (
-        <p key={`${u.server}-${u.transaction}`} data-testid="roll-back-result" className={u.state === "done" ? "font-bold text-ok" : u.state === "running" ? "text-muted" : "font-bold text-warn"}>
+        <p key={`${u.server}-${u.transaction}-${u.how ?? "undo"}`} data-testid="roll-back-result" data-how={u.how ?? "undo"} className={u.state === "done" ? "font-bold text-ok" : u.state === "running" ? "text-muted" : "font-bold text-warn"}>
           {u.state === "done" ? "↩️" : u.state === "running" ? "⏳" : "🙋"} {u.server}: {u.note}
         </p>
       ))}
       {offered.length > 0 && (
         <div className="no-print flex flex-col gap-2">
-          <p>You can take back the confirmed change{offered.length === 1 ? "" : "s"}: {offered.map((u) => `${u.server}: ${u.packages.map((k) => `${k.name} back to ${k.from}`).join(", ")}`).join("; ")}.</p>
+          <p data-testid="roll-back-offer">You can take back the confirmed change{offered.length === 1 ? "" : "s"}: {offered.map((u) => (u.how === "snapshot"
+            ? `${u.server}: the whole server back to the disk snapshot taken before the fix (${[...new Set(u.packages.map((k) => `${k.name} back to ${k.from}`))].join(", ")}); the server restarts once`
+            : `${u.server}: ${u.packages.map((k) => `${k.name} back to ${k.from}`).join(", ")}`)).join("; ")}.</p>
           {onRollBack && !asking && <div><Button data-testid="roll-back" onClick={() => setAsking(true)}>↩️ Roll back</Button></div>}
           {onRollBack && asking && (
             <div className="flex flex-wrap items-center gap-2">
