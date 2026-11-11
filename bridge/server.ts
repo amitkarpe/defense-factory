@@ -229,7 +229,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   matches.set(matchId, m);
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
   const auto = await autoStart(m);
-  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(auto ? { auto } : {}) };
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
 }
 
 /**

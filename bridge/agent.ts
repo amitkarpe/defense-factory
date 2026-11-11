@@ -6,6 +6,7 @@
 import { PROFILE, REGION, aws, clean } from "./aws.ts";
 import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
+import { DEFAULT_AGENT_MODEL, showAgentUse } from "../app/src/core/agentcost.ts";
 
 const NAME = "defense_factory_advisory_reader";
 /** The same value as in lab/agent.sh. */
@@ -107,4 +108,4 @@ export async function summarize(facts: unknown, use: AgentUse): Promise<string> 
   return short((await ask("SUMMARIZE", `FACTS_JSON ${JSON.stringify(facts)}`, use)).summary, 400);
 }
 
-export const showUse = (u: AgentUse) => `AI agent: ${u.calls} call${u.calls === 1 ? "" : "s"}, ${u.tokensIn.toLocaleString("en-US")} tokens in, ${u.tokensOut.toLocaleString("en-US")} out`;
+export const showUse = (u: AgentUse) => showAgentUse(u, process.env.DF_AGENT_MODEL || DEFAULT_AGENT_MODEL);

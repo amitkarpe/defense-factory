@@ -472,6 +472,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </div>
         ))}
 
+        {answer.agent && <p data-testid="agent-cost" className="text-sm text-muted">🤖 {answer.agent}. An estimate at list price, not a bill.</p>}
+
         {sameAs.map((a) => (
           <div key={a.file} data-testid="same-as" className="rounded-3xl bg-surface-2 p-5">
             <p className="font-bold">🤖 The AI agent reads {a.file} as the same advice as {a.sameAs!.file}, received on {when(a.sameAs!.at)}.</p>
