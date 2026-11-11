@@ -34,18 +34,22 @@ test("the Audit filter: by kind and by person, newest 25 first, Show more adds 2
   await page.addInitScript((l) => { try { if (!localStorage.getItem("seeded")) { localStorage.setItem("defense-factory.ledger.v1", JSON.stringify(l)); localStorage.setItem("seeded", "1"); } } catch { /* blocked */ } }, lines);
   await page.goto("/");
   await page.getByRole("tab", { name: "Audit" }).click();
-  await expect(page.locator("ul > li")).toHaveCount(25);
+  await expect(page.getByTestId("audit-line")).toHaveCount(25);
   await page.getByTestId("audit-more").click();
-  await expect(page.locator("ul > li")).toHaveCount(50);
+  await expect(page.getByTestId("audit-line")).toHaveCount(50);
   await page.getByTestId("audit-more").click();
-  await expect(page.locator("ul > li")).toHaveCount(60);
+  await expect(page.getByTestId("audit-line")).toHaveCount(60);
   await expect(page.getByTestId("audit-more")).toHaveCount(0);
   await page.getByTestId("audit-kind").selectOption("cost-check");
-  await expect(page.locator("ul > li")).toHaveCount(25); // 30 lines of this kind, back to the first page
+  await expect(page.getByTestId("audit-line")).toHaveCount(25); // 30 lines of this kind, back to the first page
   await page.getByTestId("audit-who").selectOption("Ana");
-  await expect(page.locator("ul > li")).toHaveCount(10); // cost-check is odd i; Ana is i % 3 === 0 -> i = 3, 9, ... 57 = 10 lines
+  await expect(page.getByTestId("audit-line")).toHaveCount(10); // cost-check is odd i; Ana is i % 3 === 0 -> i = 3, 9, ... 57 = 10 lines
   await page.screenshot({ path: "../.e2e-results/g14-audit-filter.png" });
+  await page.getByTestId("audit-kind").selectOption("patch-scan");
+  await page.getByTestId("audit-who").selectOption("Ben");
+  await page.getByTestId("audit-kind").selectOption("cost-check");
+  await expect(page.getByTestId("audit-line")).toHaveCount(20);
   await page.getByTestId("audit-kind").selectOption("");
   await page.getByTestId("audit-who").selectOption("");
-  await expect(page.locator("ul > li")).toHaveCount(25);
+  await expect(page.getByTestId("audit-line")).toHaveCount(25);
 });

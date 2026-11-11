@@ -44,13 +44,16 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
   const [query, setQuery] = useState("");
   const [note, setNote] = useState("");
   const picker = useRef<HTMLInputElement>(null);
-  const [kind, setKind] = useState("");
-  const [who, setWho] = useState("");
+  const [pickedKind, setKind] = useState("");
+  const [pickedWho, setWho] = useState("");
   const [shown, setShown] = useState(AUDIT_PAGE);
   const searched = useMemo(() => searchLog(entries, query), [entries, query]);
-  const found = useMemo(() => filterLog(searched, kind, who), [searched, kind, who]);
   const kinds = useMemo(() => [...new Set(entries.map((e) => e.kind))], [entries]);
   const people = useMemo(() => [...new Set(entries.map((e) => e.who))].sort(), [entries]);
+  // A pick that is not in the log any more (after Clear, or the switch between sample data and the lab) counts as "any".
+  const kind = kinds.includes(pickedKind as LedgerEntry["kind"]) ? pickedKind : "";
+  const who = people.includes(pickedWho) ? pickedWho : "";
+  const found = useMemo(() => filterLog(searched, kind, who), [searched, kind, who]);
   const words = searchWords(query);
   const narrow = (set: (v: string) => void) => (e: { target: { value: string } }) => { set(e.target.value); setShown(AUDIT_PAGE); };
 
@@ -107,9 +110,10 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
         )}
       </div>
       {entries.length === 0 && <Card className="text-muted">Nothing yet. Drop a file in the Security tab.</Card>}
+      {entries.length > 0 && found.length === 0 && words.length === 0 && <Card data-testid="audit-none" className="text-muted">No line matches this filter.</Card>}
       <ul className="flex flex-col gap-3">
         {found.slice(0, shown).map((e) => (
-          <li key={e.id}>
+          <li key={e.id} data-testid="audit-line">
             <Card className="flex flex-col gap-1 p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <b className="text-xl">{e.auto ? "⚡ Ran with no Approve" : KIND[e.kind]}</b>
