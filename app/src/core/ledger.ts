@@ -236,7 +236,7 @@ export interface LedgerEntry {
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 
 const KEY = "defense-factory.ledger.v1";
-/** The person of the page's own log, which only sample data writes (the lab bridge names its own people). */
+/** The person of the page's own log, which only sample data writes (the lab bridge names its own people). Also the proof page's fallback for a sample proof with no approver. */
 export const OPERATOR = SAMPLE_ENGINEER;
 
 /**
