@@ -4,6 +4,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { labDemote, labEarned, labPromote, type Earned, opsMode } from "../backend.ts";
+import { SAMPLE_MANAGER, SAMPLE_PROMOTE_WHY } from "../core/sample.ts";
 import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
@@ -53,6 +54,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
       {now && (
         <ul className="flex flex-col gap-3">
           {now.types.map((t) => {
+            const sample = opsMode() === "MOCK";
             const state = stateOf(t);
             const ask = asking?.type === t.id ? asking.what : null;
             return (
@@ -65,11 +67,12 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                   {state === "never" && <Pill className="border border-line text-muted">Always waits for Approve</Pill>}
                 </div>
                 <span className="text-sm text-muted">{t.what}</span>
-                <span data-testid="earned-record">{recordText(t)}{t.open ? ` ${plural(t.open, "more fix")} wait${t.open === 1 ? "s" : ""} for the scanner.` : ""}</span>
-                <span className="text-sm text-muted">
-                  All time: {plural(t.fixes, "fix")} in {plural(t.runs, "run")} · {plural(t.failures, "run")} did not complete · {plural(t.rollbacks, "roll-back")} · the scanner agreed {plural(t.agreed, "time")}{t.disagreed ? `, disagreed ${plural(t.disagreed, "time")}` : ""}
+                <span data-testid="earned-record">{recordText(t, sample)}{t.open ? ` ${plural(t.open, "more fix")} wait${t.open === 1 ? "s" : ""} for the scanner.` : ""}</span>
+                <span data-testid="earned-all-time" className="text-sm text-muted">
+                  {sample ? "Sample numbers, invented: " : "All time: "}{plural(t.fixes, "fix")} in {plural(t.runs, "run")} · {plural(t.failures, "run")} did not complete · {plural(t.rollbacks, "roll-back")}
+                  {sample ? "" : ` · the scanner agreed ${plural(t.agreed, "time")}${t.disagreed ? `, disagreed ${plural(t.disagreed, "time")}` : ""}`}
                 </span>
-                <span data-testid="earned-timing" className="text-sm text-muted">⏱️ {timingLine(t.id, now.timings ?? [])}</span>
+                <span data-testid="earned-timing" className="text-sm text-muted">⏱️ {sample ? "Scanner timing: no scanner runs on sample data. In the lab the page learns it from the log." : timingLine(t.id, now.timings ?? [])}</span>
                 {state === "earning" && <span className="text-sm text-muted">The rule: {now.rule.fixes} fixes in a row from at least {now.rule.runs} runs. Each one is read back from the server and confirmed by the scanner.</span>}
                 {state === "never" && <span className="text-sm text-muted">{t.never}</span>}
                 {t.demoted && !t.promoted && <span data-testid="earned-demoted" className="rounded-xl bg-warn-bg p-3 text-sm text-warn">⛔ Demoted {when(t.demoted.at)} by {t.demoted.who}. {t.demoted.why}</span>}
@@ -97,9 +100,10 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                         className="w-20 rounded-xl border border-line bg-surface px-3 py-2" />
                       servers in one run
                     </label>
+                    {opsMode() === "MOCK" && <span data-testid="earned-why-manager" className="text-sm text-muted">{SAMPLE_PROMOTE_WHY}</span>}
                     {now.named && <span className="text-sm text-muted">Only a manager can promote: {now.managers.join(", ") || "the people list has no manager"}. Pick your name at the top of the page.</span>}
                     <div className="flex flex-wrap gap-2">
-                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>⭐ Promote: run with no Approve</Button>
+                      <Button variant="go" data-testid="earned-promote-yes" disabled={busy} onClick={() => void decide(t, "promote")}>{opsMode() === "MOCK" ? `⭐ ${SAMPLE_MANAGER} promotes: run with no Approve` : "⭐ Promote: run with no Approve"}</Button>
                       <Button variant="quiet" disabled={busy} onClick={() => setAsking(null)}>Cancel</Button>
                     </div>
                   </div>

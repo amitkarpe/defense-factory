@@ -112,8 +112,9 @@ export function earnedRecord(entries: LedgerEntry[], now = new Date()): TypeReco
 }
 
 
-/** "8 fixes in a row from 2 runs, each read back from the server and confirmed by the scanner." */
-export function recordText(r: TypeRecord): string {
+/** "8 fixes in a row from 2 runs, each read back from the server and confirmed by the scanner." On sample data the record is invented: it says so, and names no scanner. */
+export function recordText(r: TypeRecord, sample = false): string {
+  if (sample && r.streak) return `${plural(r.streak, "fix")} in a row from ${plural(r.streakRuns, "run")} (sample record, invented: no server was read and no scanner ran).`;
   if (!r.streak) return r.lastBreak ? `0 fixes in a row. ${r.lastBreak.why} The count started again.` : "No fix of this type yet.";
   return `${plural(r.streak, "fix")} in a row from ${plural(r.streakRuns, "run")}, each read back from the server and confirmed by the scanner.`;
 }

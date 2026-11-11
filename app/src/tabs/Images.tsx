@@ -14,7 +14,7 @@ const STATUS: Record<ReplaceResult["status"], string> = {
   unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
 };
 const WORK: Record<ImageJob["kind"], string> = {
-  make: "📸 Making the image. Lab server a restarts once. About 5 minutes.", replace: "🔁 Replacing. One server at a time, a check after each.",
+  make: "📸 Making the image. Lab server a restarts once. About 5 minutes in the lab.", replace: "🔁 Replacing. One server at a time, a check after each.",
   "roll-back": "↩️ Rolling back. One server at a time, a check after each.", delete: "🗑️ Deleting old images and their snapshots.",
 };
 /** A short name for an image: the date and time it was made, in the reader's time. */
