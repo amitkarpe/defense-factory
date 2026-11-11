@@ -50,6 +50,17 @@ export interface PersonItem { server: string; pkg: string; reason: string; cves:
  */
 export const personItems = (items: PersonItem[]): number => new Set(items.map((p) => p.pkg.toLowerCase())).size;
 
+/**
+ * Does a fix group answer for this advisory row? A group that the scanner made (it lists `packages`) names the affected packages itself, so its CVE numbers are
+ * enough. A group made from the notice and the inventory holds ONE package: another package of the same CVE number is not covered by it (Issue #119, F2).
+ */
+export const groupCovers = (g: FixGroup, item: { pkg: string; cve: string }): boolean =>
+  g.cves.includes(item.cve) && (!!g.packages || g.pkg.toLowerCase() === item.pkg.toLowerCase());
+
+/** Does a person item hold this advisory row? Its package and its CVE number must both be the row's. */
+export const personCovers = (p: PersonItem, item: { pkg: string; cve: string }): boolean =>
+  p.cves.includes(item.cve) && p.pkg.toLowerCase() === item.pkg.toLowerCase();
+
 /** An advisory item that an earlier approved fix already closed. Lab only. */
 export interface Handled { pkg: string; cves: string[]; servers: string[]; /** When that fix finished. */ at: string; /** The log line that holds its proof. */ entryId: string }
 

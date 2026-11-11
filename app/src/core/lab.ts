@@ -3,7 +3,7 @@
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import { howFixed, type FixGroup, type MatchResult, type PersonItem, type Urgency } from "./match.ts";
-import { compareVersionRelease, parseEvr, showEvr } from "./rpm.ts";
+import { compareVersionRelease, parseEvr, showEvr, stricter } from "./rpm.ts";
 
 /** One scanner finding, reduced to what the page needs. */
 export interface Finding {
@@ -31,7 +31,7 @@ interface Building {
 
 function higher(a: string | undefined, b: string): string {
   if (!a) return b;
-  return compareVersionRelease(parseEvr(a), parseEvr(b)) >= 0 ? a : b;
+  return stricter(a, b);
 }
 
 /**
