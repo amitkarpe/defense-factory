@@ -55,6 +55,8 @@ export interface Backend {
   rollBack?(proof: Proof): Promise<void>;
   /** The proof behind a log line, for "handled before". */
   proofById?(entryId: string): Promise<Proof | null>;
+  /** The text of a scanned PDF, read on this Mac by the bridge (Goal 18). Lab only. */
+  readScan?(file: File): Promise<string>;
   /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
   confirm?(answer: DropAnswer, outcome: "hosted" | "not-ours"): Promise<void>;
 }
@@ -249,6 +251,12 @@ export function labBackend(): Backend {
     latest: (proof) => labLedger().then((entries) => entryOf(entries, proof)?.proof ?? null),
     proofById: (entryId) => labLedger().then((entries) => entries.find((e) => e.id === entryId)?.proof ?? null),
     async confirm(answer, outcome) { await call("/api/answers", { matchId: answer.matchId, outcome }); },
+    async readScan(file) {
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      let binary = "";
+      for (let i = 0; i < bytes.length; i += 32_768) binary += String.fromCharCode(...bytes.subarray(i, i + 32_768));
+      return (await call<{ text: string }>("/api/scan", { name: file.name, data: btoa(binary) })).text;
+    },
     async rollBack(proof) {
       const entry = entryOf(await labLedger(), proof);
       if (!entry) throw new Error("This fix is not in the log. Nothing was rolled back.");

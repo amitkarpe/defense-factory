@@ -61,6 +61,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [doubt, setDoubt] = useState(false);
   /** The names of the files dropped last, also those that could not be read. */
   const [dropped, setDropped] = useState<string[]>([]);
+  /** How the files of the last drop were read: a mail and its attachments, a scan (Goal 18). Not problems. */
+  const [intake, setIntake] = useState<string[]>([]);
   /** The sample log is cleared only after a second click, as in Audit. */
   const [clearing, setClearing] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
@@ -82,8 +84,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   /** Everything that needs no restart. Restart fixes start unticked: a person decides those. */
   const safeIds = (a: DropAnswer) => a.match.groups.filter((g) => !g.restart).map((g) => g.id);
 
-  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = [], names: string[] = []) {
+  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = [], names: string[] = [], notes: string[] = []) {
     setDropped(names);
+    setIntake(notes);
     setBusy(true);
     setError("");
     try {
@@ -112,6 +115,60 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setBusy(false);
   }
 
+  /**
+   * One dropped file, or one attachment of a mail, as text for the drop. `label` is its name on the page.
+   * Nothing in a file runs. A problem is a line for a person; a note only says how a file was read.
+   */
+  async function readOne(label: string, file: File, inputs: FileInput[], problems: string[], notes: string[], top: boolean): Promise<void> {
+    if (isPdf(file)) {
+      // A PDF notice: only its text goes on. The AI agent reads that text like any other notice.
+      if (file.size > MAX_PDF_BYTES) { problems.push(`${label}: the PDF is larger than 5 MB`); return; }
+      let text = "";
+      let refused = "";
+      try { text = await pdfText(file); } catch (e) { if (e instanceof PdfRefusal) refused = e.message; /* else handled below */ }
+      if (refused) { problems.push(`${label}: ${refused}`); return; }
+      let why = "It may be a scan or damaged";
+      if (!text && backend.readScan) {
+        // A scan has no text in it (Goal 18): the bridge reads the pages with the text recognition of this Mac. Nothing leaves the Mac.
+        try {
+          text = await backend.readScan(file);
+          if (text) notes.push(`📷 ${label} is a scan. Its text was read on this Mac. Check the numbers against the original.`);
+          else why = "It is a scan, and no words were found on it";
+        } catch (e) { why = `It is a scan. ${(e as Error).message}`; }
+      }
+      if (!text) problems.push(`${label}: no text could be read from this PDF. ${why}`);
+      else if (text.length > MAX_BYTES) problems.push(`${label}: the PDF has more than 256 KB of text`);
+      else inputs.push({ name: label, text });
+    } else if (/\.xl(s|sm|sb|t|tm)$/i.test(file.name)) {
+      // Only .xlsx is read: a file with macros, or the old binary format, is never opened.
+      problems.push(`${label}: ${/m$/i.test(file.name) ? "a file with macros" : "this Excel format"} (.${file.name.split(".").pop()}) is not read. Save it as .xlsx`);
+    } else if (/\.xlsx$/i.test(file.name)) {
+      // An Excel file: only its cell values go on, as CSV text. Nothing in the file runs.
+      try {
+        const { xlsxToCsv } = await import("../core/xlsx.ts");
+        inputs.push({ name: label, text: await xlsxToCsv(await file.arrayBuffer()) });
+      } catch (e) { problems.push(`${label}: ${(e as Error).message}`); }
+    } else if (top && /\.eml$/i.test(file.name)) {
+      // A mail file (Goal 18): its words, and each attachment as a file of its own.
+      const { MAX_EML_BYTES, looksLikeMail, parseMail } = await import("../core/eml.ts");
+      if (file.size > MAX_EML_BYTES) { problems.push(`${label}: the mail is larger than 8 MB`); return; }
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      if (!looksLikeMail(new TextDecoder("latin1").decode(bytes.subarray(0, 16_384)))) {
+        if (file.size > MAX_BYTES) problems.push(`${label}: the file is larger than 256 KB`); else inputs.push({ name: label, text: await file.text() });
+        return;
+      }
+      const mail = parseMail(bytes);
+      const before = inputs.length;
+      for (const f of mail.files) await readOne(`${label.slice(0, 50)} › ${f.name.slice(-60)}`, new File([f.bytes as BlobPart], f.name), inputs, problems, notes, false);
+      const attached = inputs.length - before;
+      // The words of the mail go on when they name a CVE, or when no attachment could be used.
+      if (mail.text && (/CVE-\d{4}-\d{4,7}/i.test(mail.text) || !attached)) inputs.splice(before, 0, { name: label, text: mail.text.slice(0, MAX_BYTES) });
+      notes.push(`✉️ ${label}: ${mail.subject ? `"${mail.subject}"` : "a mail"}${mail.from ? ` from ${mail.from}` : ""}. ${attached ? `${attached} attachment${attached === 1 ? " was" : "s were"} read.` : "No attachment was read."}`
+        + (mail.skipped.length ? ` Not read: ${mail.skipped.join("; ")}.` : ""));
+    } else if (file.size > MAX_BYTES) problems.push(`${label}: the file is larger than 256 KB`);
+    else inputs.push({ name: label, text: await file.text() });
+  }
+
   async function readFiles(list: FileList | null) {
     if (!list?.length) return;
     const inputs: FileInput[] = [];
@@ -119,30 +176,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     // Taken now: the file input is reset right after this call starts, and its list empties with it.
     const names = Array.from(list).map((f) => f.name);
     setBusy(true);
-    for (const file of Array.from(list)) {
-      if (isPdf(file)) {
-        // A PDF notice: only its text goes on. The AI agent reads that text like any other notice.
-        if (file.size > MAX_PDF_BYTES) { tooBig.push(`${file.name}: the PDF is larger than 5 MB`); continue; }
-        let text = "";
-        let refused = "";
-        try { text = await pdfText(file); } catch (e) { if (e instanceof PdfRefusal) refused = e.message; /* else handled below */ }
-        if (refused) tooBig.push(`${file.name}: ${refused}`);
-        else if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
-        else if (text.length > MAX_BYTES) tooBig.push(`${file.name}: the PDF has more than 256 KB of text`);
-        else inputs.push({ name: file.name, text });
-      } else if (/\.xl(s|sm|sb|t|tm)$/i.test(file.name)) {
-        // Only .xlsx is read: a file with macros, or the old binary format, is never opened.
-        tooBig.push(`${file.name}: ${/m$/i.test(file.name) ? "a file with macros" : "this Excel format"} (.${file.name.split(".").pop()}) is not read. Save it as .xlsx`);
-      } else if (/\.xlsx$/i.test(file.name)) {
-        // An Excel file: only its cell values go on, as CSV text. Nothing in the file runs.
-        try {
-          const { xlsxToCsv } = await import("../core/xlsx.ts");
-          inputs.push({ name: file.name, text: await xlsxToCsv(await file.arrayBuffer()) });
-        } catch (e) { tooBig.push(`${file.name}: ${(e as Error).message}`); }
-      } else if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
-      else inputs.push({ name: file.name, text: await file.text() });
-    }
-    await load(inputs, tooBig, names);
+    const notes: string[] = [];
+    for (const file of Array.from(list)) await readOne(file.name, file, inputs, tooBig, notes, true);
+    await load(inputs, tooBig, names, notes);
   }
 
   function toggle(set: Set<string>, id: string): Set<string> {
@@ -374,6 +410,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
                 <span className="mt-1 text-sm font-bold"><span aria-hidden="true">{o.icon}</span> {o.label}</span>
               </li>
             ))}
+          </ul>
+        )}
+        {intake.length > 0 && (
+          <ul data-testid="intake-notes" className="flex flex-col gap-1 rounded-3xl bg-surface-2 p-5 text-muted">
+            {intake.map((n, i) => <li key={i}>{n}</li>)}
           </ul>
         )}
         {answer.notes?.map((n) => (
