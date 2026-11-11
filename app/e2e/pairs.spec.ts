@@ -36,8 +36,9 @@ const checks: Record<number, (page: Page) => Promise<void>> = {
     await expect(page.getByTestId("hosted")).toContainText("CVE-2023-22518"); await expect(page.getByRole("button", { name: "Confirm: no action" })).toBeVisible(); },
   9: async (page) => { await expect(page.getByTestId("review")).toHaveText(/^🙋 [0-9]+ items? needs? a person$/); await expect(page.getByTestId("same-as")).toHaveCount(0);
     await expect(page.getByTestId("unread")).toContainText("A person reads it"); await expect(page.getByTestId("handled")).toHaveCount(0); },
-  10: async (page) => { await expect(page.getByTestId("review")).toHaveText("✅ Already safe. Nothing to do"); await expect(page.getByTestId("handled")).toHaveCount(0);
-    await expect(page.getByTestId("safe")).toContainText("CVE-2022-3602"); },
+  // The servers have the version, but only the notice says it is fixed and the scanner is silent: one source, a person checks (Issue #99).
+  10: async (page) => { await expect(page.getByTestId("review")).toHaveText(/^🙋 [0-9]+ items? needs? a person$/); await expect(page.getByTestId("handled")).toHaveCount(0);
+    await expect(page.getByTestId("safe")).toHaveCount(0); await expect(page.getByTestId("person-source")).toContainText("One source only"); await expect(page.getByTestId("person-source")).toContainText("CVE-2022-3602"); },
 };
 const nothingNew = (page: Page) => expect(page.getByTestId("review")).toHaveText("♻️ Already handled. Nothing new to do");
 const handled = async (page: Page) => { await nothingNew(page); await expect(page.getByTestId("handled")).toContainText("handled on"); await expect(page.getByRole("button", { name: /^Approve fix/ })).toHaveCount(0); };

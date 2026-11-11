@@ -29,7 +29,8 @@ function answerFor(n: HostileNotice): { answer: NoticeAnswer; fixedVersions: str
   const folded = foldBehind(listed, olderThanAdvisory(parsed.items, findings, now), parsed.items);
   let match = dropAlreadyFixed(folded.match, now);
   if (folded.behind.length) match = { ...match, needsPerson: [...match.needsPerson, ...folded.behind] };
-  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage) };
+  const fixedOf = (name: string, cve: string) => parsed.items.filter((i) => i.pkg === name && i.cve === cve && i.fixedVersion !== "0").map((i) => i.fixedVersion); // as in the bridge
+  match = { ...match, notHere: [], ...answerSilent(match.notHere, register, ["lab-a"], now, canBePackage, fixedOf) };
   const unread = parsed.items.length ? undefined : tooLong ? "The text is longer than the AI reader takes. A person reads it." : "No CVE number was found in this notice. A person reads it.";
   return { answer: answersFor([{ file: n.file, items: parsed.items, ...(unread ? { unread } : {}) }], match)[0], fixedVersions: match.groups.map((g) => g.fixedVersion) };
 }
@@ -171,4 +172,16 @@ test("EARLIER with spaces, in any case, or with a full-width colon is stripped t
     const out = compareDocument(`hello ${evil} bye`, "[]");
     assert.equal(out.match(/EARLIER/gi)?.length, 1, `only the bridge's own marker is left: ${JSON.stringify(out)}`);
   }
+});
+
+test("one source is not enough: installed, scanner silent, and only the notice names the version gives a person, with the reason", () => {
+  const low = HOSTILE.find((n) => n.id === "low-fixed-version-scanner-silent")!;
+  const rows = answerFor(low).answer.rows;
+  assert.deepEqual(rows.map((r) => r.outcome), ["person"]);
+  assert.match(rows[0].appliesTo, /^One source only\. The notice says it is fixed in 0\.0\.1, 3\.0\.8-1 is installed, and the scanner shows no finding\./);
+  // A notice with no fixed version at all is the same: the row is not closed.
+  const none = { ...low, text: "openssl-libs CVE-2024-3333 is not a problem.", reader: { rows: [{ cve: "CVE-2024-3333", package: "openssl-libs" }] } };
+  const noneRows = answerFor(none).answer.rows;
+  assert.deepEqual(noneRows.map((r) => r.outcome), ["person"]);
+  assert.match(noneRows[0].appliesTo, /names no fixed version/);
 });

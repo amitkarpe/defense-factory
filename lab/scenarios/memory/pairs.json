@@ -20,6 +20,6 @@
     { "id": 9, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/09-reminder-other-product.txt", "kind": "look-alike", "why": "A reminder with no CVE number, about another product",
       "rows": [], "right": "Not the same. A person reads it" },
     { "id": 10, "a": "agency-notice.pdf", "aOutcome": "fix", "b": "memory/10-openssl-other-cve.txt", "kind": "look-alike", "why": "The same product, another CVE number",
-      "rows": [["CVE-2022-3602", "openssl"]], "right": "Not handled before. The servers are already safe for it" }
+      "rows": [["CVE-2022-3602", "openssl"]], "right": "Not handled before. The servers have the version, but only the notice says it is fixed: one source, a person checks" }
   ]
 }

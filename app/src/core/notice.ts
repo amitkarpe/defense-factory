@@ -6,6 +6,7 @@ import type { LedgerEntry, Proof } from "./ledger.ts";
 import type { CriticalCve } from "./critical.ts";
 import type { MatchResult, PersonItem } from "./match.ts";
 import { versionsOf, type Installed } from "./lab.ts";
+import { parseEvr, showEvr } from "./rpm.ts";
 import { askRegister, registerRows, splitEntry, type Register, type RegisterRow } from "./register.ts";
 
 /** The four outcomes of Goal 4, plus two that need nothing: already safe, and handled before. */
@@ -49,25 +50,45 @@ export const MAX_KEPT_ITEMS = 60;
 /**
  * Sorts the rows that the scanner is silent about ("name (CVE-…)").
  * - In the product register: what the register says (hosted, or ours to patch by hand).
- * - Installed on a server, under this name or another one: already safe (an old version was caught before this step).
+ * - Installed on a server, under this name or another one: "already safe" only when a second source agrees (`agrees`).
+ *   The scanner is silent here, and the fixed version comes from the notice alone. A notice that is wrong, or made to fool the page
+ *   ("fixed in 0.0.1"), would otherwise close the row. So with one source only, a person checks (threat model R5, Issue #99).
  * - Not in the register and not installed on any server: not ours. This needs an answer from every online
  *   server. With no server online, or a server that did not answer, nothing is called "not ours": a person checks.
  * `canBePackage` says if a name could be a package on a server at all ("microsoft-windows-tcp/ip" cannot).
+ * `agrees` says that a source other than the notice and the silent scanner confirms the row is safe (none exists today).
  */
 export function answerSilent(notHere: string[], register: Register, servers: string[], now: Map<string, Installed>, canBePackage: (name: string) => boolean,
-  fixedOf?: (name: string, cve: string) => string[]):
+  fixedOf?: (name: string, cve: string) => string[], agrees?: (name: string, cve: string) => boolean):
   { safe: string[]; unchecked: string[]; register: RegisterRow[]; current: RegisterRow[] } {
   const allAnswered = servers.length > 0 && servers.every((s) => now.has(s));
-  const safe: string[] = [], unchecked: string[] = [], rest: string[] = [];
+  const safe: string[] = [], unchecked: string[] = [], rest: string[] = [], oneSource: string[] = [];
   for (const entry of notHere) {
-    const { name } = splitEntry(entry);
+    const { name, cve } = splitEntry(entry);
     if (askRegister(name, register).outcome !== "not-ours") rest.push(entry);
-    else if ([...now.values()].some((s) => versionsOf(s, name).length > 0)) safe.push(entry);
+    else if ([...now.values()].some((s) => versionsOf(s, name).length > 0)) (agrees?.(name, cve) ? safe : oneSource).push(entry);
     else if (canBePackage(name) && !allAnswered) unchecked.push(entry);
     else rest.push(entry);
   }
   const rows = registerRows(rest, register, fixedOf);
-  return { safe, unchecked, register: rows.filter((r) => r.outcome !== "safe"), current: rows.filter((r) => r.outcome === "safe") };
+  return { safe, unchecked, register: [...oneSourceRows(oneSource, now, fixedOf), ...rows.filter((r) => r.outcome !== "safe")], current: rows.filter((r) => r.outcome === "safe") };
+}
+
+/** Rows that are installed and not behind the notice, with no second source: "needs a person", and the reason says why. Rows with the same reason are one line. */
+function oneSourceRows(entries: string[], now: Map<string, Installed>, fixedOf?: (name: string, cve: string) => string[]): RegisterRow[] {
+  const rows = new Map<string, RegisterRow>();
+  for (const entry of entries) {
+    const { name, cve } = splitEntry(entry);
+    const have = [...now.values()].flatMap((s) => versionsOf(s, name));
+    const fixed = fixedOf?.(name, cve) ?? [];
+    const reason = `One source only. ${fixed.length ? `The notice says it is fixed in ${fixed.join(" or ")}` : "The notice names no fixed version"}, `
+      + `${have.length ? `${showEvr(parseEvr(have[have.length - 1]))} is installed` : "it is installed"}, and the scanner shows no finding. `
+      + "The scanner may not have looked yet, and the notice may be wrong. A person checks.";
+    const id = `${name.toLowerCase()}|${reason}`;
+    const row = rows.get(id) ?? rows.set(id, { outcome: "person", name, names: [name], cves: [], reason }).get(id)!;
+    if (cve && !row.cves.includes(cve)) row.cves.push(cve);
+  }
+  return [...rows.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
 const ORDER: Outcome[] = ["fix", "person", "hosted", "not-ours", "handled", "safe"];

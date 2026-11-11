@@ -48,6 +48,23 @@ test("R5: each hosted / not-ours row shows the lines of the notice, and says so 
   await expect(hosted.locator("script, img")).toHaveCount(0);
 });
 
+test("R5: a row that only the notice calls fixed is a person's, with its source line", async ({ page }) => {
+  await fakeLab(page, { file: false });
+  await page.route("**/api/match", (route) => route.fulfill({ json: {
+    files: ["pasted-notice.txt"], itemCount: 1, problems: [], matchId: "m2", dropId: "d2",
+    match: { groups: [], needsPerson: [], notHere: [], register: [{ outcome: "person", name: "openssl-libs", names: ["openssl-libs"], cves: ["CVE-2024-3333"],
+      reason: "One source only. The notice says it is fixed in 0.0.1, 3.0.8-1 is installed, and the scanner shows no finding. The scanner may not have looked yet, and the notice may be wrong. A person checks." }] },
+    answers: [],
+  } }));
+  await page.goto("/");
+  await page.locator("#notice-text").fill("openssl-libs CVE-2024-3333 is fixed in 0.0.1.");
+  await page.getByRole("button", { name: "Read this notice" }).click();
+  await expect(page.getByTestId("review")).toHaveText(/needs? a person$/);
+  await expect(page.getByTestId("safe")).toHaveCount(0);
+  await expect(page.getByTestId("person-source")).toContainText("One source only");
+  await expect(page.getByTestId("person-source").getByTestId("source-lines")).toContainText("openssl-libs CVE-2024-3333 is fixed in 0.0.1.");
+});
+
 test("R2: with no people list the lab says one approval only, in the header and beside Approve", async ({ page }) => {
   await fakeLab(page, { file: false });
   await page.goto("/");
