@@ -107,6 +107,15 @@ function normalizeKeys(obj: unknown): Record<string, unknown> | null {
   return out;
 }
 
+/** A picture, a PDF or another binary file read as text: a zero byte, or many characters that are not text. One stray bad character in a mail is still text. */
+export function looksBinary(text: string): boolean {
+  const head = text.replace(/^\uFEFF/, "").slice(0, 4096);
+  if (head.includes("\u0000")) return true;
+  const bad = head.match(/\uFFFD/g)?.length ?? 0;
+  return bad >= 8 || (head.length > 0 && bad / head.length > 0.02);
+}
+export const NOT_TEXT = "this is not a text file. Use CSV, Excel or JSON";
+
 /** Reads one advisory file. `source` is the file name, shown to the user. */
 export function parseAdvisory(text: string, source: string): ParseResult {
   const problems: string[] = [];
@@ -117,7 +126,7 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   const trimmed = clean.trim();
   if (!trimmed) return { items: [], problems: [`${source}: the file is empty`] };
   // A picture, a PDF or another binary file read as text: say so, instead of a column problem.
-  if (/\u0000|\uFFFD/.test(clean.slice(0, 4096))) return { items: [], problems: [`${source}: this is not a text file. Use CSV, Excel or JSON`] };
+  if (looksBinary(clean)) return { items: [], problems: [`${source}: ${NOT_TEXT}`] };
 
   let records: { record: Record<string, unknown>; label: string }[] = [];
   if (trimmed.startsWith("{") || trimmed.startsWith("[")) {
@@ -125,6 +134,7 @@ export function parseAdvisory(text: string, source: string): ParseResult {
     try { data = JSON.parse(trimmed); } catch { return { items: [], problems: [`${source}: this is not valid JSON`] }; }
     const list = Array.isArray(data) ? data : (normalizeKeys(data)?.items ?? normalizeKeys(data)?.vulnerabilities);
     if (!Array.isArray(list)) return { items: [], problems: [`${source}: no list of items found`] };
+    if (!list.length) return { items: [], problems: [`${source}: no items in this file`] };
     list.forEach((entry, i) => {
       const record = normalizeKeys(entry);
       if (record) records.push({ record, label: `${source}, item ${i + 1}` });
@@ -143,6 +153,8 @@ export function parseAdvisory(text: string, source: string): ParseResult {
       const names = { cve: "cve", pkg: "package", fixedVersion: "fixed_version" };
       return { items: [], problems: [`${source}: no column for ${missing.map((f) => names[f]).join(" and ")}. The columns here are: ${header.filter(Boolean).slice(0, 8).join(", ")}`] };
     }
+    // Only the column names: nothing was read, so nothing is safe (validation #61/7).
+    if (!rows.slice(1).some((cells) => cells.some((c) => c.trim()))) return { items: [], problems: [`${source}: no rows in this file, only the column names`] };
     rows.slice(1).forEach((cells, i) => {
       const record: Record<string, unknown> = Object.create(null);
       header.forEach((h, c) => { if (h && cells[c] !== undefined) record[h] = cells[c]; });

@@ -5,8 +5,8 @@
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
-import { MAX_BYTES, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
-import { dropAlreadyFixed, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
+import { MAX_BYTES, NOT_TEXT, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
+import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { answerSilent, answersFor, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
@@ -14,7 +14,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { leftOutOf, leftOutSum, leftOutText, scannerPause, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { leftOutOf, leftOutSum, notFixed, leftOutText, scannerPause, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
@@ -101,6 +101,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
     const name = String(f?.name ?? "file").slice(0, 120);
     const text = String(f?.text ?? "");
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
+    // A picture or another binary file is refused here, as in sample mode: it never goes to the AI agent, and no tokens are spent.
+    if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text or PDF`); continue; }
     if (isTable(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     const why = await agentProblem();
@@ -109,7 +111,8 @@ async function doMatch(inputs: { name: string; text: string }[]) {
       const found = await extract(text, use);
       if (found.dropped) problems.push(`${name}: ${plural(found.dropped, "row")} from the AI reader did not match the text and were dropped`);
       notes.push({ file: name, summary: found.summary, rows: found.rows.length, items: found.rows.map((r) => ({ cve: r.cve, pkg: r.package })) });
-      const rows = parseAdvisory(JSON.stringify(found.rows), name);
+      // No rows from the AI reader is not a broken file: the notice itself is the open item (below), not a "could not read" row.
+      const rows = found.rows.length ? parseAdvisory(JSON.stringify(found.rows), name) : { items: [], problems: [] };
       if (rows.items.length) { read(name, rows, { summary: found.summary }); continue; }
       // No CVE number could be read. Is it the same advice as an earlier notice, in other words? The agent gives its reading;
       // the items of that earlier notice are then checked again like any dropped file, so a live finding is never hidden.
@@ -143,8 +146,11 @@ async function doMatch(inputs: { name: string; text: string }[]) {
   const inRegister = (pkg: string) => !!register && askRegister(pkg, register).outcome !== "not-ours";
   for (const pair of silent) { const [server, pkg] = pair.split("|"); if (PACKAGE_NAME.test(pkg) && !inRegister(pkg)) { want.get(server)?.add(pkg); want.get(server)?.add(pkg.toLowerCase()); } }
   const now = await installedNow(want, servers);
-  let match = dropAlreadyFixed(listed, now);
-  const behind = olderThanAdvisory(merged.items, findings, now);
+  // A server and package that is in a fix group already takes the silent CVE into that group: one row, never fixed and open at once.
+  // This comes before "already fixed", so that check uses the raised target: a server below the advisory's version stays in the fix.
+  const folded = foldBehind(listed, olderThanAdvisory(merged.items, findings, now), merged.items);
+  let match = dropAlreadyFixed(folded.match, now);
+  const behind = folded.behind;
   if (behind.length) {
     const named = new Set(behind.flatMap((p) => p.cves.map((c) => `${p.pkg} (${c})`)));
     match = { ...match, needsPerson: [...match.needsPerson, ...behind], notHere: match.notHere.filter((n) => !named.has(n)), scannerBehind: true };
@@ -671,7 +677,7 @@ function decline(body: { matchId?: string; groupIds?: string[]; reason?: string 
   m.used = true;
   const servers = new Set(chosen.flatMap((g) => g.servers.map((s) => s.name))).size;
   const reason = String(body.reason ?? "No reason").slice(0, 80);
-  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}` });
+  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: m.dropId, what: `${plural(servers, "server")} from ${m.files.join(", ")} (${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")})`, outcome: `Nothing ran. Reason: ${reason}${notFixed(chosen)}` });
   return { ok: true };
 }
 

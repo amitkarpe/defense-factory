@@ -71,11 +71,11 @@ export function trailWindow(entry: LedgerEntry, now = new Date()): { from: Date;
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-/** One sentence for the page. */
-export function trailSummary(t: Pick<Trail, "state" | "writes" | "reads" | "session" | "role">): string {
+/** One sentence for the page. `young` is true while AWS's history may still be catching up (the work ended less than 15 minutes ago). */
+export function trailSummary(t: Pick<Trail, "state" | "writes" | "reads" | "session" | "role">, young = false): string {
   if (t.state === "no-name") return "This action ran as the lab user, not as the bridge role. AWS's record cannot be tied to it by a session name.";
   if (t.state === "not-yet") return "AWS has no event for this action yet. Its event history is a few minutes behind. Look again in five minutes.";
   if (t.state === "none") return `AWS recorded no call by the session ${t.session} in this time.`;
   const failed = t.writes.filter((w) => w.failed).length;
-  return `AWS recorded ${plural(t.writes.length, "change")} and ${plural(t.reads, "read-only call")} by the role ${t.role}, session ${t.session}.${failed ? ` ${plural(failed, "change")} failed.` : ""}`;
+  return `AWS recorded ${plural(t.writes.length, "change")} and ${plural(t.reads, "read-only call")} by the role ${t.role}, session ${t.session}.${failed ? ` ${plural(failed, "change")} failed.` : ""}${young ? " AWS shows its record after up to 15 minutes. Read again later." : ""}`;
 }

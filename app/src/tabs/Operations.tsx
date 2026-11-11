@@ -186,7 +186,7 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   );
 }
 
-export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof }: { lab: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void; onOpenTidyProof: (p: TidyProof) => void }) {
+export function Operations({ lab, bridge = false, onLedger, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof }: { lab: boolean; /** True when the lab bridge answers. */ bridge?: boolean; onLedger: () => void; onOpenPatchProof: (p: PatchProof) => void; onOpenImageProof: (p: ImageProof) => void; onOpenRuleProof: (p: RuleProof) => void; onOpenTidyProof: (p: TidyProof) => void }) {
   // Image work replaces servers, so the patching card reads the lab again when it ends. Patching changes what an image may hold, so the image card does the same.
   const [imageWork, setImageWork] = useState(0);
   const [patchWork, setPatchWork] = useState(0);
@@ -198,7 +198,7 @@ export function Operations({ lab, onLedger, onOpenPatchProof, onOpenImageProof, 
         <h2 className="text-4xl font-bold leading-tight">Routine work</h2>
         <p className="text-muted">Same pattern as Security: prepare, approve, proof.</p>
       </div>
-      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These five run on real lab servers only. To try them, start the page with <code>npm run lab</code>, or press “Use the lab” at the top.</p>}
+      {!lab && <p data-testid="ops-sample" className="rounded-2xl bg-surface-2 p-4">🧪 These five run on real lab servers only. To try them, {bridge ? <>press “Use the lab” at the top.</> : <>start the page with <code>npm run lab</code> (it starts the lab bridge too).</>}</p>}
       {lab ? <WeeklyPatching onLedger={afterPatching} onOpenProof={onOpenPatchProof} reload={imageWork} /> : (
         <Card className="flex flex-col gap-1">
           <span className="text-4xl leading-none" aria-hidden="true">🩹</span>

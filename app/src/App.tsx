@@ -43,6 +43,7 @@ export function App() {
   // The lab is used when it was chosen and the local bridge answers. Otherwise the page runs on sample data.
   const [health, setHealth] = useState<LabHealth | null>(null);
   const [useLab, setUseLab] = useState(startInLab);
+  const [askLab, setAskLab] = useState(false);
   const choose = (toLab: boolean) => {
     setUseLab(toLab);
     try { localStorage.setItem(MODE_KEY, toLab ? "lab" : "sample"); } catch { /* the choice holds until a reload */ }
@@ -107,7 +108,15 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
-          {health && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => choose(!lab)}>{lab ? "Use sample data" : "Use the lab"}</Button>}
+          {health && !askLab && <Button size="sm" variant="quiet" data-testid="mode-switch" onClick={() => (lab ? choose(false) : setAskLab(true))}>{lab ? "Use sample data" : "Use the lab"}</Button>}
+          {/* One confirm on the way to real servers (validation #61/9). The way back to sample data needs none. */}
+          {health && askLab && (
+            <span data-testid="lab-confirm" role="alert" className="flex flex-wrap items-center gap-2 rounded-full bg-warn-bg px-3 py-1 text-sm font-bold text-warn">
+              🧪 Real servers. Continue?
+              <Button size="sm" data-testid="lab-yes" onClick={() => { setAskLab(false); choose(true); }}>Yes, use the lab</Button>
+              <Button size="sm" variant="quiet" onClick={() => setAskLab(false)}>Cancel</Button>
+            </span>
+          )}
         </div>
       </header>
 
@@ -129,9 +138,10 @@ export function App() {
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
             <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named}
-              onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }} />
+              onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }}
+              onClearSample={lab ? undefined : () => { clearLedger(localStorage); refresh(); }} />
           </TabPanel>
-          <TabPanel value="operations"><Operations lab={lab} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
+          <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
           <TabPanel value="audit">
             <Audit entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); refresh(); }} />

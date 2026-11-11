@@ -25,7 +25,7 @@ export async function trailFor(entryId: string): Promise<Trail> {
   const young = now.getTime() - Date.parse(entry.at) < 15 * 60_000;
   const t: Trail = { state: writes.length || reads ? "found" : young ? "not-yet" : "none", role: ROLE, session: entry.awsSession,
     from: w.from.toISOString(), to: w.to.toISOString(), writes: writes.slice(0, 80), reads, note: "", readAt: now.toISOString() };
-  t.note = trailSummary(t);
+  t.note = trailSummary(t, !w.final);
   // When the time of the action is over, the record is kept in the log: AWS keeps its history for 90 days only.
   if (w.final && t.state === "found") { t.final = true; ledger.patch(entry.id, { trail: t }); }
   return t;

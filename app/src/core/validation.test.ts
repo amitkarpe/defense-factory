@@ -93,8 +93,9 @@ test("#57/4: the memory finds sample lines by CVE number, by package and by day,
   const b = await backend.drop([{ name: SAMPLE_FILE_NAME, text: SAMPLE_ADVISORY_CSV }], []);
   await backend.decline(b, b.match.groups, "Not now");
   const log = readLedger(store);
-  // The openssl drop lines, the fix that skipped it, and the decline that named it.
-  assert.deepEqual(searchLog(log, "CVE-2022-3602").map((e) => e.kind), ["drop", "approved", "drop"]);
+  // The openssl drop lines, the fix that skipped it, and the decline that named it (by its CVE number too: #61/12).
+  assert.deepEqual(searchLog(log, "CVE-2022-3602").map((e) => e.kind), ["declined", "drop", "approved", "drop"]);
+  assert.match(log[0].outcome, /^Nothing ran\. Reason: Not now\. Not fixed: .*CVE-2022-3602/);
   assert.deepEqual(searchLog(log, "openssl").map((e) => e.kind), ["declined", "drop", "approved", "drop"]);
   const day = new Date(log[0].at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
   assert.equal(searchLog(log, day).length, log.length);

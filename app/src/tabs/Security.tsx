@@ -29,6 +29,8 @@ interface Props {
   /** Opens the reply page for one dropped file. */
   onOpenReply: (dropId: string, file: string) => void;
   onGoAudit: () => void;
+  /** Sample mode only: clears the sample log, so the demo can run again. */
+  onClearSample?: () => void;
   /** The open critical notices, with their clock. Lab only. */
   clocks?: Clock[];
   /** True when this Mac has a people list: every action carries a name, and a critical fix needs two approvals. */
@@ -44,7 +46,7 @@ const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.lengt
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 
-export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, clocks, named }: Props) {
+export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named }: Props) {
   const lab = backend.mode === "LAB";
   const [step, setStep] = useState<Step>("drop");
   const [answer, setAnswer] = useState<DropAnswer>(EMPTY);
@@ -56,6 +58,10 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const [declining, setDeclining] = useState(false);
   /** "Already handled" was pressed, but the log does not show the chosen groups as fixed: ask once more. */
   const [doubt, setDoubt] = useState(false);
+  /** The names of the files dropped last, also those that could not be read. */
+  const [dropped, setDropped] = useState<string[]>([]);
+  /** The sample log is cleared only after a second click, as in Audit. */
+  const [clearing, setClearing] = useState(false);
   const [results, setResults] = useState<TargetResult[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
   useProofUpdates(backend, proof, setProof);
@@ -75,7 +81,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   /** Everything that needs no restart. Restart fixes start unticked: a person decides those. */
   const safeIds = (a: DropAnswer) => a.match.groups.filter((g) => !g.restart).map((g) => g.id);
 
-  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = []) {
+  async function load(inputs: FileInput[] | Promise<FileInput[]>, extraProblems: string[] = [], names: string[] = []) {
+    setDropped(names);
     setBusy(true);
     setError("");
     try {
@@ -108,6 +115,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     if (!list?.length) return;
     const inputs: FileInput[] = [];
     const tooBig: string[] = [];
+    // Taken now: the file input is reset right after this call starts, and its list empties with it.
+    const names = Array.from(list).map((f) => f.name);
     setBusy(true);
     for (const file of Array.from(list)) {
       if (isPdf(file)) {
@@ -118,6 +127,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         if (!text) tooBig.push(`${file.name}: no text could be read from this PDF. It may be a scan or damaged`);
         else if (text.length > MAX_BYTES) tooBig.push(`${file.name}: the PDF has more than 256 KB of text`);
         else inputs.push({ name: file.name, text });
+      } else if (/\.xl(s|sm|sb|t|tm)$/i.test(file.name)) {
+        // Only .xlsx is read: a file with macros, or the old binary format, is never opened.
+        tooBig.push(`${file.name}: ${/m$/i.test(file.name) ? "a file with macros" : "this Excel format"} (.${file.name.split(".").pop()}) is not read. Save it as .xlsx`);
       } else if (/\.xlsx$/i.test(file.name)) {
         // An Excel file: only its cell values go on, as CSV text. Nothing in the file runs.
         try {
@@ -127,7 +139,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       } else if (file.size > MAX_BYTES) tooBig.push(`${file.name}: the file is larger than 256 KB`);
       else inputs.push({ name: file.name, text: await file.text() });
     }
-    await load(inputs, tooBig);
+    await load(inputs, tooBig, names);
   }
 
   function toggle(set: Set<string>, id: string): Set<string> {
@@ -321,10 +333,12 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     // Nothing at all could be read from the files: say so in red, with the reason open.
     const couldNotRead = answer.itemCount === 0 && unreadList.length > 0 && !(answer.notes?.length) && !unread.length && !sameAs.length;
     const people = match.needsPerson.length + owned.length + unchecked.length + unread.length + (couldNotRead ? 0 : unreadList.length);
+    // The counters: a file, row or notice that could not be read is one item for a person, as the text says (validation #61/4).
+    const shown = (o: keyof NonNullable<typeof count>) => (count?.[o] ?? 0) + (o === "person" ? unread.length + unreadList.length : 0);
     const title = couldNotRead ? `❌ Could not read ${files.length > 1 ? "these files" : "this file"}`
       : allHandled && !unreadList.length ? "♻️ Already handled. Nothing new to do"
       : !nothing ? `${plural(countServers(match.groups), "server")} need${countServers(match.groups) === 1 ? "s" : ""} a fix`
-      : owned.length || unchecked.length || unread.length || unreadList.length ? "🙋 Needs a person"
+      : people > 0 ? `🙋 ${plural(people, "item")} need${people === 1 ? "s" : ""} a person`
       : hosted.length && !notOurs.length && !people ? "☁️ Hosted. No action needed"
       : notOurs.length && !hosted.length && !people ? "🚫 Not ours. No action needed"
       : hosted.length && notOurs.length && !people ? "No action needed"
@@ -334,7 +348,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       <div className="flex flex-col gap-5">
         <div>
           <h2 data-testid="review" className={cn("text-4xl font-bold leading-tight", couldNotRead && "text-crit")}>{title}</h2>
-          <p className="text-muted">From {files.join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
+          <p className="text-muted">From {(files.length ? files : dropped).join(", ") || "your files"}. {nothing ? "" : hasRestart ? "Everything that needs no restart is already ticked." : "Everything safe is already ticked."}</p>
         </div>
         {problem}
         {answer.auto?.skipped && <p data-testid="auto-skipped" className="rounded-2xl bg-surface-2 p-4">⚡ {answer.auto.skipped}</p>}
@@ -348,9 +362,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         {count && answer.register && (
           <ul data-testid="outcomes" className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {OUTCOMES.map((o) => (
-              <li key={o.id} data-testid={`outcome-${o.id}`} data-count={count[o.id]}
-                className={cn("flex flex-col rounded-2xl border-2 p-3", count[o.id] ? "border-ink bg-surface" : "border-line bg-surface-2 text-muted")}>
-                <span className="tabular text-3xl font-bold leading-none">{count[o.id]}</span>
+              <li key={o.id} data-testid={`outcome-${o.id}`} data-count={shown(o.id)}
+                className={cn("flex flex-col rounded-2xl border-2 p-3", shown(o.id) ? "border-ink bg-surface" : "border-line bg-surface-2 text-muted")}>
+                <span className="tabular text-3xl font-bold leading-none">{shown(o.id)}</span>
                 <span className="mt-1 text-sm font-bold"><span aria-hidden="true">{o.icon}</span> {o.label}</span>
               </li>
             ))}
@@ -375,6 +389,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           </div>
         ))}
 
+        {!lab && handled.length > 0 && onClearSample && (
+          <p data-testid="sample-again" className="flex flex-wrap items-center gap-2 rounded-2xl bg-surface-2 p-4">
+            🔁 Start the demo again: clear the sample log.
+            {clearing
+              ? <><b>Clear the whole sample log?</b> <Button size="sm" onClick={() => { onClearSample(); setClearing(false); setStep("drop"); }}>Yes, clear it</Button>
+                  <Button size="sm" variant="quiet" onClick={() => setClearing(false)}>Cancel</Button></>
+              : <Button size="sm" onClick={() => setClearing(true)}>Clear sample log</Button>}
+          </p>
+        )}
         {handled.length > 0 && (
           <div data-testid="handled" className="rounded-3xl bg-ok-bg p-5 text-ok">
             <p className="font-bold">♻️ Handled before. No new task for {handled.length === 1 ? "this" : "these"}.</p>
@@ -465,14 +488,17 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} data-testid="decline-reasons" className="flex flex-wrap items-center gap-2">
             <span className="font-bold">Why?</span>
             {/* "Already handled" is checked against the log: the groups on this list are not fixed there. */}
-            {REASONS.map((r) => <Button key={r} onClick={() => (r === "Already handled" && chosen.length ? setDoubt(true) : void decline(r))}>{r}</Button>)}
+            {REASONS.map((r) => <Button key={r} onClick={() => (r === "Already handled" && (chosen.length || match.needsPerson.length) ? setDoubt(true) : void decline(r))}>{r}</Button>)}
             <Button variant="quiet" onClick={() => setDeclining(false)}>Cancel</Button>
           </div>
         )}
         {declining && doubt && (
           <div ref={(el) => el?.scrollIntoView({ block: "nearest" })} data-testid="handled-doubt" className="flex flex-col gap-2 rounded-3xl bg-warn-bg p-5 text-warn">
-            <p className="font-bold">⚠️ The log does not show {chosen.length === 1 ? "this" : "these"} as fixed:</p>
-            <ul className="list-disc pl-6">{chosen.map((g) => <li key={g.id}>{g.pkg} → {g.fixedVersion} on {plural(g.servers.length, "server")}{g.skippedAt ? `. Skipped on purpose on ${when(g.skippedAt)}` : ""}</li>)}</ul>
+            <p className="font-bold">⚠️ The log does not show {chosen.length + match.needsPerson.length === 1 ? "this" : "these"} as closed:</p>
+            <ul className="list-disc pl-6">
+              {chosen.map((g) => <li key={g.id}>{g.pkg} → {g.fixedVersion} on {plural(g.servers.length, "server")}{g.skippedAt ? `. Skipped on purpose on ${when(g.skippedAt)}` : ""}</li>)}
+              {match.needsPerson.map((p) => <li key={`p-${p.server}-${p.pkg}`} data-testid="doubt-person">{p.pkg} on {p.server}: needs a person</li>)}
+            </ul>
             <div className="flex flex-wrap items-center gap-2">
               <Button onClick={() => void decline("Already handled, not shown as fixed in the log")}>Save “Already handled” anyway</Button>
               <Button variant="quiet" onClick={() => { setDoubt(false); setDeclining(false); }}>Cancel</Button>

@@ -27,12 +27,12 @@ Then open http://127.0.0.1:4400. The page and the bridge listen on this Mac only
 | `npm run lab` | Starts the page and the bridge to the lab |
 | `npm test` | Checks the reading, matching, version and re-check logic |
 | `npm run build` | Type-checks and builds |
-| `npx playwright test e2e/sample.spec.ts e2e/validation.spec.ts` | Browser tests of the sample flow and the validation findings |
+| `npx playwright test e2e/sample.spec.ts e2e/validation.spec.ts e2e/validation61.spec.ts` | Browser tests of the sample flow and the validation findings |
 | `lab/e2e.sh` (from the repository root) | Browser test of the whole lab loop on fresh servers |
 
 The header shows the mode. The switch next to it moves between sample data and the lab. The page never picks the lab by itself: `npm run dev` (or plain `vite`) starts on sample data even when a bridge runs, and `npm run lab` starts in the lab. A choice made with the switch is kept in this browser across a reload. On sample data the Audit tab shows sample lines only; in the lab, lab lines only.
 
-Browser tests on another port: `DF_E2E_URL=http://127.0.0.1:4420 npx playwright test e2e/sample.spec.ts e2e/validation.spec.ts`. A lab test (`DF_E2E_LAB=1` and the like) chooses the lab on purpose.
+Browser tests on another port: `DF_E2E_URL=http://127.0.0.1:4420 npx playwright test e2e/sample.spec.ts e2e/validation.spec.ts e2e/validation61.spec.ts`. A lab test (`DF_E2E_LAB=1` and the like) chooses the lab on purpose.
 
 ## What is real
 

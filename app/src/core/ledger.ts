@@ -95,6 +95,12 @@ export function leftOutOf(match: MatchResult, chosen: FixGroup[], problems: stri
   ];
 }
 
+/** The CVE numbers of declined groups, for the Audit line, so a search by CVE number finds the decline too. Empty when there are none. */
+export function notFixed(groups: FixGroup[]): string {
+  const cves = [...new Set(groups.flatMap((g) => g.cves))].sort();
+  return cves.length ? `. Not fixed: ${cves.join(", ")}` : "";
+}
+
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One line for the "Still open" list. */

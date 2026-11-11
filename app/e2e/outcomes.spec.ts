@@ -89,7 +89,7 @@ test("lab: four notices end in the four outcomes; a confirm writes one line and 
 
   // 4. Needs a person: we run GitLab ourselves, and there is no fixed command for it. Nothing to confirm, nothing to approve.
   await drop(page, `${dir}/self-managed-notice.txt`);
-  await expect(review).toHaveText("🙋 Needs a person", { timeout: 120_000 });
+  await expect(review).toHaveText(/^🙋 [0-9]+ items? needs? a person$/, { timeout: 120_000 });
   await tiles(page, { fix: 0, hosted: 0, "not-ours": 0, person: 1 });
   await expect(page.getByTestId("needs-person")).toContainText("GitLab");
   await expect(page.getByTestId("needs-person")).toContainText("Owner: Platform team");
@@ -104,7 +104,7 @@ test("lab: four notices end in the four outcomes; a confirm writes one line and 
 
   // 4b. A library inside our own tool: the register lists it as a part of ops-report.
   await drop(page, `${dir}/own-tool-notice.txt`);
-  await expect(review).toHaveText("🙋 Needs a person", { timeout: 120_000 });
+  await expect(review).toHaveText(/^🙋 [0-9]+ items? needs? a person$/, { timeout: 120_000 });
   await expect(page.getByTestId("needs-person")).toContainText("ops-report");
   await expect(page.getByTestId("needs-person")).toContainText("Owner: Development team");
   await noApprove();
