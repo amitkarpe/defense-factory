@@ -48,6 +48,17 @@ export interface Batch { servers: string[]; state: "waiting" | "running" | "heal
 export const BATCH_LABEL: Record<Batch["state"], string> = { waiting: "⏳ Waiting", running: "⚙️ Running", healthy: "✅ Fixed, healthy", unhealthy: "⚠️ Fixed, but not healthy",
   stopped: "⚠️ Stopped", "not-started": "⏸️ Not started" };
 
+/**
+ * The lines of one batch on the proof. In a batch that was not healthy, only the servers that failed their health check
+ * are "Fixed, but not healthy"; the others of that batch passed it (validation #75/1).
+ */
+export function batchLines(b: Batch): { servers: string[]; state: Batch["state"]; label: string }[] {
+  const sick = (b.sick ?? []).filter((s) => b.servers.includes(s));
+  const well = b.servers.filter((s) => !sick.includes(s));
+  if (b.state !== "unhealthy" || !sick.length || !well.length) return [{ servers: b.servers, state: b.state, label: BATCH_LABEL[b.state] }];
+  return [{ servers: sick, state: "unhealthy", label: BATCH_LABEL.unhealthy }, { servers: well, state: "healthy", label: BATCH_LABEL.healthy }];
+}
+
 /** "3 batches: the first server alone, then 2 at a time" */
 export function batchPlanText(servers: number, size = BATCH_SIZE): string {
   const n = batchesOf(Array.from({ length: servers }), size).length;
