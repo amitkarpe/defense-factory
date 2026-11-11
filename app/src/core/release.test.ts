@@ -98,3 +98,7 @@ test("a current product is its own list, and its notice row says 'safe' with the
   assert.deepEqual(rows.map((r) => [r.outcome, r.name]), [["person", "GitLab"], ["safe", "MongoDB"]]);
   assert.match(rows[1].appliesTo, /^We run MongoDB 7\.0\.8\./);
 });
+
+test("a date in the same sentence is not a fixed version", () => {
+  assert.deepEqual(fixedIn("GitLab fixed 16.5.6 on 2024.11.05.", "16.5.6"), ["16.5.6"]);
+});

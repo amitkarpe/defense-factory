@@ -31,6 +31,8 @@ export function fixedIn(text: string, first: string): string[] {
   const sentence = text.split(/\n\s*\n|(?<=[.!?])\s+(?=[A-Z])/).find((s) => new RegExp(`(^|[^\\d.])v?${first.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\d.]*\\d)`).test(s));
   for (const m of sentence?.match(VERSION) ?? []) {
     const v = m.replace(/^v/i, "");
+    // A date (2024.11.05) or an address is not a version: no first number over 999, no number with a leading zero.
+    if (/(^|\.)0\d/.test(v) || Number(v.split(".")[0]) > 999) continue;
     if (releaseOf(v)!.length === start.length && !out.includes(v)) out.push(v);
   }
   return out.slice(0, 12);

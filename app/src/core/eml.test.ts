@@ -101,3 +101,11 @@ test("the sample forwarded mail: the words of the mail inside it come through", 
   assert.match(mail.text, /Please check if this is ours\./);
   assert.match(mail.text, /Forwarded mail\. Subject: npm package lodash: command injection[\s\S]*CVE-2021-23337/);
 });
+
+test("a long attachment name in pieces (RFC 2231) is joined, and mails nested too deep do not throw", () => {
+  const mail = 'Subject: s\nContent-Type: multipart/mixed; boundary=B\n\n--B\nContent-Type: text/csv\nContent-Disposition: attachment; filename*0="advisory-"; filename*1="list.csv"\n\na,b\n1,2\n--B--\n';
+  assert.deepEqual(parseMail(mail).files.map((f) => f.name), ["advisory-list.csv"]);
+  const deep = "Subject: x\nContent-Type: message/rfc822\n\n" + "Content-Type: message/rfc822\n\n".repeat(30000) + "Subject: end\n\nhi";
+  assert.doesNotThrow(() => parseMail(deep));
+  assert.ok(htmlToText("<script>".repeat(50000) + "x".repeat(100000)).length < 10);
+});

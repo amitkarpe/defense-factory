@@ -62,7 +62,7 @@ export interface Backend {
   inboxRead?(name: string): Promise<Uint8Array>;
   inboxDone?(names: string[]): Promise<void>;
   /** The text of a scanned PDF, read on this Mac by the bridge (Goal 18). Lab only. */
-  readScan?(file: File): Promise<string>;
+  readScan?(file: File): Promise<{ text: string; skipped: number }>;
   /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
   confirm?(answer: DropAnswer, outcome: "hosted" | "not-ours"): Promise<void>;
 }
@@ -267,7 +267,8 @@ export function labBackend(): Backend {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";
       for (let i = 0; i < bytes.length; i += 32_768) binary += String.fromCharCode(...bytes.subarray(i, i + 32_768));
-      return (await call<{ text: string }>("/api/scan", { name: file.name, data: btoa(binary) })).text;
+      const r = await call<{ text: string; skipped?: number }>("/api/scan", { name: file.name, data: btoa(binary) });
+      return { text: r.text, skipped: r.skipped ?? 0 };
     },
     async rollBack(proof) {
       const entry = entryOf(await labLedger(), proof);

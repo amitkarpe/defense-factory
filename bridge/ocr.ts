@@ -37,7 +37,7 @@ async function tool(): Promise<string> {
 }
 
 /** The text of a scanned PDF, page by page. `data` is the PDF as base64. */
-export async function readScan(body: { name?: unknown; data?: unknown }): Promise<{ text: string; pages: number; seconds: number }> {
+export async function readScan(body: { name?: unknown; data?: unknown }): Promise<{ text: string; pages: number; skipped: number; seconds: number }> {
   if (process.platform !== "darwin") throw new OcrRefusal(501, "Scans are read on a Mac only.");
   const data = typeof body.data === "string" ? body.data : "";
   if (!data || data.length > MAX_SCAN_BYTES * 1.4) throw new OcrRefusal(413, "The scan is larger than 5 MB.");
@@ -53,7 +53,9 @@ export async function readScan(body: { name?: unknown; data?: unknown }): Promis
     const r = await run(bin, [file], 120_000);
     if (!r.ok) throw new OcrRefusal(422, "The scan could not be read.");
     const pages = r.out.split("\f").map((p) => p.trim());
+    const last = /^#skipped (\d+)$/.exec(pages[pages.length - 1] ?? "");
+    if (last) pages.pop();
     const text = pages.filter(Boolean).join("\n\n").slice(0, MAX_TEXT);
-    return { text, pages: pages.length, seconds: Math.round((Date.now() - began) / 1000) };
+    return { text, pages: pages.length, skipped: last ? Number(last[1]) : 0, seconds: Math.round((Date.now() - began) / 1000) };
   } finally { await rm(dir, { recursive: true, force: true }); }
 }

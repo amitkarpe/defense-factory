@@ -142,8 +142,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       if (!text && backend.readScan) {
         // A scan has no text in it (Goal 18): the bridge reads the pages with the text recognition of this Mac. Nothing leaves the Mac.
         try {
-          text = await backend.readScan(file);
-          if (text) notes.push(`📷 ${label} is a scan. Its text was read on this Mac. Check the numbers against the original.`);
+          const scan = await backend.readScan(file);
+          text = scan.text;
+          if (text) notes.push(`📷 ${label} is a scan. Its text was read on this Mac. Check the numbers against the original.${scan.skipped ? ` ⚠️ ${scan.skipped} page${scan.skipped === 1 ? " was" : "s were"} not read (only the first 30 pages are read). Check the rest by hand.` : ""}`);
           else why = "It is a scan, and no words were found on it";
         } catch (e) { why = `It is a scan. ${(e as Error).message}`; }
       }
@@ -186,12 +187,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     const inputs: FileInput[] = [], problems: string[] = [], notes: string[] = [];
     const names = inbox.files.map((f) => f.name);
     setBusy(true);
+    const read: string[] = []; // only a mail that could be fetched moves to "read"
     for (const name of names) {
-      try { await readOne(name, new File([(await backend.inboxRead(name)) as BlobPart], name), inputs, problems, notes, true); }
+      try { const bytes = await backend.inboxRead(name); read.push(name); await readOne(name, new File([bytes as BlobPart], name), inputs, problems, notes, true); }
       catch (e) { problems.push(`${name}: ${(e as Error).message}`); }
     }
     notes.unshift(`📬 ${names.length} mail file${names.length === 1 ? "" : "s"} from the mail folder. After this, ${names.length === 1 ? "it is" : "they are"} in its folder "read".`);
-    if (await load(inputs, problems, names, notes)) await backend.inboxDone?.(names).catch(() => undefined);
+    if (await load(inputs, problems, names, notes)) await backend.inboxDone?.(read).catch(() => undefined);
   }
 
   async function readFiles(list: FileList | null) {

@@ -79,14 +79,28 @@ function splitHeaders(raw: string): { headers: Headers; body: string } {
 function parseType(value: string): { type: string; params: Map<string, string> } {
   const [type, ...rest] = value.split(";");
   const params = new Map<string, string>();
+  const pieces = new Map<string, { n: number; v: string; coded: boolean }[]>(); // name*0=, name*1*= ...
   for (const m of rest.join(";").matchAll(/([A-Za-z0-9*_-]+)\s*=\s*(?:"((?:[^"\\]|\\.)*)"|([^;\s]*))/g)) {
     let key = m[1].toLowerCase(), v = m[2] !== undefined ? m[2].replace(/\\(.)/g, "$1") : m[3];
+    const part = /^(.+?)\*(\d+)(\*?)$/.exec(key);
+    if (part) { const list = pieces.get(part[1]) ?? []; list.push({ n: Number(part[2]), v, coded: part[3] === "*" }); pieces.set(part[1], list); continue; }
     if (key.endsWith("*")) { // RFC 2231: name*=utf-8''a%20b.csv
       key = key.slice(0, -1);
       const parts = v.split("'");
       if (parts.length >= 3) v = decodeText(toBytes(parts.slice(2).join("'").replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))), parts[0]);
     }
     if (!params.has(key)) params.set(key, decodeWords(v));
+  }
+  for (const [key, list] of pieces) {
+    if (params.has(key)) continue;
+    list.sort((a, b) => a.n - b.n);
+    let v = list.map((p) => p.v).join("");
+    if (list[0].coded) { // the first piece names the charset: utf-8''a%20b
+      const at = v.split("'");
+      const body = at.length >= 3 ? at.slice(2).join("'") : v;
+      v = decodeText(toBytes(body.replace(/%([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16)))), at.length >= 3 ? at[0] : "utf-8");
+    }
+    params.set(key, decodeWords(v));
   }
   return { type: type.trim().toLowerCase(), params };
 }
@@ -96,9 +110,24 @@ function cleanName(name: string): string {
   return name.replace(/[\u0000-\u001f\u007f]/g, "").split(/[\\/]/).pop()!.trim().slice(0, 120);
 }
 
+/** Removes <script>, <style> and <head> blocks in one pass. A block that never closes runs to the end. Linear: no regex backtracking. */
+function dropBlocks(html: string): string {
+  const opener = /<(script|style|head)\b/gi;
+  let out = "", from = 0;
+  for (let m = opener.exec(html); m; m = opener.exec(html)) {
+    out += html.slice(from, m.index) + " ";
+    const close = html.toLowerCase().indexOf(`</${m[1].toLowerCase()}`, m.index);
+    if (close < 0) return out;
+    const end = html.indexOf(">", close);
+    from = end < 0 ? html.length : end + 1;
+    opener.lastIndex = from;
+  }
+  return out + html.slice(from);
+}
+
 /** HTML as plain words: scripts and styles go, a block ends a line, a few entities are read. Nothing is run. */
 export function htmlToText(html: string): string {
-  return html.replace(/<(script|style|head)\b[\s\S]*?<\/\1\s*>/gi, " ")
+  return dropBlocks(html.slice(0, 1024 * 1024))
     .replace(/<\/?(p|div|br|tr|li|h[1-6]|table|ul|ol|blockquote)\b[^>]*>/gi, "\n").replace(/<\/?(td|th)\b[^>]*>/gi, " | ")
     .replace(/<[^>]*>/g, "")
     .replace(/&nbsp;/gi, " ").replace(/&lt;/gi, "<").replace(/&gt;/gi, ">").replace(/&quot;/gi, '"').replace(/&#39;|&apos;/gi, "'")
@@ -134,7 +163,7 @@ function walk(raw: string, depth: number, out: Walk): void {
   }
   const bytes = decodeBody(body, headers.get("content-transfer-encoding"));
   if (type === "message/rfc822") { // a forwarded mail: its words and its attachments count too
-    const inner = parseMail(bytes);
+    const inner = parseMail(bytes, depth + 1);
     if (inner.text) out.texts.push(`Forwarded mail. ${inner.text}`);
     for (const f of inner.files) addFile(out, f.name, f.bytes);
     out.skipped.push(...inner.skipped);
@@ -157,11 +186,13 @@ function addFile(out: Walk, name: string, bytes: Uint8Array): void {
 }
 
 /** Reads one mail file. It never throws: a part that cannot be read is left out. */
-export function parseMail(raw: Uint8Array | string): Mail {
+export function parseMail(raw: Uint8Array | string, depth = 0): Mail {
+  // A forwarded mail inside a forwarded mail counts toward the same depth limit as parts inside parts.
+  if (depth > MAX_DEPTH) return { subject: "", from: "", date: "", text: "", files: [], skipped: ["a forwarded mail nested too deep"] };
   const source = typeof raw === "string" ? raw : latin1(raw.subarray(0, MAX_EML_BYTES));
   const { headers } = splitHeaders(source);
   const out: Walk = { texts: [], htmls: [], files: [], skipped: [], parts: 0 };
-  walk(source, 0, out);
+  walk(source, depth, out);
   const subject = decodeWords(headers.get("subject")).slice(0, 300);
   const from = decodeWords(headers.get("from")).slice(0, 200);
   const date = headers.get("date").slice(0, 80);

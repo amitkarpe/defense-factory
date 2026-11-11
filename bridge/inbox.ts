@@ -23,7 +23,7 @@ export interface InboxFile { name: string; bytes: number; at: string }
 /** The mail files that wait in the folder, oldest first. A link, a folder or a file over 8 MB is not listed as a mail. */
 export async function inboxNow(): Promise<{ dir: string; files: InboxFile[]; waiting: number; tooBig: string[] }> {
   let names: string[] = [];
-  try { names = (await readdir(INBOX_DIR, { withFileTypes: true })).filter((d) => d.isFile() && NAME.test(d.name)).map((d) => d.name); } catch { /* no folder yet: nothing waits */ }
+  try { names = (await readdir(INBOX_DIR, { withFileTypes: true })).filter((d) => d.isFile() && NAME.test(d.name) && !d.name.startsWith(".")).map((d) => d.name); } catch { /* no folder yet: nothing waits */ }
   const files: InboxFile[] = [], tooBig: string[] = [];
   for (const name of names) {
     try {
@@ -54,7 +54,8 @@ export async function inboxRead(body: { name?: unknown }): Promise<{ name: strin
 
 /** After a mail was read into a drop: it moves to the folder "read", with the time in front of its name. Nothing is deleted. */
 export async function inboxDone(body: { names?: unknown }): Promise<{ moved: number }> {
-  const names = Array.isArray(body.names) ? body.names.slice(0, MAX_MAILS).map(safeName) : [];
+  // A name that is not a mail file in the folder is left out; it must not stop the others from moving.
+  const names = (Array.isArray(body.names) ? body.names.slice(0, MAX_MAILS) : []).flatMap((n) => { try { return [safeName(n)]; } catch { return []; } });
   const done = join(INBOX_DIR, "read");
   await mkdir(done, { recursive: true });
   const stamp = new Date().toISOString().replace(/[:.]/g, "-");
