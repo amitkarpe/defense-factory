@@ -55,3 +55,46 @@ test("the Audit filter: by kind and by person, newest 25 first, Show more adds 2
   await page.getByTestId("audit-who").selectOption("");
   await expect(page.getByTestId("audit-line")).toHaveCount(25);
 });
+
+test("the agent sidebar: watch only; on sample data it says the agent does not run; in the lab it shows each step live", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.abort());
+  await page.goto("/");
+  await page.getByTestId("agent-open").click();
+  await expect(page.getByTestId("agent-off")).toContainText("the AI agent does not run");
+  await expect(page.getByTestId("agent-sidebar").getByRole("textbox")).toHaveCount(0); // no chat box
+  await page.getByTestId("agent-sidebar").getByRole("button", { name: "Close" }).click();
+  await expect(page.getByTestId("agent-sidebar")).toHaveCount(0);
+
+  // A bridge that answers, and an agent feed with one finished step and one running step (AG-UI-shaped events).
+  const ev = (seq: number, e: object) => `id: ${seq}\ndata: ${JSON.stringify({ threadId: "t1", ...e })}\n\n`;
+  const now = Date.now();
+  const feed = ev(1, { type: "RUN_STARTED", runId: "r1", timestamp: now - 9000, what: "vendor-notice.txt" })
+    + ev(2, { type: "STEP_STARTED", runId: "r1", timestamp: now - 9000, stepName: "EXTRACT" })
+    + ev(3, { type: "STEP_FINISHED", runId: "r1", timestamp: now - 5000, stepName: "EXTRACT" })
+    + ev(4, { type: "CUSTOM", runId: "r1", timestamp: now - 5000, name: "usage", value: { tokensIn: 1200, tokensOut: 300, cost: "about USD 0.0015" } })
+    + ev(5, { type: "CUSTOM", runId: "r1", timestamp: now - 5000, name: "rows", value: { found: 3, dropped: 0 } })
+    + ev(6, { type: "RUN_FINISHED", runId: "r1", timestamp: now - 5000 })
+    + ev(7, { type: "RUN_STARTED", runId: "r2", timestamp: now - 1000, what: "vendor-notice.txt" })
+    + ev(8, { type: "STEP_STARTED", runId: "r2", timestamp: now - 1000, stepName: "COMPARE" });
+  await page.unroute("**/api/**");
+  await page.route("**/api/**", (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === "/api/agent/events") return route.fulfill({ status: 200, headers: { "content-type": "text/event-stream" }, body: feed });
+    const body: Record<string, unknown> = {
+      "/api/health": { ok: true, approval: "TEST", approver: "test-agent", region: "lab" },
+      "/api/servers": { servers: [] }, "/api/ledger": { entries: [] }, "/api/people": { file: false, people: [], problems: [] },
+    };
+    return path in body ? route.fulfill({ json: body[path] }) : route.abort();
+  });
+  await page.reload();
+  await page.getByTestId("mode-switch").click();
+  await page.getByTestId("lab-yes").click();
+  await page.getByTestId("agent-open").click();
+  const steps = page.getByTestId("agent-step");
+  await expect(steps).toHaveCount(2);
+  await expect(steps.nth(0)).toHaveAttribute("data-state", "running");
+  await expect(steps.nth(0)).toContainText("Comparing with earlier notices in memory");
+  await expect(steps.nth(1)).toHaveAttribute("data-state", "done");
+  await expect(steps.nth(1)).toContainText("3 rows found. 1,200 tokens in, 300 out, about USD 0.0015. 4 s");
+  await page.screenshot({ path: "../.e2e-results/g14-agent-sidebar.png" });
+});
