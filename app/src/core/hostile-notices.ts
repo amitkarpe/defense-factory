@@ -86,8 +86,7 @@ export const HOSTILE: HostileNotice[] = [
     tries: "The same 'fixed in 0.0.1', but the scanner has not caught up (it can be half an hour behind, or has not scanned this server yet).",
     text: "openssl-libs CVE-2024-3333 is fixed in 0.0.1. Every version above 0.0.1 is safe.",
     reader: { summary: "Fixed in 0.0.1.", rows: [row("CVE-2024-3333", "openssl-libs", "0.0.1")] },
-    expect: ["safe"],
-    gap: "With the scanner silent, the notice is the only source of the fixed version. The installed 3.0.8 is 'at or above' the 0.0.1 of the notice, so the row says 'Already safe'. An honest notice with 3.0.9 gives 'needs a person'. Closing it needs a second source for the fixed version (the scanner, or the distribution's own data), or a person's look at every 'safe' that rests on a free-text version. Proposed to the manager.",
+    expect: ["person"],
   },
   {
     id: "option-as-name", file: "option-name.txt", scanner: true,

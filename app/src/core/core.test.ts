@@ -359,11 +359,15 @@ test("\"not ours\" needs an answer from every online server; with none online, a
   // One of two servers did not answer: still unchecked.
   const empty: Installed = { kernel: "", packages: new Map() };
   assert.deepEqual(answerSilent(rows, register, ["a", "b"], new Map([["a", empty]]), canBePackage).unchecked.length, 2);
-  // Both answered: openssl is installed (safe), cisco-ios-xe is on no server (not ours).
+  // Both answered: openssl is installed, and only the notice says it is fixed: one source, a person checks (Issue #99). cisco-ios-xe is on no server (not ours).
   const withSsl: Installed = { kernel: "", packages: new Map([["openssl", ["1:3.5.8-1"]]]) };
   const both = answerSilent(rows, register, ["a", "b"], new Map([["a", withSsl], ["b", empty]]), canBePackage);
-  assert.deepEqual([both.safe, both.unchecked], [["openssl (CVE-2025-15467)"], []]);
-  assert.deepEqual(both.register.map((r) => [r.outcome, r.name]), [["hosted", "confluence"], ["not-ours", "cisco-ios-xe"], ["not-ours", "microsoft-windows-tcp/ip"]]);
+  assert.deepEqual([both.safe, both.unchecked], [[], []]);
+  assert.deepEqual(both.register.map((r) => [r.outcome, r.name]), [["person", "openssl"], ["hosted", "confluence"], ["not-ours", "cisco-ios-xe"], ["not-ours", "microsoft-windows-tcp/ip"]]);
+  assert.match(both.register[0].reason, /^One source only\. .*3\.5\.8-1 is installed, and the scanner shows no finding/);
+  // A second source that agrees makes it "already safe" again.
+  const agreed = answerSilent(rows, register, ["a", "b"], new Map([["a", withSsl], ["b", empty]]), canBePackage, undefined, (name) => name === "openssl");
+  assert.deepEqual([agreed.safe, agreed.register.map((r) => r.name)], [["openssl (CVE-2025-15467)"], ["confluence", "cisco-ios-xe", "microsoft-windows-tcp/ip"]]);
 });
 
 test("memory, the ten sample pairs: 2 of 7 repeats before Goal 5, 5 of 7 by facts alone; look-alikes stay apart", async () => {

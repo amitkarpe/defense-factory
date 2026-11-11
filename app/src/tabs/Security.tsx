@@ -558,7 +558,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
                   {bySource.length > 1 && <p data-testid="person-source-head" className="mt-2 font-bold">📄 {g.file || "Other files"}</p>}
                   <ul className={bySource.length > 1 ? "pl-6" : ""}>
                     {g.people.map((p) => <li key={`${p.server}-${p.pkg}`}>{p.server}: {p.pkg}. {p.reason}</li>)}
-                    {g.owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product}</b> ({cveText(r.cves)}): {r.reason}
+                    {g.owned.map((r) => <li key={`${r.name}-${r.before?.dropId ?? ""}`}><b>{r.product ?? r.name}</b> ({cveText(r.cves)}): {r.reason}
+                      <SourceText files={sources} names={[r.name, ...r.names]} cves={r.cves} />
                       {r.before && <span data-testid="seen-before"> ♻️ Seen before, on {when(r.before.at)} ({r.before.file}). It is still open.</span>}</li>)}
                   </ul>
                 </li>
