@@ -44,7 +44,12 @@ test("#73/1: a bad or unknown lab name is refused; an unknown name works with bo
   // A port given by hand wins over the table (the memory move test starts a second bridge on the spare port).
   assert.equal(labFor(table, { DF_BRIDGE_PORT: "4402" }).bridge, 4402);
   assert.throws(() => labFor(table, { DF_PAGE_PORT: "80" }), /Not a port/);
-  assert.throws(() => labFor(table, { DF_PAGE_PORT: "4401" }), /two different ports/);
+  assert.throws(() => labFor(table, { DF_PAGE_PORT: "4401" }), /three different ports/);
+  assert.throws(() => labFor(table, { DF_PAGE_PORT: "4402" }), /three different ports/); // the page on the spare port
+  // A port of another lab in the table is refused, also for a name with ports given by hand (worker1 holds 4400 now).
+  assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4400", DF_BRIDGE_PORT: "4405" }), /clash with the lab "worker1"/);
+  assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4450", DF_BRIDGE_PORT: "4409" }), /clash with the lab "validator"/); // its spare 4410
+  assert.throws(() => labFor(table, { DF_LAB_NAME: "validator", DF_BRIDGE_PORT: "4421" }), /clash with the lab "fixer"/);
 });
 
 test("#73/1: a query keeps to this lab: its own servers, its own stack tag, its own Lab tag", () => {

@@ -49,7 +49,13 @@ export function labFor(table: LabTable, env: Record<string, string | undefined>)
   const known = Object.hasOwn(table.labs, name) ? table.labs[name] : undefined;
   const page = port(env.DF_PAGE_PORT) ?? known?.page, bridge = port(env.DF_BRIDGE_PORT) ?? known?.bridge;
   if (page === undefined || bridge === undefined) throw new Error(`The lab "${name}" is not in lab/labs.json. Add it there, or set DF_PAGE_PORT and DF_BRIDGE_PORT.`);
-  if (page === bridge) throw new Error("The page and the bridge need two different ports.");
+  if (new Set([page, bridge, bridge + 1]).size < 3) throw new Error("The page, the bridge and the spare port (the bridge + 1) need three different ports.");
+  // A port of another lab in the table is that lab's, also when this lab sets its ports itself.
+  for (const [other, e] of Object.entries(table.labs)) {
+    if (other === name) continue;
+    const taken = [e.page, e.bridge, e.bridge + 1];
+    if ([page, bridge, bridge + 1].some((p) => taken.includes(p))) throw new Error(`The ports of "${name}" clash with the lab "${other}" (${taken.join(", ")}).`);
+  }
   const stack = `${STACK_PREFIX}${name}`;
   return { name, stack, page, bridge, spare: bridge + 1, schedule: `${stack}-weekly-patch-scan`, tag: { Key: "Lab", Value: name } };
 }

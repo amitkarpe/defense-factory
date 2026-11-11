@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { DOCUMENT_KINDS, documentName, expiredStacks, labFor, labOfStack, labStacks, mayCreate, type LabTable, type StackRow } from "../../app/src/core/labname.ts";
+import { DOCUMENT_KINDS, documentName, expiredStacks, labFor, LEGACY_STACK, labOfStack, labStacks, mayCreate, type LabTable, type StackRow } from "../../app/src/core/labname.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const table = JSON.parse(readFileSync(join(here, "..", "labs.json"), "utf8")) as LabTable;
@@ -23,7 +23,7 @@ try {
   const cmd = process.argv[2];
   if (cmd === "shell") {
     // Every value is checked by labFor (a lab name, a stack name of it, numbers), so the lines are safe to eval.
-    const lines: [string, string | number][] = [["LAB", lab.name], ["STACK", lab.stack], ["PAGE_PORT", lab.page], ["BRIDGE_PORT", lab.bridge], ["SPARE_PORT", lab.spare],
+    const lines: [string, string | number][] = [["LAB", lab.name], ["STACK", lab.stack], ["LEGACY_STACK", LEGACY_STACK], ["PAGE_PORT", lab.page], ["BRIDGE_PORT", lab.bridge], ["SPARE_PORT", lab.spare],
       ["SCHEDULE", lab.schedule], ["MAX_STACKS", table.maxStacks], ["TTL_HOURS", table.ttlHours],
       ...DOCUMENT_KINDS.map((k): [string, string] => [`DOC_${k.replace(/-/g, "_").toUpperCase()}`, documentName(lab, k)])];
     for (const [k, v] of lines) console.log(`${k}=${v}`);

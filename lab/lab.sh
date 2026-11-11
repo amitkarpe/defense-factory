@@ -35,6 +35,7 @@ LAB_NAMES="$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 eval "$LAB_NAMES"
 OWNER="${DF_LAB_OWNER:-$LAB}"
 TTL_HOURS="${DF_LAB_TTL_HOURS:-$TTL_HOURS}"
+[[ "$TTL_HOURS" =~ ^[1-9][0-9]?$ ]] || { echo "STOP: DF_LAB_TTL_HOURS must be 1 to 99 hours." >&2; exit 1; }
 VPC_NAME="${DF_LAB_VPC_NAME:-amit-lab}"
 SUBNET_NAME="${DF_LAB_SUBNET_NAME:-public}"
 INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-AmazonSSMRoleForInstancesQuickSetup}"
@@ -114,11 +115,15 @@ cmd_up() {
   # At most MAX_STACKS lab stacks in the account (Goal 19). A 5th is refused before anything is made.
   local may; may="$(all_stacks | node "$HERE/tools/lab-name.ts" may-create)" || die "$may"
   take_lock
-  local created ttl lab_ttl
+  # Until the stack is complete, any stop frees the lock again: a failed stack deletes itself, so nothing is left to hold.
+  trap free_lock EXIT
+  local created ttl lab_ttl ttl_minutes
   created="$(date -u +%F)"
   ttl="$(date -u -v+"${MAX_MINUTES}"M +%FT%TZ 2>/dev/null || date -u -d "+${MAX_MINUTES} minutes" +%FT%TZ)"
-  # The stack's own end (Goal 19): after TTL_HOURS the janitor of any lab may delete it. The servers end themselves at MAX_MINUTES.
-  lab_ttl="$(date -u -v+"${TTL_HOURS}"H +%FT%TZ 2>/dev/null || date -u -d "+${TTL_HOURS} hours" +%FT%TZ)"
+  # The stack's own end (Goal 19): after it, the janitor of any lab may delete the stack. It is TTL_HOURS, or the servers'
+  # own end (MAX_MINUTES) when that is later, so a janitor never deletes servers that may still be in use.
+  ttl_minutes=$(( TTL_HOURS * 60 > MAX_MINUTES ? TTL_HOURS * 60 : MAX_MINUTES ))
+  lab_ttl="$(date -u -v+"${ttl_minutes}"M +%FT%TZ 2>/dev/null || date -u -d "+${ttl_minutes} minutes" +%FT%TZ)"
   aws cloudformation create-stack --stack-name "$STACK" \
     --template-body "file://$HERE/servers.yaml" \
     --parameters "ParameterKey=VpcId,ParameterValue=$VPC_ID" "ParameterKey=SubnetId,ParameterValue=$SUBNET_ID" \
@@ -129,10 +134,11 @@ cmd_up() {
       Key=purpose,Value=phase1-patch-demo Key=phase,Value=1 Key=version,Value=1 \
       Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
       Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$lab_ttl" \
-    --on-failure DELETE --query StackId --output text > /dev/null || { free_lock; die "The stack was not created."; }
+    --on-failure DELETE --query StackId --output text > /dev/null || die "The stack was not created."
   record "up requested: stack $STACK, lab $LAB, owner $OWNER, TTL $lab_ttl, servers end by $ttl"
   echo "Creating $STACK. Waiting until it is ready..."
   aws cloudformation wait stack-create-complete --stack-name "$STACK"
+  trap - EXIT
   record "up complete: $(aws cloudformation describe-stack-resources --stack-name "$STACK" --query 'StackResources[].[ResourceType,PhysicalResourceId]' --output text | tr '\n' ';')"
   cmd_status
 }
@@ -187,12 +193,15 @@ cmd_down() {
 
 # The snapshots from before a fix (Goal 17) are not in the stack: the bridge takes one of each server right before its fix,
 # and deletes it when no roll-back can use it any more. "down" deletes the ones that are left. Only this project's, by tag.
-own_filters() { echo "Name=tag:project,Values=defense-factory Name=tag:Lab,Values=$LAB Name=tag:purpose,Values=$1"; }
+# With LAB empty (only the janitor, for what the time before Goal 19 left): the project tag, and no Lab tag at all (PICK).
+own_filters() { local lab=""; [ -z "$LAB" ] || lab="Name=tag:Lab,Values=$LAB "; echo "Name=tag:project,Values=defense-factory ${lab}Name=tag:purpose,Values=$1"; }
 BEFORE_FIX_FILTERS=()
 IMAGE_FILTERS=()
 LEFTOVER_FILTERS=()
+PICK="[]"
 # The filters of this lab's own images, snapshots and leftovers: the project tag and Lab=<name>.
 set_filters() {
+  if [ -n "$LAB" ]; then PICK="[]"; else PICK="[?!(Tags[?Key=='Lab'])]"; fi
   read -r -a BEFORE_FIX_FILTERS <<< "$(own_filters before-fix)"
   read -r -a IMAGE_FILTERS <<< "$(own_filters monthly-image)"
   read -r -a LEFTOVER_FILTERS <<< "$(own_filters tidy-up-test)"
@@ -200,11 +209,11 @@ set_filters() {
 set_filters
 delete_before_fix() {
   local snap
-  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
     record "snapshot from before a fix deleted: $snap"
   done
-  echo "Snapshots from before a fix: $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query 'length(Snapshots)' --output text)"
+  echo "Snapshots from before a fix: $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text)"
 }
 
 # The monthly images (Goal 7) are not in the stack: the page makes them from a patched server.
@@ -212,19 +221,19 @@ delete_before_fix() {
 
 cmd_images() {
   check_account
-  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query 'length(Images)' --output text)"
-  echo "Their snapshots: $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query 'length(Snapshots)' --output text)"
+  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "length(Images${PICK})" --output text)"
+  echo "Their snapshots: $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text)"
 }
 
 # Runs after the stack is gone, so no server can run from these images.
 delete_images() {
   local id snap
-  for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query 'Images[].ImageId' --output text); do
+  for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "Images${PICK}.ImageId" --output text); do
     aws ec2 deregister-image --image-id "$id" > /dev/null
     record "image deregistered: $id"
   done
   sleep 5
-  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
     record "snapshot deleted: $snap"
   done
@@ -305,7 +314,7 @@ cmd_leftovers() {
   local tags zone disk snap id
   case "${1:-}" in
     plant)
-      [ "$(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text)" = "0" ] || die "Leftovers are already planted. Run 'leftovers clear' first."
+      [ "$(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query "length(Volumes${PICK})" --output text)" = "0" ] || die "Leftovers are already planted. Run 'leftovers clear' first."
       tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER}"
       zone="$(aws ec2 describe-availability-zones --query 'AvailabilityZones[0].ZoneName' --output text)"
       disk="$(aws ec2 create-volume --availability-zone "$zone" --size 1 --volume-type gp3 --encrypted \
@@ -316,11 +325,11 @@ cmd_leftovers() {
       aws ec2 wait snapshot-completed --snapshot-ids "$snap"
       record "leftovers planted: $disk $snap" ;;
     clear)
-      for id in $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query 'Snapshots[].SnapshotId' --output text); do aws ec2 delete-snapshot --snapshot-id "$id"; record "leftover snapshot deleted: $id"; done
-      for id in $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'Volumes[].VolumeId' --output text); do aws ec2 delete-volume --volume-id "$id"; record "leftover disk deleted: $id"; done ;;
+      for id in $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do aws ec2 delete-snapshot --snapshot-id "$id"; record "leftover snapshot deleted: $id"; done
+      for id in $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query "Volumes${PICK}.VolumeId" --output text); do aws ec2 delete-volume --volume-id "$id"; record "leftover disk deleted: $id"; done ;;
     *) die "Usage: lab/lab.sh leftovers <plant|clear>" ;;
   esac
-  echo "Planted leftovers of this project: $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Volumes)' --output text) disks, $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query 'length(Snapshots)' --output text) snapshots"
+  echo "Planted leftovers of this project: $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query "length(Volumes${PICK})" --output text) disks, $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text) snapshots"
 }
 
 # Goal 19: deletes the lab stacks of this project whose TTL is over, of any lab, with what each one left
@@ -335,14 +344,20 @@ cmd_janitor() {
     [ -n "$name" ] || continue
     n=$((n + 1))
     echo "Expired: $name (lab ${lab/-/legacy}). Deleting it."
-    aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$name" > /dev/null
-    aws cloudformation delete-stack --stack-name "$name"
-    record "janitor: delete requested: stack $name"
-    aws cloudformation wait stack-delete-complete --stack-name "$name"
+    # One stack that cannot be deleted does not stop the others. The read-back below counts it as left.
+    if ! { aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$name" > /dev/null &&
+      aws cloudformation delete-stack --stack-name "$name" && record "janitor: delete requested: stack $name" &&
+      aws cloudformation wait stack-delete-complete --stack-name "$name"; }; then
+      echo "Not deleted: $name. Look at it in CloudFormation." >&2; record "janitor: NOT deleted: stack $name"; continue
+    fi
     record "janitor: delete complete: stack $name"
-    # What that lab made outside its stack. The legacy stack had no Lab tag; its images and snapshots stay for 'down' of that time.
+    # What that lab made outside its stack: images, snapshots from before a fix, planted leftovers, all with its Lab tag.
     if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; rm -f "$LOCK_DIR/$lab.lock"; fi
   done <<< "$expired"
+  # What the time before Goal 19 left has no Lab tag. Once the legacy stack is gone, no lab can use it any more: delete it.
+  if [ "$(aws cloudformation describe-stacks --stack-name "$LEGACY_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)" = "NONE" ]; then
+    LAB=""; set_filters; delete_images; delete_before_fix; cmd_leftovers clear
+  fi
   LAB="$own_lab"; set_filters
   # Read-back: no expired lab stack is left.
   echo "Expired lab stacks deleted: $n. Expired lab stacks left: $(all_stacks | node "$HERE/tools/lab-name.ts" expired | grep -c . || true). Lab stacks now: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS."
@@ -360,6 +375,6 @@ case "${1:-}" in
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
   janitor) cmd_janitor ;;
-  unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free." ;;
+  unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
   *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

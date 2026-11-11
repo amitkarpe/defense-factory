@@ -15,6 +15,10 @@ echo 111122223333 > "$T/account"
 cat > "$T/bin/aws" <<'FAKE'
 #!/bin/bash
 echo "aws $*" >> "$DF_FAKE/calls.log"
+# Switches of a check: a stack whose delete fails, the legacy stack still there, a stack that fails to create.
+[ "$*" != "cloudformation wait stack-delete-complete --stack-name ${DF_FAKE_FAIL_DELETE:-none}" ] || exit 255
+[ -z "${DF_FAKE_LEGACY:-}" ] || [ "$*" != "cloudformation describe-stacks --stack-name defense-factory-lab --query Stacks[0].StackStatus --output text" ] || { echo CREATE_COMPLETE; exit 0; }
+[ -z "${DF_FAKE_FAIL_CREATE:-}" ] || [ "${*:1:3}" != "cloudformation wait stack-create-complete" ] || exit 255
 case "$*" in
   "sts get-caller-identity"*) echo 111122223333 ;;
   "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json") cat "$DF_FAKE/stacks.json" ;;
@@ -33,7 +37,7 @@ chmod +x "$T/bin/aws" "$T/bin/sleep"
 run() { # run <lab> <command...>: lab.sh with the fake aws, the test's own lock folder and evidence folder
   local lab="$1"; shift
   # BASH_ENV is cleared: a profile that it names could put the real aws first on the PATH again.
-  env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME="$lab" DF_LAB_ACCOUNT_FILE="$T/account" DF_LAB_LOCK_DIR="$T/locks" DF_LAB_EVIDENCE_DIR="$T/evidence" \
+  env -u BASH_ENV ${FAKE_ENV:+"$FAKE_ENV"} PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME="$lab" DF_LAB_ACCOUNT_FILE="$T/account" DF_LAB_LOCK_DIR="$T/locks" DF_LAB_EVIDENCE_DIR="$T/evidence" \
     bash "$LAB_SH" "$@"
 }
 stacks() { echo "$1" > "$T/stacks.json"; : > "$T/calls.log"; }
@@ -85,9 +89,28 @@ run fixer janitor > "$T/janitor.out" 2>&1 || fail "janitor did not run: $(cat "$
 deleted="$(grep -o "delete-stack --stack-name [a-z0-9-]*" "$T/calls.log" | awk '{print $3}' | sort | tr '\n' ' ')"
 [ "$deleted" = "defense-factory-lab defense-factory-lab-worker1 " ] || fail "janitor deleted: '$deleted'"
 grep -E "describe-(images|snapshots|volumes) .*Name=tag:project" "$T/calls.log" > "$T/own.log" || fail "janitor did not clean what worker1 left"
-! grep -v "Name=tag:Lab,Values=worker1 " "$T/own.log" | grep -q . || fail "janitor cleaned without the Lab tag of worker1"
+grep -q "Name=tag:Lab,Values=worker1 " "$T/own.log" || fail "janitor did not clean with the Lab tag of worker1"
+# Every other ask is for what the time before Goal 19 left: the project tag and no Lab tag at all, never another lab's.
+! grep -v "Name=tag:Lab,Values=worker1 " "$T/own.log" | grep -v -F "[?!(Tags[?Key=='Lab'])]" | grep -q . || fail "janitor cleaned with neither worker1's Lab tag nor 'no Lab tag'"
+grep -F "[?!(Tags[?Key=='Lab'])]" "$T/own.log" | grep -q "Name=tag:Lab" && fail "the legacy clean-up asked with a Lab tag"
 [ ! -e "$T/locks/worker1.lock" ] && [ -e "$T/locks/validator.lock" ] || fail "janitor freed the wrong locks"
 grep -q "Expired lab stacks deleted: 2" "$T/janitor.out" || fail "janitor did not read back: $(cat "$T/janitor.out")"
-ok "janitor deletes only the expired lab stacks (worker1 and the legacy stack), cleans with worker1's Lab tag, frees only worker1's lock"
+ok "janitor deletes only the expired lab stacks (worker1 and the legacy stack), cleans with worker1's Lab tag and what had no Lab tag, frees only worker1's lock"
+
+# 6. One stack that cannot be deleted does not stop the others. While the legacy stack is there, what has no Lab tag stays.
+stacks "[$(st defense-factory-lab-worker1 $PAST),$(st defense-factory-lab-validator $PAST)]"
+FAKE_ENV="DF_FAKE_FAIL_DELETE=defense-factory-lab-worker1" run fixer janitor > "$T/janitor.out" 2>&1 || fail "janitor stopped at the first failed delete: $(cat "$T/janitor.out")"
+grep -q "Not deleted: defense-factory-lab-worker1" "$T/janitor.out" || fail "the failed delete was not named"
+grep -q "wait stack-delete-complete --stack-name defense-factory-lab-validator" "$T/calls.log" || fail "the stack after the failed one was not deleted"
+stacks "[]"
+FAKE_ENV="DF_FAKE_LEGACY=1" run fixer janitor > /dev/null 2>&1 || fail "janitor did not run"
+! grep -q -F "[?!(Tags[?Key=='Lab'])]" "$T/calls.log" || fail "janitor cleaned what has no Lab tag while the legacy stack is still there"
+ok "janitor goes on after a failed delete, and leaves what has no Lab tag while the legacy stack exists"
+
+# 7. An up that fails after the lock was taken frees the lock again.
+stacks "[]"
+FAKE_ENV="DF_FAKE_FAIL_CREATE=1" run main up > /dev/null 2>&1 && fail "up of a failed stack did not stop"
+[ ! -e "$T/locks/main.lock" ] || fail "a failed up left the lock of main"
+ok "a failed up frees its lock"
 
 echo "lab.sh with a fake aws: all checks passed"

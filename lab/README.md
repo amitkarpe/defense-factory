@@ -38,14 +38,14 @@ DF_LAB_NAME=main      ->  stack defense-factory-lab-main      (soak after a merg
 | One variable | `DF_LAB_NAME` (default `worker1`). `lab/labs.json` holds the names and ports. `lab.sh`, `e2e.sh`, the bridge, the page and the browser tests all read it through `app/src/core/labname.ts` (`lab/tools/lab-name.ts` for the shell) |
 | Own names only | Stack `defense-factory-lab-<name>`; servers, security group, the five fixed commands and the weekly scan start with the stack name. Images, snapshots and leftovers carry the tag `Lab=<name>` |
 | Own queries only | Every query and delete keeps to its own stack (`aws:cloudformation:stack-name`) or its own `Lab` tag. Another worker's servers are never listed, changed or deleted. The janitor is the one exception, and it deletes only stacks whose TTL is over |
-| Tags | `Owner`, `Lab` and `TTL` on the stack (CloudFormation passes them to the servers and the security group). TTL is 3 hours (`DF_LAB_TTL_HOURS` for a longer run). The servers still end themselves after 4 hours |
+| Tags | `Owner`, `Lab` and `TTL` on the stack (CloudFormation passes them to the servers and the security group). TTL is 3 hours (`DF_LAB_TTL_HOURS` for a longer run), or the servers' own end (4 hours, `DF_LAB_MAX_MINUTES`) when that is later, so a janitor never deletes servers that may still be in use |
 | At most 4 stacks | `lab.sh up` refuses a 5th lab stack in the account, before it creates anything |
 | One lock per lab | `up` takes `~/.AGENTS-temp/defense-factory/locks/<name>.lock`; `down` frees it. Two runs with one name cannot start; two names never block each other. There is no account-wide `lab.lock` any more |
 | Own evidence and log | Evidence in `~/.AGENTS-temp/defense-factory/lab/<name>/`. The default lab keeps the owner's log; another lab's bridge keeps its own (`~/.local/share/defense-factory/labs/<name>/`) |
 | Own AWS record | The AWS session name carries the lab (`test-agent@validator`), so AWS's own record of one lab never shows the other's calls |
 | Shared, on purpose | The bridge role, the AI agent and the knowledge base spike stay one per account: one IAM role each, and no lab adds IAM |
 
-Another name works with both ports given: `DF_LAB_NAME=soak DF_PAGE_PORT=4440 DF_BRIDGE_PORT=4441`. The stack of the time before Goal 19 (`defense-factory-lab`) is known to the janitor: it deletes it when its `ttl` is over.
+Another name works with both ports given: `DF_LAB_NAME=soak DF_PAGE_PORT=4440 DF_BRIDGE_PORT=4441`. The stack of the time before Goal 19 (`defense-factory-lab`) is known to the janitor: it deletes it when its `ttl` is over. Once that stack is gone, the janitor also deletes the images, snapshots and leftovers of this project that have no `Lab` tag (made before Goal 19). The 4-stack cap has no account-wide lock: two `up` runs at the same second can both pass.
 
 ## How a server deletes itself
 
