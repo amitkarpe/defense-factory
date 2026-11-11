@@ -5,6 +5,7 @@
 // Rule checks: three fixed fixes on our own resources. Cost and tidy-up: delete our own unused disk or snapshot.
 // There is no general "run this command" path, for the page or for the AI agent.
 
+import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import type { Severity } from "../app/src/core/advisory.ts";
@@ -183,6 +184,16 @@ export function parseUpdate(output: string): { was: Map<string, string[]>; now: 
     if (t) transaction = Number(t[1]);
   }
   return { was, now, transaction };
+}
+
+export const HEALTH_DOCUMENT = "defense-factory-health";
+
+/** The health check of one server (Goal 17): does it answer, and which services are in a failed state. Reads only. */
+export async function healthOf(instanceId: string, comment: string): Promise<HealthFacts> {
+  try {
+    const r = await send(HEALTH_DOCUMENT, instanceId, {}, 60_000, comment);
+    return r.status === "Success" ? parseHealth(r.output) : { answered: false, state: "", failed: [] };
+  } catch { return { answered: false, state: "", failed: [] }; }
 }
 
 export const SCAN_DOCUMENT = "defense-factory-scan-now";

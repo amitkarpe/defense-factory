@@ -45,3 +45,34 @@ test("the looks at the scanner follow the learned timing; with nothing learned t
   assert.equal(timingLine("package", [{ ...t, runs: 1 }]), "Scanner timing: 1 of 3 confirmed fixes. Not learned yet.");
   assert.equal(timingLine("package-restart", [t]), "Scanner timing: no confirmed fix yet.");
 });
+
+// Batches (Goal 17): the first server alone, then two at a time, with a health check after each batch.
+import { batchesOf, batchPlanText, healthProblem, parseHealth, stillStarting } from "./batches.ts";
+
+test("a fix runs on the first server alone, then on two at a time", () => {
+  assert.deepEqual(batchesOf([]), []);
+  assert.deepEqual(batchesOf(["a"]), [["a"]]);
+  assert.deepEqual(batchesOf(["a", "b"]), [["a"], ["b"]]); // two servers: one after the other, as before
+  assert.deepEqual(batchesOf(["a", "b", "c", "d"]), [["a"], ["b", "c"], ["d"]]);
+  assert.deepEqual(batchesOf(["a", "b", "c", "d", "e", "f", "g"], 3), [["a"], ["b", "c", "d"], ["e", "f", "g"]]);
+  assert.equal(batchPlanText(1), "1 server");
+  assert.equal(batchPlanText(2), "2 servers, one after the other, with a health check in between");
+  assert.equal(batchPlanText(4), "4 servers in 3 batches: the first server alone, then 2 at a time, with a health check after each batch");
+});
+
+test("healthy means: the server answers, is not still starting, and no service failed after the fix", () => {
+  const ok = parseHealth("health-state running\n");
+  assert.deepEqual(ok, { answered: true, state: "running", failed: [] });
+  const before = parseHealth("health-state degraded\nfailed-unit old.service\n");
+  assert.deepEqual(before.failed, ["old.service"]);
+  assert.equal(healthProblem(before, ok), "");
+  // A service that had failed before the fix is not held against the fix. A new failure is.
+  assert.equal(healthProblem(before, before), "");
+  assert.equal(healthProblem(ok, before), "A service failed after the fix: old.service.");
+  assert.equal(healthProblem(undefined, parseHealth("health-state degraded\nfailed-unit a.service\nfailed-unit b.service\n")), "Services failed after the fix: a.service, b.service.");
+  // No answer, or still coming up after a restart: not healthy yet.
+  assert.equal(healthProblem(ok, parseHealth("")), "It did not answer the health check.");
+  assert.equal(healthProblem(ok, parseHealth("health-state starting\n")), "It is still starting.");
+  assert.equal(stillStarting(parseHealth("health-state starting\n")), true);
+  assert.equal(stillStarting(ok), false);
+});

@@ -11,6 +11,8 @@ Parameters:
   # Changing one of these replaces that one server and nothing else.
   ImageA: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
   ImageB: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  # Goal 17, batches: two more servers (c and d) for a fix that runs in batches. `lab/lab.sh servers 4` adds them; they start from the base image.
+  Servers: { Type: Number, Default: 2, AllowedValues: [2, 4] }
   InstanceProfile: { Type: String, Description: "Existing instance profile that lets Systems Manager reach the server" }
   # 2 GiB of memory. With 1 GiB (t3.micro) the install of the full weekly patch set ran the server out of memory (Goal 6, measured).
   InstanceType: { Type: String, Default: t3.small, AllowedValues: [t3.micro, t3.small] }
@@ -22,6 +24,7 @@ Parameters:
 Conditions:
   OwnImageA: !Not [!Equals [!Ref ImageA, ""]]
   OwnImageB: !Not [!Equals [!Ref ImageB, ""]]
+  FourServers: !Equals [!Ref Servers, 4]
 
 Resources:
   # No way in from the network. Servers are reached only through Systems Manager.
@@ -107,6 +110,22 @@ Resources:
       ImageId: !If [OwnImageB, !Ref ImageB, !Ref ImageId]
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: defense-factory-lab-b }]
+
+  ServerC:
+    Type: AWS::EC2::Instance
+    Condition: FourServers
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: defense-factory-lab-c }]
+
+  ServerD:
+    Type: AWS::EC2::Instance
+    Condition: FourServers
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: defense-factory-lab-d }]
 
   # The only two things the page can ask a server to do. Fixed and reviewed here;
   # the page and the AI agent cannot send any other command.
@@ -203,6 +222,27 @@ Resources:
                 # A notice can use a name that this system has under another package name: "curl" is curl-minimal here.
                 # The name comes from the Packages pattern above (no quote, no percent sign), so it is safe inside the format.
                 - for n in {{ Packages }}; do rpm -q --whatprovides "$n" --qf "has $n %{NAME} %{EPOCHNUM}:%{VERSION}-%{RELEASE}\n" 2>/dev/null | grep '^has ' || true; done
+
+  Health:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: defense-factory-health
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: The health check after a fix. Says what systemd reports for the whole system, and names each failed service. Changes nothing.
+        mainSteps:
+          - action: aws:runShellScript
+            name: health
+            inputs:
+              timeoutSeconds: "45"
+              runCommand:
+                - touch /var/lib/defense-factory/last-used || true
+                - echo "health-state $(systemctl is-system-running 2>/dev/null || true)"
+                - systemctl list-units --failed --no-legend --plain 2>/dev/null | awk '{print "failed-unit " $1}' || true
 
   ScanNow:
     Type: AWS::SSM::Document

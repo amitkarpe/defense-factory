@@ -10,6 +10,7 @@ import type { RuleProof } from "./rules.ts";
 import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
+import type { Batch } from "./batches.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -140,6 +141,8 @@ export interface Proof {
   secondApprover?: string;
   /** On a critical fix: why it was critical, and when the notice arrived (the 7-day clock starts there). */
   critical?: { why: string[]; receivedAt: string };
+  /** The batches of the fix (Goal 17): the first server alone, then two at a time, each with its health check. Lab only. */
+  batches?: Batch[];
   /** Set when the fix started with no Approve (Goal 11): the promotion that allowed it. `approver` is then the person who dropped the notice. */
   auto?: AutoRun;
 }

@@ -15,7 +15,7 @@ import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { leftOutOf, leftOutSum, leftOutText, showSeconds, summarize, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, PACKAGE_NAME, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
@@ -24,6 +24,7 @@ import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, 
 import { agentProblem, compare, extract, showUse, summarize as agentSummary, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
+import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
@@ -47,6 +48,7 @@ const DOER = "AWS Systems Manager, fixed command defense-factory-update-packages
 const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
 const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);
+const HEALTH_PAUSE_MS = Number(process.env.DF_HEALTH_PAUSE_MS ?? 10_000);
 /** The longest pause between two looks at the scanner, and how long to go on looking after a fix. */
 const SCANNER_PAUSE_MS = Number(process.env.DF_SCANNER_PAUSE_MS ?? 180_000);
 const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
@@ -70,7 +72,7 @@ const isTable = (name: string, text: string) => {
   if (/\.(csv|json|xlsx)$/i.test(name)) return true; // the page sends the cell values of an Excel file as CSV text
   try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
 };
-interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[] }
+interface Run { state: "running" | "done"; results: TargetResult[]; proof?: Proof; servers: string[]; /** The batches of this run, while it runs (Goal 17). */ batches?: Batch[] }
 const matches = new Map<string, Match>();
 const runs = new Map<string, Run>();
 const newId = () => crypto.randomUUID();
@@ -378,22 +380,46 @@ function replied(body: { dropId?: string; file?: string }) {
 async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: FixGroup[], ids: Map<string, string>, entryId: string, names: RunNames) {
   const provider = labProvider(ids, runId);
   const slot = new Map(plan.targets.map((t, i) => [`${t.server}|${t.pkg}`, i]));
+  let unhealthy = false;
   try {
-    // One server at a time, and on one server one fix after another. Each fix is confirmed (and after a
-    // restart the server is back and healthy) before the next one starts. A fix that is not confirmed
-    // stops the run: the servers after it are not touched.
-    let stoppedAt = "";
-    for (const server of run.servers) {
-      const mine = plan.targets.filter((t) => t.server === server);
-      if (stoppedAt) {
-        for (const t of mine) run.results[slot.get(`${t.server}|${t.pkg}`)!] = { ...t, status: "not-started", checks: 0, note: `Not touched, because the fix did not complete on ${stoppedAt}.` };
+    // In batches (Goal 17): the first server alone, then two at a time. On one server one fix runs after another, and each
+    // fix is confirmed before the next one starts. After a batch every server of it gets a health check. A fix that is not
+    // confirmed, or a server that is not healthy, stops the run: the batches after it are not touched.
+    let stopped = "";
+    const batches = batchesOf(run.servers);
+    run.batches = batches.map((servers): Batch => ({ servers, state: "waiting", note: "" }));
+    for (const [n, batch] of batches.entries()) {
+      const mark = run.batches[n];
+      const mine = (server: string) => plan.targets.filter((t) => t.server === server);
+      if (stopped) {
+        mark.state = "not-started"; mark.note = stopped;
+        for (const t of batch.flatMap(mine)) run.results[slot.get(`${t.server}|${t.pkg}`)!] = { ...t, status: "not-started", checks: 0, note: `Not touched, because ${stopped}` };
         continue;
       }
-      const part = await runPlan({ ...plan, targets: mine }, provider, {
+      mark.state = "running";
+      // The health of each server before its fix: a service that had failed before is not held against the fix.
+      const tag = `defense-factory run ${runId} health`;
+      const before = new Map(await Promise.all(batch.map(async (server) => [server, await healthOf(ids.get(server) ?? "", tag)] as const)));
+      const parts = await Promise.all(batch.map((server) => runPlan({ ...plan, targets: mine(server) }, provider, {
         pauseMs: CHECK_PAUSE_MS, stopOnProblem: true,
         onUpdate: (now) => { for (const r of now) run.results[slot.get(`${r.server}|${r.pkg}`)!] = r; },
-      });
-      if (part.some((r) => r.status !== "fixed")) stoppedAt = server;
+      })));
+      const broken = batch.filter((_, i) => parts[i].some((r) => r.status !== "fixed"));
+      if (broken.length) {
+        stopped = `the fix did not complete on ${broken.join(", ")}.`;
+        mark.state = "stopped"; mark.note = `The fix did not complete on ${broken.join(", ")}.`;
+        continue;
+      }
+      const problems = (await Promise.all(batch.map(async (server) => {
+        const why = healthProblem(before.get(server), await healthAfter(ids.get(server) ?? "", tag));
+        log(`run ${runId} health ${server}: ${why || "healthy"}`);
+        return why ? `${server}: ${why}` : "";
+      }))).filter(Boolean);
+      if (problems.length) {
+        stopped = `the health check after the fix did not pass (${problems.join(" ")})`;
+        mark.state = "unhealthy"; mark.note = problems.join(" ");
+        unhealthy = true;
+      } else { mark.state = "healthy"; mark.note = "Each server answered, and no service failed after the fix."; }
     }
   } catch (e) {
     log(`run ${runId} stopped: ${(e as Error).message}`);
@@ -408,6 +434,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
     ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),
     ...(names.auto ? { auto: names.auto } : {}),
+    ...(run.batches ? { batches: run.batches.map((b) => (b.state === "waiting" || b.state === "running" ? { ...b, state: "stopped" as const, note: "The run stopped early." } : b)) } : {}),
   };
   const undo = undosFor(run.results);
   if (undo.length) proof.undo = undo;
@@ -439,12 +466,15 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   run.proof = proof;
   run.state = "done";
   const rest = leftOutSum(leftOut);
+  const sick = proof.batches?.find((b) => b.state === "unhealthy");
   const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
-    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`) + (rest ? `. ${rest}` : "");
+    : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need a person`)
+    + (sick ? `. The health check after a batch did not pass: ${sick.note}` : "") + (rest ? `. ${rest}` : "");
   ledger.patch(entryId, { outcome, proof, ...(use.calls ? { agent: showUse(use) } : {}) });
   log(`run ${runId} finished: ${outcome}`);
   const broken = [...new Set(run.results.filter((r) => r.status === "not-fixed" || r.status === "needs-person").map(typeOf))];
   demoteAfter(broken, `A fix of this type did not complete (${whatOf(chosen, run.servers)}).`);
+  if (unhealthy) demoteAfter([...new Set(run.results.map(typeOf))], `A server was not healthy after a fix of this type (${whatOf(chosen, run.servers)}).`);
   void confirmWithScanner(entryId, proof, run);
 }
 
@@ -498,6 +528,16 @@ function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undef
   const next = change(now);
   if (next !== now) ledger.patch(entryId, { proof: next });
   return next;
+}
+
+/**
+ * The health of a server after its fix. A server that restarted needs a moment: while it does not answer or is still
+ * starting, the check is asked again, up to 12 times in about two minutes. It reads only.
+ */
+async function healthAfter(instanceId: string, comment: string): Promise<HealthFacts> {
+  let h = await healthOf(instanceId, comment);
+  for (let i = 0; i < 11 && stillStarting(h); i++) { await sleep(HEALTH_PAUSE_MS); h = await healthOf(instanceId, comment); }
+  return h;
 }
 
 // ---------- earned automation (Goal 11) ----------

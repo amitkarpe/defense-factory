@@ -14,6 +14,7 @@ import type { RegisterRow } from "../core/register.ts";
 import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
 import { typeName } from "../core/earned.ts";
+import { batchPlanText } from "../core/batches.ts";
 
 type Step = "drop" | "review" | "second" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -536,7 +537,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       <div className="flex flex-col gap-5" aria-live="polite">
         <div>
           <h2 className="text-4xl font-bold leading-tight">Fixing…</h2>
-          <p className="text-muted">{lab ? "Real servers, one at a time. Each fix runs once, then the version is read back up to three times. If a fix does not complete, the rest is not started."
+          <p className="text-muted">{lab ? `Real servers: ${batchPlanText(new Set(results.map((r) => r.server)).size)}. Each fix runs once, then the version is read back up to three times. If a fix does not complete, or a server is not healthy after it, the rest is not started.`
             : "Each server is fixed once, then checked again up to three times."}</p>
         </div>
         {autoBanner}

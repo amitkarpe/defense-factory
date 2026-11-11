@@ -10,6 +10,7 @@ import type { Trail } from "../core/trail.ts";
 import { leftOutText, summarize } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
+import { BATCH_LABEL } from "../core/batches.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 
 const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", approved: "✅ Approved", declined: "🛑 Declined", rollback: "↩️ Roll-back approved", handled: "♻️ Already handled",
@@ -243,6 +244,14 @@ export function ProofPage({ proof, onBack }: { proof: Proof; onBack: () => void 
           <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
           <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{proof.plan.digest.slice(0, 16)}</dd>
         </dl>
+        {proof.batches && proof.batches.length > 1 && (
+          <div data-testid="proof-batches" className="flex flex-col gap-1 rounded-2xl bg-surface-2 p-4">
+            <b>🧩 In {proof.batches.length} batches, with a health check after each one</b>
+            <ol className="list-decimal pl-6 text-sm">
+              {proof.batches.map((b) => <li key={b.servers.join()} data-testid="proof-batch" data-state={b.state}><b>{b.servers.join(", ")}</b>: {BATCH_LABEL[b.state]}. {b.note}</li>)}
+            </ol>
+          </div>
+        )}
         {proof.auto && (
           <div data-testid="proof-auto" className="flex flex-col gap-1 rounded-2xl border-2 border-go p-4">
             <b>⚡ This fix started with no Approve.</b>

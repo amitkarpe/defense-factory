@@ -1,0 +1,53 @@
+// Batches (Goal 17): a fix runs on the first server alone, then on two servers at a time.
+// After each batch every server of the batch gets a health check. The next batch starts only when all are healthy.
+
+/** Servers in one batch after the first one. */
+export const BATCH_SIZE = 2;
+
+/** The first server alone, so that a bad fix reaches one server only. Then `size` at a time. */
+export function batchesOf<T>(servers: T[], size = BATCH_SIZE): T[][] {
+  if (!servers.length) return [];
+  const out: T[][] = [[servers[0]]];
+  for (let i = 1; i < servers.length; i += size) out.push(servers.slice(i, i + size));
+  return out;
+}
+
+/** What one server said in the health check. `answered` is false when the command did not come back. */
+export interface HealthFacts { answered: boolean; /** What systemd says about the whole system: "running", "degraded", "starting"… */ state: string; /** The services that are in a failed state. */ failed: string[] }
+
+/** Reads the answer of the health document: one "health-state" line, and one "failed-unit" line for each failed service. */
+export function parseHealth(output: string): HealthFacts {
+  const state = /^health-state (\S+)$/m.exec(output)?.[1] ?? "";
+  const failed = [...output.matchAll(/^failed-unit (\S+)$/gm)].map((m) => m[1]).sort();
+  return { answered: !!state, state, failed };
+}
+
+/** True while a server is still coming up after a restart: ask again a little later. */
+export const stillStarting = (h: HealthFacts): boolean => !h.answered || h.state === "starting" || h.state === "initializing";
+
+/**
+ * Why a server is not healthy after its batch, or "" when it is healthy.
+ * Healthy means: it answers, it is not still starting, and no service failed that was running before the fix.
+ * A service that had already failed before the fix is not held against the fix.
+ */
+export function healthProblem(before: HealthFacts | undefined, after: HealthFacts): string {
+  if (!after.answered) return "It did not answer the health check.";
+  if (stillStarting(after)) return "It is still starting.";
+  const fresh = after.failed.filter((u) => !(before?.failed ?? []).includes(u));
+  if (fresh.length) return `${fresh.length === 1 ? "A service" : "Services"} failed after the fix: ${fresh.join(", ")}.`;
+  return "";
+}
+
+/** One batch of a fix, on the proof. "stopped": a fix did not complete in it. "unhealthy": the fixes completed, but the health check did not pass. */
+export interface Batch { servers: string[]; state: "waiting" | "running" | "healthy" | "unhealthy" | "stopped" | "not-started"; note: string }
+
+export const BATCH_LABEL: Record<Batch["state"], string> = { waiting: "⏳ Waiting", running: "⚙️ Running", healthy: "✅ Fixed, healthy", unhealthy: "⚠️ Fixed, but not healthy",
+  stopped: "⚠️ Stopped", "not-started": "⏸️ Not started" };
+
+/** "3 batches: the first server alone, then 2 at a time" */
+export function batchPlanText(servers: number, size = BATCH_SIZE): string {
+  const n = batchesOf(Array.from({ length: servers }), size).length;
+  if (servers <= 1) return "1 server";
+  if (servers <= size) return `${servers} servers, one after the other, with a health check in between`;
+  return `${servers} servers in ${n} batches: the first server alone, then ${size} at a time, with a health check after each batch`;
+}

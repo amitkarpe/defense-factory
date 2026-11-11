@@ -5,6 +5,7 @@
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
+#   lab/lab.sh servers 4   For a fix in batches: adds two more servers (c and d). "servers 2" deletes them again.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
@@ -106,11 +107,12 @@ cmd_up() {
 cmd_update() {
   check_account
   [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
-  local out
+  local out servers="ParameterKey=Servers,UsePreviousValue=true"
+  [ -z "${SERVERS:-}" ] || servers="ParameterKey=Servers,ParameterValue=$SERVERS"
   if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
     --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
       ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
-      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true \
+      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true "$servers" \
       ParameterKey=InstanceType,UsePreviousValue=true ParameterKey=IdleMinutes,UsePreviousValue=true \
       ParameterKey=MaxMinutes,UsePreviousValue=true ParameterKey=Created,UsePreviousValue=true \
       ParameterKey=Ttl,UsePreviousValue=true --query StackId --output text 2>&1)"; then
@@ -246,11 +248,12 @@ case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
   update) cmd_update ;;
+  servers) case "${2:-}" in 2|4) SERVERS="$2" cmd_update ;; *) die "Usage: lab/lab.sh servers <2|4>" ;; esac ;;
   status) cmd_status ;;
   down) cmd_down ;;
   images) cmd_images ;;
   fault) cmd_fault "${2:-}" "${3:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
-  *) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,18p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
