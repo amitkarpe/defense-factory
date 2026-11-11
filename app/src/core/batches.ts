@@ -43,7 +43,7 @@ export function healthProblem(before: HealthFacts | undefined, after: HealthFact
 }
 
 /** One batch of a fix, on the proof. "stopped": a fix did not complete in it. "unhealthy": the fixes completed, but the health check did not pass. */
-export interface Batch { servers: string[]; state: "waiting" | "running" | "healthy" | "unhealthy" | "stopped" | "not-started"; note: string }
+export interface Batch { servers: string[]; state: "waiting" | "running" | "healthy" | "unhealthy" | "stopped" | "not-started"; note: string; /** The servers that were not healthy after their fix. */ sick?: string[] }
 
 export const BATCH_LABEL: Record<Batch["state"], string> = { waiting: "⏳ Waiting", running: "⚙️ Running", healthy: "✅ Fixed, healthy", unhealthy: "⚠️ Fixed, but not healthy",
   stopped: "⚠️ Stopped", "not-started": "⏸️ Not started" };

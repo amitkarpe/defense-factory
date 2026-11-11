@@ -2,7 +2,7 @@
 // The wait for the scanner follows what real fixes on this Mac showed, instead of one fixed rhythm.
 
 import { scannerPause, showSeconds, type LedgerEntry, type Proof } from "./ledger.ts";
-import type { FixType } from "./earned.ts";
+import { typeOf, type FixType } from "./earned.ts";
 
 /** The newest fixes that count, at most. Old runs drop out, so the timing follows the scanner as it is now. */
 export const TIMING_RUNS = 10;
@@ -16,7 +16,7 @@ export interface Timing { type: FixType; /** How many confirmed fixes it is made
  * so a run whose fixes include a restart is timed as a restart fix.
  */
 export function timingType(proof: Pick<Proof, "results">): FixType {
-  return proof.results.some((r) => r.status === "fixed" && r.restart) ? "package-restart" : "package";
+  return proof.results.some((r) => r.status === "fixed" && typeOf(r) === "package-restart") ? "package-restart" : "package";
 }
 
 /** The timing of each fix type, from the newest confirmed fixes in the log. Only lab lines of this Mac count. A type with no confirmed fix is left out. */
@@ -45,7 +45,8 @@ export function learnedPause(elapsedMs: number, timing: Timing | undefined, capM
   if (!timing || timing.runs < TIMING_MIN_RUNS) return scannerPause(elapsedMs, capMs);
   const first = Math.max(15_000, Math.round(timing.fastest * 600));
   if (elapsedMs < first) return Math.min(first - elapsedMs, capMs);
-  if (elapsedMs < timing.slowest * 1500) return Math.min(10_000, capMs);
+  // The fast rhythm ends well after the usual time; one late outlier among the runs does not stretch it.
+  if (elapsedMs < Math.min(timing.slowest, timing.usual * 3) * 1500) return Math.min(10_000, capMs);
   return scannerPause(elapsedMs, capMs);
 }
 

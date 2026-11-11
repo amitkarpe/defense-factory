@@ -605,7 +605,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   // The proof is the newer one after a roll-back: a change that was taken back is not counted as fixed.
   const sum = summarize(proof?.results ?? results);
   // A server that was fixed but not healthy after its batch stops the run (Goal 17).
-  const sickBatch = proof?.batches?.find((b) => b.state === "unhealthy");
+  const sickBatch = proof?.batches?.find((b) => b.sick?.length);
   const allFixed = sum.fixed === sum.total && !sickBatch;
   return (
     <div className="flex flex-col gap-5">

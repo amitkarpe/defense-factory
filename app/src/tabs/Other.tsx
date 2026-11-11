@@ -154,7 +154,7 @@ export function PartialState({ proof, onRollBack }: { proof: Proof; onRollBack?:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   // A batch whose servers were fixed, but where one was not healthy after the fix (Goal 17). The run stopped there.
-  const sick = (proof.batches ?? []).filter((b) => b.state === "unhealthy");
+  const sick = (proof.batches ?? []).filter((b) => b.sick?.length);
   if (proof.results.every((r) => r.status === "fixed") && !sick.length && !proof.undo?.length) return null;
   const servers = [...new Set(proof.results.map((r) => r.server))];
   const offered = (proof.undo ?? []).filter((u) => u.state === "offered");

@@ -49,6 +49,7 @@ const REVIEWER = "Version read back from each server, then Amazon Inspector";
 const CHECK_PAUSE_MS = Number(process.env.DF_CHECK_PAUSE_MS ?? 5000);
 const RESTART_WAIT_MS = Number(process.env.DF_RESTART_WAIT_MS ?? 45_000);
 const HEALTH_PAUSE_MS = Number(process.env.DF_HEALTH_PAUSE_MS ?? 10_000);
+const HEALTH_WAIT_MS = Number(process.env.DF_HEALTH_WAIT_MS ?? 120_000);
 /** The longest pause between two looks at the scanner, and how long to go on looking after a fix. */
 const SCANNER_PAUSE_MS = Number(process.env.DF_SCANNER_PAUSE_MS ?? 180_000);
 const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
@@ -428,20 +429,23 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
         onUpdate: (now) => { for (const r of now) run.results[slot.get(`${r.server}|${r.pkg}`)!] = r; },
       })));
       const broken = batch.filter((_, i) => parts[i].some((r) => r.status !== "fixed"));
-      if (broken.length) {
-        stopped = `the fix did not complete on ${broken.join(", ")}.`;
-        mark.state = "stopped"; mark.note = `The fix did not complete on ${broken.join(", ")}.`;
-        continue;
-      }
-      const problems = (await Promise.all(batch.map(async (server) => {
+      // Every server of the batch whose fixes completed gets its health check, also when another server of the batch did not complete:
+      // a restart fix that left it not healthy must still be found, so that the page can offer the way back.
+      const problems = (await Promise.all(batch.filter((s) => !broken.includes(s)).map(async (server) => {
         const why = healthProblem(before.get(server), await healthAfter(ids.get(server) ?? "", tag));
         log(`run ${runId} health ${server}: ${why || "healthy"}`);
-        return why ? `${server}: ${why}` : "";
-      }))).filter(Boolean);
+        return why ? { server, why } : undefined;
+      }))).filter((p): p is { server: string; why: string } => !!p);
+      const sickText = problems.map((p) => `${p.server}: ${p.why}`).join(" ");
+      if (problems.length) { mark.sick = problems.map((p) => p.server); unhealthy = true; }
+      if (broken.length) {
+        stopped = `the fix did not complete on ${broken.join(", ")}.`;
+        mark.state = "stopped"; mark.note = `The fix did not complete on ${broken.join(", ")}.${sickText ? ` ${sickText}` : ""}`;
+        continue;
+      }
       if (problems.length) {
-        stopped = `the health check after the fix did not pass (${problems.join(" ")})`;
-        mark.state = "unhealthy"; mark.note = problems.join(" ");
-        unhealthy = true;
+        stopped = `the health check after the fix did not pass (${sickText})`;
+        mark.state = "unhealthy"; mark.note = sickText;
       } else { mark.state = "healthy"; mark.note = "Each server answered, and no service failed after the fix."; }
     }
   } catch (e) {
@@ -459,7 +463,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     ...(names.auto ? { auto: names.auto } : {}),
     ...(run.batches ? { batches: run.batches.map((b) => (b.state === "waiting" || b.state === "running" ? { ...b, state: "stopped" as const, note: "The run stopped early." } : b)) } : {}),
   };
-  const sickServers = (run.batches ?? []).filter((b) => b.state === "unhealthy").flatMap((b) => b.servers.filter((s) => b.note.includes(`${s}: `)));
+  const sickServers = (run.batches ?? []).flatMap((b) => b.sick ?? []);
   const undo = undosFor(run.results, sickServers, run.snapshots ?? []);
   if (undo.length) proof.undo = undo;
   // The snapshots are kept only while a roll-back can use them. A fix that completed needs none: they are deleted now.
@@ -495,7 +499,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   run.proof = proof;
   run.state = "done";
   const rest = leftOutSum(leftOut);
-  const sick = proof.batches?.find((b) => b.state === "unhealthy");
+  const sick = proof.batches?.find((b) => b.sick?.length);
   const outcome = (sum.fixed === sum.total ? `${sum.fixed} of ${plural(sum.total, "server")} fixed and checked`
     : `Stopped. ${sum.fixed} of ${plural(sum.total, "server")} fixed. ${plural(sum.total - sum.fixed, "server")} need${sum.total - sum.fixed === 1 ? "s" : ""} a person`)
     + (sick ? `. The health check after a batch did not pass: ${sick.note}` : "") + (rest ? `. ${rest}` : "");
@@ -561,11 +565,12 @@ function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undef
 
 /**
  * The health of a server after its fix. A server that restarted needs a moment: while it does not answer or is still
- * starting, the check is asked again, up to 12 times in about two minutes. It reads only.
+ * starting, the check is asked again every 10 seconds, until about two minutes have passed. It reads only.
  */
 async function healthAfter(instanceId: string, comment: string): Promise<HealthFacts> {
+  const until = Date.now() + HEALTH_WAIT_MS;
   let h = await healthOf(instanceId, comment);
-  for (let i = 0; i < 11 && stillStarting(h); i++) { await sleep(HEALTH_PAUSE_MS); h = await healthOf(instanceId, comment); }
+  while (stillStarting(h) && Date.now() < until) { await sleep(HEALTH_PAUSE_MS); h = await healthOf(instanceId, comment); }
   return h;
 }
 
@@ -574,7 +579,8 @@ async function healthAfter(instanceId: string, comment: string): Promise<HealthF
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
 async function earnedNow() {
   const list = await loadPeople();
-  return { types: earnedRecord(ledger.readAll()), timings: learnedTiming(ledger.readAll()), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
+  const entries = ledger.readAll();
+  return { types: earnedRecord(entries), timings: learnedTiming(entries), rule: { fixes: CLEAN_FIXES, runs: CLEAN_RUNS }, defaultLimit: DEFAULT_LIMIT, maxLimit: MAX_LIMIT,
     named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
 }
 
@@ -667,7 +673,11 @@ async function startRollback(body: { entryId?: string }) {
   // A roll-back that failed can leave a second offer: the snapshot (Goal 17). The page shows it at once, while the first
   // roll-back still writes its last lines. A person who presses it in that moment waits for it here, up to 15 seconds.
   // (A full lab run pressed that fast, and was refused.)
+  // What the person saw when pressing: if new offers appear while it waits, they never saw them, so the press is refused (they press again).
+  const offerKey = () => JSON.stringify((ledger.readAll().find((e) => e.id === entryId)?.proof?.undo ?? []).filter((u) => u.state === "offered").map((u) => `${u.server}|${u.how ?? ""}|${u.transaction}`));
+  const seen = rollingBack.has(entryId) ? offerKey() : "";
   for (let i = 0; i < 60 && rollingBack.has(entryId); i++) await sleep(250);
+  if (seen && offerKey() !== seen) throw new Refusal(409, "The roll-back offers changed while this press waited. Look at the page, then press again.");
   const entry = ledger.readAll().find((e) => e.id === entryId);
   const proof = entry?.proof;
   const offered = proof?.undo?.filter((u) => u.state === "offered") ?? [];
