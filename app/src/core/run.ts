@@ -13,6 +13,8 @@ export interface Target {
   restart?: boolean;
   /** The CVE numbers this fix closes: for the proof, and for the scanner's second check. */
   cves?: string[];
+  /** How the fix is done, in one line, for the proof. */
+  how?: string;
 }
 
 /** What one fix really changed on one server, as the server reported it. */
@@ -76,7 +78,7 @@ export const DEFAULT_MAX_CHECKS = 3;
 export function targetsOf(groups: FixGroup[]): Target[] {
   return groups.flatMap((g) => g.servers.map((s) => ({
     server: s.name, pkg: g.pkg, fixedVersion: g.fixedVersion,
-    cves: g.cves, ...(g.packages ? { packages: g.packages } : {}), ...(g.restart ? { restart: true } : {}),
+    cves: g.cves, ...(g.packages ? { packages: g.packages } : {}), ...(g.restart ? { restart: true } : {}), ...(g.how ? { how: g.how } : {}),
   })));
 }
 

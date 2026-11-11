@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from "react";
-import { COLUMN_HELP, MAX_BYTES } from "../core/advisory.ts";
+import { COLUMN_HELP, MAX_BYTES, isColumnProblem } from "../core/advisory.ts";
 import type { LabServer } from "../core/lab.ts";
 import { countServers, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
@@ -86,7 +86,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setBusy(true);
     setError("");
     try {
-      const a = await backend.drop(await inputs, extraProblems);
+      const a = await backend.drop(await inputs, extraProblems, names);
       setAnswer(a);
       setPicked(new Set(safeIds(a)));
       setOpenWhy(new Set());
@@ -356,7 +356,8 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <div data-testid="could-not-read" role="alert" className="flex flex-col gap-2 rounded-3xl border-2 border-crit bg-crit-bg p-5 text-crit">
             <p className="font-bold">🙋 Nothing was read, so nothing was checked. This is not an all-clear: a person reads {files.length > 1 ? "these files" : "this file"}.</p>
             <ul className="list-disc pl-6">{unreadList.map((p, i) => <li key={i}>{p}</li>)}</ul>
-            <p className="text-sm">{COLUMN_HELP} {lab ? "A notice as text or PDF is read by the AI agent." : "A notice as text or PDF is read in the lab only."}</p>
+            {/* The column hint only for a table that was read but had the wrong columns (validation #64). */}
+            {unreadList.some(isColumnProblem) && <p data-testid="column-help" className="text-sm">{COLUMN_HELP} {lab ? "A notice as text or PDF is read by the AI agent." : "A notice as text or PDF is read in the lab only."}</p>}
           </div>
         )}
         {count && answer.register && (
@@ -647,12 +648,13 @@ function statusText(r: TargetResult): string {
 
 function GroupCard({ group, checked, open, onCheck, onWhy, two }: { group: FixGroup; checked: boolean; open: boolean; onCheck: () => void; onWhy: () => void; /** True with a people list: a critical fix needs two approvals. */ two?: boolean }) {
   return (
-    <div className={cn("rounded-3xl border-2 bg-surface p-5 transition-colors", checked ? "border-go" : "border-line")}>
+    <div className={cn("rounded-3xl border-2 bg-surface p-5", checked ? "border-go" : "border-line")}>
       <div className="flex items-center gap-4">
         <Check checked={checked} onChange={onCheck} label={`Include ${group.pkg} ${group.fixedVersion}`} />
         <button type="button" onClick={onCheck} className="min-w-0 flex-1 text-left">
           <span className="block text-2xl font-bold">{group.pkg} → {group.fixedVersion}</span>
           <span className="block text-muted">{plural(group.servers.length, "server")}{group.restart ? ". Not ticked: the server restarts." : ""}</span>
+          {group.how && <span data-testid={`how-${group.pkg}`} className="block text-sm text-muted">🔧 {group.how}</span>}
           {group.skippedAt && <span data-testid={`skipped-before-${group.pkg}`} className="block text-sm font-bold text-warn">⏭️ Skipped on purpose on {when(group.skippedAt)}. Still open.</span>}
         </button>
         {group.critical && <Pill data-testid={`critical-${group.pkg}`} className="bg-crit-bg text-crit">🚨 Critical</Pill>}

@@ -2,7 +2,7 @@
 // The join is the CVE number: a server is affected when the scanner lists that CVE on it.
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
-import type { FixGroup, MatchResult, PersonItem, Urgency } from "./match.ts";
+import { howFixed, type FixGroup, type MatchResult, type PersonItem, type Urgency } from "./match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "./rpm.ts";
 
 /** One scanner finding, reduced to what the page needs. */
@@ -94,6 +94,7 @@ export function matchFindings(items: AdvisoryItem[], findings: Finding[]): Match
       why: `${g.lead} ${installed} is installed. The scanner confirms it is affected; the fix is ${target} or newer.${extra}` +
         (g.restart ? " The fix takes effect after a restart." : ""),
       restart: g.restart,
+      how: howFixed(g.lead, undefined, true),
       packages: [...g.fixed].map(([name, fixed]) => ({ name, fixed })).sort((a, b) => a.name.localeCompare(b.name)),
     };
   }).sort((a, b) => Number(a.restart) - Number(b.restart) || order[a.urgency] - order[b.urgency] || a.pkg.localeCompare(b.pkg));

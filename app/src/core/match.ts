@@ -5,7 +5,15 @@
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { RegisterRow } from "./register.ts";
 
-export interface InstalledPackage { name: string; version: string }
+/** `via` names how the package is installed when it is not an OS package, for example "npm" for a JavaScript library. */
+export interface InstalledPackage { name: string; version: string; via?: "npm" | "pip" | "maven" }
+
+/** One line for the card and the proof: how this fix is done on a server (validation #56/9). */
+export function howFixed(pkg: string, via?: InstalledPackage["via"], lab = false): string {
+  if (lab) return "AWS Systems Manager runs the fixed update command (dnf) on one server at a time, then reads the version back.";
+  if (via) return `${pkg} is a library of the app, installed with ${via}. The app's ${via} package is updated, then the version is read back.`;
+  return `${pkg} is an OS package. The package manager (dnf) updates it, then the version is read back.`;
+}
 export interface Server { name: string; os: string; packages: InstalledPackage[] }
 
 export type Urgency = "urgent" | "soon" | "routine";
@@ -24,6 +32,8 @@ export interface FixGroup {
   restart?: boolean;
   /** Every package the fix updates, with its fixed version. Absent on sample data. */
   packages?: { name: string; fixed: string }[];
+  /** How the fix is done on a server, in one line. */
+  how?: string;
   /** When an earlier fix left this group out on purpose. It is still open. Sample data only. */
   skippedAt?: string;
   /** Set when the fix is critical (Goal 8): why, in one or two sentences. With a people list it needs two approvals. Lab only. */
@@ -121,7 +131,7 @@ export function matchAdvisory(items: AdvisoryItem[], servers: Server[]): MatchRe
       const id = `${item.pkg.toLowerCase()}@${item.fixedVersion}`;
       let group = groups.get(id);
       if (!group) {
-        group = { id, pkg: item.pkg, fixedVersion: item.fixedVersion, urgency: "routine", cves: [], servers: [], why: "", top: "low" };
+        group = { id, pkg: item.pkg, fixedVersion: item.fixedVersion, urgency: "routine", cves: [], servers: [], why: "", how: howFixed(item.pkg, installed.via), top: "low" };
         groups.set(id, group);
       }
       if (!group.cves.includes(item.cve)) group.cves.push(item.cve);
