@@ -94,7 +94,7 @@ export function CostTidy({ onLedger, onOpenProof }: { onLedger: () => void; onOp
 
       {running && (
         <div data-testid="cost-running" className="flex flex-col gap-2 rounded-2xl bg-brand-soft p-4">
-          <b>🧹 Tidying up. One at a time. Then AWS is read back.</b>
+          <b>🧹 Tidying up. One at a time. Then {opsMode() === "MOCK" ? "the sample is read back" : "AWS is read back"}.</b>
           {job?.results.map((r) => <span key={`${r.kind}|${r.name}`} data-testid="cost-result" data-kind={r.kind} data-status={r.status}>{r.name}: {STATUS[r.status]}{r.note && r.status !== "deleted" ? `. ${r.note}` : ""}</span>)}
         </div>
       )}

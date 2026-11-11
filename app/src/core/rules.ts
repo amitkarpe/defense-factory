@@ -3,6 +3,7 @@
 
 import type { Approval } from "./ledger.ts";
 import { plural } from "./plural.ts";
+import { isSampleProof } from "./sample.ts";
 
 export type RuleSeverity = "critical" | "high" | "medium" | "low" | "info";
 const SEVERITIES: RuleSeverity[] = ["critical", "high", "medium", "low", "info"];
@@ -171,7 +172,8 @@ export function ruleRows(before: RuleFinding[], after: RuleFinding[], chosen: Fi
 /** Only PASS proves a fix. A finding that Prowler does not list any more ("gone") is not proof: it needs another check (Codex P1 on PR 52). */
 export const ruleProofOk = (proof: Pick<RuleProof, "results" | "rows">): boolean => proof.results.every((r) => r.status === "fixed") && proof.rows.every((r) => !r.picked || r.after === "PASS");
 
-export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows">): string {
+/** On sample data the headline says "(sample)" and not "Prowler checked again": Prowler did not run. */
+export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows"> & { doer?: string }): string {
   const done = proof.results.filter((r) => r.status === "fixed").length, total = proof.results.length;
   const picked = proof.rows.filter((r) => r.picked);
   const pass = picked.filter((r) => r.after === "PASS").length;
@@ -179,7 +181,8 @@ export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows">): string 
   const also = proof.rows.filter((r) => !r.picked && r.after === "PASS").length;
   const left = proof.rows.filter((r) => r.after === "FAIL").length;
   const head = done === total ? `${plural(total, "change")} made` : `Stopped. ${done} of ${plural(total, "change")} made`;
-  return `${head}. Prowler checked again: ${pass} of ${plural(picked.length, "approved finding")} ${pass === 1 ? "passes" : "pass"} now${also ? `, and ${also} more with them` : ""}. `
+  const sample = isSampleProof(proof);
+  return `${head}${sample ? " (sample)" : ""}. ${sample ? "Checked again" : "Prowler checked again"}: ${pass} of ${plural(picked.length, "approved finding")} ${pass === 1 ? "passes" : "pass"} now${also ? `, and ${also} more with them` : ""}. `
     + (unseen ? `${plural(unseen, "approved finding")} ${unseen === 1 ? "was" : "were"} not in the new check: not proven yet, check again. ` : "")
     + (left ? `${plural(left, "finding")} on this project's resources still ${left === 1 ? "fails" : "fail"}.` : "No failed finding is left on this project's resources.");
 }

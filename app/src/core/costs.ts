@@ -3,6 +3,7 @@
 
 import type { Approval } from "./ledger.ts";
 import { plural } from "./plural.ts";
+import { isSampleProof } from "./sample.ts";
 
 /** List prices for ap-southeast-1, in USD, from the AWS Price List API (read 11 Nov 2026). An estimate, not a bill. */
 export const PRICE = {
@@ -132,8 +133,10 @@ export interface TidyProof {
 export const saved = (proof: Pick<TidyProof, "results">) => cents(proof.results.filter((r) => r.status === "deleted").reduce((n, r) => n + r.monthly, 0));
 export const tidyProofOk = (proof: Pick<TidyProof, "results" | "left">) => proof.results.every((r) => r.status === "deleted") && proof.left === 0;
 
-export function tidyOutcome(proof: Pick<TidyProof, "results" | "left">): string {
+/** On sample data the headline says "(sample)" and not "AWS read back": nothing was read from AWS. */
+export function tidyOutcome(proof: Pick<TidyProof, "results" | "left"> & { doer?: string }): string {
   const done = proof.results.filter((r) => r.status === "deleted").length, total = proof.results.length;
   const head = done === total ? `${plural(total, "leftover")} deleted` : `Stopped. ${done} of ${plural(total, "leftover")} deleted`;
-  return `${head}. AWS read back: ${proof.left === 0 ? "all of them are gone" : `${proof.left} still there`}. Saves up to ${usd(saved(proof))} a month.`;
+  const sample = isSampleProof(proof);
+  return `${head}${sample ? " (sample)" : ""}. ${sample ? "Read back" : "AWS read back"}: ${proof.left === 0 ? "all of them are gone" : `${proof.left} still there`}. Saves up to ${usd(saved(proof))} a month.`;
 }

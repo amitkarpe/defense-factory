@@ -99,7 +99,7 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
 
       {running && (
         <div data-testid="rule-running" data-kind={job?.kind} className="flex flex-col gap-2 rounded-2xl bg-brand-soft p-4">
-          <b>{job?.kind === "check" ? "🔍 Checking. Prowler reads the lab account. About five minutes. Nothing is changed." : "⚙️ Fixing. One fix at a time. Then Prowler checks again."}</b>
+          <b>{job?.kind === "check" ? (opsMode() === "MOCK" ? "🔍 Checking the sample account. Nothing is changed." : "🔍 Checking. Prowler reads the lab account. About five minutes. Nothing is changed.") : `⚙️ Fixing. One fix at a time. Then ${opsMode() === "MOCK" ? "the sample is checked again" : "Prowler checks again"}.`}</b>
           {job?.kind === "fix" && job.note && <span>{job.note}</span>}
           {job?.results.map((r) => <span key={`${r.fix}|${r.resource}`} data-testid={`rule-result-${r.fix}`} data-resource={r.resource} data-status={r.status}>{r.resource}: {STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
         </div>

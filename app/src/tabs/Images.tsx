@@ -7,6 +7,7 @@ import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 import { plural } from "../core/plural.ts";
+import { isSampleProof } from "../core/sample.ts";
 
 const STATUS: Record<ReplaceResult["status"], string> = {
   waiting: "⏳ Waiting", replacing: "🔁 Starting the new server", checking: "🔍 Checking the new server", replaced: "✅ Done", failed: "⚠️ Did not complete",
@@ -205,7 +206,9 @@ export function ImageProofPage({ proof, onBack }: { proof: ImageProof; onBack: (
             })}
           </tbody>
         </table>
-        <p className="text-sm text-muted">Each server was replaced by a new server from the image. The old server was removed by the lab stack. The patch state is read back from AWS Patch Manager.</p>
+        <p className="text-sm text-muted">{isSampleProof(proof)
+          ? "Sample data: the servers were replaced on this page only. Nothing was removed, and nothing was read back from AWS."
+          : "Each server was replaced by a new server from the image. The old server was removed by the lab stack. The patch state is read back from AWS Patch Manager."}</p>
       </Card>
     </div>
   );
