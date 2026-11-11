@@ -1,0 +1,2 @@
+CVE,Package,Fixed version,Severity,Title
+CVE-2023-38545,curl-minimal,8.4.0,High,Invented notice for a package that fresh lab servers already have above Amazon Linux fix

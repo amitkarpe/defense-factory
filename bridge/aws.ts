@@ -5,6 +5,7 @@
 // Rule checks: three fixed fixes on our own resources. Cost and tidy-up: delete our own unused disk or snapshot.
 // There is no general "run this command" path, for the page or for the AI agent.
 
+import type { ClosedFinding } from "../app/src/core/inspector.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -108,6 +109,27 @@ export async function findingsFor(cves: string[], list: Instance[]): Promise<Fin
       out.push({ server, cve, severity: SEVERITY[severity] ?? "unknown",
         packages: (pkgs ?? []).filter((p) => p[4] && /^[\d:]/.test(p[4]) && p[3])
           .map(([name, epoch, version, release, fixed]) => ({ name, installed: `${epoch ?? 0}:${version}-${release}`, fixed: fixed as string })) });
+    }
+  }
+  return out;
+}
+
+/**
+ * Findings that Amazon Inspector CLOSED for these CVE numbers on these servers (read-only, the same call as `findingsFor` with another status).
+ * A closed finding keeps the fixed version of the package, so it is a source of that version after every server is patched. Any failure: no rows, no source.
+ */
+export async function closedFindingsFor(cves: string[], list: Instance[]): Promise<ClosedFinding[]> {
+  if (!cves.length || !list.length) return [];
+  const known = new Set(list.map((i) => i.id));
+  const out: ClosedFinding[] = [];
+  for (let i = 0; i < cves.length; i += 10) {
+    const rows = await aws<[string, string, string, [string, string | null][] | null][]>(["inspector2", "list-findings",
+      "--filter-criteria", JSON.stringify({ vulnerabilityId: eq(cves.slice(i, i + 10)), resourceId: eq(list.map((x) => x.id)), findingStatus: eq(["CLOSED"]) }),
+      "--max-results", "100",
+      "--query", "findings[].[resources[0].id,packageVulnerabilityDetails.vulnerabilityId,updatedAt,packageVulnerabilityDetails.vulnerablePackages[].[name,fixedInVersion]]"]);
+    for (const [id, cve, updatedAt, pkgs] of rows ?? []) {
+      if (!known.has(id) || !cve) continue;
+      out.push({ cve, updatedAt: String(updatedAt), packages: (pkgs ?? []).filter((p) => p[1]).map(([name, fixed]) => ({ name, fixed: fixed as string })) });
     }
   }
   return out;

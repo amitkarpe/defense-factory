@@ -88,13 +88,15 @@ export function alasFixedOf(index: AlasIndex): (name: string, cve: string) => st
 }
 
 /**
- * The fixed version from a source other than the notice: the scanner's own finding first, then ALAS. The notice is never one of them.
+ * The fixed version from a source other than the notice: the scanner's live finding first, then the finding that Amazon Inspector closed, then ALAS. The notice is never one of them.
  * The first source that names a version answers alone: a live scanner finding is not mixed with an older feed.
  */
-export function otherFixedOf(scanner: (name: string, cve: string) => string[], alas?: (name: string, cve: string) => string[]): (name: string, cve: string) => string[] {
+export function otherFixedOf(scanner: (name: string, cve: string) => string[], alas?: (name: string, cve: string) => string[], closed?: (name: string, cve: string) => string[]): (name: string, cve: string) => string[] {
   return (name, cve) => {
     const live = scanner(name, cve);
-    return live.length ? live : alas?.(name, cve) ?? [];
+    if (live.length) return live;
+    const done = closed?.(name, cve) ?? [];
+    return done.length ? done : alas?.(name, cve) ?? [];
   };
 }
 
@@ -140,19 +142,20 @@ const showDate = (iso: string): string => new Date(iso).toLocaleDateString("en-G
  * The advisory id is there when the feed has one; the page turns it into a link to Amazon's own page.
  */
 export function safeBecause(entries: string[], now: Map<string, Installed>, scanner: (name: string, cve: string) => string[], alas: ((name: string, cve: string) => string[]) | undefined,
-  fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined): Record<string, string> {
+  fetchedAt: string | undefined, advisoryOf?: (name: string, cve: string) => string | undefined, closed?: (name: string, cve: string) => string[]): Record<string, string> {
   const out: Record<string, string> = {};
   for (const entry of entries) {
     const m = entry.match(/^(.*) \((CVE-[^)]+)\)$/);
     if (!m) continue;
     const [, name, cve] = m;
     const live = scanner(name, cve);
-    const fixed = live.length ? live : alas?.(name, cve) ?? [];
+    const done = live.length ? [] : closed?.(name, cve) ?? [];
+    const fixed = live.length ? live : done.length ? done : alas?.(name, cve) ?? [];
     if (!fixed.length) continue;
     const have = [...new Set([...now.values()].flatMap((s) => versionsOf(s, name)))];
-    const id = live.length ? undefined : advisoryOf?.(name, cve);
-    const source = live.length ? "The scanner's finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
-    const feed = live.length || !fetchedAt ? ""
+    const id = live.length || done.length ? undefined : advisoryOf?.(name, cve);
+    const source = live.length ? "The scanner's finding for this CVE" : done.length ? "Amazon Inspector's closed finding for this CVE" : id ? `${id} (Amazon)` : "ALAS (Amazon)";
+    const feed = live.length || done.length || !fetchedAt ? ""
       : `, feed from ${showDate(fetchedAt)}`;
     out[cve] = `${source} fixed in ${fixed.join(" or ")}, installed ${have.join(", ")}${feed}.`;
   }
