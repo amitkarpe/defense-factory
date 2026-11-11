@@ -46,7 +46,7 @@ A fifth outcome matters most: **"Could not read this file"**. It is never an all
 
 | Option | What Amit brings | What it tests | Cost |
 |---|---|---|---|
-| **A. Pilot inventory file (recommended)** | The advisories, plus one small table: product, version, "ours / hosted / not ours". Roles and product names only; no host names, no account numbers | Intake **and** the four answers | A small change so sample mode reads this file and a register with no bridge. It belongs to milestone 2 or 4 (fixer). No AWS |
+| **A. Pilot inventory file (recommended)** | The advisories, plus one small table: product, version, "ours / hosted / not ours". Roles and product names only; no host names, no account numbers | Intake **and** the four answers | Built: `npm run pilot` makes sample mode read this file and a register with no bridge ([lab/pilot/README.md](../../lab/pilot/README.md)). No AWS |
 | B. Intake only | The advisories | Can the page read each file, and does it list the right rows? The answers are judged on paper by the person | No code. A weaker result |
 | C. Lab bridge with a register | — | The four answers | **Not for this pilot.** It needs AWS and the lab; the pilot is read-only with no AWS |
 

@@ -14,7 +14,9 @@ import type { Person } from "./core/people.ts";
 import type { Trail } from "./core/trail.ts";
 import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import { sampleHandled } from "./core/memory.ts";
-import type { NoticeAnswer } from "./core/notice.ts";
+import { answersFor, type NoticeAnswer } from "./core/notice.ts";
+import { parseInventory, type Inventory } from "./core/inventory.ts";
+import { pilotMatch } from "./core/pilot.ts";
 import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
@@ -76,7 +78,22 @@ export interface Backend {
 /** Sample runs pause briefly. */
 const SAMPLE_PAUSE_MS = 700;
 
-export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store): Backend {
+/** The pilot inventory that `npm run pilot` serves, or null when there is none (the plain dev server answers with the page itself). A file that cannot be read is an inventory with no server. */
+export async function loadPilot(fetcher: typeof fetch = fetch): Promise<Inventory | null> {
+  let res: Response;
+  try { res = await fetcher("/pilot-inventory.json", { cache: "no-store" }); } catch { return null; }
+  if (res.status === 404 || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
+  const refuse = (why: string): Inventory => ({ servers: [], register: null, problems: [`The pilot inventory file cannot be read: ${why} Fix the file and reload.`] });
+  if (!res.ok) return refuse(await res.json().then((b: { error?: unknown }) => (typeof b.error === "string" ? b.error : "")).catch(() => "") || `the server answered ${res.status}.`);
+  const inv = parseInventory(await res.text());
+  return inv.servers.length ? inv : refuse(inv.problems.join(" "));
+}
+
+/**
+ * `pilot` is a person's inventory (docs/discovery/pilot-plan.md, option A): the servers come from it, and so does the register, so that
+ * hosted, not ours and "needs a person" are answered too. A `pilot` with no server is a file that cannot be read: a drop is refused with `pilot.problems`.
+ */
+export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store, pilot?: Pick<Inventory, "servers" | "register" | "problems">): Backend {
   /** Critical sample fixes after their first approval. Kept in memory, like the lab's. */
   const waiting = new Map<string, { answer: DropAnswer; chosen: FixGroup[]; plan: Plan; why: string[]; receivedAt: string; at: number; entryId: string }>();
   // A first approval that still waits in the log belongs to a page that is gone (a reload): nothing can approve it now.
@@ -100,29 +117,35 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
   return {
     mode: "MOCK",
     async drop(inputs, extraProblems, names = []) {
+      // An inventory that cannot be read must not be replaced by an empty one: that would call every package "not ours".
+      if (pilot && !pilot.servers.length) throw new Error(pilot.problems.join(" "));
       // Sample data reads tables only: the real reason comes first for a picture or a text notice (validation #64).
       const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT_SAMPLE}`] }
         : isTableFile(f.name, f.text) ? parseAdvisory(f.text, f.name) : { items: [], problems: [`${f.name}: ${TEXT_IN_LAB}`] }));
       const result = mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
-      const found = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
+      const handledFound = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
+      const found = pilot ? pilotMatch(result.items, handledFound, pilot) : handledFound;
       // The critical path, as in the lab (Goal 8): a CVE number that the notice rates critical needs two approvals.
       // Sample data has no CISA list to check, so only the rating counts here.
       const critical = criticalCves(result.items, new Map());
       const match = critical.length ? { ...found, groups: found.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) } : found;
       const files = inputs.map((f) => f.name);
+      // On a pilot inventory every row of every file gets one of the four answers, as in the lab. A file with no readable row is a person's.
+      const pilotAnswers = pilot ? answersFor(inputs.map((f, i) => ({ file: f.name, items: perFile[i].items,
+        ...(perFile[i].items.length ? {} : { unread: result.problems.find((p) => p.startsWith(`${f.name}:`)) ?? `${f.name}: no row could be read.` }) })), match) : undefined;
       const unread = unreadRows(result.problems).length;
       const handled = match.handled?.length ?? 0;
       const [dropped] = addEntry(store, { kind: "drop", mode: "MOCK", what: (names.length ? names : files).join(", ") || "No readable file",
         outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
-        answers: inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
+        answers: pilotAnswers ?? inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
       // A promoted fix type (validation #91/5): the lab may start it by itself; sample data never does. The page says why it waits.
       const promoted = lastPromotion(readLedger(store), "package", "MOCK");
       const auto = promoted?.kind === "promoted" && match.groups.length ? { skipped: autoPick(match.groups, promoted.earned?.limit ?? DEFAULT_LIMIT).why || SAMPLE_NO_AUTO } : null;
-      const answer: DropAnswer = { files, itemCount: result.items.length, problems: result.problems, match, ...(auto ? { auto } : {}) };
+      const answer: DropAnswer = { files, itemCount: result.items.length, problems: result.problems, match, ...(auto ? { auto } : {}), ...(pilotAnswers ? { answers: pilotAnswers, register: true } : {}) };
       arrived.set(answer, dropped.at);
       return answer;
     },

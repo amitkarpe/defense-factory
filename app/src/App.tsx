@@ -2,10 +2,11 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { clearLedger, readLedger, type LedgerEntry, type Proof } from "./core/ledger.ts";
 import type { LabServer } from "./core/lab.ts";
 import { mockProvider } from "./core/run.ts";
-import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
+import { labBackend, labHealth, labLedger, labPeople, labReplied, labServers, loadPilot, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
 import { openClocks } from "./core/critical.ts";
 import { showPerson } from "./core/people.ts";
 import { SAMPLE_SERVERS } from "./data/sample.ts";
+import { inventoryLabel, type Inventory } from "./core/inventory.ts";
 import { resetSampleOps } from "./sampleOps.ts";
 import { Security } from "./tabs/Security.tsx";
 import { Audit, ProofPage } from "./tabs/Other.tsx";
@@ -51,6 +52,9 @@ export function App() {
     try { localStorage.setItem(MODE_KEY, toLab ? "lab" : "sample"); } catch { /* the choice holds until a reload */ }
   };
   const [servers, setServers] = useState<LabServer[] | null>(null);
+  // The pilot inventory (`npm run pilot`): undefined while it loads, null when there is none.
+  const [pilot, setPilot] = useState<Inventory | null | undefined>(undefined);
+  useEffect(() => { void loadPilot().then(setPilot, () => setPilot(null)); }, []);
   const lab = useLab && health !== null;
   setOpsSample(!lab); // the Operations cards answer from invented data unless the lab is on screen (Issue #77)
   // The people list of this Mac (Goal 8): with it, every action carries the name picked here.
@@ -89,7 +93,13 @@ export function App() {
   // The reply page reads the log, so the log is read again first.
   const openReply = useCallback((dropId: string, file: string) => { refresh(); setReply({ dropId, file }); }, [refresh]);
 
-  const backend = useMemo(() => (lab ? labBackend() : sampleBackend(SAMPLE_SERVERS, mockProvider, localStorage)), [lab]);
+  const backend = useMemo(() => {
+    if (lab) return labBackend();
+    // While the inventory loads, a drop is refused: it must never be answered from the invented servers by mistake.
+    const waiting: Inventory = { servers: [], register: null, problems: ["The pilot inventory is still loading. Try again in a moment."] };
+    const use = pilot === undefined ? waiting : pilot;
+    return sampleBackend(use ? use.servers : SAMPLE_SERVERS, mockProvider, localStorage, use ?? undefined);
+  }, [lab, pilot]);
   useProofUpdates(backend, proof, setProof); // an open proof page gets the scanner's answer when it arrives
   // Sample lines and lab lines are never mixed: the Audit tab shows the lines of the mode on screen.
   const entries = useMemo(() => [...(lab ? labEntries : sampleEntries)].sort((a, b) => b.at.localeCompare(a.at)), [lab, labEntries, sampleEntries]);
@@ -107,6 +117,9 @@ export function App() {
           {lab
             ? <Pill data-testid="mode" className="bg-brand-soft font-bold">🧪 Lab. Real servers.{health?.approval === "TEST" ? " Test approvals." : ""}</Pill>
             : <Pill data-testid="mode" className="border border-dashed border-muted text-muted">Sample data. Nothing real runs.</Pill>}
+          {!lab && pilot && (pilot.servers.length
+            ? <Pill data-testid="pilot-pill" className="bg-brand-soft font-bold">📋 {inventoryLabel(pilot)}</Pill>
+            : <Pill data-testid="pilot-pill" className="border-2 border-line font-bold">⚠️ Pilot inventory cannot be read</Pill>)}
           {named && (people!.people.length > 0
             ? <label className="flex items-center gap-1 text-sm font-bold"><span aria-hidden="true">👤</span><span className="sr-only">Who you are</span>
                 <select data-testid="person" value={me} onChange={(e) => pick(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
@@ -127,6 +140,12 @@ export function App() {
           )}
         </div>
       </header>
+      {!lab && pilot && pilot.servers.length > 0 && pilot.problems.length > 0 && (
+        <details data-testid="pilot-problems" className="rounded-2xl border-2 border-line bg-surface p-3 text-sm">
+          <summary className="cursor-pointer font-bold">⚠️ {pilot.problems.length === 1 ? "1 line of the inventory file was not used" : `${pilot.problems.length} lines of the inventory file were not used`}</summary>
+          <ul className="mt-2 list-disc pl-5">{pilot.problems.slice(0, 20).map((p) => <li key={p}>{p}</li>)}</ul>
+        </details>
+      )}
 
       {proof && <ProofPage proof={proof} onBack={() => setProof(null)} />}
       {patchProof && !proof && <PatchProofPage proof={patchProof} onBack={() => setPatchProof(null)} />}
