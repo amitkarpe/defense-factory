@@ -35,6 +35,7 @@ import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
 import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
 import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
+import { plural } from "../app/src/core/plural.ts";
 
 const PORT = Number(process.env.DF_BRIDGE_PORT ?? 4401);
 const PAGE_PORT = Number(process.env.DF_PAGE_PORT ?? 4400);
@@ -60,7 +61,6 @@ const SCANNER_MAX_MS = Number(process.env.DF_SCANNER_MAX_MS ?? 45 * 60_000);
 const REGISTER_FILE = process.env.DF_REGISTER_FILE ?? `${homedir()}/.config/defense-factory/product-register.json`;
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
 
 interface AgentNote { file: string; summary: string; rows: number; items: { cve: string; pkg: string }[] }

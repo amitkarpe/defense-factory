@@ -4,6 +4,7 @@
 import type { Severity } from "./advisory.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { replyFor } from "./notice.ts";
+import { plural } from "./plural.ts";
 
 export const REPLY_HOURS = 72;
 export const FIX_DAYS = 7;
@@ -66,7 +67,6 @@ export interface Clock {
 /** "2 days 23 hours", "5 hours", "12 minutes". Rounded down, so the page never promises more time than there is. */
 export function span(ms: number): string {
   const minutes = Math.floor(Math.abs(ms) / 60_000);
-  const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
   if (minutes < 60) return plural(minutes, "minute");
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return plural(hours, "hour");

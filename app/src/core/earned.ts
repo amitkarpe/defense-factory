@@ -3,6 +3,7 @@
 
 import type { LedgerEntry } from "./ledger.ts";
 import type { FixGroup } from "./match.ts";
+import { plural } from "./plural.ts";
 
 /** What a fix does on a server. "package": a package update with no restart. "package-restart": the same, then a restart. */
 export type FixType = "package" | "package-restart";
@@ -110,19 +111,18 @@ export function earnedRecord(entries: LedgerEntry[], now = new Date()): TypeReco
   });
 }
 
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 
 /** "8 fixes in a row from 2 runs, each read back from the server and confirmed by the scanner." */
 export function recordText(r: TypeRecord): string {
   if (!r.streak) return r.lastBreak ? `0 fixes in a row. ${r.lastBreak.why} The count started again.` : "No fix of this type yet.";
-  return `${count(r.streak, "fix")} in a row from ${count(r.streakRuns, "run")}, each read back from the server and confirmed by the scanner.`;
+  return `${plural(r.streak, "fix")} in a row from ${plural(r.streakRuns, "run")}, each read back from the server and confirmed by the scanner.`;
 }
 
 /** Why this type cannot be promoted now. Empty when it can. */
 export function promoteProblem(r: TypeRecord): string {
   if (r.never) return r.never;
   if (r.promoted) return "This fix type is promoted already.";
-  if (r.streak < CLEAN_FIXES) return `The record is not clean yet: ${r.streak} of ${CLEAN_FIXES} fixes in a row.${r.open ? ` ${count(r.open, "fix")} wait for the scanner.` : ""}`;
+  if (r.streak < CLEAN_FIXES) return `The record is not clean yet: ${r.streak} of ${CLEAN_FIXES} fixes in a row.${r.open ? ` ${plural(r.open, "fix")} wait${r.open === 1 ? "s" : ""} for the scanner.` : ""}`;
   if (r.streakRuns < CLEAN_RUNS) return `The record is not clean yet: the fixes must come from at least ${CLEAN_RUNS} runs.`;
   return "";
 }
@@ -138,6 +138,6 @@ export function autoPick(groups: FixGroup[], limit: number): { groups: FixGroup[
   if (groups.some((g) => g.critical)) return wait("it has a critical fix.");
   if (groups.some((g) => g.restart)) return wait("it has a fix that needs a restart.");
   const servers = new Set(groups.flatMap((g) => g.servers.map((s) => s.name))).size;
-  if (servers > limit) return wait(`it touches ${count(servers, "server")}, and the limit of the promotion is ${limit}.`);
+  if (servers > limit) return wait(`it touches ${plural(servers, "server")}, and the limit of the promotion is ${limit}.`);
   return { groups, why: "" };
 }

@@ -13,9 +13,9 @@ import type { RuleProof } from "../core/rules.ts";
 import { CostTidy } from "./Costs.tsx";
 import { EarnedAutomation } from "./Earned.tsx";
 import type { TidyProof } from "../core/costs.ts";
+import { plural } from "../core/plural.ts";
 
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const STATUS: Record<PatchResult["status"], string> = {
   waiting: "⏳ Waiting", installing: "⚙️ Working", installed: "✅ Done", failed: "⚠️ Did not complete", unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
 };

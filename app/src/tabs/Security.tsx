@@ -16,6 +16,7 @@ import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
 import { typeName } from "../core/earned.ts";
 import { batchPlanText } from "../core/batches.ts";
+import { plural } from "../core/plural.ts";
 
 type Step = "drop" | "review" | "second" | "running" | "done" | "declined";
 const REASONS = ["Not now", "Wrong servers", "Already handled"];
@@ -46,7 +47,6 @@ const OUTCOMES: { id: Outcome; icon: string; label: string }[] = [
 ];
 const cveText = (cves: string[]) => (cves.length === 1 ? cves[0] : `${cves.length} CVEs`);
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 
 export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named }: Props) {
   const lab = backend.mode === "LAB";

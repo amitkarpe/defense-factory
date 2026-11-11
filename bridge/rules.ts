@@ -15,6 +15,7 @@ import type { Approval } from "../app/src/core/ledger.ts";
 import { PROFILE, REGION, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
 import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
+import { plural } from "../app/src/core/plural.ts";
 
 const PROWLER = process.env.DF_PROWLER ?? `${homedir()}/.local/bin/prowler`;
 /** The findings stay on this Mac, next to the log, outside Git. Only the newest check is kept. */
@@ -34,7 +35,6 @@ const jobs = new Map<string, Job>();
 let last: Check | null | undefined;
 
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("x") ? "es" : "s")}`;
 const digest = (targets: FixTarget[]) => createHash("sha256").update(fixSetText(targets)).digest("hex");
 
 /** True while a rule check or a rule fix runs. Other work on the lab waits for it, and the other way round. */

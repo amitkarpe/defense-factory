@@ -11,6 +11,7 @@ import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
 import type { Batch } from "./batches.ts";
+import { plural } from "./plural.ts";
 
 /**
  * "handled": the dropped advisory was handled before; no new task was started.
@@ -138,7 +139,6 @@ export function notFixed(groups: FixGroup[]): string {
   return cves.length ? `. Not fixed: ${cves.join(", ")}` : "";
 }
 
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 /** One line for the "Still open" list. */
 export function leftOutText(l: LeftOut): string {
@@ -153,8 +153,8 @@ export function leftOutSum(items: LeftOut[]): string {
   const skipped = items.filter((l) => l.kind === "skipped");
   const person = items.filter((l) => l.kind === "person").length;
   const unread = items.filter((l) => l.kind === "unread").length;
-  return [skipped.length ? `Skipped on purpose: ${skipped.map((l) => `${l.what.split(" → ")[0]} (${count(l.servers.length, "server")})`).join(", ")}` : "",
-    person ? `Needs a person: ${count(person, "item")}` : "", unread ? `Could not read: ${count(unread, "row")}` : ""].filter(Boolean).join(". ");
+  return [skipped.length ? `Skipped on purpose: ${skipped.map((l) => `${l.what.split(" → ")[0]} (${plural(l.servers.length, "server")})`).join(", ")}` : "",
+    person ? `Needs a person: ${plural(person, "item")}` : "", unread ? `Could not read: ${plural(unread, "row")}` : ""].filter(Boolean).join(". ");
 }
 
 export interface Proof {

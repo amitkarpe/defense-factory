@@ -64,8 +64,11 @@ test("sample data: rule checks find, fix this project's own resources, and prove
   await expect(page.getByTestId("rule-person-item")).toHaveCount(1);
   await page.getByTestId("rule-approve").click();
   await expect(page.getByTestId("rule-done")).toHaveAttribute("data-ok", "true", WAIT);
+  await expect(page.getByTestId("rule-done")).toContainText("(sample). Checked again:");
   await page.getByTestId("rule-proof-open").click();
   await expect(page.getByText("Sample", { exact: true }).first()).toBeVisible();
+  // Sample data: no line says that Prowler checked it (Issue #77).
+  await expect(page.getByTestId("rule-proof-outcome")).not.toContainText("Prowler");
   await page.getByRole("button", { name: "← Back" }).click();
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByTestId("rule-proof-from-audit")).toBeVisible();
@@ -78,10 +81,13 @@ test("sample data: cost check lists leftovers in dollars, and the tidy-up delete
   await expect(page.getByTestId("cost-other").first()).toBeVisible();
   await page.getByTestId("cost-approve").click();
   await expect(page.getByTestId("cost-done")).toHaveAttribute("data-ok", "true", WAIT);
-  await expect(page.getByTestId("cost-done")).toContainText("all of them are gone");
+  await expect(page.getByTestId("cost-done")).toContainText("2 leftovers deleted (sample). Read back: all of them are gone.");
   await expect(page.getByTestId("cost-mine-clean")).toBeVisible();
   await expect(page.getByTestId("cost-other").first()).toBeVisible(); // the rest is untouched
   await page.getByTestId("cost-proof-open").click();
+  // Sample data: the headline does not say that AWS was read back, next to "The read-back is invented" (Issue #77).
+  await expect(page.getByTestId("cost-proof-outcome")).toHaveText(/^2 leftovers deleted \(sample\)\. Read back: all of them are gone\./);
+  await expect(page.getByTestId("cost-proof-outcome")).not.toContainText("AWS");
   await page.getByRole("button", { name: "← Back" }).click();
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByTestId("cost-proof-from-audit")).toBeVisible();

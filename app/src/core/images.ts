@@ -3,6 +3,8 @@
 
 import type { Approval } from "./ledger.ts";
 import type { PatchState } from "./patching.ts";
+import { plural } from "./plural.ts";
+import { isSampleProof } from "./sample.ts";
 
 /** How the page names the image that the lab stack starts from. This project never changes or deletes it. */
 export const BASE = "base image";
@@ -30,7 +32,6 @@ export interface LabImage {
 /** One server and the image it runs from: an image name, BASE or OTHER. */
 export interface ServerImage { server: string; image: string; launched?: string; patch?: PatchState; kernel?: string }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const newestFirst = (a: LabImage, b: LabImage) => b.createdAt.localeCompare(a.createdAt);
 
 /** The newest image that is ready to use. */
@@ -106,13 +107,14 @@ export function healthProblem(kind: ImageProof["kind"], state: PatchState | unde
 }
 
 /** The outcome line, for the page and the Audit tab. */
-export function imageOutcome(proof: Pick<ImageProof, "kind" | "results">): string {
+export function imageOutcome(proof: Pick<ImageProof, "kind" | "results"> & { doer?: string }): string {
   const done = proof.results.filter((r) => r.status === "replaced").length;
   const total = proof.results.length;
   const verb = proof.kind === "replace" ? "Replaced" : "Rolled back";
-  if (done === total) return `${verb} and checked ${plural(total, "server")}, one at a time.`;
+  const sample = isSampleProof(proof) ? " (sample)" : "";
+  if (done === total) return `${verb} and checked ${plural(total, "server")}, one at a time${sample}.`;
   const stopped = proof.results.find((r) => r.status === "failed" || r.status === "unknown");
-  return `Stopped. ${done} of ${plural(total, "server")} ${proof.kind === "replace" ? "replaced" : "rolled back"}${stopped ? `; ${stopped.server} needs a look` : ""}.`;
+  return `Stopped. ${done} of ${plural(total, "server")} ${proof.kind === "replace" ? "replaced" : "rolled back"}${stopped ? `; ${stopped.server} needs a look` : ""}${sample}.`;
 }
 
 /** What a roll-back of this replace would do: every server that may have changed goes back to the image it had. The newest change goes back first. */

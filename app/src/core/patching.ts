@@ -2,6 +2,8 @@
 // Pure logic. The bridge reads AWS and sends the one AWS document; this file only reads and counts.
 
 import type { Approval } from "./ledger.ts";
+import { plural } from "./plural.ts";
+import { isSampleProof } from "./sample.ts";
 
 /** What Patch Manager knows about one server after its last scan or install. */
 export interface PatchState {
@@ -93,7 +95,6 @@ export interface PatchProof {
   reviewer: string;
 }
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 
 /** One line for a list of servers: "2 servers miss 98 patches (98 security)". */
 export function patchSummary(states: PatchState[]): string {
@@ -112,12 +113,12 @@ export function patchSummary(states: PatchState[]): string {
 }
 
 /** The outcome line of an install, for the Audit tab. */
-export function patchOutcome(proof: Pick<PatchProof, "results" | "after">): string {
+export function patchOutcome(proof: Pick<PatchProof, "results" | "after"> & { doer?: string }): string {
   const done = proof.results.filter((r) => r.status === "installed").length;
   const total = proof.results.length;
   const pending = proof.after.filter((s) => s.restartPending > 0).map((s) => s.server);
   const left = proof.after.filter((s) => s.missing > 0 || s.failed > 0).map((s) => s.server);
-  const parts = [done === total ? `Installed and read back on ${plural(total, "server")}` : `Stopped. ${done} of ${plural(total, "server")} patched`];
+  const parts = [(done === total ? `Installed and read back on ${plural(total, "server")}` : `Stopped. ${done} of ${plural(total, "server")} patched`) + (isSampleProof(proof) ? " (sample)" : "")];
   if (left.length) parts.push(`still missing patches: ${left.join(", ")}`);
   if (pending.length) parts.push(`restart pending: ${pending.join(", ")}`);
   return `${parts.join("; ")}.`;

@@ -8,6 +8,7 @@ import { mergeMissing, nextDue, patchOutcome, patchSetText, patchSummary, readPa
 import type { Approval } from "../app/src/core/ledger.ts";
 import { checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import { plural } from "../app/src/core/plural.ts";
 
 const SCAN_WAIT_MS = Number(process.env.DF_PATCH_SCAN_WAIT_MS ?? 10 * 60_000);
 const INSTALL_WAIT_MS = Number(process.env.DF_PATCH_INSTALL_WAIT_MS ?? 40 * 60_000);
@@ -23,7 +24,6 @@ const jobs = new Map<string, Job>();
 let lastScan: { snapshot: string; at: number } | null = null;
 
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : (word.endsWith("ch") ? "es" : "s")}`;
 const digest = (missing: MissingPatch[]) => createHash("sha256").update(patchSetText(missing)).digest("hex");
 
 /** True while a scan or an install runs. A fix from the Security tab waits for it, and the other way round. */

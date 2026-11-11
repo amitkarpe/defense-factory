@@ -6,8 +6,8 @@ import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, 
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { plural } from "../core/plural.ts";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const STATUS: Record<TidyResult["status"], string> = {
   waiting: "⏳ Waiting", deleting: "⚙️ Deleting", deleted: "✅ Deleted", failed: "⚠️ Did not complete", unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
 };
@@ -94,7 +94,7 @@ export function CostTidy({ onLedger, onOpenProof }: { onLedger: () => void; onOp
 
       {running && (
         <div data-testid="cost-running" className="flex flex-col gap-2 rounded-2xl bg-brand-soft p-4">
-          <b>🧹 Tidying up. One at a time. Then AWS is read back.</b>
+          <b>🧹 Tidying up. One at a time. Then {opsMode() === "MOCK" ? "the sample is read back" : "AWS is read back"}.</b>
           {job?.results.map((r) => <span key={`${r.kind}|${r.name}`} data-testid="cost-result" data-kind={r.kind} data-status={r.status}>{r.name}: {STATUS[r.status]}{r.note && r.status !== "deleted" ? `. ${r.note}` : ""}</span>)}
         </div>
       )}

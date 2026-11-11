@@ -8,8 +8,8 @@ import { recordText, type TypeRecord } from "../core/earned.ts";
 import { timingLine } from "../core/timing.ts";
 import { Button, Card, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
+import { plural } from "../core/plural.ts";
 
-const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : /(x|ch|sh)$/.test(word) ? "es" : "s"}`;
 type State = "promoted" | "ready" | "earning" | "never";
 const stateOf = (t: TypeRecord): State => (t.promoted ? "promoted" : t.never ? "never" : t.clean ? "ready" : "earning");
 
@@ -65,7 +65,7 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                   {state === "never" && <Pill className="border border-line text-muted">Always waits for Approve</Pill>}
                 </div>
                 <span className="text-sm text-muted">{t.what}</span>
-                <span data-testid="earned-record">{recordText(t)}{t.open ? ` ${plural(t.open, "more fix")} wait for the scanner.` : ""}</span>
+                <span data-testid="earned-record">{recordText(t)}{t.open ? ` ${plural(t.open, "more fix")} wait${t.open === 1 ? "s" : ""} for the scanner.` : ""}</span>
                 <span className="text-sm text-muted">
                   All time: {plural(t.fixes, "fix")} in {plural(t.runs, "run")} · {plural(t.failures, "run")} did not complete · {plural(t.rollbacks, "roll-back")} · the scanner agreed {plural(t.agreed, "time")}{t.disagreed ? `, disagreed ${plural(t.disagreed, "time")}` : ""}
                 </span>
