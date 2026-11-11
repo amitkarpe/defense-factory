@@ -24,6 +24,8 @@ export interface FixGroup {
   restart?: boolean;
   /** Every package the fix updates, with its fixed version. Absent on sample data. */
   packages?: { name: string; fixed: string }[];
+  /** Set when the fix is critical (Goal 8): why, in one or two sentences. With a people list it needs two approvals. Lab only. */
+  critical?: string;
 }
 
 export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }

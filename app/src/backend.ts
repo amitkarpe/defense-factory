@@ -9,7 +9,8 @@ import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, 
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
 import { useEffect } from "react";
-import { makePlan, runPlan, type FixProvider, type Mode, type TargetResult } from "./core/run.ts";
+import { makePlan, runPlan, type FixProvider, type Mode, type Plan, type TargetResult } from "./core/run.ts";
+import type { Person } from "./core/people.ts";
 import { addEntry, summarize, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
 import type { NoticeAnswer } from "./core/notice.ts";
 
@@ -26,10 +27,18 @@ export interface DropAnswer {
   register?: boolean;
 }
 
+/** A critical fix after its first approval (Goal 8). */
+export interface PendingFix { pendingId: string; plan: Plan; first: string; managers: string[]; why: string[]; servers: number }
+
 export interface Backend {
   mode: Mode;
   drop(inputs: FileInput[], extraProblems: string[]): Promise<DropAnswer>;
-  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
+  /** Lab, with a people list: a critical fix comes back as a PendingFix. It waits for a manager, and nothing has run. */
+  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof | PendingFix>;
+  /** The second approval of a critical fix, by the named manager. Only then the fix runs. Lab only. */
+  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
+  /** Declines a critical fix that waits for the second approval. Lab only. */
+  declineSecond?(pending: PendingFix, reason: string): Promise<void>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
   /** The newest copy of a proof: the scanner's second check arrives minutes after the fix. Lab only. */
   latest?(proof: Proof): Promise<Proof | null>;
@@ -78,11 +87,16 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
 
 // ---------- the lab, through the local bridge ----------
 
-async function call<T>(path: string, body?: unknown): Promise<T> {
+let person = "";
+/** The name picked at the top of the page (Goal 8). The bridge checks it against the people list of this Mac. */
+export const setPerson = (name: string): void => { person = name; };
+
+async function call<T>(path: string, body?: unknown, as?: string): Promise<T> {
+  const name = as ?? person;
   let res: Response;
   try {
     res = await fetch(path, body === undefined ? undefined
-      : { method: "POST", headers: { "content-type": "application/json", "x-defense-factory": "page" }, body: JSON.stringify(body) });
+      : { method: "POST", headers: { "content-type": "application/json", "x-defense-factory": "page", ...(name ? { "x-df-person": encodeURIComponent(name) } : {}) }, body: JSON.stringify(body) });
   } catch { throw new Error("The lab bridge does not answer. Is it running?"); }
   let data: unknown = null;
   try { data = await res.json(); } catch { /* handled below */ }
@@ -95,6 +109,11 @@ export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
 export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
 export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
+/** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator. */
+export interface PeopleList { file: boolean; people: Person[]; problems: string[] }
+export const labPeople = (): Promise<PeopleList> => call<PeopleList>("/api/people").catch(() => ({ file: false, people: [], problems: [] }));
+/** A person says that the reply for a notice was sent. It writes one log line; nothing is sent. */
+export const labReplied = (dropId: string, file: string): Promise<void> => call("/api/replied", { dropId, file }).then(() => undefined);
 /** The memory as one file (the lab log), and the way back. The import only adds lines; a line that is already here is skipped. */
 export const labExport = (): Promise<unknown> => call<unknown>("/api/memory/export");
 export const labImport = (file: unknown): Promise<{ added: number; skipped: number; refused: number }> => call("/api/memory/import", { file });
@@ -156,6 +175,23 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const entryOf = (entries: LedgerEntry[], proof: Proof) => entries.find((e) => e.kind === "approved"
   && e.proof?.plan.digest === proof.plan.digest && e.proof.plan.createdAt === proof.plan.createdAt);
 
+/** Follows a run in the bridge until its proof is there. */
+async function follow(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof> {
+  let misses = 0;
+  for (;;) {
+    await wait(2000);
+    try {
+      const run = await call<{ state: string; results: TargetResult[]; proof?: Proof }>(`/api/runs/${runId}`);
+      misses = 0;
+      onUpdate(run.results);
+      if (run.state === "done" && run.proof) return run.proof;
+    } catch (e) {
+      // The run goes on in the bridge even if the page loses it. Never start it again from here.
+      if (++misses >= 30) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
+    }
+  }
+}
+
 export function labBackend(): Backend {
   return {
     mode: "LAB",
@@ -166,21 +202,15 @@ export function labBackend(): Backend {
     },
     async approve(answer, chosen, onUpdate) {
       // The bridge builds the plan again from its own copy of the list. The page only names the groups.
-      const { runId } = await call<{ runId: string }>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id) });
-      let misses = 0;
-      for (;;) {
-        await wait(2000);
-        try {
-          const run = await call<{ state: string; results: TargetResult[]; proof?: Proof }>(`/api/runs/${runId}`);
-          misses = 0;
-          onUpdate(run.results);
-          if (run.state === "done" && run.proof) return run.proof;
-        } catch (e) {
-          // The run goes on in the bridge even if the page loses it. Never start it again from here.
-          if (++misses >= 30) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
-        }
-      }
+      const r = await call<{ runId?: string } & Partial<PendingFix>>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id) });
+      if (r.pendingId) return r as PendingFix; // a critical fix: it waits for the management approval
+      return follow(r.runId!, onUpdate);
     },
+    async second(pending, manager, onUpdate) {
+      const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId }, manager);
+      return follow(runId, onUpdate);
+    },
+    async declineSecond(pending, reason) { await call("/api/runs/second/decline", { pendingId: pending.pendingId, reason }); },
     async decline(answer, chosen, reason) {
       await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });
     },

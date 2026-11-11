@@ -525,3 +525,29 @@ export async function deleteLeftoverSnapshot(snapshotId: string): Promise<{ stat
   try { await aws(["ec2", "delete-snapshot", "--snapshot-id", snapshotId]); return { status: "Success" }; }
   catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) ? "NotSent" : "Unknown", error: text }; }
 }
+
+// ---------- the critical path (Goal 8) ----------
+
+const exploitedCache = new Map<string, string | null>();
+/**
+ * Read-only: which of these CVE numbers are on the CISA list of flaws that attackers use (Known Exploited Vulnerabilities)?
+ * Amazon Inspector's own vulnerability database answers, one CVE number for each call. Returns CVE number -> the day CISA listed it.
+ * A CVE number that could not be looked up is left out: the rating of the notice and of the scanner still counts.
+ */
+export async function knownExploited(cves: string[]): Promise<Map<string, string>> {
+  await checkAccount();
+  const ask = [...new Set(cves)].filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c)).slice(0, 80);
+  const todo = ask.filter((c) => !exploitedCache.has(c));
+  for (let i = 0; i < todo.length; i += 4) {
+    await Promise.all(todo.slice(i, i + 4).map(async (cve) => {
+      try {
+        const added = await aws<string | null>(["inspector2", "search-vulnerabilities", "--filter-criteria", JSON.stringify({ vulnerabilityIds: [cve] }),
+          "--query", "vulnerabilities[0].cisaData.dateAdded"], 20_000);
+        exploitedCache.set(cve, added ? String(added).slice(0, 10) : null);
+      } catch { /* not looked up: it is asked again with the next notice */ }
+    }));
+  }
+  const out = new Map<string, string>();
+  for (const c of ask) { const since = exploitedCache.get(c); if (since) out.set(c, since); }
+  return out;
+}
