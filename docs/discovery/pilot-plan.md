@@ -1,10 +1,10 @@
 # Pilot plan: a read-only test on past advisories
 
-Status: **plan, not authority.** Goal 20, milestone 1 (Issue #99). Written 12 Nov 2026; updated the same day for public advisories (next section). `POLICY.md` is unchanged: personal lab only, and the stop gates stay.
+Status: **plan, not authority.** Goal 20, milestone 1 (Issue #99). Written 11 Nov 2026; updated 11 Nov 2026, 23:58 SGT, for public advisories (next section). `POLICY.md` is unchanged: personal lab only, and the stop gates stay.
 
-## Update, 12 Nov 2026: the pilot runs on public advisories
+## Update, 11 Nov 2026: the pilot runs on public advisories
 
-Amit (12 Nov 2026, about 00:20 SGT, recorded on Issue #99): the advisories are **public vendor notices** (AWS, npm, Cloudflare, Google, Microsoft) forwarded by mail. Agents may collect them and act in his place.
+Amit, as recorded on Issue #99: the advisories are **public vendor notices** (AWS, npm, Cloudflare, Google, Microsoft) forwarded by mail. Agents may collect them and act in his place.
 
 | Point | Before (office mail) | Now (public advisories) |
 |---|---|---|

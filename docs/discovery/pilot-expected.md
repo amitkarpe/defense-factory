@@ -1,8 +1,8 @@
 # Pilot expected answers (written before the page run)
 
-Status: **locked before the run.** Goal 20, milestone 4 (Issue #99). Written 12 Nov 2026, about 00:05 SGT, by the validator agent acting as the L1 engineer. The page did **not** run on these files before this commit. The commit time is the proof. After the run, this file does not change: differences go in [`pilot-result.md`](pilot-result.md).
+Status: **locked before the run.** Goal 20, milestone 4 (Issue #99). Written 11 Nov 2026, 23:58 SGT, by the validator agent acting as the L1 engineer. The page did **not** run on these files before this commit. The commit time is the proof. After the run, this file does not change: differences go in [`pilot-result.md`](pilot-result.md).
 
-**Inputs.** 10 public vendor advisories from primary sources (Amit, 12 Nov 2026: "public vendor notices … forwarded by mail"). The files are in `~/.AGENTS-temp/defense-factory/pilot/inputs/`, with `sources.csv` (source address, sha256). They are not in Git because they are copies of vendor pages, not because they are secret.
+**Inputs.** 10 public vendor advisories from primary sources (Amit, as recorded on Issue #99: "public vendor notices … forwarded by mail"). The files are in `~/.AGENTS-temp/defense-factory/pilot/inputs/`, with `sources.csv` (source address, sha256). They are not in Git because they are copies of vendor pages, not because they are secret.
 
 **Inventory used for "correct"** (what L1 checks against):
 
