@@ -7,18 +7,18 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 8: the critical path, the clock and real names.** [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23). Active since 11 Nov 2026. Amit's decision (recorded by the manager on the Issue): a local name pick, no secret, no identity service.
+**Goal 15: lab trust: AWS's own record, the bridge role, names.** [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45). Active since 11 Nov 2026. Amit's decisions (recorded by the manager on the Issue): read CloudTrail's free event history, no new trail; the bridge gets its own role, and it may be wide; no access keys; names as in Goal 8.
 
 | | |
 |---|---|
-| **GOAL** | A critical notice needs a second, management approval before the fix; the page shows the 72-hour reply and 7-day fix clock; every audit line and proof names approver, doer and reviewer |
+| **GOAL** | The bridge works as its own AWS role; each action on the Audit tab shows its matching AWS events; the person on the page is the name of the AWS session |
 | **REAL BLOCKER** | None |
-| **MINIMUM USEFUL ACTION** | Milestone 1: what counts as critical and the clock rules, then the refined plan in the Issue |
-| **STOP CONDITION** | The five milestones are merged; one lab run with a critical sample notice; evidence in Issue #23; everything deleted. Then Goal 15 starts |
+| **MINIMUM USEFUL ACTION** | Milestone 1: what the bridge calls in AWS and how event history shows it, then the refined plan in the Issue |
+| **STOP CONDITION** | The five milestones are merged; one lab run: a fix approved by name, its AWS events shown; evidence in Issue #45; everything deleted. Then Goal 11 starts |
 
 ## Plan
 
-The five milestones are in [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
+The five milestones are in [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45). The worker refines them after research and discovery; no approval is needed (`POLICY.md`, "Manager").
 
 ## Roadmap: the next ten goals
 
@@ -33,14 +33,14 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 5 | [Issue #20](https://github.com/amitkarpe/defense-factory/issues/20) | 2 | A memory the team can trust: the same notice in other words; search; export | done. The knowledge-base spike was measured and deleted: the local memory stays (recorded by the manager on the Issue) |
 | 6 | [Issue #21](https://github.com/amitkarpe/defense-factory/issues/21) | 3 | Routine patching every week, from the Operations tab | done |
 | 7 | [Issue #22](https://github.com/amitkarpe/defense-factory/issues/22) | 3 | A fresh server image every month | done |
-| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | active. A local name pick, no secret |
+| 8 | [Issue #23](https://github.com/amitkarpe/defense-factory/issues/23) | 3 | The critical path, the 72-hour and 7-day clock, real names | done |
 | 9 | [Issue #24](https://github.com/amitkarpe/defense-factory/issues/24) | 3 | Rule checks (compliance and config) in the same loop | done |
 | 10 | [Issue #25](https://github.com/amitkarpe/defense-factory/issues/25) | 3 | Cost and tidy-up | done |
 | 11 | [Issue #26](https://github.com/amitkarpe/defense-factory/issues/26) | 4 | Earned automation: a proven fix runs with no Approve | queued, number 7 of 13 |
 | 12 | [Issue #27](https://github.com/amitkarpe/defense-factory/issues/27) | Later surface | Container images | queued, number 12 of 13 |
 | 13 | [Issue #28](https://github.com/amitkarpe/defense-factory/issues/28) | Later surface | Functions on an old base, and the demo for the Ops department | queued, number 13 of 13. The demo stays private, in this repository |
 | 14 | [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44) | Page | The page, a little smarter: agent sidebar, "why" switch, Refine in Audit, the agent's cost in dollars | queued, number 10 of 13 |
-| 15 | [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) | Lab | Lab trust: an audit trail, a narrow role for the bridge, a human sign-in for Approve | queued, number 6 of 13. A local name pick, no secret; CloudTrail event history, no new trail |
+| 15 | [Issue #45](https://github.com/amitkarpe/defense-factory/issues/45) | Lab | Lab trust: an audit trail, a narrow role for the bridge, a human sign-in for Approve | active. Event history, no new trail; a role for the bridge; no access keys |
 | 16 | [Issue #46](https://github.com/amitkarpe/defense-factory/issues/46) | Later surface | S3 buckets | queued, number 11 of 13 |
 | 17 | [Issue #48](https://github.com/amitkarpe/defense-factory/issues/48) | 3 | The loop, more exact: re-check timing per fix type; undo after a restart; batches | queued, number 8 of 13 |
 | 18 | [Issue #49](https://github.com/amitkarpe/defense-factory/issues/49) | 2 | More ways in: emails (.eml files in a folder), scanned PDFs, other product kinds | queued, number 9 of 13. `.eml` files dropped in a folder; no mailbox login |
@@ -55,6 +55,7 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 11 Nov 2026 — Goal 8 done ([Issue #23](https://github.com/amitkarpe/defense-factory/issues/23); [pull request 55](https://github.com/amitkarpe/defense-factory/pull/55)): the critical path, the clock and names. One full run on fresh lab servers, 08:34 to 09:34 SGT: 16 browser tests passed; a critical sample notice (one item rated critical, one on the CISA list of flaws that attackers use); the first approval started nothing; the bridge refused the first approver and another ops engineer as the second; after the manager's approval rsync was fixed on 2 servers and read back from AWS; the proof names both; the 72-hour and 7-day clock on the page, and "overdue" with the page clock 8 days ahead. Sample names; test approvals by an agent. Deleted and read back at 09:34 SGT.
 - 11 Nov 2026 — Goal 10 done ([Issue #25](https://github.com/amitkarpe/defense-factory/issues/25); [pull request 53](https://github.com/amitkarpe/defense-factory/pull/53)): cost and tidy-up in the Operations tab. One full run on fresh lab servers, 06:58 to 07:54 SGT: 15 browser tests passed; the cost check read the lab account in seconds and showed 4 things that look unused (up to USD 5.78 a month), 2 of them planted leftovers of this project (USD 0.15 a month); one Approve deleted both; AWS read back: gone; other work read back unchanged. Deleted and read back at 07:54 SGT.
 - 11 Nov 2026 — Goal 9 done ([Issue #24](https://github.com/amitkarpe/defense-factory/issues/24); [pull request 52](https://github.com/amitkarpe/defense-factory/pull/52)): rule checks in the Operations tab. Prowler 5.48.0 on the Mac, read-only. One full run on fresh lab servers, 05:54 to 06:49 SGT: 14 browser tests passed; a full check in 5 minutes (484 failed findings, 18 on this project's resources); one Approve made 4 changes on this project's resources (1 open inbound rule removed, termination protection on, detailed monitoring on for 2 servers); Prowler checked again in 20 seconds: 5 of 5 approved findings pass; other work read back unchanged. Deleted and read back at 06:50 SGT.
 - 11 Nov 2026 — Goal 7 done ([Issue #22](https://github.com/amitkarpe/defense-factory/issues/22); [pull request 51](https://github.com/amitkarpe/defense-factory/pull/51)): the monthly image in the Operations tab. One full run on fresh lab servers, 04:23 to 05:12 SGT: 13 browser tests passed; two images of the patched builder (6 and 3 minutes); after one Approve both servers were replaced from the newest image, one at a time (about 2.5 minutes each), each new server checked: 0 missing, 0 waiting for a restart; the old image deleted; a roll-back to the base image; AWS read back after each part. Deleted and read back at 05:12 SGT: stack, 0 images, 0 snapshots.
