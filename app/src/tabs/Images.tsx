@@ -20,7 +20,9 @@ const WORK: Record<ImageJob["kind"], string> = {
 /** A short name for an image: the date and time it was made, in the reader's time. */
 const short = (name: string) => {
   const m = /^defense-factory-image-(\d{4})(\d{2})(\d{2})-(\d{2})(\d{2})(\d{2})$/.exec(name);
-  return m ? `image of ${when(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`)}` : name;
+  if (m) return `image of ${when(`${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${m[6]}Z`)}`;
+  const ib = /^defense-factory-image-ib-(.+)$/.exec(name); // made by EC2 Image Builder (tested before it was made)
+  return ib ? `Image Builder image ${ib[1]}` : name;
 };
 
 export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () => void; onOpenProof: (p: ImageProof) => void; /** Changes when weekly patching ended: read the lab again. */ reload: number }) {

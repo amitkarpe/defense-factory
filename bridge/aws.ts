@@ -13,7 +13,7 @@ import { readFile } from "node:fs/promises";
 import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
-import { IMAGE_NAME } from "../app/src/core/images.ts";
+import { IMAGE_NAME, LISTED_IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
@@ -383,6 +383,7 @@ export async function patchSchedule(): Promise<PatchSchedule | null> {
 
 export const STACK = LAB.stack;
 const IMAGE_PURPOSE = "monthly-image";
+const BUILDER_IMAGE = /^defense-factory-image-ib-/;
 const refusedByAws = (text: string) => /InvalidParameter|InvalidAMI|InvalidInstanceID|InvalidSnapshot|IncorrectInstanceState|UnauthorizedOperation|AccessDenied|AuthFailure|ValidationError|MissingParameter|ExpiredToken|RequestExpired|InsufficientCapabilities/.test(text);
 
 /** One image that this project made. It carries this project's tags and this project's kind of name. */
@@ -394,7 +395,7 @@ export async function ownImages(): Promise<OwnImage[]> {
   await checkAccount();
   const rows = await aws<RawImage[]>(["ec2", "describe-images", "--owners", "self",
     "--filters", ...ownTagFilters(LAB, IMAGE_PURPOSE), "--query", "Images"]);
-  return (rows ?? []).filter((r) => IMAGE_NAME.test(r.Name ?? "")).map((r) => {
+  return (rows ?? []).filter((r) => LISTED_IMAGE_NAME.test(r.Name ?? "")).map((r) => {
     const tag = (key: string) => r.Tags?.find((t) => t.Key === key)?.Value ?? "";
     return { id: r.ImageId, name: r.Name as string, state: r.State ?? "", createdAt: r.CreationDate ?? "", builder: tag("builder"), installed: Number(tag("patches-installed")) || 0,
       snapshots: (r.BlockDeviceMappings ?? []).map((b) => b.Ebs?.SnapshotId ?? "").filter(Boolean) };
@@ -503,7 +504,8 @@ export async function isOnline(instanceId: string): Promise<boolean> {
 
 /**
  * Deletes one image that this project made, and its snapshots. Checked again right here: it carries this project's tags,
- * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too.
+ * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too
+ * (an Image Builder image is the exception: Image Builder tags the image only, so its own snapshots go with it).
  */
 export async function deleteImage(name: string): Promise<{ deleted: boolean; snapshots: number; error?: string }> {
   let image: OwnImage | undefined;
@@ -522,7 +524,8 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
   try {
     for (const snap of image.snapshots) {
       const ours = await aws<number>(["ec2", "describe-snapshots", "--snapshot-ids", snap, "--query", `length(Snapshots[?${OWN}])`]);
-      if (!ours) continue;
+      // Image Builder tags the image it makes, not its snapshots: a snapshot in the mapping of our own Image Builder image is ours too.
+      if (!ours && !BUILDER_IMAGE.test(image.name)) continue;
       // Right after the image is gone AWS can still call the snapshot "in use". That is a clear refusal, so asking again is safe.
       for (let tries = 0; tries < 5; tries++) {
         try { await aws(["ec2", "delete-snapshot", "--snapshot-id", snap]); snapshots += 1; break; }

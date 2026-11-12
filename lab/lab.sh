@@ -34,6 +34,9 @@
 #                              "up" also writes the pool's client id to ~/.config/defense-factory/cognito.json (outside Git). A person can also sign up and reset a password by mail code.
 #   lab/lab.sh signin add <e-mail>   Makes one user. The password is read from the environment variable DF_SIGNIN_PASSWORD (12+ characters) and is never printed.
 #   lab/lab.sh signin remove <e-mail>   Deletes that user again.
+#   lab/lab.sh imagebuilder up|run|status|down   Goal 33 (Issue #171, M4): the monthly image made by EC2 Image Builder (lab/imagebuilder.yaml): patch, restart, test, then the image.
+#                              "up" makes the small pipeline (needs this lab's stack, so its lock is held); "run" builds one image and waits (about 20 to 30 minutes); the page lists the
+#                              image and can replace or roll back any server with it. "down" deletes the image, the pipeline and everything in it, and reads back 0. "lab down" does it too.
 #   lab/lab.sh ssm-check   After "up": one real call to each package document with a full-size name list, to see that the SSM agent runs it (no package is installed, updated or removed; the only change is the last-used marker file).
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
@@ -244,10 +247,115 @@ cmd_status() {
     --query 'Reservations[].Instances[].{Name:Tags[?Key==`Name`]|[0].Value,State:State.Name,Launched:LaunchTime}' --output table
 }
 
+# EC2 Image Builder (Goal 33 M4): one pipeline stack per lab, defense-factory-ib-<lab>, outside the lab stack (so it never counts as a lab stack) and tagged with the lab.
+# The images it makes are named defense-factory-image-ib-... and tagged like the page's own images (purpose=monthly-image, Lab=<lab>).
+ib_stack() { echo "defense-factory-ib-$LAB"; }
+ib_state() { aws cloudformation describe-stacks --stack-name "$(ib_stack)" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
+# The image versions Image Builder holds for this lab's recipe (the recipe is named after the stack).
+ib_builds() {
+  local v
+  for v in $(aws imagebuilder list-images --owner Self --filters "name=name,values=$(ib_stack)" --query 'imageVersionList[].arn' --output text); do
+    aws imagebuilder list-image-build-versions --image-version-arn "$v" --query 'imageSummaryList[].arn' --output text
+  done
+}
+# Deletes what Image Builder made for this lab (its image records, the images and their snapshots), then the pipeline stack and its log groups, and reads back.
+# Only an image with this project's tags and this lab's Lab tag is deregistered, and only its own snapshots are deleted. Safe to run when nothing is there.
+ib_clear() {
+  local build ami snaps snap group left
+  for build in $(ib_builds); do
+    ami="$(aws imagebuilder get-image --image-build-version-arn "$build" --query 'image.outputResources.amis[0].image' --output text)"
+    snaps=""
+    if [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]]; then
+      # By image-id filter, so an image that is gone already gives an empty list, not an error (a second run after a failed one).
+      snaps="$(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=image-id,Values=$ami" --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text)"
+    fi
+    if [ -n "$snaps" ]; then
+      # Image Builder tags the image only, not its snapshots. They get this lab's tags first, so a run that stops half way leaves
+      # snapshots that the next run (and delete_snapshots below) finds by tag. The build record is deleted last, after the image and snapshots are gone.
+      for snap in $snaps; do aws ec2 create-tags --resources "$snap" --tags Key=project,Value=defense-factory Key=Lab,Value="$LAB" Key=purpose,Value=monthly-image; done
+      aws ec2 deregister-image --image-id "$ami" > /dev/null; record "image deregistered: $ami"
+      sleep 5
+      for snap in $snaps; do
+        aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
+        record "snapshot deleted: $snap"
+      done
+    fi
+    aws imagebuilder delete-image --image-build-version-arn "$build" > /dev/null
+    record "image builder image deleted: $build"
+  done
+  delete_orphan_snapshots
+  if [ "$(ib_state)" != "NONE" ]; then
+    aws cloudformation delete-stack --stack-name "$(ib_stack)"
+    record "image builder stack delete requested: $(ib_stack)"
+    aws cloudformation wait stack-delete-complete --stack-name "$(ib_stack)"
+  fi
+  for group in $(aws logs describe-log-groups --log-group-name-prefix "/aws/imagebuilder/$(ib_stack)" --query 'logGroups[].logGroupName' --output text); do
+    aws logs delete-log-group --log-group-name "$group"
+  done
+  left="$(aws imagebuilder list-images --owner Self --filters "name=name,values=$(ib_stack)" --query 'length(imageVersionList)' --output text)"
+  echo "Image Builder of lab $LAB: stack $(ib_state), image records left: $left, images left: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-ib-*" --query "length(Images${PICK})" --output text)"
+}
+
+cmd_imagebuilder() {
+  case "${1:-}" in up|run|status|down) ;; *) die "Usage: lab/lab.sh imagebuilder <up|run|status|down>" ;; esac
+  check_account
+  local st arn out state ami started
+  st="$(ib_state)"
+  case "$1" in
+    status) echo "Image Builder stack $(ib_stack): $st. Image records: $(ib_builds | grep -c . || true)" ;;
+    up)
+      [ "$st" = "NONE" ] || { echo "Image Builder stack $(ib_stack): $st."; return 0; }
+      # The lab's stack comes first: it holds this lab's lock and its end time. Nothing here outlives it ("lab down" clears this too).
+      case "$(stack_status)" in CREATE_COMPLETE|UPDATE_COMPLETE) ;; *) die "The lab stack $STACK is not there or not at rest. Run 'up' first (it takes this lab's lock)." ;; esac
+      resolve
+      local created ttl
+      created="$(date -u +%F)"; ttl="$(date -u -v+"${TTL_HOURS}"H +%FT%TZ 2>/dev/null || date -u -d "+${TTL_HOURS} hours" +%FT%TZ)"
+      aws cloudformation create-stack --stack-name "$(ib_stack)" --template-body "file://$HERE/imagebuilder.yaml" --capabilities CAPABILITY_IAM \
+        --parameters "ParameterKey=Lab,ParameterValue=$LAB" "ParameterKey=VpcId,ParameterValue=$VPC_ID" "ParameterKey=SubnetId,ParameterValue=$SUBNET_ID" \
+          "ParameterKey=Created,ParameterValue=$created" "ParameterKey=Ttl,ParameterValue=$ttl" \
+        --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab Key=purpose,Value=image-builder \
+          Key=created,Value="$created" Key=cleanup,Value=delete \
+          Key=Lab,Value="$LAB" Key=TTL,Value="$ttl" Key=Name,Value="$(ib_stack)" \
+        --on-failure DELETE --query StackId --output text > /dev/null || die "The Image Builder stack was not created."
+      record "image builder up requested: $(ib_stack)"
+      aws cloudformation wait stack-create-complete --stack-name "$(ib_stack)" || die "The Image Builder stack did not complete."
+      st="$(ib_state)"; [ "$st" = "CREATE_COMPLETE" ] || die "Image Builder stack $(ib_stack) ended as $st."
+      echo "Image Builder stack $(ib_stack): $st." ;;
+    run)
+      [ "$st" = "CREATE_COMPLETE" ] || die "Image Builder stack $(ib_stack) is $st. Run 'imagebuilder up' first."
+      arn="$(aws cloudformation describe-stacks --stack-name "$(ib_stack)" --query "Stacks[0].Outputs[?OutputKey=='PipelineArn'].OutputValue" --output text)"
+      [[ "$arn" == arn:aws:imagebuilder:* ]] || die "Read-back: the pipeline cannot be read."
+      started="$(aws imagebuilder start-image-pipeline-execution --image-pipeline-arn "$arn" --query imageBuildVersionArn --output text)" || die "The build was not started."
+      [[ "$started" == arn:aws:imagebuilder:* ]] || die "The build was not started (no build version came back)."
+      record "image builder build started: $started"
+      echo "Build started: ${started##*/}. It patches, restarts, tests, then makes the image (about 20 to 30 minutes)."
+      local last="" end=$(( $(date +%s) + 3600 ))
+      while [ "$(date +%s)" -lt "$end" ]; do
+        state="$(aws imagebuilder get-image --image-build-version-arn "$started" --query 'image.state.status' --output text)"
+        [ "$state" = "$last" ] || { echo "$(TZ=Asia/Singapore date +%H:%M) SGT  $state"; last="$state"; }
+        case "$state" in
+          AVAILABLE)
+            ami="$(aws imagebuilder get-image --image-build-version-arn "$started" --query 'image.outputResources.amis[0].image' --output text)"
+            [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]] || die "Read-back: no image came out of the build."
+            out="$(aws ec2 describe-images --owners self --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[0].[Name,State]' --output text)"
+            [ -n "$out" ] && [ "$out" != "None" ] || die "Read-back: the image $ami is not there with this lab's tags."
+            record "image builder image available: $ami ($out)"; echo "Image: $out. The page lists it under Images."; return 0 ;;
+          FAILED|CANCELLED|DEPRECATED|DELETED)
+            record "image builder build ended: $state"
+            die "The build ended as $state: $(aws imagebuilder get-image --image-build-version-arn "$started" --query 'image.state.reason' --output text). No image was made." ;;
+        esac
+        sleep 30
+      done
+      die "The build is still running after 60 minutes. Look at it in Image Builder. Nothing was deleted." ;;
+    down) ib_clear ;;
+  esac
+}
+
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; ib_clear; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
+  ib_clear
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -307,11 +415,27 @@ delete_images() {
     record "image deregistered: $id"
   done
   sleep 5
+  delete_snapshots
+  cmd_images
+}
+# Deletes this lab's tagged monthly-image snapshots that no registered image of the account still uses (what a stopped Image Builder clean-up left).
+# A snapshot of an image that is still there (a page-made one) stays: AWS would refuse it as in use, and "down" deregisters those images first.
+delete_orphan_snapshots() {
+  local snap used
+  used=" $(aws ec2 describe-images --owners self --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text | tr -s '[:space:]' ' ') "
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
+    case "$used" in *" $snap "*) continue ;; esac
+    aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
+    record "snapshot deleted: $snap"
+  done
+}
+# Deletes this lab's tagged monthly-image snapshots that are left (by tag only).
+delete_snapshots() {
+  local snap
   for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
     record "snapshot deleted: $snap"
   done
-  cmd_images
 }
 
 # For the failure test only. It makes the package manager on one lab server refuse the named
@@ -627,7 +751,7 @@ cmd_janitor() {
     fi
     record "janitor: delete complete: stack $name"
     # What that lab made outside its stack: images, snapshots from before a fix, planted leftovers, all with its Lab tag.
-    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; rm -f "$LOCK_DIR/$lab.lock"; fi
+    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; ib_clear; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; rm -f "$LOCK_DIR/$lab.lock"; fi
   done <<< "$expired"
   # What the time before Goal 19 left has no Lab tag. Once the legacy stack is gone, no lab can use it any more: delete it.
   if [ "$(aws cloudformation describe-stacks --stack-name "$LEGACY_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)" = "NONE" ]; then
@@ -911,6 +1035,7 @@ case "${1:-}" in
   base) cmd_base "${2:-}" ;;
   project) cmd_project "${2:-}" ;;
   signin) cmd_signin "${2:-}" "${3:-}" ;;
+  imagebuilder) cmd_imagebuilder "${2:-}" ;;
   ssm-check) cmd_ssm_check ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
   *) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
