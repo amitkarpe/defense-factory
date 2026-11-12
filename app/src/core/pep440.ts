@@ -6,6 +6,8 @@ const RE = /^v?(?:(\d+)!)?(\d+(?:\.\d+)*)(?:[-_.]?(alpha|a|beta|b|preview|pre|c|
 interface Pep { epoch: number; release: number[]; pre?: [number, number]; post?: number; dev?: number; local?: (string | number)[] }
 
 export function parsePep440(v: string): Pep | undefined {
+  // A number above 15 digits is not safe in a JS number (1.9007199254740992 and ...93 would be equal): it cannot be judged, so it is unreadable (Codex, Issue #146).
+  if (/\d{16,}/.test(v)) return undefined;
   const m = RE.exec(v.trim().toLowerCase());
   if (!m) return undefined;
   const release = m[2].split(".").map(Number);

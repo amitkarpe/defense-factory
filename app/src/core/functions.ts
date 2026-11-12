@@ -184,6 +184,9 @@ export function revisionRefusal(message: string, wrote: boolean): { message: str
   return { message: `The function was changed by someone else during the fix, so AWS refused our write and nothing of theirs was overwritten.${wrote ? " The runtime had already been moved." : ""}`, changeStarted: wrote };
 }
 
+/** The environment of a function as one text with the keys in order, for hashing. The values are never shown, stored or logged: only a hash of this text is compared. */
+export const envCanon = (vars: Record<string, string> | undefined): string => JSON.stringify(Object.entries(vars ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
+
 /** The layers of a function as a comparable text: the layer ARNs, in order. */
 export const layerKey = (layers: { Arn?: string }[] | undefined): string => (layers ?? []).map((l) => l?.Arn ?? "?").join(",");
 
@@ -192,14 +195,15 @@ export type AfterRuntimeMove = { ok: true; revision: string } | { ok: false; mes
 
 /** What the function must still be after our own runtime move, before the build (Issue #146, G1). AWS itself changes the RevisionId when our update becomes Active, so a different
  * revision alone is NOT a stranger's change. The post-wait revision is taken for the code write only when the update finished (Successful) and everything we can compare still
- * matches what our update set: the runtime, the CPU, the layers and the approved code. Any other difference stops the fix before the build, and nothing more is written. The window that
+ * matches what our update set: the runtime, the CPU, the layers, the handler, the role, a hash of the environment and the approved code. Any other difference stops the fix before the build, and nothing more is written. The window that
  * is left (a writer who changes nothing we compare) is as small as --revision-id can make it. */
-export function afterRuntimeMove(expect: { runtime: string; codeSha: string; architectures: string[] | undefined; layers: { Arn?: string }[] | undefined },
-  now: { revision?: string; runtime?: string; codeSha?: string; architectures?: string[]; layers?: { Arn?: string }[]; status?: string }): AfterRuntimeMove {
+export function afterRuntimeMove(expect: { runtime: string; codeSha: string; architectures: string[] | undefined; layers: { Arn?: string }[] | undefined; handler?: string; role?: string; envHash?: string },
+  now: { revision?: string; runtime?: string; codeSha?: string; architectures?: string[]; layers?: { Arn?: string }[]; status?: string; handler?: string; role?: string; envHash?: string }): AfterRuntimeMove {
   const arch = (a: string[] | undefined): string => (a?.length ? a : ["x86_64"]).join(",");
   const moved = `The runtime was moved to ${expect.runtime}; the library was not changed.`;
-  if (now.runtime !== expect.runtime || arch(now.architectures) !== arch(expect.architectures) || layerKey(now.layers) !== layerKey(expect.layers))
-    return { ok: false, changedByOther: true, message: `The function was changed by someone else after our runtime move (its runtime, CPU or layers are not what we set). ${moved} Check again.` };
+  if (now.runtime !== expect.runtime || arch(now.architectures) !== arch(expect.architectures) || layerKey(now.layers) !== layerKey(expect.layers)
+    || now.handler !== expect.handler || now.role !== expect.role || now.envHash !== expect.envHash)
+    return { ok: false, changedByOther: true, message: `The function was changed by someone else after our runtime move (its runtime, CPU, layers, handler, role or environment are not what we set). ${moved} Check again.` };
   if ((now.codeSha ?? "").replace(/=+$/, "").slice(0, 12) !== expect.codeSha) return { ok: false, changedByOther: true, message: `The code was changed by someone else after our runtime move. ${moved} Check again.` };
   if (now.status !== "Successful") return { ok: false, changedByOther: false, message: `The runtime update did not finish cleanly (AWS says ${now.status ?? "nothing"}). ${moved} Check again.` };
   if (!now.revision) return { ok: false, changedByOther: false, message: `AWS gave no revision after the runtime move. ${moved} Check again.` };
@@ -235,7 +239,7 @@ export const comparePlain = (x: string, y: string): number => {
 };
 
 /** A plain PEP 440 release: digits and dots only ("2.8.0"). A pre-release (2.0.0rc1), post-release (1.0.post1), dev or local tag, or an epoch is not: the rpm-style compare orders those wrongly (Issue #141). */
-export const isPlainRelease = (v: string): boolean => /^\d+(\.\d+)*$/.test(v);
+export const isPlainRelease = (v: string): boolean => /^\d{1,15}(\.\d{1,15})*$/.test(v); // up to 15 digits a part: a longer number is not exact in a JS number
 
 /** Compares the old finding of a library with the new scan. fixed: present, listed by neither source now, BOTH sources named a fixed version, the version is at or above the stricter one, and the function itself reports that version from the inside. */
 export function libRows(before: FnScan, after: { scanned: boolean; libs: LibFinding[]; installed?: Record<string, string>; osvOk: boolean }, inside: Record<string, string> | undefined): LibRow[] {

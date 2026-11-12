@@ -1,21 +1,21 @@
 // Validation cycle 10 re-test (Issue #146): G1 AWS bumps the RevisionId by itself, G2 the wording, G3 post-releases. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterRuntimeMove, osvFixedFor, readFunction, type OsvAnswer, type TrivyFs } from "./functions.ts";
+import { afterRuntimeMove, envCanon, functionSummary, isPlainRelease, osvFixedFor, readFunction, type OsvAnswer, type TrivyFs } from "./functions.ts";
 import { comparePep440, parsePep440 } from "./pep440.ts";
 
 // ---- G1, G2: a fake Lambda that behaves like real AWS: every write makes a new revision, and the update becomes Active with yet another one ----
-interface FakeFn { revision: string; runtime: string; codeSha: string; arch: string[]; layers: { Arn: string }[]; status: string }
+interface FakeFn { handler: string; role: string; envHash: string; revision: string; runtime: string; codeSha: string; arch: string[]; layers: { Arn: string }[]; status: string }
 const fake = (): { fn: FakeFn; update: (runtime: string) => string; settle: () => void; stranger: (change: Partial<FakeFn>) => void; read: () => Parameters<typeof afterRuntimeMove>[1]; n: number } => {
-  const st = { fn: { revision: "r0", runtime: "python3.8", codeSha: "abcdef123456AAA=", arch: ["x86_64"], layers: [{ Arn: "arn:layer:1" }], status: "Successful" } as FakeFn, n: 0 };
+  const st = { fn: { handler: "app.handler", role: "arn:role:a", envHash: "h1", revision: "r0", runtime: "python3.8", codeSha: "abcdef123456AAA=", arch: ["x86_64"], layers: [{ Arn: "arn:layer:1" }], status: "Successful" } as FakeFn, n: 0 };
   const bump = () => { st.fn.revision = `r${++st.n}`; };
   return { get fn() { return st.fn; }, get n() { return st.n; },
     update: (runtime) => { st.fn.runtime = runtime; st.fn.status = "InProgress"; bump(); return st.fn.revision; },            // the revision our update returns
     settle: () => { st.fn.status = "Successful"; bump(); },                                                                     // AWS bumps it again when the update is Active
     stranger: (change) => { Object.assign(st.fn, change); bump(); },
-    read: () => ({ revision: st.fn.revision, runtime: st.fn.runtime, codeSha: st.fn.codeSha, architectures: st.fn.arch, layers: st.fn.layers, status: st.fn.status }) };
+    read: () => ({ revision: st.fn.revision, runtime: st.fn.runtime, codeSha: st.fn.codeSha, architectures: st.fn.arch, layers: st.fn.layers, status: st.fn.status, handler: st.fn.handler, role: st.fn.role, envHash: st.fn.envHash }) };
 };
-const expect = { runtime: "python3.13", codeSha: "abcdef123456", architectures: ["x86_64"], layers: [{ Arn: "arn:layer:1" }] };
+const expect = { runtime: "python3.13", codeSha: "abcdef123456", architectures: ["x86_64"], layers: [{ Arn: "arn:layer:1" }], handler: "app.handler", role: "arn:role:a", envHash: "h1" };
 
 test("G1: AWS bumps the revision when the update becomes Active: the post-wait revision is taken, the fix goes on", () => {
   const f = fake();
@@ -31,6 +31,9 @@ test("G1: a real change by someone else during the wait is still refused (runtim
     ["runtime flipped back", { runtime: "python3.12" }, /changed by someone else/, true],
     ["CPU changed", { arch: ["arm64"] }, /changed by someone else/, true],
     ["layer added", { layers: [{ Arn: "arn:layer:1" }, { Arn: "arn:layer:2" }] }, /changed by someone else/, true],
+    ["handler changed", { handler: "other.handler" }, /changed by someone else/, true],
+    ["role changed", { role: "arn:role:b" }, /changed by someone else/, true],
+    ["environment changed", { envHash: "h2" }, /changed by someone else/, true],
     ["code deployed", { codeSha: "zzzzzz999999BBB=" }, /code was changed by someone else/, true],
     ["update not finished", { status: "Failed" }, /did not finish cleanly/, false],
   ];
@@ -83,4 +86,26 @@ test("G3: 1.0.post1 installed with OSV fix 1.0 is NOT listed (it is above the fi
   assert.equal(scan("1.0.post1", [{ introduced: "0" }, { fixed: "1.0.zzz" }]).libs.length, 1);          // an edge that cannot be read: not an all-clear
   assert.equal(osvFixedFor(answer([{ introduced: "0" }, { fixed: "1.0.post2" }, { introduced: "1.0.post1" }, { fixed: "1.0.post3" }]), "urllib3", "1.0.post1").fixed, "1.0.post3");
   assert.equal(scan("1.0+local", ev).libs.length, 1); // a local version is not placed by guess
+});
+
+test("Codex round 3: the environment is compared by its text in key order, and the values are never in a message", () => {
+  assert.equal(envCanon({ B: "2", A: "1" }), envCanon({ A: "1", B: "2" }));
+  assert.notEqual(envCanon({ A: "1" }), envCanon({ A: "2" }));
+  assert.equal(envCanon(undefined), envCanon({}));
+  const f = fake(); f.update("python3.13"); f.settle(); f.stranger({ envHash: "SECRET-VALUE-HASH" });
+  const r = afterRuntimeMove(expect, f.read());
+  assert.ok(!r.ok && !/SECRET|h2|VALUE/.test(r.message));
+});
+test("Codex round 3: numbers above 15 digits are unreadable, so 1.9007199254740992 vs ...93 is never an all-clear (scan to summary)", () => {
+  assert.equal(comparePep440("1.9007199254740992", "1.9007199254740993"), undefined);
+  assert.equal(isPlainRelease("1.9007199254740993"), false);
+  for (const big of ["1.9007199254740993", "1!9007199254740993.0", "1.0rc9007199254740993", "1.0.post9007199254740993", "1.0.dev9007199254740993"]) assert.equal(parsePep440(big), undefined, big);
+  // installed and fixed differ by one in the 16th digit: the compare would have said "equal" and dropped the finding.
+  const f = scan("1.9007199254740992", [{ introduced: "0" }, { fixed: "1.9007199254740993" }]);
+  assert.equal(f.libs.length, 1);
+  assert.doesNotMatch(functionSummary([f], 0), /no known vulnerability in either source/);
+  const g = scan("1.0", [{ introduced: "1.9007199254740992" }, { fixed: "2.0" }]); // an unreadable edge: not an all-clear either
+  assert.equal(g.libs.length, 1);
+  assert.equal(scan("1.9007199254740993", [{ introduced: "0" }, { fixed: "1.0" }]).libs.length, 1); // an unreadable installed version
+  assert.equal(comparePep440("1.999999999999999", "1.999999999999998"), 1); // 15 digits are exact
 });

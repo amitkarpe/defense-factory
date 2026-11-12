@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, afterRuntimeMove, type FixResult, type FixTarget, type FnProof,
+import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, afterRuntimeMove, envCanon, type FixResult, type FixTarget, type FnProof,
   type FnScan, type FunctionProof, type OsvAnswer, type TrivyFs } from "../app/src/core/functions.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -57,7 +57,9 @@ async function isOurs(arn: string): Promise<boolean> {
   return t?.Tags?.project === "defense-factory" && t.Tags.Lab === LAB.name;
 }
 
-interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[] }
+interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[]; Handler?: string; Role?: string; Environment?: { Variables?: Record<string, string> } }
+/** A hash of the environment values: they are compared, never stored, shown or logged. */
+const envHash = (c: Config): string => createHash("sha256").update(envCanon(c.Environment?.Variables)).digest("hex");
 const readFn = (name: string) => aws<{ Configuration: Config; Code?: { Location?: string } }>(["lambda", "get-function", "--function-name", name]);
 
 /** Downloads the code of a function and unpacks it into `into`. The link is short-lived and never leaves this function. */
@@ -219,8 +221,10 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0
         // AWS itself changes the RevisionId when our update becomes Active (validator, Issue #146), so a different revision alone proves nothing.
         // The function is read again and the new revision is taken only when the runtime, the CPU, the layers and the approved code are what our update set.
         const g = await readFn(t.name);
-        const r = afterRuntimeMove({ runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures, layers: f0.Configuration.Layers as { Arn?: string }[] | undefined },
-          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures, layers: g.Configuration.Layers as { Arn?: string }[] | undefined, status: g.Configuration.LastUpdateStatus });
+        const r = afterRuntimeMove({ runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures, layers: f0.Configuration.Layers as { Arn?: string }[] | undefined,
+            handler: f0.Configuration.Handler, role: f0.Configuration.Role, envHash: envHash(f0.Configuration) },
+          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures, layers: g.Configuration.Layers as { Arn?: string }[] | undefined, status: g.Configuration.LastUpdateStatus,
+            handler: g.Configuration.Handler, role: g.Configuration.Role, envHash: envHash(g.Configuration) });
         if (!r.ok) throw Object.assign(new Error(r.message), { changeStarted: true, known: true });
         revision = r.revision; location = g.Code?.Location;
       }
