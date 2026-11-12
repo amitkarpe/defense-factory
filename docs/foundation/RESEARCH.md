@@ -248,6 +248,46 @@ Measured with one script on the two previews, 13 Nov 2026 📏. Pull requests: A
 
 **Recommendation after R2: B's structure, built inside this repository, with the old app running until each part has moved** (Codex Astra's 8-step order). A showed that the grid idea is cheap everywhere, and that "evolve" keeps the two weak points that Goal 40 wants to end: no module system and a weak audit trail.
 
+### R3 comparison (A, B and C measured the same way, 13 Nov 2026) 📏
+
+Production builds, one throw-away mock database each, 12,000 rows, 5 interleaved rounds, medians. Scripts: `proto-kit/measure.mjs`, `r3.mjs`, `ease.mjs`. Raw results and screenshot sheets: branch [`proto/r3-evidence`](https://github.com/amitkarpe/defense-factory/tree/proto/r3-evidence/docs/foundation/r3). C is pull request [#220](https://github.com/amitkarpe/defense-factory/pull/220) by Codex Sol. **These numbers replace the R2 dev-server numbers above.**
+
+| Measure | A. Evolve | B. Clean slate, shadcn/ui | C. Clean slate, Ant Design 5 |
+|---|---|---|---|
+| Shared checks (14) | 14 | 14 | 14 |
+| Cold open of the grid address | 171 ms | 157 ms | 235 ms |
+| First row after a menu click | 94 ms | 127 ms | 162 ms |
+| Filter (a saved view) | 54 ms | 71 ms | 145 ms |
+| Jump to a random row, until loaded (median) | 110 ms | 113 ms | 84 ms |
+| Jumps that never finished loading (of 100) | 0 | 0 | **10** |
+| Page-border positions that loaded (of 20) | 20 | 20 | **0** |
+| Fast scroll: frame time median · worst | 16.6 · 19.4 ms | 16.6 · 19.8 ms | 16.6 · 35.4 ms |
+| Empty rows during the fast scroll | 2.4% | 3.7% | 9.0% |
+| Grid rows in view at 1440 × 900 | 11 | 17 | 9 |
+| JS, gzip (first load) | 364 KB | 343 KB | **576 KB** |
+| Runtime packages installed | 116 | 161 (385 with the shadcn command-line tool) | 240 |
+| Page code to own | 65 KB | 105 KB + 51 KB generated | 66 KB |
+| Ease test: a Region column and filter | 2 files, 6 lines | 3 files, 6 lines | 2 files, 4 lines |
+
+| Criterion | A | B | C | Why (R3 evidence) |
+|---|---|---|---|---|
+| Looks (management) | 4 | 4 | 4 | All three overviews fit one screen. To my eye C's overview is the most polished. **Amit's eyes decide this row** |
+| Ops features | 3 | 4 | 3 | C: 9 rows in view, one value per filter, empty rows at page borders. A: hand-made parts. B: 17 rows, multi-value filters, a Requests screen |
+| Speed with 10,000 rows | 5 | 5 | 4 | All far below one second. C is the slowest on three of four times and has the page-border fault |
+| Code clarity | 2 | 4 | 3 | B was 5 in R2. Minus one: my lines are long and dense, and B is the most code to own |
+| Easy for Codex to add a feature | 3 | 4 | 4 | The small feature needs 4 to 6 lines everywhere. B has the module list; C has parts that an agent knows from memory |
+| Size | 4 | 4 | 2 | C is 68% larger than B |
+| Risk and cost of the move | 4 | 3 | 2 | C is B's move plus Ant Design 5 (6 is current), a React 19 patch package and one pinned transitive package |
+| **Total (35)** | **25** | **28** | **22** | |
+
+**Code clarity, for a new agent**
+
+- **A.** Easy: 8 small files in `app/src/console/` and one server file; the grid's columns and filters are short lists. Confusing: the console sits inside a 16,800-line app with three storage styles; `App.tsx` picks the tab from the address; one server file holds schema, seed, queries, rules and routes; the audit lines share Goal 39's `events` table. The code does not say where a new feature goes.
+- **B.** Easy: the folders answer "where does it go" (`kernel/` and `modules/<name>/`, on the page and on the server); a module is 2 files and 2 list lines; one policy table on the server feeds every permission check. Confusing: 1,665 generated shadcn/ui lines are ours to own and are newer than an agent's memory; the grid loader is our own code; 135 lines are longer than 160 characters.
+- **C.** Easy: 5 flat, formatted files (no long lines); every part is a well-known Ant Design part; the server is B's kernel and modules with small additions. Confusing: the role names are checked in 7 places in the page, not in one policy; 24 `any` types; the grid depends on an inner Ant Design class name and on the adapter's one-page `useTable` (the cause of the page-border fault); 634 lines of own CSS beside the kit's theme tokens; the menu and routes are fixed in `main.tsx`.
+
+**Recommendation after R3: unchanged. B's structure, built inside this repository, with the old app running until each part has moved.** New in R3: Codex Sol reused B's server for C without changing its structure, so the server choice does not depend on the page kit. Take from C: formatted code, the filter bar built from one list, and its server additions.
+
 ## 12. Not checked (do not rely on these)
 
 - The Hono adapter page in the CopilotKit docs, and the hook that shares page state with the agent.
@@ -256,6 +296,8 @@ Measured with one script on the two previews, 13 Nov 2026 📏. Pull requests: A
 - TypeScript 7 and React Router 8 with Refine 5.0.12 (the Refine router package asks for React Router 7).
 - Whether the unreleased September Refine commits will ship, and when.
 - `shadcn/ui` Command and Chart pages (used from memory; the packages `cmdk` and `recharts` were checked).
-- Option C (Ant Design): not built when this was written. The R1 scores for C are still guesses.
+- The move itself (13 tabs, about 50 bridge routes): no prototype measured it.
+- Ant Design 6 with Refine: C uses Ant Design 5.29 because the Refine adapter asks for it.
+- Keyboard and screen-reader use of the three grids: not compared.
 - A's old browser tests: the run was stopped at 67 of 86. The last 19 were not run.
 - Build time of A against B: not comparable. A was built second, with B's logic already worked out.

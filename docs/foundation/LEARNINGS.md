@@ -36,3 +36,18 @@ Kept by the architect while working on Issue [#214](https://github.com/amitkarpe
 | A's page opens on a new first tab, and its new server paths start with `/api`. Of the old browser tests, 21 failed and 18 passed when the run was stopped at 67 of 86; the base passes 57 | **"Evolve" is not free: a new first screen and a shared path prefix break tests far from the change.** Give a new server its own prefix, and run the old browser tests before calling an option cheap. |
 | The old page asks its bridge for `/api/health` on every load. My test page for A forwarded 20 such calls to the default bridge port. Nothing listened; all were refused. The rule against this was in my memory notes, and I started the page without reading them | **Before starting any page from this repo, block or re-point `/api`.** The measure script now has `DF_BLOCK_PAGE_API=1`. Read the memory notes before the first run, not after. |
 | The architect recommended B in R1, then built A and B | **The builder is not a neutral judge.** The numbers come from one script that anyone can run again; the "looks" score is left to Amit's eyes. |
+
+## R3 comparison (13 Nov 2026)
+
+| What happened | Learning |
+|---|---|
+| The R2 times came from dev servers (first row 140 and 344 ms). On production builds, 5 interleaved rounds, the same options gave 94 and 127 ms | **Compare on production builds, in interleaved rounds, with medians.** One dev-server run is not a comparison. |
+| My first jump test used round positions (10%, 50%, 90%). They all fell just before a multiple of 200 rows, so C failed 6 of 8; with seeded random rows it failed 10 of 100 | **Check the sample before you trust a bad result for another builder's work.** Keep the random test and the named edge test apart, and say which is which. |
+| C marks only loaded rows with `grid-row`, so "12 row elements" was not comparable with A and B (30 and 35) | **A shared test mark needs an exact meaning** ("every row slot, loaded or not"). The fair number was the count of all page elements. |
+| C loads only the page of the top row. Near every 200th row the lower rows stay empty until the next scroll | **A windowed grid must load every page that the viewport touches**, not one "current page". A one-page table hook pushes toward this fault. |
+| The small feature (one column, one filter) needed 4 to 6 lines in every option and worked at the first try in all three | **A small feature test measures the "list of columns, list of filters" pattern, which all three share.** The options differ at module size, not at column size. |
+| Codex Sol reused B's server (kernel + modules) for C and added to it without changing its structure | **The server foundation and the page kit are two separate decisions.** A second builder who reuses a part is the best review of that part. |
+| C's page is formatted, with no line over 160 characters. A and B have 128 and 135 such lines | **Format the code in the real foundation.** Dense lines look short in a line count and cost every later reader and every diff. |
+| B lists the shadcn command-line tool under `dependencies`: 385 installed runtime packages, 161 without it | **A generator belongs in `devDependencies`.** Count installed packages, not only the direct list. |
+| Sol built C in about 15 minutes after the first commit, with B's server and the shared spec | **A kit that an agent knows from memory is fast to build with.** The cost comes later: 576 KB against 343 KB, and an adapter that is one major behind. |
+
