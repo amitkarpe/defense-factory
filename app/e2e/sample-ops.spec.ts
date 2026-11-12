@@ -170,3 +170,28 @@ test("sample data: the fleet card sets the batch size, keeps it across a reload,
   await page.getByRole("tab", { name: "Operations" }).click();
   await expect(page.getByTestId("fleet").getByTestId("fleet-size-4")).toHaveAttribute("aria-pressed", "true");
 });
+
+test("sample data: a restart install is refused while the restart window is closed, and a reason starts it and is recorded (Goal 33)", async ({ page }) => {
+  await open(page);
+  const card = page.getByTestId("fleet");
+  // A window that does not include now (Singapore time, UTC+8): it starts 2 hours ahead and lasts 2 hours.
+  const hour = new Date(Date.now() + 8 * 3_600_000).getUTCHours();
+  await card.getByTestId("fleet-window-start").selectOption(String((hour + 2) % 24));
+  await card.getByTestId("fleet-window-end").selectOption(String((hour + 4) % 24));
+  await card.getByTestId("fleet-window-set").click();
+  await expect(card.getByTestId("fleet-window-state")).toContainText("Closed now");
+  // Weekly patching with "Restart the servers after the install" is a restart fix: it waits for the window.
+  await expect(page.getByTestId("patch-summary")).toContainText("miss");
+  await page.getByLabel("Restart the servers after the install").check();
+  await page.getByTestId("patch-approve").click();
+  await expect(page.getByTestId("patch-problem")).toContainText("the restart window is closed");
+  // Without a reason, the button stays off; with one, the install starts.
+  await expect(page.getByTestId("window-start-now")).toBeDisabled();
+  await page.getByTestId("window-reason").fill("Customer asked for the fix now");
+  await page.getByTestId("window-start-now").click();
+  await expect(page.getByTestId("patch-done")).toBeVisible(WAIT);
+  await page.getByRole("tab", { name: "Audit" }).click();
+  const line = page.getByTestId("audit-line").filter({ hasText: "Restart outside the window" });
+  await expect(line).toHaveCount(1);
+  await expect(line).toContainText("Customer asked for the fix now");
+});

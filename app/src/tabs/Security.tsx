@@ -18,6 +18,7 @@ import { ClockChip } from "./Clock.tsx";
 import { sourceLines } from "../core/source.ts";
 import { typeName } from "../core/earned.ts";
 import { batchPlanText, BATCH_SIZE } from "../core/batches.ts";
+import { WINDOW_CLOSED, windowOpen, windowText, type RestartWindow } from "../core/fleet.ts";
 import { plural } from "../core/plural.ts";
 import { SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 
@@ -118,7 +119,10 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   const serverCount = countServers(chosen);
   /** How many servers a fix touches at once: the fleet setting a manager chose (Goal 33). Read again whenever the ticked servers change. */
   const [batchSize, setBatchSize] = useState(BATCH_SIZE);
-  useEffect(() => { let on = true; labFleet().then((f) => { if (on) setBatchSize(f.settings.batchSize); }, () => undefined); return () => { on = false; }; }, [serverCount]);
+  const [restartWindow, setRestartWindow] = useState<RestartWindow | null>(null);
+  useEffect(() => { let on = true; labFleet().then((f) => { if (on) { setBatchSize(f.settings.batchSize); setRestartWindow(f.settings.window); } }, () => undefined); return () => { on = false; }; }, [serverCount]);
+  /** The reason a manager gives to start a restart fix while the window is closed (Goal 33). */
+  const [windowReason, setWindowReason] = useState("");
 
   /** Everything that needs no restart. Restart fixes start unticked: a person decides those. */
   const safeIds = (a: DropAnswer) => a.match.groups.filter((g) => !g.restart).map((g) => g.id);
@@ -264,7 +268,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     return next;
   }
 
-  async function approve() {
+  async function approve(reason?: string) {
     if (busy) return; // one click, one run
     setBusy(true);
     setError("");
@@ -272,7 +276,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setProof(null);
     setStep("running");
     try {
-      const done = await backend.approve(answer, chosen, setResults);
+      const done = await backend.approve(answer, chosen, setResults, reason);
       if ("pendingId" in done) {
         // A critical fix: this was the first approval. Nothing has run; a manager gives the second one.
         setPending(done);
@@ -302,7 +306,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     } catch (e) { setError((e as Error).message); }
   }
 
-  async function approveSecond() {
+  async function approveSecond(reason?: string) {
     if (busy || !pending) return; // one click, one run
     setBusy(true);
     setError("");
@@ -310,7 +314,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setProof(null);
     setStep("running");
     try {
-      const done = await backend.second!(pending, manager || pending.managers[0], setResults);
+      const done = await backend.second!(pending, manager || pending.managers[0], setResults, reason);
       setResults(done.results);
       setProof(done);
       setPending(null);
@@ -371,7 +375,18 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     </Card>
   );
 
-  const problem = error && <p role="alert" className="rounded-2xl bg-warn-bg p-4 font-bold text-warn">⚠️ {error}</p>;
+  const windowClosed = error.startsWith(WINDOW_CLOSED);
+  const problem = error && (
+    <div className="flex flex-col gap-3">
+      <p role="alert" className="rounded-2xl bg-warn-bg p-4 font-bold text-warn">⚠️ {error}</p>
+      {windowClosed && (
+        <div data-testid="window-override" className="flex flex-wrap items-center gap-3">
+          <input data-testid="window-reason" className="min-w-64 flex-1 rounded-xl border border-line bg-card px-3 py-2" placeholder="Why now? (a manager, with a reason)" value={windowReason} maxLength={200} onChange={(e) => setWindowReason(e.target.value)} />
+          <Button variant="outline" data-testid="window-start-now" disabled={busy || !windowReason.trim()} onClick={() => void (step === "second" ? approveSecond(windowReason) : approve(windowReason))}>Start now, outside the window</Button>
+        </div>
+      )}
+    </div>
+  );
 
   if (step === "drop") {
     const online = labServers?.filter((s) => s.online) ?? [];
@@ -647,6 +662,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <p data-testid="one-approval" className="rounded-2xl bg-warn-bg p-3 font-bold text-warn">☝️ One approval only. This Mac has no people list, so one click approves every fix, a critical one too.</p>
         )}
 
+        {!nothing && lab && restartChosen && restartWindow && (
+          <p data-testid="window-plan" className="text-muted">🚪 This fix restarts a server. Restart window: {windowText(restartWindow)}. {windowOpen(restartWindow, new Date()) ? "It is open now." : `It is closed now: a manager can start it anyway, with a reason.`}</p>
+        )}
         {!nothing && lab && serverCount > 1 && <p data-testid="batch-plan" className="text-muted">🧩 The plan for the ticked servers: {batchPlanText(serverCount, batchSize)}.</p>}
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {!nothing && (

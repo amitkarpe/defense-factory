@@ -35,7 +35,7 @@ import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, 
 import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
-import { batchSizeProblem, batchSizeText, fleetSettings } from "../app/src/core/fleet.ts";
+import { batchSizeProblem, batchSizeText, fleetSettings, restartGate, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { hooks } from "./autohooks.ts";
 import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
@@ -389,10 +389,11 @@ function begin(m: Match, chosen: FixGroup[], plan: Plan, ids: Map<string, string
   return { runId, plan };
 }
 
-async function startRun(body: { matchId?: string; groupIds?: string[] }) {
+async function startRun(body: { matchId?: string; groupIds?: string[]; windowReason?: unknown }) {
   const { m, chosen } = chosenGroups(body);
   if (!chosen.length) throw new Refusal(400, "Tick at least one group.");
   if (m.used) throw new Refusal(409, "This list was already decided. Drop the files again.");
+  await windowGate(chosen.some((g) => g.restart), body);
   const plan = await makePlan(m.files, chosen);
   const { ids, servers } = await readyFor(plan);
   // The critical path (Goal 8). With a people list, a critical fix needs two approvals by name: this one, then a manager's.
@@ -416,12 +417,13 @@ async function startRun(body: { matchId?: string; groupIds?: string[] }) {
 }
 
 /** The second approval of a critical fix: by a manager, and not by the person who gave the first one. Only now the fix starts. */
-async function secondApproval(body: { pendingId?: string }) {
+async function secondApproval(body: { pendingId?: string; windowReason?: unknown }) {
   const id = String(body.pendingId ?? "");
   const p = pending.get(id);
   if (!p) throw new Refusal(404, "This approval is not known any more. Drop the files again.");
   const problem = secondProblem((await loadPeople()).people, p.first, actor.getStore()?.person?.name ?? "");
   if (problem) throw new Refusal(403, problem);
+  await windowGate(p.chosen.some((g) => g.restart), body); // the window may have closed since the first approval
   const { ids, servers } = await readyFor(p.plan);
   if (!pending.delete(id)) throw new Refusal(409, "This fix was already decided.");
   const drop = ledger.readAll().find((e) => e.id === p.m.dropId);
@@ -662,15 +664,43 @@ async function fleetNow() {
   return { settings: fleetSettings(ledger.readAll(), "LAB"), named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
 }
 
-/** A manager sets the batch size (Goal 33). With a people list only a manager can. It writes one log line; nothing is sent to a server. */
-async function setFleet(body: { batchSize?: unknown }) {
-  const problem = batchSizeProblem(body.batchSize);
+/**
+ * A manager sets the batch size and/or the restart window (Goal 33). With a people list only a manager can. It writes one log line per change; nothing is sent to a server.
+ * `window: null` clears the window.
+ */
+async function setFleet(body: { batchSize?: unknown; window?: unknown }) {
+  const hasSize = body.batchSize !== undefined, hasWindow = body.window !== undefined;
+  if (!hasSize && !hasWindow) throw new Refusal(400, "Nothing to change: give a batch size or a window.");
+  const problem = (hasSize ? batchSizeProblem(body.batchSize) : "") || (hasWindow ? windowProblem(body.window) : "");
   if (problem) throw new Refusal(400, problem);
   if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, "Only a manager can change the fleet settings.");
-  const was = fleetSettings(ledger.readAll(), "LAB").batchSize, size = body.batchSize as number;
-  ledger.record({ kind: "fleet-setting", mode: "LAB", who: who(), approval: APPROVAL, what: "Batch size", outcome: batchSizeText(size, was), fleet: { batchSize: size } });
-  log(`fleet: batch size ${was} -> ${size} by ${who()}; no command sent`);
+  const was = fleetSettings(ledger.readAll(), "LAB");
+  if (hasSize) {
+    const size = body.batchSize as number;
+    ledger.record({ kind: "fleet-setting", mode: "LAB", who: who(), approval: APPROVAL, what: "Batch size", outcome: batchSizeText(size, was.batchSize), fleet: { batchSize: size } });
+    log(`fleet: batch size ${was.batchSize} -> ${size} by ${who()}; no command sent`);
+  }
+  if (hasWindow) {
+    const w = body.window as RestartWindow | null;
+    ledger.record({ kind: "fleet-setting", mode: "LAB", who: who(), approval: APPROVAL, what: "Restart window", outcome: `Restart window: ${windowText(w)} (was: ${windowText(was.window)}).`, fleet: { window: w ? { start: w.start, end: w.end } : null } });
+    log(`fleet: restart window ${windowText(was.window)} -> ${windowText(w)} by ${who()}; no command sent`);
+  }
   return { ok: true };
+}
+
+/**
+ * A fix that restarts a server starts only inside the restart window (Goal 33). Outside it the start is refused, unless a manager gives a reason: then it goes,
+ * and a "window-override" line of the log says who, when and why. With a people list a person who is not a manager is refused. A fix with no restart never waits.
+ */
+async function windowGate(needsRestart: boolean, body: { windowReason?: unknown }): Promise<void> {
+  const w = fleetSettings(ledger.readAll(), "LAB").window;
+  const refusal = restartGate(w, needsRestart, new Date());
+  if (!refusal) return;
+  const reason = typeof body.windowReason === "string" ? body.windowReason.trim().slice(0, 200) : "";
+  if (!reason) throw new Refusal(409, refusal);
+  if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, `Only a manager can start a restart outside the window. ${refusal}`);
+  ledger.record({ kind: "window-override", mode: "LAB", who: who(), approval: APPROVAL, what: "Restart outside the window", outcome: `The window is ${windowText(w)}. Reason: ${reason}` });
+  log(`restart window closed; started anyway by ${who()}: ${reason}`);
 }
 
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
@@ -1171,7 +1201,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/memory/import") return importMemory(body);
     if (path === "/api/rollbacks") return startRollback(body);
     if (path === "/api/patching/scan") return startScan(who(), APPROVAL, beforePatching);
-    if (path === "/api/patching/install") return startInstall(body, who(), APPROVAL, beforePatching);
+    if (path === "/api/patching/install") { await windowGate(body.restart === true, body); return startInstall(body, who(), APPROVAL, beforePatching); }
     if (path === "/api/containers/check") return startContainerCheck(who(), APPROVAL);
     if (path === "/api/containers/rebuild") return startContainerRebuild(body, who(), APPROVAL);
     if (path === "/api/functions/check") return startFunctionCheck(who(), APPROVAL);

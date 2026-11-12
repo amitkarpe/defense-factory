@@ -30,11 +30,12 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "container-check": the images of this lab's own repo were scanned for known vulnerabilities (read-only).
  * "container-fix": approved rebuilds of old images of this lab's own repo on the newest base, as new tags, with the proof of two sources.
  * "function-check": the Lambda functions of this lab were read and their code scanned (read-only). "function-fix": approved fixes of this lab's own functions (runtime, library), with the proof of two sources.
- * "fleet-setting": a manager changed how a fleet is fixed (the batch size). The newest line is the setting (Goal 33).
+ * "fleet-setting": a manager changed how a fleet is fixed (the batch size, the restart window). The newest line of each is the setting (Goal 33).
+ * "window-override": a manager started a fix that restarts a server while the restart window was closed, with a reason (Goal 33).
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted" | "fleet-setting";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted" | "fleet-setting" | "window-override";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
