@@ -49,6 +49,7 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 22 | [Issue #138](https://github.com/amitkarpe/defense-factory/issues/138) | Lab | The local emulator is Floci, with IAM enforcement on | done |
 | 23 | [Issue #150](https://github.com/amitkarpe/defense-factory/issues/150) | Lab | Cost and resources per project: the `project` tag, a budget and a resource group; `lab/lab.sh project`; [docs/COST.md](docs/COST.md) | built 12 Nov 2026; Cost Explorer by tag shows after up to 24 hours |
 | 27 | [Issue #151](https://github.com/amitkarpe/defense-factory/issues/151) | Page | A real sign-in for Approve: passkeys, so the approver is a person who proved who they are | in review (the pull request is linked in the Issue) |
+| 28 | [Issue #166](https://github.com/amitkarpe/defense-factory/issues/166) | Page, lab | Other people sign in: e-mail and password through an Amazon Cognito user pool in the lab account, a profile page, passkeys kept | in review (the pull request is linked in the Issue) |
 | 36 | [Issue #173](https://github.com/amitkarpe/defense-factory/issues/173) | Page | Mailbox intake: new mail in an AgentMail test inbox is copied into the mail folder (receive only), then read with one click | in review |
 
 **What's next:** the roadmap is done. Only Amit's items 21 to 23 of `docs/FUTURE.md` are left, and they stay his decisions.

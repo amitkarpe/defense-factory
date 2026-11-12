@@ -30,6 +30,11 @@
 #   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
 #   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
 #   lab/lab.sh base up|down|status   Issue #157: the role and instance profile that let Systems Manager reach the servers (lab/base.yaml). Made once; "down" removes it again.
+#   lab/lab.sh signin up|status|down   Goal 28 (Issue #166): the user pool (Amazon Cognito, lab/signin.yaml) that lets people sign in to the page with an e-mail and a password.
+#                              "up" also writes the pool's client id to ~/.config/defense-factory/cognito.json (outside Git). A person can also sign up and reset a password by mail code.
+#   lab/lab.sh signin add <e-mail>   Makes one user. The password is read from the environment variable DF_SIGNIN_PASSWORD (12+ characters) and is never printed.
+#   lab/lab.sh signin remove <e-mail>   Deletes that user again.
+#   lab/lab.sh ssm-check   After "up": one real call to each package document with a full-size name list, to see that the SSM agent runs it (no package is installed, updated or removed; the only change is the last-used marker file).
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -740,6 +745,117 @@ cmd_project() {
   esac
 }
 
+# Goal 28 (Issue #166): the people who may sign in to the page. One stack of its own (lab/signin.yaml), like the base: "signin down" removes it, users included.
+SIGNIN_STACK="defense-factory-signin"
+COGNITO_FILE="${DF_COGNITO_FILE:-$HOME/.config/defense-factory/cognito.json}"
+signin_state() {
+  local out
+  if out="$(aws cloudformation describe-stacks --stack-name "$SIGNIN_STACK" --query 'Stacks[0].StackStatus' --output text 2>&1)"; then echo "$out"
+  elif [[ "$out" == *"does not exist"* ]]; then echo NONE
+  else die "Could not read the sign-in stack ($out). Nothing was changed."; fi
+}
+signin_output() { aws cloudformation describe-stacks --stack-name "$SIGNIN_STACK" --query "Stacks[0].Outputs[?OutputKey=='$1'].OutputValue" --output text; }
+cmd_signin() {
+  case "${1:-}" in up|status|down|add|remove) ;; *) die "Usage: lab/lab.sh signin <up|status|down|add <e-mail>|remove <e-mail>>" ;; esac
+  check_account
+  local st; st="$(signin_state)"
+  local mail="${2:-}"
+  case "$1" in
+    status) echo "Sign-in stack $SIGNIN_STACK: $st" ;;
+    up)
+      case "$st" in
+        CREATE_COMPLETE|UPDATE_COMPLETE) ;;
+        NONE)
+          local out
+          if ! out="$(aws cloudformation create-stack --stack-name "$SIGNIN_STACK" --template-body "file://$HERE/signin.yaml" \
+            --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=page-sign-in \
+            --on-failure DELETE --query StackId --output text 2>&1)"; then
+            [[ "$out" == *AlreadyExists* ]] || die "The sign-in stack was not created ($out)."
+          fi
+          aws cloudformation wait stack-create-complete --stack-name "$SIGNIN_STACK" || die "The sign-in stack did not complete."
+          st="$(signin_state)"; [ "$st" = "CREATE_COMPLETE" ] || die "Sign-in stack $SIGNIN_STACK ended as $st." ;;
+        *) die "Sign-in stack $SIGNIN_STACK is $st: not usable. Look at it in CloudFormation. Nothing was changed." ;;
+      esac
+      local cid; cid="$(signin_output ClientId)"
+      [[ "$cid" =~ ^[a-z0-9]{10,40}$ ]] || die "Read-back: the client id of the pool cannot be read."
+      mkdir -p "$(dirname "$COGNITO_FILE")"
+      ( umask 077; printf '{"clientId":"%s","region":"%s"}\n' "$cid" "$AWS_REGION" > "$COGNITO_FILE" )
+      record "signin up: $SIGNIN_STACK"; echo "Sign-in stack $SIGNIN_STACK: $st. Client id written to $COGNITO_FILE." ;;
+    down)
+      if [ "$st" = "NONE" ]; then /bin/rm -f "$COGNITO_FILE"; echo "Sign-in stack $SIGNIN_STACK: not there."; return 0; fi
+      aws cloudformation delete-stack --stack-name "$SIGNIN_STACK" || die "The sign-in stack was not deleted."
+      aws cloudformation wait stack-delete-complete --stack-name "$SIGNIN_STACK" || die "The sign-in stack did not delete."
+      /bin/rm -f "$COGNITO_FILE"
+      [ "$(signin_state)" = "NONE" ] || die "Read-back: the sign-in stack is still there."
+      record "signin down: $SIGNIN_STACK"; echo "Sign-in stack $SIGNIN_STACK: deleted (its users with it). Read back: gone." ;;
+    add|remove)
+      [[ "$mail" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]] || die "Give one e-mail address: lab/lab.sh signin $1 <e-mail>"
+      [ "$st" = "CREATE_COMPLETE" ] || [ "$st" = "UPDATE_COMPLETE" ] || die "Sign-in stack $SIGNIN_STACK is $st. Run 'signin up' first."
+      local pool; pool="$(signin_output PoolId)"
+      [[ "$pool" =~ ^[a-z0-9-]+_[A-Za-z0-9]+$ ]] || die "Read-back: the pool id cannot be read."
+      if [ "$1" = add ]; then
+        [ "${#DF_SIGNIN_PASSWORD}" -ge 12 ] 2>/dev/null || die "Set DF_SIGNIN_PASSWORD (12 or more characters, upper and lower case and a number) in the environment first."
+        aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$mail" --message-action SUPPRESS \
+          --user-attributes "Name=email,Value=$mail" "Name=email_verified,Value=true" >/dev/null || die "The user was not made."
+        # The password goes in by a file (JSON built by jq from the environment; mode 600, removed at once), so `ps` never shows it.
+        local pwfile; pwfile="$(umask 077; mktemp)"
+        jq -n --arg pool "$pool" --arg user "$mail" --arg pw "$DF_SIGNIN_PASSWORD" '{UserPoolId:$pool,Username:$user,Password:$pw,Permanent:true}' > "$pwfile"
+        aws cognito-idp admin-set-user-password --cli-input-json "file://$pwfile" >/dev/null; local setrc=$?; rm -f "$pwfile"
+        [ "$setrc" = 0 ] \
+          || { aws cognito-idp admin-delete-user --user-pool-id "$pool" --username "$mail" >/dev/null 2>&1; die "The password was not set (the user was removed again)."; }
+        record "signin add: $mail"; echo "User $mail: made, password set (not shown)."
+      else
+        aws cognito-idp admin-delete-user --user-pool-id "$pool" --username "$mail" >/dev/null || die "The user was not deleted."
+        record "signin remove: $mail"; echo "User $mail: deleted."
+      fi ;;
+  esac
+}
+
+# Issue #165 (FUTURE row 31): one real call to each package document, to server a of this lab, after "up".
+# A document pattern can pass the Systems Manager API and still be refused by the SSM agent on the server (its regex engine has a limit), and the bridge then hides it.
+# No package is installed, updated or removed: the names are 40 names of 81 characters (the largest list the bridge sends) that no package has, and change number 999999 is assumed
+# not to exist (a fresh lab server has a handful of changes; this is not checked), so the update and the undo stop at "no match". The one change each script makes is the
+# marker file /var/lib/defense-factory/last-used, which resets the idle-cleanup clock of the server. The check only asks: did the agent RUN the script (an exit code of 0 or more)? An agent that refused the parameter gives -1.
+cmd_ssm_check() {
+  check_account
+  local id; id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-a" \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  [ "$id" != "None" ] && [ -n "$id" ] || die "Server $STACK-a is not running. Run 'up' first."
+  # A server that was just made takes a few minutes to show up in Systems Manager: wait up to 5 minutes for "Online".
+  local ping="" w
+  for w in $(seq 1 60); do
+    ping="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$id" --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || true)"
+    [ "$ping" = "Online" ] && break
+    sleep 5
+  done
+  [ "$ping" = "Online" ] || die "Server $STACK-a is not Online in Systems Manager (${ping:-no answer}). Wait a minute, then run ssm-check again."
+  local pad names="" i; pad="$(printf 'x%.0s' $(seq 1 72))"
+  for i in $(seq -w 1 40); do names+="${names:+ }dfchk-$i-$pad"; done
+  local -a docs=("$DOC_CHECK_PACKAGES" "$DOC_UPDATE_PACKAGES" "$DOC_UNDO_UPDATE")
+  local -a params=("{\"Packages\":[\"$names\"]}" "{\"Packages\":[\"$names\"],\"Restart\":[\"no\"]}" '{"Transaction":["999999"]}')
+  local n failed=0 doc cid out status code tries err_file; err_file="$(mktemp)"
+  for n in 0 1 2; do
+    doc="${docs[$n]}"
+    if ! cid="$(aws ssm send-command --document-name "$doc" --instance-ids "$id" --parameters "${params[$n]}" --comment "lab ssm-check: no package is changed" \
+        --query Command.CommandId --output text 2>"$err_file")"; then
+      echo "FAIL $doc: Systems Manager refused the call: $(head -1 "$err_file" | cut -c1-200)"; failed=$((failed + 1)); continue
+    fi
+    status=""; code=""
+    for tries in $(seq 1 24); do
+      sleep 5
+      out="$(aws ssm get-command-invocation --command-id "$cid" --instance-id "$id" --query '[Status,ResponseCode]' --output text 2>/dev/null)" || continue
+      status="${out%%$'\t'*}"; code="${out##*$'\t'}"
+      case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+    done
+    if [[ "$code" =~ ^[0-9]+$ ]]; then echo "ok   $doc: the agent ran it (status $status, exit code $code)."
+    else echo "FAIL $doc: the agent did not run it (status ${status:-none}, exit code ${code:-none})."; failed=$((failed + 1)); fi
+  done
+  /bin/rm -f "$err_file"
+  record "ssm-check: $failed of 3 package documents failed"
+  [ "$failed" = 0 ] || die "$failed of 3 package documents were not run by the SSM agent."
+  echo "All 3 package documents ran on server $STACK-a, with a full-size name list. No package was installed, updated or removed; the only change is the last-used marker file."
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -757,6 +873,8 @@ case "${1:-}" in
   janitor) cmd_janitor ;;
   base) cmd_base "${2:-}" ;;
   project) cmd_project "${2:-}" ;;
+  signin) cmd_signin "${2:-}" "${3:-}" ;;
+  ssm-check) cmd_ssm_check ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,41p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

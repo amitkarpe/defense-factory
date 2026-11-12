@@ -37,6 +37,13 @@ case "$*" in
   "cloudformation delete-stack --stack-name defense-factory-base"*) /bin/rm -f "$DF_FAKE/base"; touch "$DF_FAKE/noprofile" ;;
   "cloudformation describe-stacks --stack-name defense-factory-base "*)
     if [ -f "$DF_FAKE/base" ]; then cat "$DF_FAKE/base"; else echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id defense-factory-base does not exist" >&2; exit 255; fi ;;
+  # The sign-in stack (Goal 28) keeps its state in a file like the base. Its outputs are the pool id and the client id.
+  "cloudformation create-stack --stack-name defense-factory-signin "*) echo CREATE_COMPLETE > "$DF_FAKE/signin"; echo arn:aws:cloudformation:fake:stack/defense-factory-signin/1 ;;
+  "cloudformation delete-stack --stack-name defense-factory-signin"*) /bin/rm -f "$DF_FAKE/signin" ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query Stacks[0].StackStatus"*)
+    if [ -f "$DF_FAKE/signin" ]; then cat "$DF_FAKE/signin"; else echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id defense-factory-signin does not exist" >&2; exit 255; fi ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query "*"OutputKey=='ClientId'"*) echo fakeclient0000 ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query "*"OutputKey=='PoolId'"*) echo ap-southeast-1_AbCdEf123 ;;
   "iam get-instance-profile"*)
     if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
     echo profile ;;
@@ -51,6 +58,14 @@ case "$*" in
   "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryName"*) grep -q "ecr delete-repository" "$DF_FAKE/calls.log" && exit 255; echo defense-factory-fixer-images ;;
   "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryArn"*) echo arn:aws:ecr:fake:repository/defense-factory-fixer-images ;;
   "ecr list-tags-for-resource"*) echo "${DF_FAKE_REPO_TAGS:-2}" ;;
+  # ssm-check (Issue #165): server a is running; a call is answered by name; a document in DF_FAKE_SSM_BAD is run by no agent (exit code -1), another is refused by the API.
+  "ec2 describe-instances"*"Reservations[0].Instances[0].InstanceId"*) echo "${DF_FAKE_SERVER:-i-0aaaaaaaaaaaaaaa0}" ;;
+  "ssm describe-instance-information"*) echo "${DF_FAKE_PING:-Online}" ;;
+  "ssm send-command --document-name "*)
+    [ -z "${DF_FAKE_SSM_REFUSE:-}" ] || [[ "$*" != *"$DF_FAKE_SSM_REFUSE"* ]] || { echo "An error occurred (InvalidParameters) when calling the SendCommand operation: pattern" >&2; exit 255; }
+    echo "cmd-${4}" ;;
+  "ssm get-command-invocation --command-id "*)
+    if [ -n "${DF_FAKE_SSM_BAD:-}" ] && [[ "$*" == *"$DF_FAKE_SSM_BAD"* ]]; then printf 'Failed\t-1\n'; else printf 'Failed\t1\n'; fi ;;
   *"--query length("*) echo 0 ;;
   *) ;;
 esac
@@ -258,5 +273,53 @@ grep -q "does not show both filters" "$T/project.out" || fail "the failed read-b
 echo '{"LinkedAccount":["111122223333","999900001111"],"TagKeyValue":["user:project$defense-factory"]}' > "$T/costfilters.json"
 if project; then fail "project setup passed with a second account in the filter"; fi
 ok "project setup passes only when the budget filters are exactly this account and the project tag"
+
+# 12. The sign-in stack and its users (Goal 28): up makes the stack once and writes the client id; add needs a password in the environment and never prints it;
+# down deletes the stack and the file, and reads back.
+signin() { DF_COGNITO_FILE="$T/cognito.json" run main signin "$@"; }
+command rm -f "$T/signin" "$T/cognito.json"; stacks "[]"
+signin up > "$T/signin.out" 2>&1 || fail "signin up did not run: $(cat "$T/signin.out")"
+grep -q '"clientId":"fakeclient0000"' "$T/cognito.json" || fail "signin up did not write the client id"
+[ "$(stat -f %Lp "$T/cognito.json" 2>/dev/null || stat -c %a "$T/cognito.json")" = "600" ] || fail "the Cognito file is not private to this Mac user"
+: > "$T/calls.log"; signin up > "$T/signin.out" 2>&1 || fail "second signin up failed"
+[ "$(count 'create-stack')" = "0" ] || fail "a second signin up created the stack again"
+if signin add asha@example.test > "$T/signin.out" 2>&1; then fail "signin add ran with no password in the environment"; fi
+grep -q "DF_SIGNIN_PASSWORD" "$T/signin.out" || fail "signin add did not say where the password comes from"
+[ "$(count 'admin-create-user')" = "0" ] || fail "signin add made a user with no password"
+if DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add "not an address" > /dev/null 2>&1; then fail "signin add took something that is not an e-mail address"; fi
+DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add asha@example.test > "$T/signin.out" 2>&1 || fail "signin add failed: $(cat "$T/signin.out")"
+! grep -q "Secret-pass-12345" "$T/signin.out" || fail "signin add printed the password"
+! grep -q "Secret-pass-12345" "$T/calls.log" || fail "signin add put the password in an aws argument"
+[ "$(count 'admin-set-user-password')" = "1" ] || fail "signin add did not set a permanent password"
+signin remove asha@example.test > /dev/null 2>&1 || fail "signin remove failed"
+[ "$(count 'admin-delete-user')" = "1" ] || fail "signin remove did not delete the user"
+signin down > "$T/signin.out" 2>&1 || fail "signin down failed: $(cat "$T/signin.out")"
+[ ! -e "$T/cognito.json" ] && [ ! -e "$T/signin" ] || fail "signin down left the file or the stack"
+grep -q "Read back: gone" "$T/signin.out" || fail "signin down did not read back"
+ok "signin up makes the stack once and a private client-id file; add needs a password from the environment and never prints it; remove deletes the user; down deletes both and reads back"
+# ssm-check (Issue #165): one call to each of the 3 package documents, with 40 names of 81 characters; it passes when the agent ran each one (an exit code of 0 or more, even
+# a script that stopped at "no match"); it fails for a document that no agent ran (-1) or that the API refused. Nothing but send-command and reads is called.
+stacks "[]"
+run fixer ssm-check > "$T/ssm.out" 2>&1 || fail "ssm-check failed although the agent ran all 3: $(cat "$T/ssm.out")"
+[ "$(grep -c 'send-command' "$T/calls.log")" = 3 ] || fail "ssm-check did not send exactly 3 calls"
+for kind in check-packages update-packages undo-update; do grep -q "send-command --document-name defense-factory-lab-fixer-$kind " "$T/calls.log" || fail "no call to $kind"; done
+grep -q 'Packages":\["dfchk-01-x\{72\} ' "$T/calls.log" || grep -q "dfchk-40-" "$T/calls.log" || fail "the name list is not the full size"
+longest="$(grep 'send-command --document-name defense-factory-lab-fixer-check-packages' "$T/calls.log" | grep -o 'dfchk-[0-9]*-x*' | awk '{ if (length($0) > m) m = length($0) } END { print m }')"
+[ "$longest" = 81 ] || fail "a name is not 81 characters long ($longest)"
+grep -c 'dfchk-' <(grep 'send-command --document-name defense-factory-lab-fixer-check-packages' "$T/calls.log" | grep -o 'dfchk-[0-9]*-x*') | grep -qx 40 || fail "the list does not hold 40 names"
+! grep -qE "ec2 (run-instances|terminate)|cloudformation (create|delete|update)|ssm (put|create|delete)" "$T/calls.log" || fail "ssm-check changed something"
+ok "ssm-check sends one call to each of 3 package documents with 40 names of 81 characters and passes when the agent ran them (even a script that stopped at no match)"
+FAKE_ENV="DF_FAKE_SSM_BAD=check-packages" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check passed although the agent did not run check-packages" || true
+grep -q "FAIL .*check-packages: the agent did not run it" "$T/ssm.out" || fail "the failed document is not named: $(cat "$T/ssm.out")"
+grep -q "ok   .*update-packages" "$T/ssm.out" || fail "the other documents are not reported: $(cat "$T/ssm.out")"
+FAKE_ENV="DF_FAKE_SSM_REFUSE=undo-update" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check passed although the API refused a document" || true
+grep -q "FAIL .*undo-update: Systems Manager refused the call: .*InvalidParameters" "$T/ssm.out" || fail "the refusal is not named: $(cat "$T/ssm.out")"
+FAKE_ENV="DF_FAKE_SERVER=None" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check ran with no server" || true
+grep -q "is not running. Run 'up' first" "$T/ssm.out" || fail "a missing server is not named: $(cat "$T/ssm.out")"
+: > "$T/calls.log"
+FAKE_ENV="DF_FAKE_PING=ConnectionLost" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check ran with a server that is not Online" || true
+grep -q "is not Online in Systems Manager (ConnectionLost)" "$T/ssm.out" || fail "an offline server is not named: $(cat "$T/ssm.out")"
+! grep -q "ssm send-command" "$T/calls.log" || fail "a command was sent to a server that is not Online"
+ok "ssm-check fails for a document that no agent ran, or that the API refused, and says which; it stops when server a is not running"
 
 echo "lab.sh with a fake aws: all checks passed"

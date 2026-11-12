@@ -17,7 +17,7 @@ import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
 import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
-import { ACCOUNT_FILE, PROFILE, REGION, awsEnv } from "./identity.ts";
+import { ACCOUNT_FILE, PROFILE, REGION, awsCommand, awsEnv } from "./identity.ts";
 import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
 // Goal 19: every name below is this lab's own (DF_LAB_NAME). Another lab's stack, servers and commands are never used here.
@@ -36,7 +36,7 @@ export async function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
   // As the bridge role when the lab account has it (Goal 15), else as the lab profile.
   const id = await awsEnv();
   return new Promise((resolve, reject) => {
-    execFile("aws", [...args, ...(id.profile ? ["--profile", PROFILE] : []), "--region", REGION, "--output", "json", "--no-cli-pager"],
+    execFile(awsCommand(), [...args, ...(id.profile ? ["--profile", PROFILE] : []), "--region", REGION, "--output", "json", "--no-cli-pager"],
       { timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024, env: id.env }, (err, stdout, stderr) => {
         if (err) return reject(new Error(clean(String(stderr) || err.message)));
         try { resolve((stdout.trim() ? JSON.parse(stdout) : null) as T); } catch { reject(new Error("AWS gave an answer that could not be read.")); }

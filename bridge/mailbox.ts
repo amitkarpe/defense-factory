@@ -41,22 +41,37 @@ async function api(key: string, path: string): Promise<unknown> {
   return r.json();
 }
 
-/** The signed link of a raw mail is fetched without the key. It must lead to AgentMail (or, in a test, to the same host as the endpoint). */
+/** The signed link of a raw mail is fetched without the key. It must be https and lead to AgentMail. Plain http only when the endpoint itself is http on this Mac (a test). */
 function linkOk(link: string): boolean {
   try {
-    const u = new URL(link);
-    return u.hostname === new URL(ENDPOINT).hostname || (u.protocol === "https:" && /(^|\.)agentmail\.to$/.test(u.hostname));
+    const u = new URL(link), e = new URL(ENDPOINT);
+    const local = e.protocol === "http:" && ["localhost", "127.0.0.1"].includes(e.hostname);
+    if (u.protocol === "http:") return local && u.hostname === e.hostname;
+    return u.protocol === "https:" && (u.hostname === e.hostname || /(^|\.)agentmail\.to$/.test(u.hostname));
   } catch { return false; }
+}
+
+/** The body, read with a running count: it stops at the cap. Null when the mail is over the cap. */
+async function capped(r: Response): Promise<Buffer | null> {
+  if (Number(r.headers.get("content-length") ?? 0) > MAX_MAIL_BYTES) { await r.body?.cancel().catch(() => undefined); return null; }
+  if (!r.body) return Buffer.alloc(0);
+  const parts: Buffer[] = [];
+  let n = 0;
+  for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) {
+    n += chunk.length;
+    if (n > MAX_MAIL_BYTES) { await r.body.cancel().catch(() => undefined); return null; }
+    parts.push(Buffer.from(chunk));
+  }
+  return Buffer.concat(parts);
 }
 
 async function raw(key: string, inbox: string, id: string): Promise<Buffer | null> {
   const { download_url } = (await api(key, `/inboxes/${encodeURIComponent(inbox)}/messages/${encodeURIComponent(id)}/raw`)) as { download_url?: string };
   if (typeof download_url !== "string" || !linkOk(download_url)) return null;
   let r: Response;
-  try { r = await fetch(download_url, { signal: AbortSignal.timeout(30_000) }); } catch { throw new InboxRefusal(502, "The test mailbox did not answer."); }
+  try { r = await fetch(download_url, { redirect: "error", signal: AbortSignal.timeout(30_000) }); } catch { throw new InboxRefusal(502, "The test mailbox did not answer."); }
   if (!r.ok) throw new InboxRefusal(502, `The test mailbox answered ${r.status}.`);
-  const bytes = Buffer.from(await r.arrayBuffer());
-  return bytes.length > MAX_MAIL_BYTES ? null : bytes;
+  return capped(r);
 }
 
 async function have(name: string): Promise<boolean> {
@@ -69,7 +84,7 @@ export async function pullMailbox(): Promise<{ fetched: number; seen: number; sk
   const c = await config();
   if (!c) throw new InboxRefusal(404, "No test mailbox is set up on this Mac.");
   const { messages } = (await api(c.key, `/inboxes/${encodeURIComponent(c.inbox)}/messages?limit=${LIST}`)) as { messages?: { message_id?: string; from?: string }[] };
-  let fetched = 0, seen = 0, skipped = 0;
+  let fetched = 0, seen = 0, skipped = 0, failed = 0;
   await mkdir(INBOX_DIR, { recursive: true });
   for (const m of Array.isArray(messages) ? messages : []) {
     if (typeof m.message_id !== "string") continue;
@@ -78,7 +93,8 @@ export async function pullMailbox(): Promise<{ fetched: number; seen: number; sk
     if (await have(name)) { seen += 1; continue; }
     const bytes = await raw(c.key, c.inbox, m.message_id);
     if (!bytes) { skipped += 1; continue; }
-    try { await writeFile(join(INBOX_DIR, name), bytes, { flag: "wx", mode: 0o600 }); fetched += 1; } catch { seen += 1; }
+    try { await writeFile(join(INBOX_DIR, name), bytes, { flag: "wx", mode: 0o600 }); fetched += 1; } catch (e) { if ((e as NodeJS.ErrnoException).code === "EEXIST") seen += 1; else failed += 1; }
   }
+  if (failed) throw new InboxRefusal(500, `${failed} mail(s) could not be saved in the mail folder (is the disk full?). ${fetched} saved.`);
   return { fetched, seen, skipped };
 }

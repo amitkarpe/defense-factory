@@ -62,6 +62,7 @@ test("only an ES256 key can be stored", () => {
 // ---- the routes, against a passkey file in a temp folder (DF_PASSKEY_FILE is read when the module loads) ----
 const dir = mkdtempSync(join(tmpdir(), "df-signin-"));
 process.env.DF_PASSKEY_FILE = join(dir, "passkeys.json");
+process.env.DF_COGNITO_FILE = join(dir, "cognito.json"); // no file: password sign-in is off here, whatever this Mac has
 const S = await import("../../../bridge/signin.ts");
 const people = [{ name: "Asha Rao", role: "ops" as const }, { name: "Mei Tan", role: "manager" as const }];
 const route = (path: string, body: Record<string, unknown>) => S.signinRoute(path, body, people, origins);

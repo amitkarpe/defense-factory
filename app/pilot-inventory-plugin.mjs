@@ -41,7 +41,7 @@ export function pilotHandler(env = process.env) {
       return;
     }
     if (path === FEEDS_URL) {
-      send(200, JSON.stringify({ alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, osv: await osvStatus() }));
+      send(200, JSON.stringify({ alas: { fetchedAt: loadAlas()?.fetchedAt ?? null, newestUpdated: loadAlas()?.newestUpdated ?? null }, osv: await osvStatus() }));
       return;
     }
     if (path === OSV_URL) {

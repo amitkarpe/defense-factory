@@ -98,4 +98,4 @@ lab/tools/emulator.sh down             # stops Floci, removes its containers, ne
 
 ## Follow-up (in `docs/FUTURE.md`)
 
-The bridge's `aws()` has no seam: the tests start the real `aws` through a PATH shim. An injectable `aws` command (one environment value) would remove the shim.
+The bridge's `aws()` had no seam: the tests started the real `aws` through a PATH shim. Since Issue #165 `DF_AWS_COMMAND` names the program (the emulator tests name `emulator-aws-shim.sh`; PATH is no longer changed).

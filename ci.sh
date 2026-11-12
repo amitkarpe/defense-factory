@@ -3,7 +3,7 @@
 #
 #   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, Floci emulator tests (skipped with one line
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
-#   DF_CI_PORT=4490         the page port of the browser tests (default 4490; the ports 4491 to 4493 stay empty: 4492 and 4493 are the sign-in test's page and bridge)
+#   DF_CI_PORT=4490         the page port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4492 to 4494 are the sign-in test's page, bridge and fake Cognito)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #
 # The repository is private. The owner's rule for private repositories is to reuse an approved CodeBuild runner path and
@@ -21,11 +21,13 @@ say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.l
 PAGE=""
 SIGNIN_BRIDGE=""
 SIGNIN_PAGE=""
+FAKE_COGNITO=""
 EMU_DIR="$OUT/emulator"
 cleanup() {
   [ -z "$PAGE" ] || kill "$PAGE" 2>/dev/null || true
   [ -z "$SIGNIN_BRIDGE" ] || kill "$SIGNIN_BRIDGE" 2>/dev/null || true
   [ -z "$SIGNIN_PAGE" ] || kill "$SIGNIN_PAGE" 2>/dev/null || true
+  [ -z "$FAKE_COGNITO" ] || kill "$FAKE_COGNITO" 2>/dev/null || true
   [ ! -f "$EMU_DIR/port" ] || DF_EMULATOR_DIR="$EMU_DIR" "$ROOT/lab/tools/emulator.sh" down >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -43,6 +45,7 @@ bash "$ROOT/lab/tools/test-own-scope.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
 
 [ -d "$ROOT/bridge/node_modules" ] || { say "    installing the bridge's packages (npm ci)"; (cd "$ROOT/bridge" && npm ci > "$OUT/npm-ci-bridge.log" 2>&1); }
 cd "$ROOT/app"
@@ -82,17 +85,21 @@ say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser.log" | tr -
 
 # Goal 27 (Issue #151): real sign-in with passkeys. The REAL bridge starts without AWS (the AWS profile points at nothing), the page is
 # opened as localhost (a passkey is tied to that name), and two browser windows act as two people with a virtual passkey each.
-say "8b/8 Browser test of the real sign-in, two people (page on $((PORT + 2)), bridge on $((PORT + 3)), no AWS)"
-SP="$((PORT + 2))"; SB="$((PORT + 3))"
-for p in "$SP" "$SB"; do if curl -fs -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
+# Goal 28 (Issue #166): the same bridge also takes an e-mail and a password; a fake Cognito (lab/tools/fake-cognito.ts, no AWS) answers for them.
+say "8b/8 Browser test of the real sign-in, two people (page on $((PORT + 2)), bridge on $((PORT + 3)), fake Cognito on $((PORT + 4)), no AWS)"
+SP="$((PORT + 2))"; SB="$((PORT + 3))"; SC="$((PORT + 4))"
+for p in "$SP" "$SB" "$SC"; do if curl -fs -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
 SIGNIN_DIR="$OUT/signin"; mkdir -p "$SIGNIN_DIR"
-echo '{"people":[{"name":"Asha Rao","role":"ops"},{"name":"Mei Tan","role":"manager"}]}' > "$SIGNIN_DIR/people.json"
-export DF_PEOPLE_FILE="$SIGNIN_DIR/people.json" DF_PASSKEY_FILE="$SIGNIN_DIR/passkeys.json" DF_LEDGER_FILE="$SIGNIN_DIR/ledger.jsonl"
+echo '{"people":[{"name":"Asha Rao","role":"ops","email":"asha@example.test"},{"name":"Mei Tan","role":"manager","email":"mei@example.test"}]}' > "$SIGNIN_DIR/people.json"
+export DF_FAKE_COGNITO_CLIENT="fakeclient0000"
+# The Cognito file is written by the password test itself and removed after it: with no file, password sign-in is off.
+export DF_PEOPLE_FILE="$SIGNIN_DIR/people.json" DF_PASSKEY_FILE="$SIGNIN_DIR/passkeys.json" DF_LEDGER_FILE="$SIGNIN_DIR/ledger.jsonl" DF_COGNITO_FILE="$SIGNIN_DIR/cognito.json" DF_COGNITO_ENDPOINT="http://127.0.0.1:$SC/"
+(cd "$ROOT" && FAKE_COGNITO_PORT="$SC" FAKE_COGNITO_CLIENT="$DF_FAKE_COGNITO_CLIENT" FAKE_COGNITO_USERS='{"asha@example.test":"Asha-pass-1234","mei@example.test":"Mei-pass-5678","stranger@example.test":"Stranger-pass-9"}' exec node lab/tools/fake-cognito.ts > "$OUT/fake-cognito.log" 2>&1) & FAKE_COGNITO=$!
 (cd "$ROOT" && DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" exec node bridge/server.ts > "$OUT/signin-bridge.log" 2>&1) & SIGNIN_BRIDGE=$!
 DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" npx vite > "$OUT/signin-page.log" 2>&1 & SIGNIN_PAGE=$!
 for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SP/" && curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" && break; sleep 1; done
 curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" || { echo "STOP: the sign-in test bridge did not start." >&2; tail -20 "$OUT/signin-bridge.log" >&2; exit 1; }
-DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" DF_E2E_SIGNIN=1 DF_E2E_URL="http://localhost:$SP" DF_E2E_OUT="$OUT/playwright-signin" npx playwright test e2e/signin.spec.ts > "$OUT/browser-signin.log" 2>&1 || { tail -60 "$OUT/browser-signin.log"; exit 1; }
+DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" DF_E2E_SIGNIN=1 DF_E2E_URL="http://localhost:$SP" DF_E2E_OUT="$OUT/playwright-signin" npx playwright test e2e/signin.spec.ts e2e/signin-password.spec.ts > "$OUT/browser-signin.log" 2>&1 || { tail -60 "$OUT/browser-signin.log"; exit 1; }
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-signin.log" | tr -s ' ' | tr '\n' ' ')"
-unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE
+unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE DF_COGNITO_FILE DF_COGNITO_ENDPOINT DF_FAKE_COGNITO_CLIENT
 say "Done. Every check passed. Evidence: $OUT"
