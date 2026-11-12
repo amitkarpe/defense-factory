@@ -13,3 +13,23 @@ Kept by the architect while working on Issue [#214](https://github.com/amitkarpe
 | A summary model answered "not covered on this page" several times | **Mark it "not checked" and move on.** A guess in a research file is worse than a gap. |
 | `node -e` proved FTS5, JSON, STRICT and generated columns in `node:sqlite` in one line | **A local one-liner beats a docs search** for "does my runtime have it". |
 | Goal 39 keeps MOCK and LIVE apart with a `mode` column that each query must remember | **Make "never mixed" physical** (two files), not a convention. |
+
+## R2 prototypes (13 Nov 2026)
+
+| What happened | Learning |
+|---|---|
+| One mock estate, one server contract and one list of `data-testid` marks were written **before** A and B. One script (`proto-kit/measure.mjs`) then ran the same 14 checks on both | **Write the shared contract and its test marks first.** Options become comparable, and a third builder (Codex Sol) can work at the same time. |
+| The script found three real faults in B that `tsc` and 13 server tests did not: a stale role after a person switch, a crash in ⌘K, a doubled error toast | **Type checks are not proof. Drive the real page** through the whole flow (ask → approve → timeline) before any screenshot. |
+| Refine caches each `useCan` answer. After "act as Ben Tan" the old person's answer came back, because the provider took the role from a closure | **A permission question must read "who" at the time it is asked**, not when the provider was made. |
+| shadcn/ui 4.23 generated a `CommandDialog` without its `Command` root, and wanted a preset name (`-p nova`), unlike older versions | **Read a generated part before you use it.** The generator is newer than the agent's memory. |
+| TanStack Table is on 9.x (new API); Refine's adapter pins 8.x. A typed column list (about 40 lines) plus TanStack Virtual did the job | **When a library's major is newer than the adapter, own the small part** and keep only the piece with real value (the virtualizer). |
+| One `useList` per visible page of 100, started 80 ms after the page comes into view: 12,000 rows, 30–35 row elements in the page, first row in 0.2–0.35 s | **Windowed loading beats "load all" and beats page buttons.** A fast scroll must not ask for every page it passes. |
+| The grid's address text is also the API query and the saved view's state | **One string, three uses.** Saved views cost about 40 lines, and every view is a link. |
+| A (evolve) needed 1,073 new lines and touched 9 Goal 39 files. B (clean slate) needed 2,349 written lines plus 1,665 generated ones | **A is cheaper for three screens; B buys a kernel.** A was built second, with B's logic already worked out, so build time is not comparable. |
+| A's old kit had 6 parts. The console needed 10 more by hand (menu, filter menu, dialog, toast, router, palette, theme switch, skeleton, text field, badges) | **Count the missing parts, not only the lines.** Hand-made `<details>` and `<dialog>` parts work, but have no arrow keys and no icons. |
+| At 1440 × 900 A shows 11 grid rows, B shows 17. The grid code is almost the same | **Density comes from the design tokens** (18 px base, pill shapes, a big tab bar), not from the grid. A calm one-column design and an ops console want different tokens. |
+| A's flat `findings` table counted 3,941 resources, not 4,000: a resource with no finding had no row. A test caught it | **A flat table answers only the question it was shaped for.** B's spine (accounts → resources → findings) gave the right number with no extra table. |
+| A clean-slate branch cannot be a pull request against `main` (no common history) | **Use an empty base branch** (`proto/base`) and `git merge --allow-unrelated-histories`. Bonus: such a pull request can never reach `main`. |
+| `preview up` gives the server only the named origin (`http://proto-b.localhost`), but that host is not in the local proxy yet | **The server also allows `127.0.0.1:<page port>`.** Report the address that was tested, not the one that should work. |
+| `rm` asks for confirmation on this Mac and blocked a command for two minutes; zsh read `$commit:refs/…` as `$commit` with a modifier | **`command rm -f` for own scratch files; `${var}:text` in zsh.** |
+| `node:sqlite` refuses a transaction inside a transaction; a shared `.ts` file outside a package is read as CommonJS by `tsc` | **Make `tx()` re-entrant (`db.isTransaction`); give the repo root `"type": "module"`.** |
