@@ -4,13 +4,18 @@ import { bodyLimit } from 'hono/body-limit';
 import { parseImport,compareImport } from './import.ts';
 import {approvalSchema,propose,approve,bridgeActor} from './approval.ts';
 import type {Actor} from './approval.ts';
+import {authorized} from './private.ts';
+import {liveSchema,refreshLive,proposeLive,approveLive} from './live.ts';
 import type { MiddlewareHandler } from 'hono';
 import { list, facets } from './store.ts';
 import type { DatabaseSync } from 'node:sqlite';
-const lockLive: MiddlewareHandler = async (c,next) => c.req.query('mode') === 'LIVE' ? c.json({error:'Live mode locked'},403) : next();
+const lockLive: MiddlewareHandler = async (c,next) => c.req.query('mode') === 'LIVE'&&!authorized(c.req.header('Authorization')) ? c.json({error:'Live mode locked'},403) : next();
 export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400') {
   const app = new Hono();
   approvalSchema(db);
+  liveSchema(db);
+  let liveBusy=false;
+  async function liveWork<T>(work:()=>Promise<T>|T):Promise<T>{if(liveBusy)throw new Error('Live operation in progress');liveBusy=true;try{return await work();}finally{liveBusy=false;}}
   app.use('*',cors({origin:pageOrigin,allowMethods:['GET','POST'],allowHeaders:['Content-Type','Authorization','x-estate-person','x-df-session']}));
   app.use('*',async (c,next) => {
     if (!['127.0.0.1','localhost'].includes(new URL(c.req.url).hostname)) return c.json({error:'Local access only'},403);
@@ -19,6 +24,7 @@ export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400'
     await next();
   });
   app.get('/estate/health',c => c.json({ok:true,mode:'MOCK'}));
+  app.use('/estate/live/*',async(c,next)=>{if(!authorized(c.req.header('Authorization')))return c.json({error:'Live mode locked. Check the local token file and its permissions.'},403);await next();});
   // A decoded 1 MiB CSV can expand sixfold in JSON.
   app.use('/estate/*',bodyLimit({maxSize:6*1024*1024+65536}));
   app.use('/estate/*',async(c,next)=>{
@@ -31,6 +37,19 @@ export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400'
     if(sample==='approver')return {name:'Sample approver',role:'manager'};
     return bridgeActor(c.req.header('x-df-session')??'');
   };
+  app.post('/estate/live/unlock',c=>c.json({ok:true,mode:'LIVE'}));
+  app.post('/estate/live/refresh',async c=>{
+    try{return c.json(await liveWork(()=>refreshLive(db)));}catch{return c.json({error:'Live inventory unavailable. Check lab access; cached data was kept.'},503);}
+  });
+  app.get('/estate/live/plans',c=>c.json({data:db.prepare("SELECT * FROM plans WHERE mode='LIVE' ORDER BY rowid DESC LIMIT 20").all().map(p=>({...p,items:JSON.parse(String(p.items)),result:p.result?JSON.parse(String(p.result)):null})),events:db.prepare("SELECT * FROM events WHERE mode='LIVE' ORDER BY seq DESC LIMIT 30").all()}));
+  app.post('/estate/live/plans',async c=>{
+    try{const actor=await bridgeActor(c.req.header('x-df-session')??'');const body=await c.req.json();return c.json({data:await liveWork(()=>proposeLive(db,actor,body.resources))},201);}
+    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('LIVE','proposal-refused','unverified','{}');return c.json({error:'Live proposal refused. Sign in as requester; select this worker’s tagged test findings under its bucket lock.'},403);}
+  });
+  app.post('/estate/live/plans/:id/approve',async c=>{
+    try{const actor=await bridgeActor(c.req.header('x-df-session')??'');return c.json(await liveWork(()=>approveLive(db,actor,c.req.param('id'))));}
+    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('LIVE','approval-refused','unverified','{}');return c.json({error:'Live approval refused. Use a different signed-in approver; the lock and frozen selection must still match.'},403);}
+  });
   app.get('/estate/plans',c=>c.json({data:db.prepare("SELECT * FROM plans WHERE mode='MOCK' ORDER BY rowid DESC LIMIT 20").all().map(p=>({...p,items:JSON.parse(String(p.items)),result:p.result?JSON.parse(String(p.result)):null})),events:db.prepare("SELECT * FROM events WHERE mode='MOCK' ORDER BY seq DESC LIMIT 30").all()}));
   app.post('/estate/plans',async c=>{
     try {const actor=await actorOf(c);const body=await c.req.json();return c.json({data:propose(db,actor,body.resources)},201);}
@@ -49,7 +68,7 @@ export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400'
       return c.json({columns:parsed.columns,mapping:parsed.mapping,rows:parsed.rows.length});
     } catch {return c.json({error:'CSV could not be read. Check the file size, rows and column mapping.'},400);}
   });
-  // LIVE stays locked until M5 lifts it here, in one place, for every estate read.
+  // The same token gate protects both cached live list and facet reads.
   app.use('/estate/resources',lockLive);
   app.use('/estate/facets',lockLive);
   app.get('/estate/resources',c => {
@@ -60,6 +79,6 @@ export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400'
     try { return c.json(facets(db,c.req.query('mode') ?? 'MOCK')); }
     catch { return c.json({error:'Invalid estate query'},400); }
   });
-  app.onError((error,c) => { console.error('Estate request failed:',error.message); return c.json({error:'Estate request failed'},500); });
+  app.onError((error,c) => { console.error('Estate request failed:',error.name); return c.json({error:'Estate request failed'},500); });
   return app;
 }

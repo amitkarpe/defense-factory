@@ -10,7 +10,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Lambda fix tool: build for the target's own runtime and CPU (pip `--python-version`, platform) — a package that installs here and fails in the function.
 2026-11-12 — Lambda fix tool: offer a library fix only where it can be proved (python runtimes only); say so on the card — a fix button that cannot work.
 2026-11-12 — A fix is done only when a proof ran after it (new code hash, invoke, rescan from two sources) — "update accepted" taken as "fixed".
-2026-11-12 — Fake `aws` tests cannot show real AWS behaviour; run one live lab check per goal before you close — bugs that only the real service shows (the RevisionId bump); one read-only call settles a data shape. Read a value (server type, tags) from its one source, never retype it.
+2026-11-13 — Fake `aws` cannot prove real replies: run one live check per goal (RevisionId changes; unset S3 versioning returns null, not an object). Read server types and tags from their one source — a mock passing while the real adapter fails.
 2026-11-12 — Close an Issue only after a live re-test on the merged commit, with the commit named in the comment — closing on a PR description.
 2026-11-12 — Test every gate with the case that must be refused: each route, and each state of the file it reads (missing, empty, wrong shape, huge, no permission, a directory); the answer must fail closed with the right code and words — a guard that never fires, or a "closed" that is only an accident.
 2026-11-12 — A map keyed by a person's or a user's name needs own keys only (`Map` or `Object.hasOwn`): names like `constructor` or `toString` read the prototype — a 502 for one person, found only by trying odd names.

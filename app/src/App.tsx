@@ -143,7 +143,7 @@ export function App() {
       <header className="no-print flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">🛡️ Defense Factory</h1>
         <div className="flex flex-wrap items-center gap-2">
-          {lab
+          {tab === 'estate' ? <Pill data-testid="mode" className="bg-brand-soft">Estate · mode shown below</Pill> : lab
             ? <Pill data-testid="mode" className="bg-brand-soft font-bold">🧪 Lab. Real servers.{health?.approval === "TEST" ? " Test approvals." : ""}</Pill>
             : <Pill data-testid="mode" className="border border-dashed border-muted text-muted">Sample data. Nothing real runs.</Pill>}
           {!lab && pilot && (pilot.servers.length
@@ -201,7 +201,7 @@ export function App() {
               onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
-          <TabPanel value="estate"><Estate /></TabPanel>
+          <TabPanel value="estate"><Estate showSignIn={!lab}/></TabPanel>
           <TabPanel value="audit">
             <Audit feeds={feedLinesNow} entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />

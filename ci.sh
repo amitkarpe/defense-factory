@@ -35,7 +35,7 @@ cleanup() {
 trap cleanup EXIT
 
 say "1/8 Shell syntax"
-for f in "$ROOT"/ci.sh "$ROOT"/lab/*.sh "$ROOT"/lab/tools/*.sh; do bash -n "$f"; done
+for f in "$ROOT"/ci.sh "$ROOT"/lab/*.sh "$ROOT"/lab/tools/*.sh "$ROOT"/server/*.sh; do bash -n "$f"; done
 
 say "2/8 Lab names: each lab in lab/labs.json resolves"
 for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).labs).join(" "))' "$ROOT/lab/labs.json"); do

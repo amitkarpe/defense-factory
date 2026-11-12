@@ -1,17 +1,25 @@
-import { useState } from 'react';
+import { useMemo,useState } from 'react';
 import { Refine, useTable } from '@refinedev/core';
 import { estateProvider } from './provider.ts';
 import { EstateImport } from './Import.tsx';
 import { EstateApproval } from './Approval.tsx';
+import {LiveSwitch} from './LiveSwitch.tsx';
+import {EstateIdentity} from './Identity.tsx';
 import { Button, Card, Pill } from '../ui.tsx';
 type Row = {id:string;account:string;type:string;name:string;finding:string;revision:number};
-export function Estate() {
-  return <Refine dataProvider={estateProvider} resources={[{name:'resources'}]} options={{disableTelemetry:true}}><EstateTable /></Refine>;
+export function Estate({showSignIn=true}:{showSignIn?:boolean}) {
+  const [mode,setMode]=useState('MOCK'),[token,setToken]=useState(''),[at,setAt]=useState('');
+  const provider=useMemo(()=>estateProvider(mode,token),[mode,token]);
+  return <div className="space-y-3">
+    {mode==='MOCK'?<LiveSwitch onLive={(t,when)=>{setToken(t);setAt(when);setMode('LIVE');}}/>:<div className="flex flex-wrap items-center gap-3"><strong>LIVE · lab snapshot · {new Date(at).toLocaleString('en-SG',{timeZone:'Asia/Singapore'})} SGT</strong><Button onClick={()=>{setMode('MOCK');setToken('');}}>Back to mock</Button></div>}
+    {mode==='LIVE'&&showSignIn&&<EstateIdentity/>}
+    <Refine key={mode} dataProvider={provider} resources={[{name:'resources'}]} options={{disableTelemetry:true}}><EstateTable mode={mode} token={token}/></Refine>
+  </div>;
 }
-function EstateTable() {
-  const table = useTable<Row>({resource:'resources',pagination:{pageSize:25,mode:'server'},sorters:{initial:[{field:'name',order:'asc'}]},filters:{mode:'server'}});
+function EstateTable({mode,token}:{mode:string;token:string}) {
+  const table = useTable<Row>({resource:'resources',pagination:{pageSize:25,mode:'server'},sorters:{initial:[{field:'name',order:'asc'}]},filters:{mode:'server',initial:mode==='LIVE'?[{field:'finding',operator:'eq',value:'Needs fix'}]:[]}});
   const [selected,setSelected] = useState<Record<string,Row>>({});
-  const [account,setAccount] = useState(''), [type,setType] = useState(''), [finding,setFinding] = useState('');
+  const [account,setAccount] = useState(''), [type,setType] = useState(''), [finding,setFinding] = useState(mode==='LIVE'?'Needs fix':'');
   const data = table.tableQuery.data;
   function filter(a:string,t:string,f:string) {
     setAccount(a);setType(t);setFinding(f);setSelected({});
@@ -21,14 +29,14 @@ function EstateTable() {
   const rows = data?.data ?? [];
   const count = Object.keys(selected).length;
   return <Card className="space-y-5" data-testid="estate">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Your estate</h2><Pill className="bg-warn-bg">MOCK · sample data</Pill></div>
-    <p className="text-muted">10 accounts · 10,000 S3 buckets · security groups, IAM and EC2</p>
-    <EstateImport onSelect={rows=>setSelected(Object.fromEntries(rows.map(r=>[r.id,r])))} />
-    <EstateApproval selection={Object.values(selected)} onDone={()=>{setSelected({});void table.tableQuery.refetch();}} />
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Your estate</h2><Pill className="bg-warn-bg">{mode==='MOCK'?'MOCK · sample data':'LIVE · lab snapshot'}</Pill></div>
+    <p className="text-muted">{mode==='MOCK'?'10 accounts · 10,000 S3 buckets · security groups, IAM and EC2':'Lab account · only owned test buckets can be fixed · other items are not checked'}</p>
+    {mode==='MOCK'&&<EstateImport onSelect={rows=>setSelected(Object.fromEntries(rows.map(r=>[r.id,r])))} />}
+    <EstateApproval mode={mode} token={token} selection={Object.values(selected)} onDone={()=>{setSelected({});void table.tableQuery.refetch();}} />
     <div className="flex flex-wrap gap-3">
-      <label>Account <select aria-label="Estate account" value={account} onChange={e => filter(e.target.value,type,finding)}><option value="">All accounts</option>{Array.from({length:10},(_,i) => `Account ${String(i+1).padStart(2,'0')}`).map(a => <option key={a}>{a}</option>)}</select></label>
+      <label>Account <select aria-label="Estate account" value={account} onChange={e => filter(e.target.value,type,finding)}><option value="">All accounts</option>{(mode==='LIVE'?['Lab account']:Array.from({length:10},(_,i) => `Account ${String(i+1).padStart(2,'0')}`)).map(a => <option key={a}>{a}</option>)}</select></label>
       <label>Type <select aria-label="Estate type" value={type} onChange={e => filter(account,e.target.value,finding)}><option value="">All types</option>{['S3','SG','IAM','EC2'].map(t => <option key={t}>{t}</option>)}</select></label>
-      <label>Finding <select aria-label="Estate finding" value={finding} onChange={e => filter(account,type,e.target.value)}><option value="">All findings</option><option>Needs fix</option><option>Compliant</option></select></label>
+      <label>Finding <select aria-label="Estate finding" value={finding} onChange={e => filter(account,type,e.target.value)}><option value="">All findings</option><option>Needs fix</option>{mode==='MOCK'?<option>Compliant</option>:<><option>Versioning on</option><option>Read only · not checked</option></>}</select></label>
     </div>
     {table.tableQuery.isError && <p role="alert">Estate server unavailable. Start the local Estate server and retry. <Button onClick={() => void table.tableQuery.refetch()}>Retry</Button></p>}
     <div aria-live="polite">{table.tableQuery.isFetching ? 'Loading estate…' : `${Number(data?.total ?? 0).toLocaleString('en-SG')} items`} · {count} selected</div>
