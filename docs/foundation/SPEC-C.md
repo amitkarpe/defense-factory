@@ -46,7 +46,8 @@ Copy [`docs/foundation/proto-kit/mockdata.ts`](proto-kit/mockdata.ts) from `orig
 | Accounts | 10, by alias (`payments-prod`, `web-staging`, …). No account numbers |
 | Resources | 4,000 (EC2, S3, RDS, Lambda, IAM, SG, EBS, ECR) |
 | Findings | **12,000**, from 23 rules in 4 modules: compliance, patching, cost, monitoring |
-| Status at start | 6,889 open · 3,710 fixed · 1,401 accepted |
+| Status at start | 6,872 open · 17 requested · 3,710 fixed · 1,401 accepted |
+| Requests at start | 3 pending, from `seedRequests(data)` in the same file (12, 4 and 1 findings). Load them after the findings |
 | Severity | 1,736 critical · 3,064 high · 3,105 medium · 4,095 low |
 | People | Asha Rao and Ben Tan (ops) · Mei Lin and Dev Kumar (manager) · Vera Ong (viewer) |
 | Now | fixed at `2026-11-13T00:00:00+08:00`, so charts and screenshots do not change |
@@ -93,7 +94,7 @@ Every tile, bar and row is a link: it opens screen 2 with that filter already se
 
 | Need | Must do |
 |---|---|
-| 12,000 rows | Scroll from the first row to the last with **no page buttons**. Rows are virtual: at most 80 row elements in the page at any time. The total is always shown ("6,889 of 12,000") |
+| 12,000 rows | Scroll from the first row to the last with **no page buttons**. Rows are virtual: at most 80 row elements in the page at any time. The total is always shown ("6,872 of 12,000") |
 | Columns | Severity · Finding · Resource · Type · Account · Module · Status · Due (with "3 days late" in words) · First seen. Show/hide columns. Click a header to sort (server side) |
 | Filters | Module, severity, status, account, type, due; plus text search. Values **and counts** come from `/facets`. Active filters show as chips with ✕. "Clear all" |
 | Saved views | 4 built in: **All open** · **Critical and high, open** · **Overdue** · **Waiting for approval**. "Save view" keeps the current filters, sort and columns under a name (in SQLite). Delete your own |

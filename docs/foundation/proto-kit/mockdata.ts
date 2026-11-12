@@ -121,3 +121,23 @@ export function mockData(seed = 40) {
 
   return { now: NOW, people: PEOPLE, accounts: ACCOUNTS, resources, rules: RULES, findings };
 }
+
+export interface SeedRequest { id: string; requester: string; reason: string; created_at: string; items: { id: string; revision: number }[] }
+
+/**
+ * Three change requests that already wait for approval, so the first screen is not empty.
+ * Load them after the findings: each item's finding gets the status "requested".
+ */
+export function seedRequests(data: ReturnType<typeof mockData>): SeedRequest[] {
+  const now = Date.parse(data.now);
+  const account = (alias: string) => data.accounts.find(a => a.alias === alias)!.id;
+  const inAccount = new Map(data.resources.map(r => [r.id, r.account_id]));
+  const pick = (rule: string, alias: string, count: number) => data.findings
+    .filter(f => f.status === 'open' && f.rule === rule && inAccount.get(f.resource_id) === account(alias))
+    .slice(0, count).map(f => ({ id: f.id, revision: f.revision }));
+  return [
+    { id: 'REQ-0001', requester: 'Asha Rao', reason: 'Close public access before the audit on Monday.', created_at: new Date(now - 50 * 3_600_000).toISOString(), items: pick('s3-public-block-off', 'payments-prod', 12) },
+    { id: 'REQ-0002', requester: 'Ben Tan', reason: 'Sample advisory SAMPLE-2026-0012: patch the web servers.', created_at: new Date(now - 5 * 3_600_000).toISOString(), items: pick('patch-critical-missing', 'web-prod', 4) },
+    { id: 'REQ-0003', requester: 'Asha Rao', reason: 'This database must not be public.', created_at: new Date(now - 1 * 3_600_000).toISOString(), items: pick('rds-public', 'data-prod', 1) },
+  ];
+}
