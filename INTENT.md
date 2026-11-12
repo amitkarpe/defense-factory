@@ -28,7 +28,7 @@ A security advisory arrives (a vulnerability list, a vendor patch notice). The O
 - files travel by email between laptops, then to a bucket, then to a script that needs an exact format;
 - every email is a new task; there is no central memory of what was already handled.
 
-The earlier attempt (awsops, agentCore2) proved pieces but its screens grew cluttered, and the owner never used them. This repository restarts with simplicity as a hard requirement.
+The earlier attempt (awsops, agentCore2) proved pieces but its screens grew complex, not Ops-friendly, and the owner never used them. This repository restarts with simplicity as a hard requirement.
 
 ## Desired outcome
 
