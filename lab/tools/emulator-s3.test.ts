@@ -1,4 +1,4 @@
-// The bridge's own S3 code against the local AWS Emulator (Goal 21, Issue #127). Run by ./ci.sh with an emulator up (lab/tools/emulator.sh up).
+// The bridge's own S3 code against the local Floci (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Run by ./ci.sh with an emulator up (lab/tools/emulator.sh up).
 // Setup, shim and rules: emulator-env.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -50,7 +50,7 @@ test("each fix is read again from the emulator: block public access, versioning,
   const name = bucket("fix-" + Date.now());
   make(name);
   try {
-    // Block Public Access first, then the HTTPS-only rule, as the bridge does it. Both orders work on emulator 1.0.322 (checked 12 Nov 2026); nothing here is loosened.
+    // Block Public Access first, then the HTTPS-only rule, as the bridge does it. Nothing here is loosened.
     assert.equal(await bucketBlockOn(name).catch(() => false), false);
     assert.equal((await blockPublic(name)).status, "Success");
     assert.equal(await bucketBlockOn(name), true);

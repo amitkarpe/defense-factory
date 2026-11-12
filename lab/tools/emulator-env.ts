@@ -1,7 +1,7 @@
-// Shared setup of the emulator tests (Goal 21, Issue #127). Imported FIRST by each emulator-*.test.ts. It stops the run at once, with one line, when no
+// Shared setup of the emulator tests (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Imported FIRST by each emulator-*.test.ts. It stops the run at once, with one line, when no
 // emulator is up. Otherwise the REAL bridge/aws.ts runs unedited: a shim `aws` (emulator-aws-shim.sh) is first on PATH, drops `--profile`, and starts the
 // real aws in a clean environment that holds only the emulator's endpoint and keys. The account on file is the emulator's fake account.
-// An emulator result is never a source for "safe", "no action" or "not ours", and is never lab or Prowler proof. No IAM test: the emulator does not check IAM.
+// An emulator result is never a source for "safe", "no action" or "not ours", and is never lab or Prowler proof. Floci checks IAM (enforcement is on), so the IAM tests are real here; they are still not proof for AWS.
 
 import { execFileSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
@@ -36,6 +36,16 @@ export const { sampleBucketPrefix, PROJECT } = await import("../../app/src/core/
 
 /** Direct calls through the shim, as the test's own eyes: they do not go through the bridge's code. */
 export const cli = (args: string[]): string => execFileSync("aws", [...args, "--output", "json", "--no-cli-pager"], { encoding: "utf8", env: process.env, stdio: "pipe" });
+
+/** A call as another (fake) key pair of the emulator, in a clean environment: for the IAM tests. The endpoint is the emulator's own. */
+export const asUser = (keyId: string, secret: string, args: string[]): string => {
+  const e = Object.fromEntries(execFileSync(join(TOOLS, "emulator.sh"), ["env"], { encoding: "utf8" }).split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf("=")), l.slice(l.indexOf("=") + 1)]));
+  if (!String(e.AWS_ENDPOINT_URL).startsWith("http://127.0.0.1:")) throw new Error("the endpoint is not the local emulator");
+  return execFileSync(real, [...args, "--output", "json", "--no-cli-pager"], {
+    encoding: "utf8", stdio: "pipe",
+    env: { HOME: "/nonexistent", PATH: "/usr/bin:/bin", AWS_CONFIG_FILE: "/dev/null", AWS_SHARED_CREDENTIALS_FILE: "/dev/null", ...e, AWS_ACCESS_KEY_ID: keyId, AWS_SECRET_ACCESS_KEY: secret },
+  });
+};
 
 // The caller must be the emulator's fake account. Anything else stops the whole run before a test sends one call.
 try {

@@ -1,11 +1,11 @@
-// The bridge's own EC2 and CloudFormation fixes against the local AWS Emulator (Goal 21, Issue #127). Run by ./ci.sh with an emulator up.
-// Setup, shim and rules: emulator-env.ts. Only what the emulator implements is tested; what it does not (docs/discovery/aws-emulator.md) is not.
-// Not tested here: image calls (create-image is 501), Systems Manager, and anything about IAM (the emulator does not check IAM).
+// The bridge's own EC2 and CloudFormation fixes against the local Floci (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Run by ./ci.sh with an emulator up.
+// Setup, shim and rules: emulator-env.ts. Only what Floci implements is tested; what it does not (docs/discovery/aws-emulator.md) is not.
+// Not tested here: deleteLeftoverSnapshot (Floci answers UnsupportedOperation to create-snapshot, so a snapshot cannot be planted), image calls and Systems Manager. IAM: emulator-lessons.test.ts.
 import test from "node:test";
 import assert from "node:assert/strict";
 import { bridge, cli, LAB, PROJECT } from "./emulator-env.ts";
 
-const { deleteLeftoverDisk, deleteLeftoverSnapshot, closeInbound, protectStack, STACK } = bridge;
+const { deleteLeftoverDisk, closeInbound, protectStack, STACK } = bridge;
 const OURS = `Key=project,Value=${PROJECT} Key=Lab,Value=${LAB.name}`.split(" ");
 const j = (args: string[]) => JSON.parse(cli(args));
 const tag = (id: string) => cli(["ec2", "create-tags", "--resources", id, "--tags", ...OURS]);
@@ -15,8 +15,7 @@ const disk = (withTags: boolean): string => {
   return id;
 };
 const volumes = (): string[] => j(["ec2", "describe-volumes"]).Volumes.map((v: { VolumeId: string }) => v.VolumeId);
-const snapshotsAtStart = j(["ec2", "describe-snapshots", "--owner-ids", "self"]).Snapshots;
-const volumesAtStart = volumes(); // an emulator may already hold things; the last test checks that these tests added nothing
+const volumesAtStart = volumes(); // the emulator may already hold things; the last test checks that these tests added nothing
 
 test("a disk: one of another owner (no tags) is refused and stays; one of ours is deleted, and the emulator shows it gone", async () => {
   const other = disk(false), mine = disk(true);
@@ -29,25 +28,6 @@ test("a disk: one of another owner (no tags) is refused and stays; one of ours i
     assert.equal((await deleteLeftoverDisk(mine)).status, "Success");
     assert.ok(!volumes().includes(mine), "the read back shows the disk gone");
   } finally { cli(["ec2", "delete-volume", "--volume-id", other]); }
-});
-
-test("a snapshot: one without our tags is refused and stays; one of ours is deleted, and the emulator shows it gone", async () => {
-  const vol = disk(true);
-  const make = (withTags: boolean): string => {
-    const id: string = j(["ec2", "create-snapshot", "--volume-id", vol, "--description", "emulator test"]).SnapshotId;
-    if (withTags) tag(id);
-    return id;
-  };
-  const snaps = (): string[] => j(["ec2", "describe-snapshots", "--owner-ids", "self"]).Snapshots.map((s: { SnapshotId: string }) => s.SnapshotId);
-  const other = make(false), mine = make(true);
-  try {
-    const r = await deleteLeftoverSnapshot(other);
-    assert.equal(r.status, "NotSent");
-    assert.match(r.error ?? "", /not a snapshot of this lab/);
-    assert.ok(snaps().includes(other));
-    assert.equal((await deleteLeftoverSnapshot(mine)).status, "Success");
-    assert.ok(!snaps().includes(mine), "the read back shows the snapshot gone");
-  } finally { cli(["ec2", "delete-snapshot", "--snapshot-id", other]); cli(["ec2", "delete-volume", "--volume-id", vol]); }
 });
 
 test("a security group: one without our tags keeps its open rule; one of ours loses only the rules open to the internet", async () => {
@@ -73,7 +53,7 @@ test("a security group: one without our tags keeps its open rule; one of ours lo
   } finally { for (const id of [other, mine]) cli(["ec2", "delete-security-group", "--group-id", id]); }
 });
 
-/** The emulator deletes a stack in the background (DELETE_IN_PROGRESS, then gone, about a second). Wait until it is gone before the name is used again. */
+/** Floci may delete a stack in the background (DELETE_IN_PROGRESS, then gone, about a second). Wait until it is gone before the name is used again. */
 const deleteStack = async (name: string) => {
   cli(["cloudformation", "delete-stack", "--stack-name", name]);
   for (let i = 0; i < 40; i++) {
@@ -106,8 +86,7 @@ test("termination protection: only this lab's own stack, only with our tag; the 
   }
 });
 
-test("plant and clear leaves zero: no disk, snapshot or stack of these tests is left", () => {
+test("plant and clear leaves zero: no disk or stack of these tests is left", () => {
   assert.deepEqual(volumes(), volumesAtStart);
-  assert.deepEqual(j(["ec2", "describe-snapshots", "--owner-ids", "self"]).Snapshots, snapshotsAtStart);
   assert.deepEqual(j(["cloudformation", "describe-stacks"]).Stacks.filter((s: { StackName: string }) => s.StackName === STACK), []);
 });
