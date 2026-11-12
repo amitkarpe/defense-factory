@@ -24,6 +24,20 @@ let arn: { value: string | null; at: number } | null = null;
 let model = "";
 let client: { send: (command: unknown) => Promise<{ stream?: AsyncIterable<Record<string, any>> }> } | null = null;
 let Invoke: (new (input: unknown) => unknown) | null = null;
+let InvokeRuntime: (new (input: unknown) => unknown) | null = null;
+
+/** Goal 38: the reader now runs behind a Runtime adapter (agentcore-cli project dfg38, runtime reader_api). The old hand-made reader stays as the fallback until the new one is proven. */
+const RUNTIME_NAME = process.env.DF_READER_RUNTIME || "dfg38_default_reader_api";
+let runtimeCache: { value: string | null; at: number } | null = null;
+/** The Runtime adapter's ARN when it is READY. Null when it is not deployed or when DF_READER=harness asks for the old reader. */
+async function runtimeArn(): Promise<string | null> {
+  if (process.env.DF_READER === "harness") return null;
+  if (runtimeCache && Date.now() - runtimeCache.at < 60_000) return runtimeCache.value;
+  const rows = await aws<[string, string][]>(["bedrock-agentcore-control", "list-agent-runtimes", "--query", `agentRuntimes[?agentRuntimeName=='${RUNTIME_NAME}'].[agentRuntimeArn,status]`]).catch(() => []);
+  runtimeCache = { value: rows?.[0]?.[1] === "READY" ? rows[0][0] : null, at: Date.now() };
+  if (runtimeCache.value) model = process.env.DF_AGENT_MODEL || "global.amazon.nova-2-lite-v1:0"; // the model of the harness in dfg38/app/reader/harness.yaml
+  return runtimeCache.value;
+}
 
 // ---------- the live feed for the agent sidebar (Goal 14): AG-UI-shaped events, watch only ----------
 const feed = createFeed(Date.now());
@@ -55,6 +69,7 @@ async function load(): Promise<boolean> {
     const { fromIni } = await import("@aws-sdk/credential-providers");
     client = new sdk.BedrockAgentCoreClient({ region: REGION, credentials: async () => (await sdkKeys()) ?? fromIni({ profile: PROFILE })() }) as never;
     Invoke = sdk.InvokeHarnessCommand as never;
+    InvokeRuntime = sdk.InvokeAgentRuntimeCommand as never;
     return true;
   } catch { return false; }
 }
@@ -62,18 +77,19 @@ async function load(): Promise<boolean> {
 /** Why the agent cannot be used right now, or "" when it can. */
 export async function agentProblem(): Promise<string> {
   if (!(await load())) return "The AI reader's packages are not installed. Run: npm install (in bridge/).";
-  if (!(await agentArn())) return "The AI reader is not set up. Run: lab/agent.sh up";
+  if (!(await runtimeArn()) && !(await agentArn())) return "The AI reader is not set up. Run: lab/agent.sh up";
   return "";
 }
 
 async function ask(task: AgentTask, document: string, use: AgentUse, what: string, runId: string, closes = true): Promise<Record<string, unknown>> {
-  const harnessArn = await agentArn();
+  const rt = await runtimeArn();
+  const harnessArn = rt ?? await agentArn();
   if (!harnessArn || !(await load())) throw new Error("The AI reader is not available.");
   const ids = { threadId: threadOf(use), runId };
   emit({ type: "RUN_STARTED", ...ids, timestamp: Date.now(), what: clean(what).slice(0, 120) });
   emit({ type: "STEP_STARTED", ...ids, timestamp: Date.now(), stepName: task });
   try {
-    const answer = await askOnce(task, document, use, harnessArn, ids);
+    const answer = rt ? await askRuntime(task, document, use, rt, ids) : await askOnce(task, document, use, harnessArn, ids);
     emit({ type: "STEP_FINISHED", ...ids, timestamp: Date.now(), stepName: task });
     if (closes) emit({ type: "RUN_FINISHED", ...ids, timestamp: Date.now() });
     return answer;
@@ -81,6 +97,23 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
     emit({ type: "RUN_ERROR", ...ids, timestamp: Date.now(), message: clean((e as Error).message).slice(0, 200) });
     throw e;
   }
+}
+
+/** Goal 38: the same question through the Runtime adapter. The adapter takes only {task, text}, calls the Harness with fixed limits and no tool, and returns {answer, usage}. */
+async function askRuntime(task: AgentTask, document: string, use: AgentUse, runtimeArn: string, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
+  // The adapter builds the task line and the document tags itself; the bridge sends the raw notice.
+  const res = await client!.send(new InvokeRuntime!({ agentRuntimeArn: runtimeArn, runtimeSessionId: `df-${crypto.randomUUID()}`, contentType: "application/json", accept: "application/json",
+    payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> } };
+  use.calls += 1;
+  const body = await res.response?.transformToString();
+  let parsed: { answer?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };
+  try { parsed = JSON.parse(body ?? ""); } catch { throw new Error("The AI reader gave no usable answer."); }
+  if (!parsed.answer || typeof parsed.answer !== "object" || Array.isArray(parsed.answer)) throw new Error("The AI reader gave no usable answer.");
+  const tokensIn = Number(parsed.usage?.tokensIn ?? 0), tokensOut = Number(parsed.usage?.tokensOut ?? 0);
+  use.tokensIn += tokensIn; use.tokensOut += tokensOut;
+  const usd = agentDollars(model, tokensIn, tokensOut);
+  emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn, tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
+  return parsed.answer as Record<string, unknown>;
 }
 
 async function askOnce(task: AgentTask, document: string, use: AgentUse, harnessArn: string, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {

@@ -1,0 +1,43 @@
+{
+  "name": "dfg38",
+  "version": 2,
+  "managedBy": "CDK",
+  "runtimes": [
+    {
+      "name": "reader_api",
+      "build": "CodeZip",
+      "entrypoint": "main.js",
+      "codeLocation": "app/reader_api",
+      "runtimeVersion": "NODE_22",
+      "protocol": "HTTP",
+      "authorizerType": "AWS_IAM",
+      "lifecycleConfiguration": {
+        "idleRuntimeSessionTimeout": 60,
+        "maxLifetime": 300
+      }
+    }
+  ],
+  "memories": [],
+  "knowledgeBases": [],
+  "credentials": [],
+  "evaluators": [],
+  "onlineEvalConfigs": [],
+  "agentCoreGateways": [],
+  "policyEngines": [],
+  "configBundles": [],
+  "harnesses": [
+    {
+      "name": "reader",
+      "path": "app/reader"
+    }
+  ],
+  "tags": {
+    "project": "defense-factory",
+    "owner": "amit",
+    "environment": "lab",
+    "purpose": "agentcore-backend-goal38",
+    "TTL": "2026-12-31",
+    "Name": "dfg38",
+    "created": "2026-11-12"
+  }
+}

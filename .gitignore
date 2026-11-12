@@ -13,3 +13,9 @@ dist/
 .e2e-results/
 test-results/
 *.tsbuildinfo
+
+# Goal 38: AgentCore CLI project. The target binds the real lab account and the deployed state holds its ARNs: both stay private.
+dfg38/agentcore/aws-targets.json
+dfg38/agentcore/.cli/
+dfg38/agentcore/cdk/dist/
+dfg38/agentcore/cdk/cdk.out/
