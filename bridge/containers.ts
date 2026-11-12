@@ -190,14 +190,14 @@ async function digestOf(tag: string): Promise<string | undefined> {
 }
 
 /** The text of a docker image build, step by step: what is made is only what this function names. The base tag is checked against BASE_TAG before it gets here. */
-async function rebuildOne(t: RebuildTarget, repoUri: string, token: string, say: (note: string) => void): Promise<{ newDigest: string; after: ImageScan; db: string }> {
+async function rebuildOne(t: RebuildTarget, oldFull: string, repoUri: string, token: string, say: (note: string) => void): Promise<{ newDigest: string; after: ImageScan; db: string }> {
   if (!BASE_TAG.test(t.base) || !/^[A-Za-z0-9_.-]+$/.test(t.tag) || !/^[A-Za-z0-9_.-]+$/.test(t.newTag)) throw new Error("A name is not one that this rebuild accepts.");
   const work = mkdtempSync(join(tmpdir(), "df-rebuild-"));
   const cfg = mkdtempSync(join(tmpdir(), "df-docker-"));
   writeFileSync(join(cfg, "config.json"), "{}");
   const host = (await run(DOCKER, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], process.env)).trim();
   const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_CONFIG: cfg, ...(host ? { DOCKER_HOST: host } : {}) };
-  const oldRef = `${repoUri}@${t.digest}`, newRef = `${repoUri}:${t.newTag}`;
+  const oldRef = `${repoUri}@${oldFull}`, newRef = `${repoUri}:${t.newTag}`;
   const boxes: string[] = [];
   let pushed = false;
   try {
@@ -228,8 +228,8 @@ async function rebuildOne(t: RebuildTarget, repoUri: string, token: string, say:
   // The read-back: ECR itself says the new tag exists with a new digest, and the old tag is untouched.
   const [newDigest, oldNow] = [await digestOf(t.newTag), await digestOf(t.tag)];
   if (!newDigest) throw Object.assign(new Error("ECR does not list the new tag after the push."), { pushStarted: true });
-  if (oldNow !== t.digest) throw Object.assign(new Error("The old tag is not the image that was approved any more."), { pushStarted: true });
-  if (newDigest === t.digest) throw Object.assign(new Error("The new tag points at the old image."), { pushStarted: true });
+  if (oldNow !== oldFull) throw Object.assign(new Error("The old tag is not the image that was approved any more."), { pushStarted: true });
+  if (newDigest === oldFull) throw Object.assign(new Error("The new tag points at the old image."), { pushStarted: true });
   say(`Scanning ${t.newTag}.`);
   let after: ImageScan;
   const db: { updated?: string; problem?: string } = {};
@@ -279,12 +279,14 @@ export async function startContainerRebuild(body: { set?: unknown }, who: string
         set("building", "");
         try {
           // Guard, read from AWS now: the old tag is still the approved image, and the new tag is free.
-          if ((await digestOf(t.tag)) !== t.digest) throw Object.assign(new Error("The old tag is not the image that was approved. Nothing was changed."), { pushStarted: false });
+          // The page and the Approve hold the first 12 characters of the digest; the pull needs the whole one, read from ECR now.
+          const oldFull = await digestOf(t.tag);
+          if (!oldFull || !oldFull.replace(/^sha256:/, "").startsWith(t.digest)) throw Object.assign(new Error("The old tag is not the image that was approved. Nothing was changed."), { pushStarted: false });
           if (await digestOf(t.newTag)) throw Object.assign(new Error("The new tag exists already. Nothing was changed."), { pushStarted: false });
-          const { newDigest, after, db } = await rebuildOne(t, repo.uri, token, (note) => set("building", note));
+          const { newDigest, after, db } = await rebuildOne(t, oldFull, repo.uri, token, (note) => set("building", note));
           const before = c.images.find((i) => i.tag === t.tag)!;
           const rows = packageRows(before, after, alasOf, advisoryOf);
-          images.push({ tag: t.tag, newTag: t.newTag, base: t.base, oldDigest: t.digest, newDigest, before: before.total, after: after.total, scanned: after.scanned, baseNow: after.os, baseOk: after.scanned && after.os === baseOs(t.base), rows, feed: `${feedText}. Trivy database updated ${db || "(date not read)"}` });
+          images.push({ tag: t.tag, newTag: t.newTag, base: t.base, oldDigest: t.digest, newDigest: newDigest.replace(/^sha256:/, "").slice(0, 12), before: before.total, after: after.total, scanned: after.scanned, baseNow: after.os, baseOk: after.scanned && after.os === baseOs(t.base), rows, feed: `${feedText}. Trivy database updated ${db || "(date not read)"}` });
           set("rebuilt", `${t.newTag} is in ECR.`);
           log(`container rebuild ${id} ${t.tag}: rebuilt as ${t.newTag}`);
         } catch (e) {
