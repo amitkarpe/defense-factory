@@ -23,8 +23,8 @@ never share inventory queries: each carries a `mode`, and cached LIVE reads requ
 3. **Test.** In `server/estate.test.ts` change the total in the first test (10,600 becomes 10,800); the facets
    test reads `Object.keys(TYPES)` and needs no change. In `app/e2e/estate.spec.ts` the "10,600 items" line
    changes the same way.
-4. **Import and live adapters.** Extend CSV type validation and the live adapter for an approved new
-   type too. Adding mock rows alone never authorizes another live fix.
+4. **Import and live adapters.** CSV validation reads TYPES automatically. Extend the live adapter
+   separately for an approved new type; adding mock rows never authorizes another live fix.
 
 Check it: `cd server && npm test`, then `DF_CI_PORT=4700 ./ci.sh`.
 
