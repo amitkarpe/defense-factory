@@ -11,6 +11,7 @@ import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
 import type { Batch } from "./batches.ts";
+import type { ContainerProof } from "./containers.ts";
 import { plural } from "./plural.ts";
 import { SAMPLE_ENGINEER } from "./sample.ts";
 
@@ -25,10 +26,11 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "replied": a person said that the reply for a notice was sent. It stops the 72-hour clock of a critical notice.
  * "cost-check": the lab account was read for things that cost money for nothing. "tidied": an approved delete of this project's own leftovers.
  * "container-check": the images of this lab's own repo were scanned for known vulnerabilities (read-only).
+ * "container-fix": approved rebuilds of old images of this lab's own repo on the newest base, as new tags, with the proof of two sources.
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "approved-1" | "replied" | "promoted" | "demoted";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "approved-1" | "replied" | "promoted" | "demoted";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -215,6 +217,8 @@ export interface LedgerEntry {
   image?: ImageProof;
   /** On a "rule-fix" line: each fix, and what Prowler said before and after. */
   rules?: RuleProof;
+  /** On a "container-fix" line: each image rebuilt, and what Trivy and the Amazon Linux advisories say library by library. */
+  containers?: ContainerProof;
   /** On a "tidied" line: what was deleted, the read-back, and the money saved each month. */
   tidy?: TidyProof;
   /** The AWS session this line's work ran as, when the bridge worked as its own role (Goal 15). With people: the picked name. */

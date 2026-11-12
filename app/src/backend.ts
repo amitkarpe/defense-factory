@@ -5,7 +5,7 @@ import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdviso
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
-import type { ImageScan } from "./core/containers.ts";
+import type { ContainerProof, ImageScan, RebuildResult, RebuildTarget } from "./core/containers.ts";
 import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
@@ -335,10 +335,13 @@ export const labRuleJob = ops(sampleOps.ruleJob, (id: string) => call<RuleJob>(`
 export interface Containers {
   repo: string; checked: boolean; due: { at: string; overdue: boolean }; job?: { id: string };
   at?: string; hasRepo?: boolean; summary?: string; images?: ImageScan[]; otherRepos?: number;
+  /** The newest Amazon Linux 2023 base, the images that can be rebuilt on it, the digest of that set, whether the check is fresh, and the last proof. */
+  base?: string | null; offers?: RebuildTarget[]; set?: string; fresh?: boolean; proof?: ContainerProof;
 }
-export interface ContainerJob { state: "running" | "done"; error?: string }
+export interface ContainerJob { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }
 export const labContainers = ops(sampleOps.containers, () => call<Containers>("/api/containers"));
 export const labContainerCheck = ops(sampleOps.containerCheck, () => call<{ jobId: string }>("/api/containers/check", {}));
+export const labContainerRebuild = ops(sampleOps.containerRebuild, (set: string) => call<{ jobId: string }>("/api/containers/rebuild", { set }));
 export const labContainerJob = ops(sampleOps.containerJob, (id: string) => call<ContainerJob>(`/api/containers/jobs/${id}`));
 
 /** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */

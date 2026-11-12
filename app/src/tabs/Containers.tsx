@@ -2,8 +2,9 @@
 // Other repos of the account are counted and not scanned. A scan that failed says so: it is never shown as a clean image.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labContainerCheck, labContainerJob, labContainers, opsMode, type Containers } from "../backend.ts";
-import { holding, type ImageScan, type Sev } from "../core/containers.ts";
+import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers } from "../backend.ts";
+import { advisoryUrl } from "../core/alas.ts";
+import { holding, type ContainerProof, type ImageScan, type PackageRow, type RebuildResult, type Sev } from "../core/containers.ts";
 import { plural } from "../core/plural.ts";
 import { Button, Card, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -31,11 +32,48 @@ function Row({ i, library }: { i: ImageScan; library: string }) {
   );
 }
 
+const STATUS: Record<RebuildResult["status"], string> = { waiting: "waiting", building: "building", rebuilt: "rebuilt", failed: "not rebuilt", unknown: "unclear", "not-started": "not started" };
+const STATE: Record<PackageRow["state"], string> = { fixed: "Fixed", gone: "Not in the new image (not proof)", "one-source": "Only one source (not proof)", "not-fixed": "Not fixed", unread: "Not read" };
+
+/** What was proven for each rebuilt image: every library that had a finding, the version now, and what the two sources (Trivy and the Amazon Linux advisories) say. */
+function Proof({ proof, outcome }: { proof: ContainerProof; outcome?: string }) {
+  return (
+    <div data-testid="container-proof" className="flex flex-col gap-3 rounded-2xl bg-surface-2 p-4">
+      <b className="text-lg">Proof of the last rebuild</b>
+      {outcome && <p data-testid="container-proof-outcome" className="font-bold">{outcome}</p>}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-6 gap-y-1 text-sm">
+        <dt className="text-muted">Approved by</dt><dd data-testid="container-proof-approver" className="font-bold">{proof.approver}</dd>
+        <dt className="text-muted">Done by</dt><dd className="font-bold">{proof.doer}</dd>
+        <dt className="text-muted">Checked by</dt><dd className="font-bold">{proof.reviewer}</dd>
+        <dt className="text-muted">Finished</dt><dd className="tabular font-bold">{when(proof.finishedAt)}</dd>
+      </dl>
+      {proof.images.map((i) => (
+        <div key={i.newTag} data-testid="container-proof-image" data-tag={i.newTag} className="flex flex-col gap-1">
+          <span><b>{i.newTag}</b> <span className="text-muted">· was {i.tag} · {i.before} → {i.after} known vulnerabilities · base {i.baseNow || "not read"}{i.baseOk ? "" : " (not the newest base)"} · {i.feed}</span></span>
+          <table className="w-full text-left text-sm">
+            <thead><tr className="text-muted"><th>Library</th><th>Was</th><th>Now</th><th>Trivy fixed in</th><th>Amazon Linux fixed in</th><th>State</th></tr></thead>
+            <tbody>
+              {i.rows.map((r) => (
+                <tr key={r.name} data-testid="container-proof-row" data-name={r.name} data-state={r.state} className="border-t border-line">
+                  <td>{r.name}</td><td className="tabular">{r.was}</td><td className="tabular">{r.now || "-"}</td><td className="tabular">{r.trivy || "-"}</td>
+                  <td className="tabular">{r.alas || "-"}{r.advisory && <> <a className="underline" href={advisoryUrl(r.advisory)} target="_blank" rel="noreferrer">{r.advisory}</a></>}</td>
+                  <td className={r.state === "fixed" ? "text-ok" : "text-warn"}>{STATE[r.state]}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function ContainerImages({ onLedger }: { onLedger: () => void }) {
   const [now, setNow] = useState<Containers | null>(null);
   const [problem, setProblem] = useState("");
   const [checking, setChecking] = useState(false);
   const [library, setLibrary] = useState("");
+  const [job, setJob] = useState<ContainerJob | null>(null);
   const following = useRef("");
 
   const load = useCallback(() => labContainers().then((c) => { setNow(c); return c; }, (e: Error) => { setProblem(e.message); return null; }), []);
@@ -51,6 +89,7 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
       try {
         const j = await labContainerJob(id);
         misses = 0;
+        setJob(j);
         if (j.state === "done") { error = j.error ?? ""; break; }
       } catch (e) {
         if (++misses >= 60) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
@@ -67,10 +106,20 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
 
   async function check() {
     setProblem("");
-    try { const { jobId } = await labContainerCheck(); void follow(jobId); } catch (e) { setProblem((e as Error).message); }
+    try { const { jobId } = await labContainerCheck(); setJob({ state: "running", kind: "check" }); void follow(jobId); } catch (e) { setProblem((e as Error).message); }
+  }
+  async function rebuild() {
+    setProblem("");
+    try {
+      const { jobId } = await labContainerRebuild(now!.set!);
+      setJob({ state: "running", kind: "rebuild", results: offers.map((o) => ({ tag: o.tag, newTag: o.newTag, status: "waiting", note: "" })) });
+      void follow(jobId);
+    } catch (e) { setProblem((e as Error).message); }
   }
 
   const images = now?.images ?? [];
+  const offers = now?.offers ?? [];
+  const proof = job?.proof ?? now?.proof;
   const found = library.trim() ? holding(images, library) : [];
   return (
     <Card data-testid="containers" className="flex flex-col gap-4">
@@ -110,6 +159,32 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
           )}
         </div>
       )}
+
+      {checking && job?.kind === "rebuild" && (
+        <div data-testid="container-running" className="flex flex-col gap-2 rounded-2xl bg-brand-soft p-4">
+          <b>⚙️ Rebuilding. One image at a time. Then the new image is scanned and compared with the Amazon Linux advisories.</b>
+          {job.results?.map((r) => <span key={r.tag} data-testid="container-result" data-tag={r.tag} data-status={r.status}>{r.tag} as {r.newTag}: {STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
+        </div>
+      )}
+      {!checking && job?.kind === "rebuild" && job.outcome && (
+        <div data-testid="container-done" data-ok={String(!!job.ok)} className={`flex flex-col gap-2 rounded-2xl p-4 ${job.ok ? "bg-ok-bg" : "bg-warn-bg"}`}>
+          <b className={job.ok ? "text-ok" : "text-warn"}>{job.outcome}</b>
+          {job.results?.map((r) => <span key={r.tag} data-testid="container-result" data-tag={r.tag} data-status={r.status}>{r.tag} as {r.newTag}: {STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
+        </div>
+      )}
+
+      {now?.checked && offers.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {now.fresh && (
+            <Button variant="go" size="lg" data-testid="container-approve" disabled={checking} onClick={() => void rebuild()}>
+              ✅ Approve: rebuild {plural(offers.length, "image")} on the newest base
+            </Button>
+          )}
+          {!now.fresh && <p data-testid="container-stale" className="text-sm text-muted">The last check is more than an hour old. Check again, then approve.</p>}
+          {now.fresh && <p className="text-sm text-muted">Approve covers {offers.map((o) => o.tag).join(", ")}, rebuilt on Amazon Linux {now.base}, each as a new tag. The old tags stay. One image at a time, on this lab's own repo only. Then the new image is scanned again and compared with the Amazon Linux advisories.</p>}
+        </div>
+      )}
+      {proof && <Proof proof={proof} outcome={job?.proof ? job.outcome : undefined} />}
 
       <div className="flex flex-wrap items-center gap-3">
         <Button data-testid="container-check" disabled={checking} onClick={() => void check()}>{checking ? "Scanning…" : "🔍 Check now"}</Button>
