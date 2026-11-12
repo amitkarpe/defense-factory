@@ -2,7 +2,7 @@
 // Same pattern as the rest: prepare (make the image), approve (replace the servers), proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images, opsMode, proofMode } from "../backend.ts";
+import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
 import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core/images.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -39,14 +39,14 @@ export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () =
     following.current = id;
     let misses = 0;
     for (;;) {
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, pollWait(misses, 3000)));
       try {
         const j = await labImageJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") break;
       } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
+        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
       }
     }
     following.current = "";

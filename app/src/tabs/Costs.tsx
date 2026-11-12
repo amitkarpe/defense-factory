@@ -2,7 +2,7 @@
 // The page reads the lab account. It deletes only this project's own leftovers. The rest is a list for the owner.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste, opsMode, proofMode } from "../backend.ts";
+import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -37,14 +37,14 @@ export function CostTidy({ onLedger, onOpenProof }: { onLedger: () => void; onOp
     following.current = id;
     let misses = 0;
     for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, pollWait(misses)));
       try {
         const j = await labCostJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") break;
       } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
+        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
       }
     }
     following.current = "";

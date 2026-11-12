@@ -2,7 +2,7 @@
 // Other repos of the account are counted and not scanned. A scan that failed says so: it is never shown as a clean image.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers } from "../backend.ts";
+import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers, lostContact, pollWait } from "../backend.ts";
 import { advisoryUrl } from "../core/alas.ts";
 import { holding, provenImages, type ContainerProof, type ImageScan, type PackageRow, type RebuildResult, type Sev } from "../core/containers.ts";
 import { plural } from "../core/plural.ts";
@@ -85,14 +85,14 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
     setChecking(true);
     let misses = 0, error = "";
     for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, pollWait(misses)));
       try {
         const j = await labContainerJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") { error = j.error ?? ""; break; }
       } catch (e) {
-        if (++misses >= 60) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
+        if (lostContact(++misses)) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
       }
     }
     following.current = "";
