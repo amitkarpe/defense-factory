@@ -185,6 +185,18 @@ After the scanner agrees comes earned automation: the no-restart fix type has a 
 
 It creates fresh servers, waits for the scanner, reads the three sample notices (text, pasted, PDF), drops four notices that must end in the four outcomes (fix, hosted, not ours, needs a person; the two confirms send nothing to a server), reads an Excel file and a drop of three files at once, runs the failure path (one fix is broken on purpose with `lab/lab.sh fault`; the page stops, shows the partial state, the roll-back works, the second server is not touched), runs the browser test (drop, Approve, fix, read-back, proof, audit, and the reply page for the sender), reads the versions back from AWS on its own, drops the same advisory again (it is shown as handled, with no new task), drops the later notice of the ten memory pairs (a repeat in other words is recognised; a look-alike is a notice of its own), asks the memory a question, exports it and imports it into a second bridge with an empty log (the answers must be the same), waits on the proof page until the scanner agrees (the proof shows the measured time), and deletes the servers. The Approve in this test is recorded as a test approval by an agent. Evidence goes to `~/.AGENTS-temp/defense-factory/lab/`.
 
+## A local fake AWS for the tests (Goal 21)
+
+`lab/tools/emulator.sh` runs the AWS Emulator in one Docker container (no compile, about 3 s to start, in memory, no cost). `./ci.sh` step 6 runs the bridge's own S3, EC2 and CloudFormation code against it (`lab/tools/emulator-*.test.ts`) and skips with one line when there is no image, no `docker` or no `aws` CLI.
+
+| Command | What |
+|---|---|
+| `lab/tools/emulator.sh build` | once: downloads the AWS package, checks its sha256 against the pinned one (`docs/discovery/aws-emulator.md`), builds the image (about 30 s) |
+| `lab/tools/emulator.sh up` / `down` / `status` / `check` | start on a free port (prints the `AWS_*` lines) / stop / one line / exit 3 with a SKIP line when it cannot run |
+| `lab/tools/emulator-probe.sh` | every AWS call the bridge makes, once, as ok / 501 / error |
+
+Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab and Prowler stay real AWS). **No IAM tests** (the emulator does not check IAM). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Telemetry is off. Use no lab, no ports 4400/4401. Details, pinned hash and the ok / 501 / differs table: `docs/discovery/aws-emulator.md`.
+
 ## Safety
 
 - The script stops unless the AWS account matches the number in `~/.config/defense-factory/lab-account`. That file is on the owner's Mac, never in Git.
