@@ -62,9 +62,14 @@ test("sample data: rule checks find, fix this project's own resources, and prove
   await expect(page.getByTestId("rule-summary")).toHaveAttribute("data-fail", "21", WAIT);
   await expect(page.getByTestId("rule-offer-close-inbound")).toBeVisible();
   await expect(page.getByTestId("rule-person-item")).toHaveCount(1);
+  // Cycle 8 (F7): sample data says "sample", never "lab account" or "Prowler".
+  await expect(page.getByTestId("rule-summary")).toContainText("in the sample account");
+  await expect(page.getByTestId("rules")).not.toContainText("lab account");
+  // Cycle 8 (F4): one count for one approval: 6 changes on 4 resources (the bucket versioning is on two buckets).
+  await expect(page.getByTestId("rule-approve")).toContainText("Approve: 6 fixes on 4 resources");
   await page.getByTestId("rule-approve").click();
   await expect(page.getByTestId("rule-done")).toHaveAttribute("data-ok", "true", WAIT);
-  await expect(page.getByTestId("rule-done")).toContainText("(sample). Checked again:");
+  await expect(page.getByTestId("rule-done")).toContainText("6 fixes on 4 resources made (sample). Checked again:");
   await page.getByTestId("rule-proof-open").click();
   await expect(page.getByText("Sample", { exact: true }).first()).toBeVisible();
   // Sample data: no line says that Prowler checked it (Issue #77).
@@ -72,6 +77,12 @@ test("sample data: rule checks find, fix this project's own resources, and prove
   await page.getByRole("button", { name: "← Back" }).click();
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByTestId("rule-proof-from-audit")).toBeVisible();
+  // Cycle 8 (F3, F4, F7): the Audit line has the same count, plain labels (no fix names) and the limit of the HTTPS-only fix; no "lab account".
+  const line = page.getByText("Rule fixes on this project's resources, 6 fixes on 4 resources").first();
+  await expect(line).toContainText("turn on block public access for the bucket");
+  await expect(line).toContainText("S3 cannot add a policy only when there is none");
+  await expect(line).not.toContainText("block-public");
+  await expect(page.getByText("in the lab account")).toHaveCount(0);
 });
 
 test("sample data: cost check lists leftovers in dollars, and the tidy-up deletes only this project's own", async ({ page }) => {

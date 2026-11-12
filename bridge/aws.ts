@@ -553,12 +553,19 @@ export async function bucketBlockOn(name: string): Promise<boolean> {
   const c = await aws<Record<string, boolean>>(["s3api", "get-public-access-block", "--bucket", name, "--query", "PublicAccessBlockConfiguration"]);
   return !!c && c.BlockPublicAcls === true && c.IgnorePublicAcls === true && c.BlockPublicPolicy === true && c.RestrictPublicBuckets === true;
 }
-/** Only reads back OUR OWN write (the Deny that bucketTls adds). It is not a source for "this bucket is compliant": another bucket's policy is never judged with it. */
-export async function bucketTlsOn(name: string): Promise<boolean> {
-  const raw = await aws<string>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]);
-  const policy = JSON.parse(raw) as { Statement?: { Effect?: string; Condition?: { Bool?: Record<string, string> } }[] };
-  return (policy.Statement ?? []).some((s) => s.Effect === "Deny" && String(s.Condition?.Bool?.["aws:SecureTransport"]).toLowerCase() === "false");
+/** The same JSON with the keys in order, so two policies compare the same however AWS spaces or orders them. */
+const canon = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === "object" && !Array.isArray(x) ? Object.fromEntries(Object.entries(x as object).sort(([a], [b]) => a.localeCompare(b))) : x));
+/** True only when the policy that AWS shows is EXACTLY the one this bridge writes: one statement, nothing added, nothing else (Validation cycle 8, F3). */
+export function isOurTlsPolicy(raw: string, name: string): boolean {
+  try { return canon(JSON.parse(raw)) === canon(JSON.parse(TLS_POLICY(name))); } catch { return false; }
 }
+/** Only reads back OUR OWN write (the policy that bucketTls adds). It is not a source for "this bucket is compliant": another bucket's policy is never judged with it. */
+export async function bucketTlsOn(name: string): Promise<boolean> {
+  return isOurTlsPolicy(await aws<string>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]), name);
+}
+/** True when the bucket has a policy of any kind. A read that fails for another reason throws: that is never read as "no policy". */
+export const bucketHasPolicy = (name: string): Promise<boolean> =>
+  aws<string | null>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]).then(() => true, (e: Error) => { if (/NoSuchBucketPolicy/.test(e.message)) return false; throw e; });
 export async function bucketVersioningOn(name: string): Promise<boolean> {
   return (await aws<string | null>(["s3api", "get-bucket-versioning", "--bucket", name, "--query", "Status"])) === "Enabled";
 }
@@ -571,14 +578,14 @@ export const bucketVersioning = (name: string) => fixBucket(name,
   () => bucketVersioningOn(name), "AWS did not show versioning as on. It was not tried again.");
 /** Adds the TLS-only rule only to a bucket with no policy. A bucket with a policy of its own is left for a person: the bridge does not edit someone's policy. */
 export async function bucketTls(name: string): Promise<{ status: SendStatus; error?: string }> {
-  /** True when the bucket has a policy of any kind. */
-  const hasPolicy = () => aws<string | null>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]).then(() => true, (e: Error) => { if (/NoSuchBucketPolicy/.test(e.message)) return false; throw e; });
+  const hasPolicy = () => bucketHasPolicy(name);
   try {
     const why = await notOurBucket(name);
     if (why) return { status: "NotSent", error: why };
     if (await hasPolicy()) return { status: "NotSent", error: "This bucket already has a policy. A person looks at it; the bridge does not edit a policy." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  // put-bucket-policy REPLACES a policy, and S3 has no "only if there is none". So the check is made again right before the put (the window is a moment, not the whole run).
+  // put-bucket-policy REPLACES a policy, and S3 has no "only if there is none" (TLS_LIMIT). So the check is made again right before the put (the window is a moment, not the whole run).
+  // After the put, AWS is read back: Success only when the policy is exactly ours.
   return fixBucket(name, async () => {
     if (await hasPolicy()) throw new Error("PolicyAppeared: a policy appeared on this bucket just before the change. Nothing was sent; a person looks at it.");
     await aws(["s3api", "put-bucket-policy", "--bucket", name, "--policy", TLS_POLICY(name)]);

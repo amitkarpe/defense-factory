@@ -40,7 +40,8 @@ test("PR 52: a rule finding that Prowler does not list any more is not proof", (
   const results = [{ status: "fixed" }] as never;
   assert.equal(ruleProofOk({ results, rows: [row("PASS")] }), true);
   assert.equal(ruleProofOk({ results, rows: [row("gone")] }), false);
-  assert.match(ruleOutcome({ results, rows: [row("gone")] }), /0 of 1 approved finding pass now\. 1 approved finding was not in the new check: not proven yet, check again\./);
+  assert.match(ruleOutcome({ results, rows: [row("gone")] }), /0 of 1 approved finding pass now\. 1 finding was not seen in the new check: not proven yet, check again\./);
+  assert.doesNotMatch(ruleOutcome({ results, rows: [row("gone")] }), /No failed finding is left/);
 });
 
 test("PR 55 and PR 62: a CVE not checked against the CISA list is treated as critical, so it never starts by itself", () => {

@@ -676,7 +676,7 @@ test("rule checks: reads Prowler; marks this project's resources; three fixed fi
     [true, "PASS", "defense-factory-lab-no-inbound"], [true, "PASS", "defense-factory-lab-no-inbound"], [true, "PASS", "defense-factory-lab"],
     [false, "PASS", "defense-factory-lab-a"], [false, "FAIL", "defense-factory-lab-a"]]);
   const results = chosen.map((t) => ({ fix: t.fix, resource: t.resource, status: "fixed" as const, note: "" }));
-  assert.equal(ruleOutcome({ results, rows }), "2 changes made. Prowler checked again: 3 of 3 approved findings pass now, and 1 more with them. 1 finding on this project's resources still fails.");
+  assert.equal(ruleOutcome({ results, rows }), "2 fixes on 2 resources made. Prowler checked again: 3 of 3 approved findings pass now, and 1 more with them. 1 finding on this project's resources still fails.");
   assert.equal(ruleProofOk({ results, rows }), true);
   assert.equal(ruleProofOk({ results, rows: ruleRows(all, all, chosen) }), false); // Prowler still says fail: not a proof
   assert.equal(ruleProofOk({ results: [{ ...results[0], status: "unknown" }], rows }), false);
