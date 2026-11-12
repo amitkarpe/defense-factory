@@ -1,0 +1,20 @@
+{
+  "name": "facts",
+  "targetType": "lambda",
+  "toolDefinitions": [{
+    "name": "readLabStatus",
+    "description": "Read the status of one Defense Factory lab: its stack and its servers. Never starts a scan and never changes anything.",
+    "inputSchema": {"type": "object", "properties": {"lab": {"type": "string"}}, "required": ["lab"]}
+  }],
+  "compute": {
+    "host": "Lambda",
+    "implementation": {"language": "Python", "path": "app/read_tools", "handler": "lab_status.handler"},
+    "pythonVersion": "PYTHON_3_13",
+    "timeout": 15,
+    "memorySize": 128,
+    "iamPolicy": {"Version": "2012-10-17", "Statement": [
+      {"Effect": "Allow", "Action": "cloudformation:DescribeStacks", "Resource": "arn:aws:cloudformation:ap-southeast-1:*:stack/defense-factory-lab-worker1/*"},
+      {"Effect": "Allow", "Action": "ec2:DescribeInstances", "Resource": "*"}
+    ]}
+  }
+}

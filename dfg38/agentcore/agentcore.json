@@ -2,6 +2,15 @@
   "name": "dfg38",
   "version": 2,
   "managedBy": "CDK",
+  "tags": {
+    "project": "defense-factory",
+    "owner": "amit",
+    "environment": "lab",
+    "purpose": "agentcore-backend-goal38",
+    "TTL": "2026-12-31",
+    "Name": "dfg38",
+    "created": "2026-11-12"
+  },
   "runtimes": [
     {
       "name": "reader_api",
@@ -22,22 +31,79 @@
   "credentials": [],
   "evaluators": [],
   "onlineEvalConfigs": [],
-  "agentCoreGateways": [],
-  "policyEngines": [],
+  "agentCoreGateways": [
+    {
+      "name": "df-reads",
+      "protocolType": "None",
+      "targets": [
+        {
+          "name": "facts",
+          "targetType": "lambda",
+          "toolDefinitions": [
+            {
+              "name": "readLabStatus",
+              "description": "Read the status of one Defense Factory lab: its stack and its servers. Never starts a scan and never changes anything.",
+              "inputSchema": {
+                "type": "object",
+                "properties": {
+                  "lab": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "lab"
+                ]
+              }
+            }
+          ],
+          "compute": {
+            "host": "Lambda",
+            "implementation": {
+              "language": "Python",
+              "path": "app/read_tools",
+              "handler": "lab_status.handler"
+            },
+            "pythonVersion": "PYTHON_3_13",
+            "timeout": 15,
+            "memorySize": 128,
+            "iamPolicy": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "cloudformation:DescribeStacks",
+                  "Resource": "arn:aws:cloudformation:ap-southeast-1:*:stack/defense-factory-lab-worker1/*"
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "ec2:DescribeInstances",
+                  "Resource": "*"
+                }
+              ]
+            }
+          }
+        }
+      ],
+      "authorizerType": "AWS_IAM",
+      "enableSemanticSearch": false,
+      "exceptionLevel": "NONE",
+      "policyEngineConfiguration": {
+        "policyEngineName": "df_policy",
+        "mode": "ENFORCE"
+      }
+    }
+  ],
+  "policyEngines": [
+    {
+      "name": "df_policy",
+      "policies": []
+    }
+  ],
   "configBundles": [],
   "harnesses": [
     {
       "name": "reader",
       "path": "app/reader"
     }
-  ],
-  "tags": {
-    "project": "defense-factory",
-    "owner": "amit",
-    "environment": "lab",
-    "purpose": "agentcore-backend-goal38",
-    "TTL": "2026-12-31",
-    "Name": "dfg38",
-    "created": "2026-11-12"
-  }
+  ]
 }
