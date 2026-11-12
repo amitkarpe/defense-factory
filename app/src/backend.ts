@@ -31,7 +31,7 @@ import { criticalCves, criticalWhy } from "./core/critical.ts";
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
-export interface Inbox { dir: string; files: { name: string; bytes: number; at: string }[]; waiting: number; tooBig: string[] }
+export interface Inbox { dir: string; files: { name: string; bytes: number; at: string }[]; waiting: number; tooBig: string[]; mailbox?: boolean }
 export interface AgentNote { file: string; summary: string; rows: number; /** What the AI agent found: CVE number and package. */ items?: { cve: string; pkg: string }[] }
 export interface DropAnswer {
   files: string[]; itemCount: number; problems: string[]; match: MatchResult; matchId?: string;
@@ -74,6 +74,8 @@ export interface Backend {
   inbox?(): Promise<Inbox>;
   inboxRead?(name: string): Promise<Uint8Array>;
   inboxDone?(names: string[]): Promise<void>;
+  /** Goal 36: copy the new mail of the test mailbox into the mail folder. */
+  inboxPull?(): Promise<{ fetched: number; seen: number; skipped: number }>;
   /** The text of a scanned PDF, read on this Mac by the bridge (Goal 18). Lab only. */
   readScan?(file: File): Promise<{ text: string; skipped: number }>;
   /** A person confirms that the hosted or the not-ours rows need no action. It only writes a log line. Lab only. */
@@ -439,6 +441,7 @@ export function labBackend(): Backend {
       return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     },
     async inboxDone(names) { await call("/api/inbox/done", { names }); },
+    inboxPull: () => call<{ fetched: number; seen: number; skipped: number }>("/api/inbox/pull", {}),
     async readScan(file) {
       const bytes = new Uint8Array(await file.arrayBuffer());
       let binary = "";

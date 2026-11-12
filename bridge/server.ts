@@ -24,6 +24,7 @@ import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, clo
 import * as ledger from "./ledger.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
+import { mailboxOn, pullMailbox } from "./mailbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerRebuild } from "./containers.ts";
 import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
@@ -994,7 +995,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/earned") return earnedNow();
     // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
     if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, inspector: inspectorLast ?? { ok: null } };
-    if (path === "/api/inbox") return inboxNow();
+    if (path === "/api/inbox") return { ...(await inboxNow()), mailbox: await mailboxOn() };
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
     if (path === "/api/people") { const list = await loadPeople(); 
       // An unreadable passkey file counts as "sign-in on": the page must never offer a name pick then.
@@ -1056,9 +1057,11 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
     // The mail folder (Goal 18): read one mail file; after the drop, move the mails that were read into "read".
-    if (path === "/api/inbox/read" || path === "/api/inbox/done") {
+    if (path === "/api/inbox/read" || path === "/api/inbox/done" || path === "/api/inbox/pull") {
       try {
         if (path === "/api/inbox/read") return await inboxRead(body);
+        // The test mailbox (Goal 36): new mail is copied into the mail folder. Receive only.
+        if (path === "/api/inbox/pull") { const r = await pullMailbox(); log(`test mailbox: ${plural(r.fetched, "new mail")} copied to the mail folder`); return r; }
         const r = await inboxDone(body); log(`mail folder: ${plural(r.moved, "mail file")} read and moved to "read"`); return r;
       } catch (e) { if (e instanceof InboxRefusal) throw new Refusal(e.status, e.message); throw e; }
     }
