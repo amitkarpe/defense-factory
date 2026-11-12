@@ -1,0 +1,18 @@
+import type { DataProvider } from '@refinedev/core';
+export const estateURL = import.meta.env.VITE_DF_ESTATE_URL ?? 'http://127.0.0.1:4704';
+export async function estateRequest(path: string, init?: RequestInit) {
+  const response = await fetch(estateURL + '/estate' + path, init);
+  if (!response.ok) throw new Error((await response.json()).error ?? 'Estate server did not answer');
+  return response.json();
+}
+const unsupported = async (): Promise<never> => { throw new Error('Use an approved estate plan'); };
+export const estateProvider: DataProvider = {
+  getApiUrl: () => estateURL + '/estate',
+  getList: async ({pagination,filters,sorters}) => {
+    const q = new URLSearchParams({page:String(pagination?.currentPage ?? 1),pageSize:String(pagination?.pageSize ?? 25),mode:'MOCK'});
+    for (const f of filters ?? []) if ('field' in f && f.value) q.set(f.field,String(f.value));
+    if (sorters?.[0]) {q.set('sort',sorters[0].field);q.set('order',sorters[0].order);}
+    return estateRequest('/resources?' + q);
+  },
+  getOne:unsupported,create:unsupported,update:unsupported,deleteOne:unsupported,
+};

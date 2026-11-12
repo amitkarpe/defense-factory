@@ -24,6 +24,7 @@ import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 import { setAlwaysWhy, useAlwaysWhy } from "./why.ts";
 import { AgentSidebar } from "./tabs/AgentSidebar.tsx";
 import { SignIn } from "./SignIn.tsx";
+import { Estate } from "./estate/Estate.tsx";
 import { restoreSession, type Me } from "./signin.ts";
 
 /**
@@ -191,6 +192,7 @@ export function App() {
             <Tab value="security">🔒 Security</Tab>
             <Tab value="operations" short="⚙️ Ops">⚙️ Operations</Tab>
             <Tab value="audit">🧾 Audit</Tab>
+            <Tab value="estate">🌐 Estate</Tab>
           </TabList>
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
@@ -199,6 +201,7 @@ export function App() {
               onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
+          <TabPanel value="estate"><Estate /></TabPanel>
           <TabPanel value="audit">
             <Audit feeds={feedLinesNow} entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
               onClear={() => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
