@@ -13,6 +13,12 @@ export function plansFor(db:DatabaseSync,mode:'MOCK'|'LIVE') {
 function log(db:DatabaseSync,action:string,actor:Actor,detail:unknown) {
   db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK',action,actor.name,JSON.stringify(detail));
 }
+export function retirePlan(db:DatabaseSync,mode:'MOCK'|'LIVE',actor:Actor,id:string) {
+  const changed=db.prepare("UPDATE plans SET state='stale' WHERE mode=? AND id=? AND state='pending'").run(mode,id);
+  if(Number(changed.changes)!==1)throw new Error('Plan is not pending');
+  db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run(mode,'stale-plan',actor.name,JSON.stringify({id}));
+  return {id,state:'stale',result:[]};
+}
 export function propose(db:DatabaseSync,actor:Actor,input:unknown) {
   if(actor.role!=='ops')throw new Error('A requester proposes');
   if(!Array.isArray(input)||input.length<1||input.length>100)throw new Error('Select 1–100 findings');
@@ -42,7 +48,9 @@ export function approve(db:DatabaseSync,actor:Actor,id:string) {
   try {
     for(const item of items) {
       const row=db.prepare("SELECT * FROM resources WHERE mode='MOCK' AND id=?").get(item.id);
-      if(!row||row.revision!==item.revision||row.finding!=='Needs fix')throw new Error('Estate changed. Propose again');
+      if(!row||row.revision!==item.revision||row.finding!=='Needs fix'){
+        const retired=retirePlan(db,'MOCK',actor,id);db.exec('COMMIT');return retired;
+      }
     }
     db.prepare('UPDATE plans SET state=?,approver=? WHERE id=?').run('running',actor.name,id);
     log(db,'TEST approval by agent or sample person',actor,{id,count:items.length});

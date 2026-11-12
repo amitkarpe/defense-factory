@@ -17,6 +17,8 @@ test('frozen selection, roles, separate approver, replay refusal and readback le
     const done=approve(db,approver,plan.id);
     assert.equal(done.result.length,2);assert.equal(done.result[0]?.finding,'Compliant');
     assert.throws(()=>approve(db,approver,plan.id));
+    assert.equal(approve(db,approver,stale.id).state,'stale');
+    assert.equal(db.prepare('SELECT state FROM plans WHERE id=?').get(stale.id)!.state,'stale');
     assert.throws(()=>approve(db,approver,stale.id));
     assert.equal(db.prepare("SELECT count(*) n FROM events WHERE action='rechecked'").get()!.n,1);
   }finally{db.close();}
