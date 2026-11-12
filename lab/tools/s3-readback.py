@@ -54,9 +54,13 @@ def buckets():
     return [b["Name"] for b in aws("s3api", "list-buckets")["Buckets"]]
 
 
-def other_lab(bucket):
-    """A sample bucket of another worker's lab (defense-factory-<lab>-sample-...). That lab plants, fixes and clears it at any time (parallel labs), so it is not 'other work' to compare."""
-    return bucket.startswith("defense-factory-") and "-sample-" in bucket and not bucket.startswith(PREFIX)
+def other_lab(bucket, tag_of=None):
+    """A sample bucket of another worker's lab: a name defense-factory-<lab>-sample-... AND the tags project=defense-factory and a Lab tag that is not this lab's (the same tags that mark a real sample bucket).
+    That lab plants, fixes and clears it at any time (parallel labs), so it is not 'other work' to compare. A name alone proves nothing."""
+    if not (bucket.startswith("defense-factory-") and "-sample-" in bucket) or bucket.startswith(PREFIX):
+        return False
+    t = (tag_of or tags)(bucket)
+    return t.get("project") == "defense-factory" and bool(t.get("Lab")) and t.get("Lab") != LAB and bucket.startswith(f"defense-factory-{t['Lab']}-sample-")
 
 
 def others():
