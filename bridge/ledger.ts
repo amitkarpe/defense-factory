@@ -14,9 +14,14 @@ export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${labDataDir(LAB, { de
 
 type Line = { type: "entry"; entry: LedgerEntry } | { type: "patch"; id: string; patch: Partial<LedgerEntry> };
 
+let afterWrite: (() => void) | undefined;
+/** Something to do after every line (team memory sends it on). */
+export function onWrite(fn: () => void): void { afterWrite = fn; }
+
 function write(line: Line): void {
   mkdirSync(dirname(LEDGER_FILE), { recursive: true, mode: 0o700 });
   appendFileSync(LEDGER_FILE, `${JSON.stringify(line)}\n`, { mode: 0o600 });
+  afterWrite?.();
 }
 
 export function record(entry: Omit<LedgerEntry, "id" | "at">): LedgerEntry {

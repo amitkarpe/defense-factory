@@ -56,6 +56,7 @@ There is no general "run this command" path. Not for the page, not for the AI ag
 | A confirm is only a record | "Hosted" and "Not ours" write one log line. `/api/health` shows how many commands the bridge has sent to servers; the test reads it before and after the click |
 | The mail folder is outside Git | `DF_INBOX_DIR`, default `~/.config/defense-factory/inbox` (the lab `worker1`; another lab: `…/labs/<name>/inbox`). No mailbox login, no secret. Only sample mail files are in Git |
 | The register is outside Git | `DF_REGISTER_FILE`, default `~/.config/defense-factory/product-register.json`. Only the sample register is in Git |
+| Team memory is off unless asked | `DF_TEAM_MEMORY=1` shares the memory lines through one table in the lab account (`lab/team-memory.sh`, Goal 31). Lines come back as imported lines (a line another lab changed later replaces the copy; a line made here is never touched). Account numbers and resource identifiers are scrubbed before upload. A notice waits 3 seconds at most for the table; a failure or a slow table leaves the local log as it is |
 | Test approvals stay test approvals | Started with `DF_APPROVER=test-agent`, every Approve is recorded as a test approval by an agent |
 
 ## Files outside Git

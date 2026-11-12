@@ -15,6 +15,7 @@ import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } fr
 import { IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
+import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
 
 import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsCommand, awsEnv } from "./identity.ts";
@@ -761,4 +762,21 @@ export async function knownExploited(cves: string[]): Promise<{ exploited: Map<s
   const out = new Map<string, string>();
   for (const c of ask) { const since = exploitedCache.get(c); if (since) out.set(c, since); }
   return { exploited: out, unknown: [...valid.slice(200), ...ask.filter((c) => !exploitedCache.has(c))] };
+}
+
+// ---------- the team memory (Goal 31) ----------
+
+/** The one shared table of the lab account (lab/team-memory.sh). Every lab reads and writes the same one. */
+export const TEAM_TABLE = "defense-factory-team-memory";
+
+/** Writes one memory line to the shared table. A line with the same id is replaced (a patch changed it). */
+export async function teamMemoryPut(item: TeamItem): Promise<void> {
+  await checkAccount();
+  await aws(["dynamodb", "put-item", "--table-name", TEAM_TABLE, "--item", JSON.stringify(toDynamo(item))], 20_000);
+}
+
+/** Reads every line of the shared table (the CLI follows the pages). */
+export async function teamMemoryScan(): Promise<TeamItem[]> {
+  await checkAccount();
+  return readScan(await aws<unknown>(["dynamodb", "scan", "--table-name", TEAM_TABLE], 60_000));
 }

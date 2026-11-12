@@ -22,6 +22,7 @@ import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Targe
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import * as teamMemory from "./team-memory.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
 import { mailboxOn, pullMailbox } from "./mailbox.ts";
@@ -117,6 +118,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const read = (name: string, result: ReturnType<typeof parseAdvisory>, more: Partial<Parameters<typeof answersFor>[0][number]> = {}) => {
     parsed.push(result); perFile.push({ file: name, items: result.items, ...more });
   };
+  await teamMemory.pullBriefly(); // the lines of the other labs (when team memory is on): waits 3 seconds at most; a failure or a slow table leaves the local log as it is
   const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
@@ -1200,4 +1202,4 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
 });
 
 // Loopback only. The bridge never listens on the network.
-server.listen(PORT, "127.0.0.1", () => { log(`bridge ready on http://127.0.0.1:${PORT} (lab, ${REGION}, approvals: ${APPROVAL}); log file ${ledger.LEDGER_FILE.replace(/^.*\/\.local/, "~/.local")}`); resumeScannerChecks(); });
+server.listen(PORT, "127.0.0.1", () => { log(`bridge ready on http://127.0.0.1:${PORT} (lab, ${REGION}, approvals: ${APPROVAL}); log file ${ledger.LEDGER_FILE.replace(/^.*\/\.local/, "~/.local")}`); resumeScannerChecks(); teamMemory.start(log); });
