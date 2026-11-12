@@ -192,9 +192,15 @@ export function newestUpdated(xml: string): string | undefined {
 }
 
 /** The sentence a person reads when the feed was left out because it is old. */
-export const staleReason = (days: number): string => (Number.isFinite(days)
-  ? `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`
+export const staleReason = (days: number, quiet = false): string => (Number.isFinite(days)
+  ? (quiet ? `Amazon feed was fetched in time, but its newest advisory is ${days} days old: run lab/tools/alas-refresh.sh.` : `Amazon feed is ${days} days old: run lab/tools/alas-refresh.sh.`)
   : "Amazon feed has no readable date, or a date in the future: run lab/tools/alas-refresh.sh.");
+
+/** The sentence for this feed: "newest advisory is N days old" when the fetch time is fine and only the feed's own newest advisory is old (Issue #181 L5), else the fetch-time sentence. */
+export const feedReason = (feed: { fetchedAt: string }, today = new Date()): ((days: number) => string) => {
+  const quiet = staleDays(feed.fetchedAt, today) === undefined;
+  return (days) => staleReason(days, quiet);
+};
 
 /** Adds a sentence to every "one source only" row (installed, scanner silent) that `only` accepts: a source that worked could have decided it. Other rows are not touched. */
 export function noteRows<T extends { register?: RegisterRow[] }>(match: T, sentence: string | undefined, only: (name: string) => boolean = () => true): T {

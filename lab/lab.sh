@@ -745,7 +745,7 @@ cmd_project() {
   esac
 }
 
-# Goal 28 (Issue #166): the people who may sign in to the page. One stack of its own (lab/signin.yaml), like the base: "signin down" removes it, users included.
+# Goal 28 (Issue #166): the people who may sign in to the page. One stack of its own (lab/signin.yaml), like the base: "signin down" removes it, users included. It is ONE stack per account, shared by every lab, not one per lab (Issue #181 L4).
 SIGNIN_STACK="defense-factory-signin"
 COGNITO_FILE="${DF_COGNITO_FILE:-$HOME/.config/defense-factory/cognito.json}"
 signin_state() {
@@ -783,6 +783,7 @@ cmd_signin() {
       record "signin up: $SIGNIN_STACK"; echo "Sign-in stack $SIGNIN_STACK: $st. Client id written to $COGNITO_FILE." ;;
     down)
       if [ "$st" = "NONE" ]; then /bin/rm -f "$COGNITO_FILE"; echo "Sign-in stack $SIGNIN_STACK: not there."; return 0; fi
+      echo "Note: $SIGNIN_STACK is one pool for the whole lab account, shared by every lab (every worker). Deleting it removes the users of all of them."
       aws cloudformation delete-stack --stack-name "$SIGNIN_STACK" || die "The sign-in stack was not deleted."
       aws cloudformation wait stack-delete-complete --stack-name "$SIGNIN_STACK" || die "The sign-in stack did not delete."
       /bin/rm -f "$COGNITO_FILE"

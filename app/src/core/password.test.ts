@@ -47,6 +47,8 @@ test("two people sign in with their own e-mail and password and get their own se
   assert.equal(await S.signinOn(), true); // password sign-in turns sign-in on, like the first passkey
   const asha = await route("/api/signin/password", { email: "Asha@Example.test", password: "Asha-pass-1234" }) as { token: string; name: string; role: string; method: string };
   const mei = await route("/api/signin/password", { email: "mei@example.test", password: "Mei-pass-5678" }) as { token: string; name: string; role: string; method: string };
+  // Issue #181 L1: other letter case and spaces round the e-mail are the same person (the pool keeps it in lower case).
+  assert.equal((await route("/api/signin/password", { email: "  MEI@Example.TEST ", password: "Mei-pass-5678" }) as { name: string }).name, "Mei Tan");
   assert.deepEqual([asha.name, asha.role, asha.method], ["Asha Rao", "ops", "password"]);
   assert.deepEqual([mei.name, mei.role, mei.method], ["Mei Tan", "manager", "password"]);
   assert.notEqual(asha.token, mei.token);

@@ -58,7 +58,7 @@ export function SignIn({ people, me, on, onMe, onRegistered, entries }: { people
           <Button size="sm" type="submit" data-testid="password-go" disabled={busy || !email.trim() || !password}>🔐 Sign in</Button>
         </form>
       )}
-      {(keys || !people.password) && <Button size="sm" variant="quiet" data-testid="register-open" aria-expanded={reg} onClick={() => setReg(!reg)}>Register a passkey</Button>}
+      {<Button size="sm" variant="quiet" data-testid="register-open" aria-expanded={reg} onClick={() => setReg(!reg)}>Register a passkey</Button>}
       {reg && (
         <span className="flex flex-wrap items-center gap-2">
           <input data-testid="register-code" value={code} onChange={(e) => setCode(e.target.value)} placeholder="One-time code" autoComplete="off" aria-label="One-time code"
