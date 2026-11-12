@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, staleAfterRuntimeMove, type FixResult, type FixTarget, type FnProof,
+import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, afterRuntimeMove, envCanon, type FixResult, type FixTarget, type FnProof,
   type FnScan, type FunctionProof, type OsvAnswer, type TrivyFs } from "../app/src/core/functions.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -57,7 +57,9 @@ async function isOurs(arn: string): Promise<boolean> {
   return t?.Tags?.project === "defense-factory" && t.Tags.Lab === LAB.name;
 }
 
-interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[] }
+interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[]; Handler?: string; Role?: string; Environment?: { Variables?: Record<string, string> } }
+/** A hash of the environment values: they are compared, never stored, shown or logged. */
+const envHash = (c: Config): string => createHash("sha256").update(envCanon(c.Environment?.Variables)).digest("hex");
 const readFn = (name: string) => aws<{ Configuration: Config; Code?: { Location?: string } }>(["lambda", "get-function", "--function-name", name]);
 
 /** Downloads the code of a function and unpacks it into `into`. The link is short-lived and never leaves this function. */
@@ -212,18 +214,19 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0
     if (t.toRuntime) {
       say(`Moving the runtime to ${t.toRuntime}.`);
       started = true;
-      const upd = await aws<{ RevisionId?: string }>(lambdaWriteArgs("runtime", t.name, t.toRuntime, revision));
+      await aws<unknown>(lambdaWriteArgs("runtime", t.name, t.toRuntime, revision));
       wrote = true;
       await wait(t.name);
       if (t.libs.length) {
-        // The revision of OUR update is the only one the code write may use. Read the function again only to CHECK it: another writer's revision, a changed runtime or CPU,
-        // or other code stops the fix before the build (Codex, Issue #144). Never adopt a fresh revision.
-        if (!upd?.RevisionId) throw new Error("AWS gave no revision for the runtime move. The library was not touched.");
+        // AWS itself changes the RevisionId when our update becomes Active (validator, Issue #146), so a different revision alone proves nothing.
+        // The function is read again and the new revision is taken only when the runtime, the CPU, the layers and the approved code are what our update set.
         const g = await readFn(t.name);
-        const stale = staleAfterRuntimeMove({ revision: upd.RevisionId, runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures },
-          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures });
-        if (stale) throw new Error(stale);
-        revision = upd.RevisionId; location = g.Code?.Location;
+        const r = afterRuntimeMove({ runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures, layers: f0.Configuration.Layers as { Arn?: string }[] | undefined,
+            handler: f0.Configuration.Handler, role: f0.Configuration.Role, envHash: envHash(f0.Configuration) },
+          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures, layers: g.Configuration.Layers as { Arn?: string }[] | undefined, status: g.Configuration.LastUpdateStatus,
+            handler: g.Configuration.Handler, role: g.Configuration.Role, envHash: envHash(g.Configuration) });
+        if (!r.ok) throw Object.assign(new Error(r.message), { changeStarted: true, known: true });
+        revision = r.revision; location = g.Code?.Location;
       }
     }
     if (t.libs.length) {
@@ -239,7 +242,7 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0
     const msg = clean((e as Error).message), cs = (e as { changeStarted?: boolean }).changeStarted;
     const refused = cs === undefined ? revisionRefusal(msg, wrote) : undefined;
     if (refused) throw Object.assign(new Error(refused.message), { changeStarted: refused.changeStarted });
-    throw Object.assign(new Error(msg), { changeStarted: cs ?? started });
+    throw Object.assign(new Error(msg), { changeStarted: cs ?? started, ...((e as { known?: boolean }).known ? { known: true } : {}) });
   }
   finally { rmSync(work, { recursive: true, force: true }); }
   // The read-back: AWS says the runtime and the code now; the function says its own versions; Trivy and OSV look at the new code.
@@ -308,7 +311,8 @@ export async function startFunctionFix(body: { set?: unknown }, who: string, app
         const started = (e as { changeStarted?: boolean }).changeStarted !== false;
         const note = clean((e as Error).message);
         log(`function fix ${id} ${t.name}: ${note}`);
-        if (started) { stopped = true; set("unknown", `${note} We do not know how far the change went. It was not tried again.`); } else set("failed", note);
+        if (started && (e as { known?: boolean }).known) set("failed", note); // the state is known: the runtime moved, the library did not
+        else if (started) { stopped = true; set("unknown", `${note} We do not know how far the change went. It was not tried again.`); } else set("failed", note);
       }
     }
     const proof: FunctionProof = { results: results.map((r) => ({ ...r })), functions, startedAt, finishedAt: new Date().toISOString(), approver: who, approval,
