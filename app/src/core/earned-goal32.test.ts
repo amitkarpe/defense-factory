@@ -118,12 +118,22 @@ test("autoWhy: over the limit or a critical rule waits for Approve, with the rea
   assert.match(autoWhy("package-restart", { count: 1 }, 5), /never runs by itself/);
 });
 
-test("Codex P1 on PR 179: only an install with no problem on every server starts the next step", () => {
-  assert.equal(cleanInstall([{ status: "installed" }, { status: "installed" }]), true);
-  assert.equal(cleanInstall([{ status: "installed" }, { status: "failed" }]), false);
-  assert.equal(cleanInstall([{ status: "installed" }, { status: "unknown" }]), false);
-  assert.equal(cleanInstall([{ status: "installed" }, { status: "not-started" }]), false);
-  assert.equal(cleanInstall([]), false);
+test("Codex P1 on PR 179: only an install with no problem on every server, read back clean by Patch Manager, starts the next step", () => {
+  const startedAt = "2026-11-16T01:00:00Z", at = "2026-11-16T01:05:00Z";
+  const ok = (server: string) => ({ server, status: "installed", note: "" });
+  const read = (server: string, over: Record<string, unknown> = {}) => ({ ...state(server), at, ...over });
+  const proof = (results: { server: string; status: string; note: string }[], after: ReturnType<typeof read>[]) => ({ results, after, startedAt }) as Parameters<typeof cleanInstall>[0];
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b")])), true);
+  assert.equal(cleanInstall(proof([ok("a"), { server: "b", status: "failed", note: "" }], [read("a"), read("b")])), false);
+  assert.equal(cleanInstall(proof([ok("a"), { server: "b", status: "unknown", note: "" }], [read("a"), read("b")])), false);
+  assert.equal(cleanInstall(proof([], [])), false);
+  // The case Codex found: every command succeeded and the builder is clean, but another server still has a patch missing or failed.
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { missing: 2 })])), false);
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { failed: 1 })])), false);
+  // A failed read-back: no state for a server, a state of a scan, or an old state from before this install.
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a")])), false);
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { operation: "Scan" })])), false);
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { at: "2026-11-15T01:00:00Z" })])), false);
 });
 
 test("Codex P1 on PR 179: a rule fix whose recheck does not list the rule is not proven: its run stays open to the 3-hour limit, then it is a break", () => {

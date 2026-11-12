@@ -177,8 +177,8 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
     log(`patch install ${id} finished: ${patchOutcome(proof)}`);
     job.state = "done";
     hooks.proved?.("weekly-patch");
-    // Goal 32: a promoted monthly image may start now, but only after an install with no problem on every server (a partial or unknown run starts nothing).
-    if (cleanInstall(proof.results)) void hooks.installed?.();
+    // Goal 32: a promoted monthly image may start now, but only after an install with no problem on every server, read back by Patch Manager (a partial, unread or unknown run starts nothing).
+    if (cleanInstall(proof)) void hooks.installed?.();
   })();
   return { jobId: id };
 }

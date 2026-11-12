@@ -2,6 +2,7 @@
 // Pure rules. The record comes from the log alone, so the page and the bridge read the same facts.
 
 import type { LedgerEntry } from "./ledger.ts";
+import type { PatchState } from "./patching.ts";
 import type { FixGroup } from "./match.ts";
 import { plural } from "./plural.ts";
 import { ruleProofOk } from "./rules.ts";
@@ -95,8 +96,17 @@ export const AUTO_RUN_LIMIT_MS = 3 * 3600_000;
 const ruleWaiting = (p: NonNullable<LedgerEntry["rules"]>): boolean =>
   p.results.some((r) => r.status === "fixed") && !p.results.some((r) => r.status !== "fixed") && !p.rows.some((r) => r.picked && r.after === "FAIL") && !ruleProofOk(p);
 
-/** A weekly install that went well on every server: only then may the next step (the monthly image) start by itself. A partial, failed or unknown run starts nothing. */
-export const cleanInstall = (results: { status: string }[]): boolean => results.length > 0 && results.every((r) => r.status === "installed");
+/**
+ * A weekly install that went well on every server: only then may the next step (the monthly image) start by itself.
+ * Each server's command must have succeeded AND Patch Manager's read-back must show that install (fresh, same run) with no patch missing or failed.
+ * A partial, failed, stale or missing read-back starts nothing.
+ */
+export const cleanInstall = (proof: { results: { status: string; server: string }[]; after: PatchState[]; startedAt: string }): boolean =>
+  proof.results.length > 0 && proof.results.every((r) => {
+    if (r.status !== "installed") return false;
+    const s = proof.after.find((x) => x.server === r.server);
+    return !!s && s.operation === "Install" && !!s.at && Date.parse(s.at) >= Date.parse(proof.startedAt) - 60_000 && s.missing === 0 && s.failed === 0;
+  });
 
 /** The proof that an entry of a fix type is finished: its own result. An automatic run without one is still open, or never finished. */
 const hasResult = (e: LedgerEntry): boolean => e.kind === "approved" ? !!e.proof : e.kind === "patched" ? !!e.patch : e.kind === "image-made" ? !!e.made : e.kind === "rule-fix" ? !!e.rules && !ruleWaiting(e.rules) : true;
