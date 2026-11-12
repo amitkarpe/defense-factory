@@ -25,4 +25,15 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await estate.getByRole('button',{name:'Confirm mapping'}).click();
   await expect(estate.getByRole('status')).toContainText('1 new · 1 known · 999 gone');
   await expect(estate.getByRole('status')).toContainText('1 fixes proposed');
+  await estate.getByRole('button',{name:'Select proposed fixes'}).click();
+  await expect(estate.getByText('1 selected',{exact:false})).toBeVisible();
+  await estate.getByLabel('Select estate page').check();
+  await estate.getByRole('button',{name:'Propose selected fixes'}).click();
+  await expect(estate.getByTestId('estate-plan').first()).toContainText('25 sample fixes · pending');
+  await expect(estate.getByRole('button',{name:'Approve & apply sample'}).first()).toBeDisabled();
+  await estate.getByLabel('Estate acting person').selectOption('approver');
+  await estate.getByRole('button',{name:'Approve & apply sample'}).first().click();
+  await expect(estate.getByTestId('estate-plan').first()).toContainText('25 fixed and re-read');
+  await estate.getByText('Estate audit trail',{exact:false}).click();
+  await expect(estate.getByText('rechecked · Sample approver',{exact:false})).toBeVisible();
 });

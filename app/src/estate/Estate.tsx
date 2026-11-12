@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Refine, useTable } from '@refinedev/core';
 import { estateProvider } from './provider.ts';
 import { EstateImport } from './Import.tsx';
+import { EstateApproval } from './Approval.tsx';
 import { Button, Card, Pill } from '../ui.tsx';
 type Row = {id:string;account:string;type:string;name:string;finding:string;revision:number};
 export function Estate() {
@@ -22,7 +23,8 @@ function EstateTable() {
   return <Card className="space-y-5" data-testid="estate">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Your estate</h2><Pill className="bg-warn-bg">MOCK · sample data</Pill></div>
     <p className="text-muted">10 accounts · 10,000 S3 buckets · security groups, IAM and EC2</p>
-    <EstateImport />
+    <EstateImport onSelect={rows=>setSelected(Object.fromEntries(rows.map(r=>[r.id,r])))} />
+    <EstateApproval selection={Object.values(selected)} onDone={()=>{setSelected({});void table.tableQuery.refetch();}} />
     <div className="flex flex-wrap gap-3">
       <label>Account <select aria-label="Estate account" value={account} onChange={e => filter(e.target.value,type,finding)}><option value="">All accounts</option>{Array.from({length:10},(_,i) => `Account ${String(i+1).padStart(2,'0')}`).map(a => <option key={a}>{a}</option>)}</select></label>
       <label>Type <select aria-label="Estate type" value={type} onChange={e => filter(account,e.target.value,finding)}><option value="">All types</option>{['S3','SG','IAM','EC2'].map(t => <option key={t}>{t}</option>)}</select></label>

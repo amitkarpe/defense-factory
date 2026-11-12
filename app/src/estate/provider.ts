@@ -14,5 +14,9 @@ export const estateProvider: DataProvider = {
     if (sorters?.[0]) {q.set('sort',sorters[0].field);q.set('order',sorters[0].order);}
     return estateRequest('/resources?' + q);
   },
-  getOne:unsupported,create:unsupported,update:unsupported,deleteOne:unsupported,
+  create:async({resource,variables,meta})=>{
+    if(resource!=='plans')return unsupported();
+    return estateRequest('/plans',{method:'POST',headers:meta?.headers,body:JSON.stringify(variables)});
+  },
+  getOne:unsupported,update:unsupported,deleteOne:unsupported,
 };
