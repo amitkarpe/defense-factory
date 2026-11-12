@@ -1,1 +1,7 @@
-{"compilerOptions":{"target":"ES2022","module":"NodeNext","moduleResolution":"NodeNext","strict":true,"skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true,"erasableSyntaxOnly":true},"include":["*.ts"]}
+{
+  "compilerOptions": {
+    "target": "ES2024", "module": "NodeNext", "moduleResolution": "NodeNext", "strict": true, "noEmit": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true, "types": ["node"]
+  },
+  "include": ["kernel/**/*.ts", "modules/**/*.ts", "index.ts", "boot.ts", "server.test.ts", "../docs/foundation/proto-kit/mockdata.ts"], "exclude": ["node_modules"]
+}

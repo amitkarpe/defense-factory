@@ -1,36 +1,28 @@
 {
-  "name": "defense-factory-app",
+  "name": "df-option-c",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "pilot": "vite --config vite.pilot.config.mjs",
-    "bridge": "node ../bridge/server.ts",
-    "lab": "sh -c 'node ../bridge/server.ts & B=$!; trap \"kill $B\" EXIT INT TERM; VITE_DF_MODE=lab vite'",
-    "build": "tsc --noEmit && vite build",
-    "test": "node --test src/core/*.test.ts pilot-inventory-plugin.test.mjs",
-    "ci": "sh ../ci.sh"
+    "build": "tsc -p tsconfig.proto.json && vite build",
+    "check": "tsc -p tsconfig.proto.json"
   },
   "dependencies": {
-    "@fontsource/atkinson-hyperlegible": "^5.2.6",
-    "@radix-ui/react-checkbox": "^1.3.3",
-    "@radix-ui/react-tabs": "^1.1.13",
-    "class-variance-authority": "^0.7.1",
-    "clsx": "^2.1.1",
-    "pdfjs-dist": "6.4.299",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
-    "read-excel-file": "9.3.14",
-    "tailwind-merge": "^3.3.1"
+    "@refinedev/core": "5.0.12",
+    "@refinedev/antd": "6.0.3",
+    "antd": "^5.29.0",
+    "@ant-design/icons": "^6.1.0",
+    "recharts": "^3.10.0"
   },
   "devDependencies": {
-    "@playwright/test": "1.63.0",
-    "@tailwindcss/vite": "^4.1.0",
-    "@types/node": "^24.0.0",
+    "vite": "8.2.4",
+    "@vitejs/plugin-react": "^6.3.0",
+    "typescript": "^5.9.3",
     "@types/react": "^19.2.0",
     "@types/react-dom": "^19.2.0",
-    "tailwindcss": "^4.1.0",
-    "typescript": "^5.9.3",
-    "vite": "8.2.4"
+    "@types/node": "^26.6.0",
+    "playwright-core": "1.63.0"
   }
 }
