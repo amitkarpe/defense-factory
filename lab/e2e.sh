@@ -38,7 +38,7 @@
 #   lab/e2e.sh                 the whole loop
 #   DF_E2E_REUSE=1             use servers that are already running
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
-#   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
+#   DF_E2E_SKIP_SCANNER=1      skip only the final agreement of Amazon Inspector (step 6). Step 3 still needs the scanner: it checks once and stops with exit code 3 when there is none
 #   exit code 3                step 3 found no scanner in this account (Amazon Inspector is off or not subscribed: known gap, #157); it stops at once instead of waiting 30 minutes
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first

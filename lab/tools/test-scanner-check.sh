@@ -1,6 +1,6 @@
 #!/bin/bash
 # Issue #163: lab/tools/scanner-check.sh against a fake `aws`, with no AWS call. Part of ./ci.sh.
-# It proves: a scanner that is on lets e2e go on; one that is off, or not subscribed (the free lab account), stops at once with exit code 3
+# It proves: a scanner that is on lets e2e go on; one that is explicitly off, or not subscribed (the free lab account), stops at once with exit code 3
 # and words that name the gap; a state that cannot be read does not stop e2e (it waits as before); and e2e.sh calls the check before its wait.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -26,7 +26,7 @@ for st in ENABLED ENABLING; do
 done
 ok "a scanner that is on or starting lets e2e go on (exit 0)"
 
-for st in DISABLED SUSPENDED DISABLING None; do
+for st in DISABLED SUSPENDED DISABLING SUSPENDING; do
   check "$st"; [ "$rc" = 3 ] || fail "scanner $st did not stop with exit 3 (exit $rc): $(cat "$T/out")"
   grep -q "scanner not available in this account: known gap, #157" "$T/out" || fail "the words do not name the gap: $(cat "$T/out")"
 done
@@ -34,6 +34,13 @@ check subscription; [ "$rc" = 3 ] || fail "an unsubscribed account did not stop 
 grep -q "scanner not available in this account: known gap, #157" "$T/out" || fail "the words do not name the gap: $(cat "$T/out")"
 ok "a scanner that is off, or not subscribed (the free lab account), stops at once: exit 3 and the words 'scanner not available in this account: known gap, #157'"
 
+# No account entry (the answer holds only a failedAccounts entry such as ACCESS_DENIED or INTERNAL_ERROR: the CLI prints None for the query), an empty
+# answer, or a state we do not know is no proof of the gap: exit 0 with a note, and the wait goes on as before.
+for st in None "" UNKNOWN_STATE; do
+  check "$st"; [ "$rc" = 0 ] || fail "an unclear state '$st' stopped the run (exit $rc): $(cat "$T/out")"
+  grep -q "not a clear answer" "$T/out" || fail "an unclear state '$st' was not named: $(cat "$T/out")"
+done
+ok "an empty, None or unknown state (a failedAccounts-only answer) does not claim the gap: exit 0 and a note"
 check denied; [ "$rc" = 0 ] || fail "an unreadable state stopped the run (exit $rc): $(cat "$T/out")"
 grep -q "could not be read" "$T/out" || fail "an unreadable state was not named: $(cat "$T/out")"
 ok "a state that cannot be read does not stop e2e; it says so and waits as before"
