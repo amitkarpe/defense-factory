@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, afterRuntimeMove, envCanon, type FixResult, type FixTarget, type FnProof,
+import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, afterRuntimeMove, envCanon, guardRefusal, settingsText, type FixResult, type FixTarget, type FnProof,
   type FnScan, type FunctionProof, type OsvAnswer, type TrivyFs } from "../app/src/core/functions.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -60,6 +60,9 @@ async function isOurs(arn: string): Promise<boolean> {
 interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[]; Handler?: string; Role?: string; Environment?: { Variables?: Record<string, string> } }
 /** A hash of the environment values: they are compared, never stored, shown or logged. */
 const envHash = (c: Config): string => createHash("sha256").update(envCanon(c.Environment?.Variables)).digest("hex");
+/** A hash of the handler, role, CPU, layers and environment. Kept in memory only (never in the check file, the page or a log): Approve compares it with a fresh read (Issue #148). */
+const settingsHash = (c: Config): string => createHash("sha256").update(settingsText({ handler: c.Handler, role: c.Role, architectures: c.Architectures, layers: c.Layers as { Arn?: string }[] | undefined, env: c.Environment?.Variables })).digest("hex");
+const settingsAtCheck = new Map<string, string>();
 const readFn = (name: string) => aws<{ Configuration: Config; Code?: { Location?: string } }>(["lambda", "get-function", "--function-name", name]);
 
 /** Downloads the code of a function and unpacks it into `into`. The link is short-lived and never leaves this function. */
@@ -96,11 +99,11 @@ async function osv(name: string, version: string): Promise<OsvAnswer | null> {
 }
 
 /** Reads one function of this lab and scans it. */
-async function scanOne(name: string): Promise<{ scan: FnScan; db: string }> {
-  const f = await readFn(name), c = f.Configuration;
+async function scanOne(name: string): Promise<{ scan: FnScan; db: string; settings: string }> {
+  const f = await readFn(name), c = f.Configuration, settings = settingsHash(c);
   const base = { name, runtime: c.Runtime ?? "", codeSha: c.CodeSha256 ?? "", lastModified: c.LastModified ?? "", layers: c.Layers?.length ?? 0 };
   const failed = (error: string): FnScan => ({ ...readFunction(base, null, {}), error });
-  if (c.PackageType !== "Zip" || !c.Runtime || !f.Code?.Location) return { scan: failed("This function is not a zip function with a runtime."), db: "" };
+  if (c.PackageType !== "Zip" || !c.Runtime || !f.Code?.Location) return { scan: failed("This function is not a zip function with a runtime."), db: "", settings };
   const work = mkdtempSync(join(mkdirSyncDir(), "scan-"));
   try {
     const dir = join(work, "code");
@@ -109,8 +112,8 @@ async function scanOne(name: string): Promise<{ scan: FnScan; db: string }> {
     const installed = Object.entries(readInstalled(report)).slice(0, 40);
     const answers: Record<string, OsvAnswer | null> = {};
     for (const [n, v] of installed) answers[n] = await osv(n, v);
-    return { scan: readFunction(base, report, answers), db };
-  } catch (e) { return { scan: failed(clean((e as Error).message)), db: "" }; }
+    return { scan: readFunction(base, report, answers), db, settings };
+  } catch (e) { return { scan: failed(clean((e as Error).message)), db: "", settings }; }
   finally { rmSync(work, { recursive: true, force: true }); }
 }
 const mkdirSyncDir = (): string => { const d = join(DIR, "work"); mkdirSync(d, { recursive: true }); return d; };
@@ -122,10 +125,11 @@ async function check(): Promise<Check> {
   const all = (await aws<{ n: string; a: string }[]>(["lambda", "list-functions", "--query", "Functions[].{n:FunctionName,a:FunctionArn}"])) ?? [];
   const mine: string[] = [];
   for (const f of all.filter((x) => x.n.startsWith(PREFIX) && NAME.test(x.n))) if (await isOurs(f.a)) mine.push(f.n);
-  const functions: FnScan[] = [];
-  for (const n of mine.sort()) { const { scan } = await scanOne(n); log(`function check ${n}: ${scan.scanned ? `${scan.runtime}, ${scan.libs.length} libraries with findings` : `not scanned (${scan.error})`}`); functions.push(scan); }
+  const functions: FnScan[] = [], recorded = new Map<string, string>();
+  for (const n of mine.sort()) { const { scan, settings } = await scanOne(n); recorded.set(n, settings); log(`function check ${n}: ${scan.scanned ? `${scan.runtime}, ${scan.libs.length} libraries with findings` : `not scanned (${scan.error})`}`); functions.push(scan); }
   const made: Check = { at: new Date().toISOString(), functions, otherFunctions: all.length - mine.length };
   last = made;
+  settingsAtCheck.clear(); for (const [k, v] of recorded) settingsAtCheck.set(k, v);
   mkdirSync(DIR, { recursive: true });
   writeFileSync(LAST, JSON.stringify(made));
   return made;
@@ -301,7 +305,8 @@ export async function startFunctionFix(body: { set?: unknown }, who: string, app
         // Guard, read from AWS now: the function is ours, and it is still the code and runtime that were approved.
         const f = await readFn(t.name);
         if (!f.Configuration.FunctionArn || !(await isOurs(f.Configuration.FunctionArn))) throw Object.assign(new Error("This is not a function of this lab. Nothing was changed."), { changeStarted: false });
-        if ((f.Configuration.CodeSha256 ?? "").replace(/=+$/, "").slice(0, 12) !== t.codeSha || f.Configuration.Runtime !== t.runtime) throw Object.assign(new Error("The function is not the one that was approved. Nothing was changed."), { changeStarted: false });
+        const refusal = guardRefusal({ codeSha: t.codeSha, runtime: t.runtime }, { codeSha: f.Configuration.CodeSha256, runtime: f.Configuration.Runtime }, settingsAtCheck.get(t.name), settingsHash(f.Configuration));
+        if (refusal) throw Object.assign(new Error(refusal), { changeStarted: false }); // before any write
         const before = c.functions.find((x) => x.name === t.name)!;
         const { proof } = await fixOne(t, before, (note) => set("working", note), f);
         functions.push(proof);
