@@ -3,12 +3,11 @@
 // The table only carries lines. What a line means is still decided by memory.ts, and a live finding still wins.
 
 import type { LedgerEntry } from "./ledger.ts";
-import { scrub } from "./reader.ts";
+import { scrubDeep } from "./reader.ts";
 import { EXPORT_FORMAT, readImport, type MemoryFile } from "./transfer.ts";
 
 /** The lines that change an answer of the memory: notices (and what they answered), fixes, and "hosted" / "not ours" confirmations. */
 export const TEAM_KINDS: ReadonlySet<string> = new Set(["drop", "approved", "hosted", "not-ours"]);
-const isJson = (text: string): boolean => { try { JSON.parse(text); return true; } catch { return false; } };
 /** One table item holds at most 400 KB, and the CLI takes the item as an argument: a longer line stays on this Mac and is counted. */
 export const MAX_LINE_CHARS = 60_000;
 
@@ -18,17 +17,17 @@ export interface TeamItem { id: string; at: string; lab: string; line: string }
 /**
  * The lines to put in the table now: lab lines made on this Mac (not imported ones), of the kinds above, that the table does not hold in this form yet.
  * `sent` maps a line's id to the text last sent: a line that a patch changed is sent again.
- * The table is shared, so the text is scrubbed first (account numbers, resource identifiers: the same filter as for the page and the log).
- * A line that is too long, or that is not valid JSON after the scrub, stays on this Mac and is counted.
+ * The table is shared, so every string of the line is scrubbed first (account numbers, resource identifiers, keys and tokens), and the whole value under
+ * a field named like a secret goes. A line that is too long stays on this Mac and is counted.
  */
 export function toSend(entries: LedgerEntry[], lab: string, sent: ReadonlyMap<string, string>): { items: TeamItem[]; tooBig: number } {
   const items: TeamItem[] = [];
   let tooBig = 0;
   for (const e of entries) {
     if (e.mode !== "LAB" || e.imported || !TEAM_KINDS.has(e.kind)) continue;
-    const line = scrub(JSON.stringify(e));
+    const line = JSON.stringify(scrubDeep(e));
     if (sent.get(e.id) === line) continue;
-    if (line.length > MAX_LINE_CHARS || !isJson(line)) { tooBig += 1; continue; }
+    if (line.length > MAX_LINE_CHARS) { tooBig += 1; continue; }
     items.push({ id: e.id, at: e.at, lab, line });
   }
   return { items, tooBig };

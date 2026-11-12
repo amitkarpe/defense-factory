@@ -78,11 +78,11 @@ test("a 12-digit number and an ARN in a line are scrubbed before the upload; the
   assert.equal(toSend([dirty], "x", new Map([[dirty.id, r.items[0].line]])).items.length, 0);
 });
 
-test("a line that is not valid JSON after the scrub stays on this Mac and is counted", () => {
-  const bare = { ...drop, id: "bare", n: 123456789012 } as LedgerEntry; // a bare number becomes (account), which is not JSON
+test("a bare 12-digit number is an account number too, and the line stays valid JSON", () => {
+  const bare = { ...drop, id: "bare", n: 123456789012 } as LedgerEntry;
   const r = toSend([bare], "x", new Map());
-  assert.equal(r.items.length, 0);
-  assert.equal(r.tooBig, 1);
+  assert.equal(r.items.length, 1);
+  assert.equal(JSON.parse(r.items[0].line).n, "(account)");
 });
 
 const items = (es: LedgerEntry[], lab = "b") => toSend(es, lab, new Map()).items;
@@ -136,4 +136,25 @@ test("Codex P2 on PR 182: key and token text is removed from every string of a l
   assert.equal(JSON.parse(toSend([usage], "x", new Map()).items[0].line).tokensIn, 123456);
   // A JSON value under a key named token is removed as well.
   assert.doesNotMatch(toSend([{ ...drop, id: "tok", token: "s3cr3t-value-here" } as LedgerEntry], "x", new Map()).items[0].line, /s3cr3t/);
+});
+
+test("Codex P2 on PR 182: the whole secret value goes: with spaces, commas, escaped quotes, nested under a secret field", () => {
+  const sent = (e: Record<string, unknown>) => JSON.parse(toSend([{ ...drop, id: "s", ...e } as LedgerEntry], "x", new Map()).items[0].line);
+  // Quoted key: value text, in a free-text string of the line.
+  const text = sent({ outcome: 'config password: "first second,third" and token=\'a b, c\' end', what: 'x' }).outcome as string;
+  assert.doesNotMatch(text, /first|second|third|a b|, c/);
+  assert.match(text, /password: \(secret\) and token=\(secret\) end/);
+  // A quoted value with an escaped quote inside.
+  assert.doesNotMatch(sent({ outcome: String.raw`password: "pa\"ss word,x" done` }).outcome as string, /pa\\|ss word|,x/);
+  // A secret field: the whole value goes, whatever it is, nested objects and lists included.
+  const nested = sent({ credentials: { user: "u", deep: { more: ["a b", "c,d"] } }, Api_Key: "k k", password: { x: "y z" }, passwd: 5, tokensIn: 7 });
+  assert.equal(nested.credentials, "(secret)");
+  assert.equal(nested.Api_Key, "(secret)");
+  assert.equal(nested.password, "(secret)");
+  assert.equal(nested.passwd, "(secret)");
+  assert.equal(nested.tokensIn, 7); // not a secret field
+  // A secret nested inside a normal field is found there too.
+  const inner = sent({ answers: [{ file: "n.txt", rows: [], meta: { "client-secret": "has spaces, commas", note: "token: 'p q'" } }] }).answers[0].meta;
+  assert.equal(inner["client-secret"], "(secret)");
+  assert.doesNotMatch(inner.note, /p q/);
 });

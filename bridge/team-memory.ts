@@ -25,7 +25,7 @@ async function run(): Promise<void> {
       if (!r.items.length) break;
       for (const it of r.items) { await teamMemoryPut(it); sent.set(it.id, it.line); done += 1; }
     }
-    if (done || tooBig) say(`team memory: ${done} line${done === 1 ? "" : "s"} sent${tooBig ? `, ${tooBig} too long or not safe to share (kept here)` : ""}`);
+    if (done || tooBig) say(`team memory: ${done} line${done === 1 ? "" : "s"} sent${tooBig ? `, ${tooBig} too long to share (kept here)` : ""}`);
   } catch (e) { say(`team memory: not sent (${(e as Error).message.slice(0, 120)}). The local log is used`); }
 }
 
