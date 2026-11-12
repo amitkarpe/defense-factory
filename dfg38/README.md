@@ -35,4 +35,4 @@ agentcore deploy          # after a change; the stack is AgentCore-dfg38-default
 ```
 
 Private and not in Git: `agentcore/aws-targets.json` (holds the lab account), `agentcore/.cli/`. The CDK bootstrap stack `CDKToolkit` is shared in the lab account and stays after teardown.
-Teardown: remove the resources from `agentcore/agentcore.json` and run `agentcore deploy --yes`, or delete the stack `AgentCore-dfg38-default`.
+Teardown: delete the stack `AgentCore-dfg38-default` (CloudFormation removes the Harness, Runtime, Gateway, Policy engine and Lambda). Removing single resources from `agentcore.json` is not supported while `agentcore/cdk/lib/cdk-stack.ts` looks them up by name.
