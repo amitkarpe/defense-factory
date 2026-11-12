@@ -22,8 +22,12 @@ echo "aws $*" >> "$DF_FAKE/calls.log"
 # Switches of the base stack checks: the account cannot be read (inventory, or the base stack), the second create of the base finds it made already.
 [ -z "${DF_FAKE_FAIL_INVENTORY:-}" ] || [ "${*:1:2}" != "cloudformation describe-stacks" ] || [ "${3:-}" = "--stack-name" ] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
 [ -z "${DF_FAKE_BASE_ERR:-}" ] || [[ "$*" != "cloudformation describe-stacks --stack-name defense-factory-base "* ]] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
+# Switch of the inventory check: the CLI writes a warning to stderr and still answers with the JSON.
+[ -z "${DF_FAKE_WARN_INVENTORY:-}" ] || [ "$*" != "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json" ] || echo "warning: a notice on stderr" >&2
 case "$*" in
   "sts get-caller-identity"*) echo 111122223333 ;;
+  # The budget's filters, as AWS reads them back (Issue #158): the test writes them to costfilters.json.
+  "budgets describe-budget"*"--query Budget.CostFilters"*) cat "$DF_FAKE/costfilters.json" ;;
   "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json") cat "$DF_FAKE/stacks.json" ;;
   # The base stack keeps its state in a file: create writes it, delete removes it; the instance profile follows it.
   "cloudformation create-stack --stack-name defense-factory-base "*)
@@ -216,5 +220,43 @@ echo CREATE_COMPLETE > "$T/base"
 base down > "$T/base.out" 2>&1 || fail "base down did not run: $(cat "$T/base.out")"
 [ "$(count 'delete-stack --stack-name defense-factory-base')" = "1" ] && grep -q "instance profile gone" "$T/base.out" || fail "base down did not delete once and read the profile back: $(cat "$T/base.out")"
 ok "base down deletes the base only with an inventory of 0 lab stacks, and only NoSuchEntity proves the profile gone"
+
+# 12. The notes of Issue #158.
+# (1) The subnet picker asks for the server type that servers.yaml names, not a typed one. A copy of the lab folder with another type proves it.
+COPY="$T/labcopy"; mkdir -p "$COPY"
+for f in "$(dirname "$LAB_SH")"/*; do [ "$(basename "$f")" = servers.yaml ] || ln -s "$f" "$COPY/$(basename "$f")"; done
+sed 's/Default: t3.small/Default: t3.micro/' "$(dirname "$LAB_SH")/servers.yaml" > "$COPY/servers.yaml"
+command rm -f "$T/base" "$T/noprofile"; stacks "[]"
+LAB_SH="$COPY/lab.sh" run main show > "$T/show.out" 2>&1 || fail "show of the copy with another server type did not run: $(cat "$T/show.out")"
+grep -q "describe-instance-type-offerings .*Values=t3.micro" "$T/calls.log" && ! grep -q "Values=t3.small" "$T/calls.log" || fail "the subnet picker did not ask for the type of servers.yaml"
+grep -q "2 servers   t3.micro" "$T/show.out" || fail "the plan does not name the type of servers.yaml: $(cat "$T/show.out")"
+sed 's/Default: t3.small, //' "$(dirname "$LAB_SH")/servers.yaml" > "$COPY/servers.yaml"
+if LAB_SH="$COPY/lab.sh" run main show > "$T/show.out" 2>&1; then fail "show went on with a servers.yaml that names no server type"; fi
+grep -q "Could not read the server type" "$T/show.out" || fail "the missing server type was not named: $(cat "$T/show.out")"
+ok "the subnet picker and the plan read the server type from servers.yaml, and stop when it is not there"
+
+# (3) inventory keeps the CLI's stderr apart from the JSON: a warning on a good answer must not break the JSON.
+echo CREATE_COMPLETE > "$T/base"; command rm -f "$T/noprofile"; stacks "[]"
+FAKE_ENV="DF_FAKE_WARN_INVENTORY=1" base down > "$T/base.out" 2>&1 || fail "a warning on stderr broke the inventory: $(cat "$T/base.out")"
+[ "$(count 'delete-stack --stack-name defense-factory-base')" = "1" ] || fail "base down did not go on after a warning on stderr"
+ok "inventory keeps stderr apart: a warning with a good answer does not stop base down"
+
+# (2) The budget read-back reads the filters as JSON and needs both: this account and the project tag.
+costf() { echo "{\"LinkedAccount\":[\"${1}\"],\"TagKeyValue\":[\"${2}\"]}" > "$T/costfilters.json"; }
+project() { run main project setup > "$T/project.out" 2>&1; }
+costf 111122223333 'user:project$defense-factory'
+project || fail "project setup did not pass with both filters: $(cat "$T/project.out")"
+grep -q "Budget defense-factory: ready" "$T/project.out" || fail "project setup did not say the budget is ready"
+costf 111122223333 'user:project$other'
+if project; then fail "project setup passed with the wrong project tag"; fi
+costf 111122223333 ''
+echo '{"LinkedAccount":["111122223333"]}' > "$T/costfilters.json"
+if project; then fail "project setup passed with no tag filter"; fi
+costf 999900001111 'user:project$defense-factory'
+if project; then fail "project setup passed with another account"; fi
+grep -q "does not show both filters" "$T/project.out" || fail "the failed read-back was not named: $(cat "$T/project.out")"
+echo '{"LinkedAccount":["111122223333","999900001111"],"TagKeyValue":["user:project$defense-factory"]}' > "$T/costfilters.json"
+if project; then fail "project setup passed with a second account in the filter"; fi
+ok "project setup passes only when the budget filters are exactly this account and the project tag"
 
 echo "lab.sh with a fake aws: all checks passed"

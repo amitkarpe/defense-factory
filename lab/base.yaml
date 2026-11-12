@@ -1,7 +1,8 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: >-
   Defense Factory lab, the one thing the lab stacks share: a role and an instance profile that let Systems Manager reach the servers.
-  Made once by "lab/lab.sh base up". Delete it with "lab/lab.sh base down" (only when no lab stack exists).
+  Made once by "lab/lab.sh base up", which tags the stack (project, owner, environment, purpose); CloudFormation passes the stack tags on to the role, so the tags are written in lab.sh only.
+  Delete it with "lab/lab.sh base down" (only when no lab stack exists).
 
 Resources:
   ServerRole:
@@ -14,11 +15,6 @@ Resources:
           - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }
       ManagedPolicyArns:
         - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
-      Tags:
-        - { Key: project, Value: defense-factory }
-        - { Key: owner, Value: amit }
-        - { Key: environment, Value: lab }
-        - { Key: purpose, Value: server-ssm-role }
 
   ServerProfile:
     Type: AWS::IAM::InstanceProfile

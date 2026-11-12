@@ -66,6 +66,10 @@ LOCK="$LOCK_DIR/$LAB.lock"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
+# The server type: read from servers.yaml (the default of its InstanceType parameter), the one place that names it. Never typed again here.
+SERVER_TYPE="$(sed -n 's/^  InstanceType: .*Default: \([a-z0-9.]*\).*/\1/p' "$HERE/servers.yaml")"
+[[ "$SERVER_TYPE" =~ ^[a-z0-9]+\.[a-z0-9]+$ ]] || die "Could not read the server type from servers.yaml (InstanceType, Default)."
+
 # Refuse to run anywhere except the one lab account (the free one, profile lab) and Region.
 check_account() {
   [ "$AWS_REGION" = "ap-southeast-1" ] || die "Region must be ap-southeast-1."
@@ -81,11 +85,11 @@ resolve() {
     VPC_ID="$(aws ec2 describe-vpcs --filters "Name=is-default,Values=true" --query 'Vpcs[0].VpcId' --output text)"
     [ "$VPC_ID" != "None" ] || die "This account has no default network."
     # The first subnet (by Availability Zone) that gives servers an address on start.
-    # Only an Availability Zone that offers the server type (t3.small, what servers.yaml uses by default) counts.
-    local azs; azs="$(aws ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=t3.small" --query 'InstanceTypeOfferings[].Location' --output text | tr '\t' ',')"
-    [ -n "$azs" ] || die "No Availability Zone offers t3.small here."
+    # Only an Availability Zone that offers the server type ($SERVER_TYPE, what servers.yaml uses by default) counts.
+    local azs; azs="$(aws ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=$SERVER_TYPE" --query 'InstanceTypeOfferings[].Location' --output text | tr '\t' ',')"
+    [ -n "$azs" ] || die "No Availability Zone offers $SERVER_TYPE here."
     SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=map-public-ip-on-launch,Values=true" "Name=availability-zone,Values=$azs" --query 'sort_by(Subnets,&AvailabilityZone)[0].SubnetId' --output text)"
-    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet in an Availability Zone that offers t3.small."
+    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet in an Availability Zone that offers $SERVER_TYPE."
   else
     VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
     [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
@@ -120,7 +124,7 @@ cmd_show() {
   check_account; resolve
   cat <<TXT
 Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LAB, owner $OWNER, TTL $TTL_HOURS hours):
-  2 servers   t3.small, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
+  2 servers   $SERVER_TYPE, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
@@ -596,11 +600,16 @@ cmd_janitor() {
 # The one shared thing (Issue #157): the role and instance profile that let Systems Manager reach the servers, in lab/base.yaml.
 # It is a stack of its own, so "base down" removes it and a read-back shows nothing is left.
 # Every stack of the account, as the lab-name tool reads them. A failed read stops the script: an empty answer must never count as "no stacks".
+# The error text stays apart from the JSON: only the JSON is printed on success, only the error text is shown on failure.
 inventory() {
-  local out
-  out="$(aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}' --output json 2>&1)" \
-    || die "Could not read the stacks of the account ($out). Nothing was changed."
-  printf '%s' "$out"
+  local out err_file err
+  err_file="$(mktemp)"
+  if out="$(aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}' --output json 2>"$err_file")"; then
+    /bin/rm -f "$err_file"; printf '%s' "$out"
+  else
+    err="$(cat "$err_file")"; /bin/rm -f "$err_file"
+    die "Could not read the stacks of the account ($err). Nothing was changed."
+  fi
 }
 # The status of the base stack. "NONE" only when AWS says the stack does not exist; any other error (access, network) stops the script.
 base_state() {
@@ -694,9 +703,15 @@ cmd_project() {
       else
         aws budgets create-budget --region us-east-1 --account-id "$account" --budget "$budget_json" || die "Could not make the budget."
       fi
+      # Read back the filters as JSON: exactly this account and exactly this project tag, nothing else.
       local read_back; read_back="$(aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
-        --query 'Budget.[BudgetLimit.Amount,CostFilters.LinkedAccount[0]]' --output text)" || die "Budget not found after it was made."
-      [ "${read_back##*$'\t'}" = "$account" ] || die "Budget read-back does not show the account filter."
+        --query 'Budget.CostFilters' --output json)" || die "Budget not found after it was made."
+      printf '%s' "$read_back" | WANT_ACCOUNT="$account" WANT_TAG="user:$PROJECT_TAG\$$PROJECT_VALUE" node -e '
+        const f = JSON.parse(require("fs").readFileSync(0, "utf8") || "null") || {};
+        const is = (v, want) => Array.isArray(v) && v.length === 1 && v[0] === want;
+        if (!is(f.LinkedAccount, process.env.WANT_ACCOUNT)) { console.error("account"); process.exit(1); }
+        if (!is(f.TagKeyValue, process.env.WANT_TAG)) { console.error("tag"); process.exit(2); }' \
+        || die "Budget read-back does not show both filters (this account, and the $PROJECT_TAG=$PROJECT_VALUE tag)."
       echo "Budget $PROJECT_VALUE: ready (USD $PROJECT_BUDGET_USD a month, this account only, tracks only: it sends no alert)."
       echo "Setup done. Run 'lab/lab.sh project show'. Tag data can take up to 24 hours to appear." ;;
     show)
