@@ -142,7 +142,9 @@ test("a registration code works once, for one name, and a wrong guess five times
 });
 
 // ---- review fixes (PR 156): never fail open, one try count, one write at a time ----
-import { copyFileSync, renameSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+import { copyFileSync, renameSync, rmSync, writeFileSync, readdirSync, utimesSync } from "node:fs";
+import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 /** Runs `fn` with the passkey file replaced by `text` (or removed when null), then puts the real file back. */
 async function withFile(text: string | null, fn: () => Promise<void>) {
@@ -157,7 +159,7 @@ const peopleList = { file: true, people };
 
 test("a passkey file that cannot be used stops every change: sign-in never turns itself off", async () => {
   const before = readFileSync(S.PASSKEY_FILE, "utf8");
-  for (const bad of ["{ not json", "[]", '{"people":[]}', '{"people":{"Asha Rao":"x"}}', '{"people":{},"invites":{}}', "x".repeat(300 * 1024)]) {
+  for (const bad of ["{ not json", "[]", "{}", '{"invites":[]}', '{"people":{}}', '{"people":null,"invites":[]}', '{"people":[]}', '{"people":{"Asha Rao":"x"}}', '{"people":{},"invites":{}}', "x".repeat(300 * 1024)]) {
     await withFile(bad, async () => {
       await refused(S.signinOn(), 503, /cannot be read/);
       await refused(S.whoPasses(peopleList, "any"), 503, /cannot be read/);
@@ -221,4 +223,35 @@ test("two requests at once do not lose a try count or a new key", async () => {
   assert.equal(after["Mei Tan"].length, before["Mei Tan"].length + 1);
   assert.ok(after["Asha Rao"].some((k) => k.id === a.id) && after["Mei Tan"].some((k) => k.id === m.id));
   assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+});
+
+test("the bridge and the enrol command (two processes) write the passkey file one at a time", async () => {
+  // Two other processes and this one each make 12 invites at the same moment. With no lock, a process saves its old copy
+  // over the others' and invites (or a cancelled invite) come back or go missing. With the lock, all 36 are in the file.
+  const child = join(dir, "child.mjs");
+  writeFileSync(child, `import { makeInvite } from ${JSON.stringify(new URL("../../../bridge/signin.ts", import.meta.url).href)};
+const who = process.argv[2];
+await Promise.all(Array.from({ length: 12 }, (_, i) => makeInvite(who + "-" + i)));`);
+  const run = (who: string) => new Promise<void>((ok, bad) => {
+    const p = spawn(process.execPath, [child, who], { env: { ...process.env, DF_PASSKEY_FILE: S.PASSKEY_FILE }, stdio: ["ignore", "inherit", "inherit"] });
+    p.on("exit", (c) => (c === 0 ? ok() : bad(new Error(`child ${who} exit ${c}`))));
+  });
+  await Promise.all([run("race-a"), run("race-b"), Promise.all(Array.from({ length: 12 }, (_, i) => S.makeInvite(`race-p-${i}`)))]);
+  const invites = JSON.parse(readFileSync(S.PASSKEY_FILE, "utf8")).invites as { name: string }[];
+  for (const who of ["race-a", "race-b", "race-p"]) assert.equal(invites.filter((i) => i.name.startsWith(who + "-")).length, 12, who);
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp") || f.endsWith(".lock")), []);
+});
+
+test("a lock that someone holds is waited for; one that nobody released (older than 30 s) is taken over", async () => {
+  const lock = `${S.PASSKEY_FILE}.lock`;
+  writeFileSync(lock, "someone-else");
+  setTimeout(() => rmSync(lock), 300);
+  const t0 = Date.now();
+  await S.makeInvite("Mei Tan");
+  assert.ok(Date.now() - t0 >= 250, "it waited for the holder");
+  writeFileSync(lock, "dead-process");
+  const old = new Date(Date.now() - 60_000);
+  utimesSync(lock, old, old);
+  await S.makeInvite("Mei Tan"); // stale: taken over
+  assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".lock")), []);
 });

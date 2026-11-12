@@ -998,7 +998,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
     if (path === "/api/people") { const list = await loadPeople(); 
       // An unreadable passkey file counts as "sign-in on": the page must never offer a name pick then.
-      try { return { file: list.file, people: list.people, problems: list.problems, signin: list.file && await signinOn(), registered: await registered() }; }
+      try { return { file: list.file, people: list.people, problems: list.problems, signin: await signinOn(), registered: await registered() }; }
       catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [] }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };

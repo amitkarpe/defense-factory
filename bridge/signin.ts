@@ -46,16 +46,40 @@ async function load(): Promise<Store> {
   const keyOk = (k: unknown): boolean => !!k && typeof k === "object" && typeof (k as Key).id === "string" && typeof (k as Key).publicKey === "string" && Number.isInteger((k as Key).counter);
   const inviteOk = (i: unknown): boolean => !!i && typeof i === "object" && typeof (i as Invite).name === "string" && typeof (i as Invite).hash === "string" && typeof (i as Invite).expires === "string" && Number.isInteger((i as Invite).tries);
   if (!d || typeof d !== "object" || Array.isArray(d)) throw broken();
-  const people = d.people ?? {}, invites = d.invites ?? [];
-  if (typeof people !== "object" || Array.isArray(people) || !Array.isArray(invites)) throw broken();
+  // Both parts must be there. A file without them ({} or a null) is damaged, not empty: reading it as empty would turn sign-in off.
+  const people = d.people, invites = d.invites;
+  if (!people || typeof people !== "object" || Array.isArray(people) || !Array.isArray(invites)) throw broken();
   if (!Object.values(people).every((ks) => Array.isArray(ks) && ks.every(keyOk)) || !invites.every(inviteOk)) throw broken();
   return { people, invites };
 }
 
-// One write at a time, in this process: each read-check-update-save runs alone, so no request works from an old copy.
+// One write at a time. Inside this process a queue; between processes (the bridge and `node bridge/enrol.ts`) a lock file.
+// Each read-check-update-save runs alone, so nobody works from an old copy or saves over a newer one.
+const LOCK_FILE = `${PASSKEY_FILE}.lock`;
+const LOCK_STALE_MS = 30_000;
+const LOCK_WAIT_MS = 5_000;
+
+async function withLock<T>(fn: () => Promise<T>): Promise<T> {
+  const token = `${process.pid}.${randomBytes(6).toString("hex")}`;
+  const until = Date.now() + LOCK_WAIT_MS;
+  for (;;) {
+    try { await writeFile(LOCK_FILE, token, { flag: "wx", mode: 0o600 }); break; }
+    catch (e) {
+      if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") throw new SigninRefusal(503, "The passkey file cannot be locked, so changes are stopped.");
+      try { // a lock that nobody released (a stopped process): move it aside, only one waiter can win that rename
+        if (Date.now() - (await stat(LOCK_FILE)).mtimeMs > LOCK_STALE_MS) { const aside = `${LOCK_FILE}.stale.${token}`; await rename(LOCK_FILE, aside); await rm(aside, { force: true }); continue; }
+      } catch { continue; } // it was released while we looked
+      if (Date.now() > until) throw new SigninRefusal(503, "The passkey file is busy. Try again in a moment.");
+      await new Promise((r) => setTimeout(r, 20 + randomInt(30)));
+    }
+  }
+  try { return await fn(); }
+  finally { try { if ((await readFile(LOCK_FILE, "utf8")) === token) await rm(LOCK_FILE, { force: true }); } catch { /* already gone */ } }
+}
+
 let chain: Promise<unknown> = Promise.resolve();
 function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  const run = chain.then(fn, fn);
+  const run = chain.then(() => withLock(fn), () => withLock(fn));
   chain = run.then(() => undefined, () => undefined);
   return run;
 }
