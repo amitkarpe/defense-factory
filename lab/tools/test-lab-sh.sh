@@ -59,7 +59,7 @@ case "$*" in
   "imagebuilder list-image-build-versions"*) echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0/1 ;;
   "imagebuilder get-image --image-build-version-arn"*outputResources*) echo ami-0bbbbbbbbbbbbbbb0 ;;
   "imagebuilder delete-image"*) /bin/rm -f "$DF_FAKE/ibimg" ;;
-  "ec2 describe-images --owners self --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
@@ -425,7 +425,10 @@ d="$(line "imagebuilder delete-image")" tg="$(line "ec2 create-tags --resources 
 # Codex P2 on PR 201: the build record goes LAST, so a failed image or snapshot delete leaves it for the next run; the snapshots are tagged before the image goes.
 [ -n "$tg" ] && [ "$tg" -lt "$r" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$d" ] && [ "$d" -lt "$ds" ] || fail "down deleted in the wrong order (tags '$tg', deregister '$r', snapshot '$sn', delete-image '$d', delete-stack '$ds')"
 grep "ec2 create-tags --resources snap-0cccccccccccccccc" "$T/calls.log" | grep -q "Key=Lab,Value=fixer" || fail "the snapshot was not tagged with this lab before it was deleted"
-grep "ec2 describe-images --owners self --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+grep "ec2 describe-images --owners self --include-disabled --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+# Codex P2 on PR 215: a disabled Image Builder image is still registered, so its lookup by image-id and the read-back both use --include-disabled.
+grep "Name=image-id,Values=ami-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the image lookup by id leaves out a disabled Image Builder image (it would stay registered)"
+grep "Name=name,Values=defense-factory-image-ib-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the read-back of images left leaves out disabled images"
 grep -q "Image Builder of lab fixer: stack NONE, image records left: 0" "$T/ib.out" || fail "no read-back of 0: $(cat "$T/ib.out")"
 # "lab down" clears Image Builder too, also when the lab stack is already gone, and with nothing there it deregisters nothing.
 touch "$T/ib" "$T/ibimg"; : > "$T/calls.log"
