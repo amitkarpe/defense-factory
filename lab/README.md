@@ -124,6 +124,14 @@ The stack also owns one schedule, `<stack>-weekly-patch-scan`: a scan only, ever
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 
+## Tags on every resource (Goal 37, Issue #178)
+
+The project tagging rule (from aws-factory#223): every resource the lab creates carries `project`, `owner`, `environment`, `purpose`, `TTL`, `Name` and `created`, and `issue` and `cleanup` where they apply. Keys are case sensitive (`TTL`, not `ttl`). A stack's tags reach its resources.
+
+- `lab/tools/test-tags.sh` (run by `./ci.sh`, no AWS) reads every create call with tags in `lab/lab.sh`, `lab/agent.sh`, `lab/kb.sh`, `lab/bridge-role.sh` and `bridge/aws.ts`, and fails when one lacks a key. It also proves that it fails for a missing key and for a lower-case `ttl`.
+- The `TTL` value of a short-lived lab resource stays a precise time (`2026-11-12T11:00:00Z`): the janitor reads it, and a lab lives hours, not days. A resource kept on purpose (the base, bridge role and sign-in stacks, the resource group) has `TTL=keep`; the bridge's images and snapshots have a review date in `DD-MM-YY`.
+- The lab inventory by tag: `aws resourcegroupstaggingapi get-resources --tag-filters Key=project,Values=defense-factory`. The tag finds; the owner decides. Nothing with another `project` value, or with no tag, is ever deleted by this project.
+
 ## The AI agent
 
 `lab/agent.sh up` creates one role (stack `defense-factory-agent`) and one agent on Amazon Bedrock AgentCore, `defense_factory_advisory_reader`. The name uses underscores because AgentCore does not allow a minus sign.

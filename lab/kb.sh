@@ -52,7 +52,7 @@ cmd_up() {
     --capabilities CAPABILITY_NAMED_IAM --on-failure DELETE \
     --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
       Key=purpose,Value=knowledge-base-spike Key=phase,Value=2 Key=version,Value=1 \
-      Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
+      Key=created,Value="$created" Key=ttl,Value="$ttl" Key=TTL,Value="$ttl" Key=Name,Value="$STACK" Key=cleanup,Value=delete \
     --query StackId --output text > /dev/null
   record "stack requested: $STACK (creates role $ROLE)"
   aws cloudformation wait stack-create-complete --stack-name "$STACK" || die "The stack did not complete. It deletes itself on failure. Check: lab/kb.sh status"

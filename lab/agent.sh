@@ -50,7 +50,7 @@ cmd_up() {
       --capabilities CAPABILITY_NAMED_IAM --on-failure DELETE \
       --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
         Key=purpose,Value=advisory-reader-agent Key=phase,Value=1 Key=version,Value=1 \
-        Key=created,Value="$created" Key=ttl,Value=none Key=cleanup,Value=delete \
+        Key=created,Value="$created" Key=ttl,Value=none Key=TTL,Value=keep Key=Name,Value="$STACK" Key=cleanup,Value=delete \
       --query StackId --output text > /dev/null
     record "role stack requested: $STACK"
     echo "Creating the role. Waiting..."
@@ -63,7 +63,7 @@ cmd_up() {
     aws bedrock-agentcore-control create-harness --harness-name "$NAME" --execution-role-arn "$role" \
       --model "{\"bedrockModelConfig\":{\"modelId\":\"$MODEL\",\"maxTokens\":1500,\"temperature\":0}}" \
       --system-prompt "$prompt" --allowed-tools "$NO_TOOLS" --memory '{"disabled":{}}' --max-iterations 1 --max-tokens 1500 --timeout-seconds 60 \
-      --tags owner=amit,project=defense-factory,environment=lab,purpose=advisory-reader-agent,created="$created",cleanup=delete \
+      --tags owner=amit,project=defense-factory,environment=lab,purpose=advisory-reader-agent,created="$created",TTL=keep,Name="$NAME",cleanup=delete \
       --query 'harness.status' --output text > /dev/null
     record "agent requested: $NAME"
   fi

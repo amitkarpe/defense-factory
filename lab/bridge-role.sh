@@ -83,7 +83,7 @@ cmd_up() {
   else
     aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
       --tags project=defense-factory owner=amit environment=lab purpose=bridge-role \
-        created="$created" ttl="$ttl" cleanup=review template-hash="$hash" > /dev/null
+        created="$created" ttl="$ttl" TTL="$ttl" Name="$STACK" cleanup=review template-hash="$hash" > /dev/null
     record "up: stack $(stack_status)"
   fi
   for _ in $(seq 1 12); do can_take && { echo "The bridge role is ready. Start the bridge again to use it."; return 0; }; sleep 5; done
