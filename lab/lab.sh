@@ -214,7 +214,9 @@ cmd_servers() {
     [[ "$mine" =~ ^[0-9]+$ ]] || die "The number of servers of $STACK is not a number ('$mine'). Nothing was changed."
     quota="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text)" || die "Could not read the vCPU quota. Nothing was changed."
     quota="${quota%.*}"
-    cpus="$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].CpuOptions.[CoreCount,ThreadsPerCore]' --output json)" || die "Could not read the vCPUs in use. Nothing was changed."
+    # Only what this quota (L-1216C47A) counts: On-Demand (not Spot) instances of the Standard families A, C, D, H, I, M, R, T and Z (not mac, inf, dl, hpc or trn). Codex on PR 192.
+    cpus="$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running \
+      --query 'Reservations[].Instances[]|[?InstanceLifecycle!=`"spot"` && (starts_with(InstanceType, `"a"`) || starts_with(InstanceType, `"c"`) || starts_with(InstanceType, `"d"`) || starts_with(InstanceType, `"h"`) || starts_with(InstanceType, `"i"`) || starts_with(InstanceType, `"m"`) || starts_with(InstanceType, `"r"`) || starts_with(InstanceType, `"t"`) || starts_with(InstanceType, `"z"`)) && !starts_with(InstanceType, `"mac"`) && !starts_with(InstanceType, `"inf"`) && !starts_with(InstanceType, `"dl"`) && !starts_with(InstanceType, `"hpc"`) && !starts_with(InstanceType, `"trn"`)].CpuOptions.[CoreCount,ThreadsPerCore]' --output json)" || die "Could not read the vCPUs in use. Nothing was changed."
     room="$(node "$HERE/tools/lab-name.ts" fleet-room "$want" "$mine" "$quota" <<< "$cpus")" || die "$room"
   fi
   SERVERS="$want" cmd_update
