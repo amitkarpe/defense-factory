@@ -39,5 +39,5 @@
 - Not run live: a critical fix with two signed-in people in the lab. `app/e2e/critical.spec.ts` still runs with the name pick (no passkey file). Open in `docs/FUTURE.md`, row 29.
 - Passkey sync (iCloud Keychain) always reports counter 0: the counter rule only applies to a key that counts.
 - Registration does not prove that the key is held by a real authenticator (attestation: none). Accepted: the one-time code is made at the keyboard on this Mac.
-- Writes to the passkey file are one at a time, between the bridge and `node bridge/enrol.ts` too: a queue in each process and a lock file (`passkeys.json.lock`, waited for up to 5 s, taken over when older than 30 s). The file is replaced atomically, so it is never half-written.
+- Writes to the passkey file are one at a time, between the bridge and `node bridge/enrol.ts` too: a queue in each process and a lock file (`passkeys.json.lock`, waited for up to 5 s; never taken over by age, because age does not show that the holder is dead. If a stopped process leaves it, the answer is 503 with the path, and the owner deletes it by hand). The file is replaced atomically, so it is never half-written.
 - The passkey file never fails open: an unreadable, oversized, malformed or incomplete file (no `people` or no `invites`) stops every change (503) until it is fixed or restored.

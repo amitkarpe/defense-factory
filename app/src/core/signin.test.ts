@@ -242,16 +242,21 @@ await Promise.all(Array.from({ length: 12 }, (_, i) => makeInvite(who + "-" + i)
   assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp") || f.endsWith(".lock")), []);
 });
 
-test("a lock that someone holds is waited for; one that nobody released (older than 30 s) is taken over", async () => {
+test("a lock that someone holds is waited for; one that stays is never taken over, and the next operation still runs", async () => {
   const lock = `${S.PASSKEY_FILE}.lock`;
   writeFileSync(lock, "someone-else");
   setTimeout(() => rmSync(lock), 300);
   const t0 = Date.now();
   await S.makeInvite("Mei Tan");
   assert.ok(Date.now() - t0 >= 250, "it waited for the holder");
+  // A lock that stays, even an old one, is not ours to remove: after 5 s the answer is 503 with the path to delete.
   writeFileSync(lock, "dead-process");
-  const old = new Date(Date.now() - 60_000);
+  const old = new Date(Date.now() - 3_600_000);
   utimesSync(lock, old, old);
-  await S.makeInvite("Mei Tan"); // stale: taken over
+  await refused(S.makeInvite("Mei Tan"), 503, /busy.*delete .*passkeys\.json\.lock/);
+  assert.equal(readFileSync(lock, "utf8"), "dead-process"); // untouched
+  // The failure did not break the queue: when the owner deletes the lock, the next operation runs.
+  rmSync(lock);
+  await S.makeInvite("Mei Tan");
   assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".lock")), []);
 });

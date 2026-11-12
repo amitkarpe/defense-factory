@@ -56,25 +56,26 @@ async function load(): Promise<Store> {
 // One write at a time. Inside this process a queue; between processes (the bridge and `node bridge/enrol.ts`) a lock file.
 // Each read-check-update-save runs alone, so nobody works from an old copy or saves over a newer one.
 const LOCK_FILE = `${PASSKEY_FILE}.lock`;
-const LOCK_STALE_MS = 30_000;
 const LOCK_WAIT_MS = 5_000;
+const home = (p: string): string => p.replace(process.env.HOME ?? "\0", "~");
 
+/**
+ * Takes the lock (a file made with "wx": it exists or it does not), runs `fn`, and removes the lock. A lock that is there
+ * is waited for, up to 5 s. It is never taken over by age: age does not show that the holder is dead. If it stays, the
+ * owner deletes it by hand (the message says where).
+ */
 async function withLock<T>(fn: () => Promise<T>): Promise<T> {
-  const token = `${process.pid}.${randomBytes(6).toString("hex")}`;
   const until = Date.now() + LOCK_WAIT_MS;
   for (;;) {
-    try { await writeFile(LOCK_FILE, token, { flag: "wx", mode: 0o600 }); break; }
+    try { await writeFile(LOCK_FILE, String(process.pid), { flag: "wx", mode: 0o600 }); break; }
     catch (e) {
       if ((e as NodeJS.ErrnoException)?.code !== "EEXIST") throw new SigninRefusal(503, "The passkey file cannot be locked, so changes are stopped.");
-      try { // a lock that nobody released (a stopped process): move it aside, only one waiter can win that rename
-        if (Date.now() - (await stat(LOCK_FILE)).mtimeMs > LOCK_STALE_MS) { const aside = `${LOCK_FILE}.stale.${token}`; await rename(LOCK_FILE, aside); await rm(aside, { force: true }); continue; }
-      } catch { continue; } // it was released while we looked
-      if (Date.now() > until) throw new SigninRefusal(503, "The passkey file is busy. Try again in a moment.");
+      if (Date.now() > until) throw new SigninRefusal(503, `The passkey file is busy. If no enrol is running, delete ${home(LOCK_FILE)} and try again.`);
       await new Promise((r) => setTimeout(r, 20 + randomInt(30)));
     }
   }
   try { return await fn(); }
-  finally { try { if ((await readFile(LOCK_FILE, "utf8")) === token) await rm(LOCK_FILE, { force: true }); } catch { /* already gone */ } }
+  finally { await rm(LOCK_FILE, { force: true }).catch(() => undefined); }
 }
 
 let chain: Promise<unknown> = Promise.resolve();
