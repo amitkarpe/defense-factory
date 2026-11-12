@@ -134,6 +134,10 @@ test("Codex P1 on PR 179: only an install with no problem on every server, read 
   assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a")])), false);
   assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { operation: "Scan" })])), false);
   assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { at: "2026-11-15T01:00:00Z" })])), false);
+  // Codex P1 on 54f7b6f: an Install that ended 59.5 seconds BEFORE this run started is not this run's proof; one that ended at the start or later is.
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { at: "2026-11-16T00:59:00.500Z" })])), false);
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { at: "2026-11-16T00:59:59.999Z" })])), false);
+  assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b", { at: startedAt })])), true);
 });
 
 test("Codex P1 on PR 179: a rule fix whose recheck does not list the rule is not proven: its run stays open to the 3-hour limit, then it is a break", () => {

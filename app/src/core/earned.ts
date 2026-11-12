@@ -98,14 +98,14 @@ const ruleWaiting = (p: NonNullable<LedgerEntry["rules"]>): boolean =>
 
 /**
  * A weekly install that went well on every server: only then may the next step (the monthly image) start by itself.
- * Each server's command must have succeeded AND Patch Manager's read-back must show that install (fresh, same run) with no patch missing or failed.
+ * Each server's command must have succeeded AND Patch Manager's read-back must show that install (ended after this run started) with no patch missing or failed.
  * A partial, failed, stale or missing read-back starts nothing.
  */
 export const cleanInstall = (proof: { results: { status: string; server: string }[]; after: PatchState[]; startedAt: string }): boolean =>
   proof.results.length > 0 && proof.results.every((r) => {
     if (r.status !== "installed") return false;
     const s = proof.after.find((x) => x.server === r.server);
-    return !!s && s.operation === "Install" && !!s.at && Date.parse(s.at) >= Date.parse(proof.startedAt) - 60_000 && s.missing === 0 && s.failed === 0;
+    return !!s && s.operation === "Install" && !!s.at && Date.parse(s.at) >= Date.parse(proof.startedAt) && s.missing === 0 && s.failed === 0;
   });
 
 /** The proof that an entry of a fix type is finished: its own result. An automatic run without one is still open, or never finished. */
