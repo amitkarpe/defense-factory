@@ -187,6 +187,19 @@ export function revisionRefusal(message: string, wrote: boolean): { message: str
 /** The environment of a function as one text with the keys in order, for hashing. The values are never shown, stored or logged: only a hash of this text is compared. */
 export const envCanon = (vars: Record<string, string> | undefined): string => JSON.stringify(Object.entries(vars ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)));
 
+/** The settings of a function that the approval does not cover by name: handler, role, CPU, layers and the environment, as one text. Hashed by the caller; never shown, stored or logged (Issue #148). */
+export const settingsText = (c: { handler?: string; role?: string; architectures?: string[]; layers?: { Arn?: string }[]; env?: Record<string, string> }): string =>
+  JSON.stringify([c.handler ?? "", c.role ?? "", (c.architectures?.length ? c.architectures : ["x86_64"]).join(","), layerKey(c.layers), envCanon(c.env)]);
+
+/** The guard before ANY write (Issue #148): the function is still the approved code and runtime, and its settings are the ones that the check recorded (as a hash). Returns the refusal, or undefined to go on.
+ * `recorded` is undefined when no check of this session recorded it (the bridge was restarted): then the approval is not trusted either. */
+export function guardRefusal(approved: { codeSha: string; runtime: string }, fresh: { codeSha?: string; runtime?: string }, recorded: string | undefined, freshSettings: string): string | undefined {
+  if ((fresh.codeSha ?? "").replace(/=+$/, "").slice(0, 12) !== approved.codeSha || fresh.runtime !== approved.runtime) return "The function is not the one that was approved. Nothing was changed.";
+  if (recorded === undefined) return "No check of this session recorded the settings of this function. Check again, then approve. Nothing was changed.";
+  if (recorded !== freshSettings) return "The function's settings changed since the check. Check again, then approve. Nothing was changed.";
+  return undefined;
+}
+
 /** The layers of a function as a comparable text: the layer ARNs, in order. */
 export const layerKey = (layers: { Arn?: string }[] | undefined): string => (layers ?? []).map((l) => l?.Arn ?? "?").join(",");
 

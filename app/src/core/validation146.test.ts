@@ -1,7 +1,8 @@
 // Validation cycle 10 re-test (Issue #146): G1 AWS bumps the RevisionId by itself, G2 the wording, G3 post-releases. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { afterRuntimeMove, envCanon, functionSummary, isPlainRelease, osvFixedFor, readFunction, type OsvAnswer, type TrivyFs } from "./functions.ts";
+import { createHash } from "node:crypto";
+import { afterRuntimeMove, envCanon, guardRefusal, settingsText, functionSummary, isPlainRelease, osvFixedFor, readFunction, type OsvAnswer, type TrivyFs } from "./functions.ts";
 import { comparePep440, parsePep440 } from "./pep440.ts";
 
 // ---- G1, G2: a fake Lambda that behaves like real AWS: every write makes a new revision, and the update becomes Active with yet another one ----
@@ -108,4 +109,37 @@ test("Codex round 3: numbers above 15 digits are unreadable, so 1.90071992547409
   assert.equal(g.libs.length, 1);
   assert.equal(scan("1.9007199254740993", [{ introduced: "0" }, { fixed: "1.0" }]).libs.length, 1); // an unreadable installed version
   assert.equal(comparePep440("1.999999999999999", "1.999999999999998"), 1); // 15 digits are exact
+});
+
+// ---- Issue #148: the guard before any write compares the settings that the check recorded ----
+const hash = (t: string): string => createHash("sha256").update(t).digest("hex");
+const cfg: { handler: string; role: string; architectures: string[]; layers: { Arn: string }[]; env: Record<string, string> } = { handler: "app.handler", role: "arn:aws:iam::000000000000:role/r", architectures: ["x86_64"], layers: [{ Arn: "arn:layer:1" }], env: { TOKEN: "s3cr3t-value", MODE: "a" } };
+const approved = { codeSha: "abcdef123456", runtime: "python3.8" };
+const freshOf = (c: typeof cfg) => ({ codeSha: "abcdef123456AAA=", runtime: "python3.8", settings: hash(settingsText(c)) });
+const guard = (c: typeof cfg, recorded: string | undefined = hash(settingsText(cfg))) => { const f = freshOf(c); return guardRefusal(approved, f, recorded, f.settings); };
+
+test("#148: an unchanged function passes the guard", () => assert.equal(guard(cfg), undefined));
+test("#148: a changed handler, role or environment value between the check and Approve is refused, with no value in the message", () => {
+  const cases: [string, typeof cfg][] = [
+    ["handler", { ...cfg, handler: "other.handler" }],
+    ["role", { ...cfg, role: "arn:aws:iam::000000000000:role/other" }],
+    ["environment value", { ...cfg, env: { ...cfg.env, MODE: "b" } }],
+    ["environment variable added", { ...cfg, env: { ...cfg.env, NEW: "x" } }],
+    ["environment variable removed", { ...cfg, env: { MODE: "a" } }],
+    ["layer", { ...cfg, layers: [] }],
+    ["CPU", { ...cfg, architectures: ["arm64"] }],
+  ];
+  for (const [what, c] of cases) {
+    const m = guard(c);
+    assert.match(m ?? "", /settings changed since the check\. Check again/, what);
+    assert.match(m!, /Nothing was changed/, what);
+    assert.doesNotMatch(m!, /s3cr3t|arn:|MODE|TOKEN/, what);
+  }
+  assert.equal(guard({ ...cfg, env: { MODE: "a", TOKEN: "s3cr3t-value" } }), undefined); // key order does not matter
+});
+test("#148: a function whose code or runtime changed is refused as before; no recorded settings (bridge restarted) is refused too", () => {
+  const f = freshOf(cfg);
+  assert.match(guardRefusal(approved, { ...f, codeSha: "zzzzzz999999" }, f.settings, f.settings)!, /not the one that was approved/);
+  assert.match(guardRefusal(approved, { ...f, runtime: "python3.12" }, f.settings, f.settings)!, /not the one that was approved/);
+  assert.match(guardRefusal(approved, f, undefined, f.settings)!, /No check of this session recorded the settings/);
 });
