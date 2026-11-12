@@ -16,6 +16,7 @@ test("lab: container images. Trivy finds the old image; one Approve rebuilds it 
 
   // 1. One click: Trivy (a throwaway docker container) scans the two sample images. Nothing is changed.
   await card.getByTestId("container-check").click();
+  await expect(card.getByTestId("container-check")).toBeEnabled({ timeout: 15 * 60_000 }); // the new check is over (an older result may already be on the card)
   await expect(card.getByTestId("container-image")).toHaveCount(2, { timeout: 15 * 60_000 });
   const old = card.locator('[data-testid="container-image"][data-tag="a-old"]');
   await expect(old).toHaveAttribute("data-scanned", "true");

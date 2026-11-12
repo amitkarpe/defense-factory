@@ -155,6 +155,9 @@ export interface FixResult { name: string; status: "waiting" | "working" | "done
 /** One library of the old code, and what both sources say about the new code. Same states as a container library. */
 export interface LibRow { name: string; was: string; now: string; inside: string; trivy: string; osv: string; ids: string[]; state: "fixed" | "gone" | "one-source" | "not-fixed" | "unread" }
 
+/** A plain PEP 440 release: digits and dots only ("2.8.0"). A pre-release (2.0.0rc1), post-release (1.0.post1), dev or local tag, or an epoch is not: the rpm-style compare orders those wrongly (Issue #141). */
+export const isPlainRelease = (v: string): boolean => /^\d+(\.\d+)*$/.test(v);
+
 /** Compares the old finding of a library with the new scan. fixed: present, listed by neither source now, BOTH sources named a fixed version, the version is at or above the stricter one, and the function itself reports that version from the inside. */
 export function libRows(before: FnScan, after: { scanned: boolean; libs: LibFinding[]; installed?: Record<string, string>; osvOk: boolean }, inside: Record<string, string> | undefined): LibRow[] {
   return before.libs.map((l) => {
@@ -165,6 +168,8 @@ export function libRows(before: FnScan, after: { scanned: boolean; libs: LibFind
     if (after.libs.some((x) => x.name === l.name) || !after.osvOk) return { ...row, now, state: after.libs.some((x) => x.name === l.name) ? "not-fixed" as const : "unread" as const };
     if (!l.trivyFixed || !l.osvFixed) return { ...row, now, state: "one-source" as const };
     if (row.inside !== now) return { ...row, now, state: "not-fixed" as const };
+    // Rule 1: the installed version of the new code must be a plain release. Rule 2: so must both fixed versions. Otherwise the order is a guess: "not read", never "fixed".
+    if (![now, l.trivyFixed, l.osvFixed].every(isPlainRelease)) return { ...row, now, state: "unread" as const };
     return { ...row, now, state: compareVersionRelease(parseEvr(now), parseEvr(stricter(l.trivyFixed, l.osvFixed))) >= 0 ? "fixed" as const : "not-fixed" as const };
   });
 }

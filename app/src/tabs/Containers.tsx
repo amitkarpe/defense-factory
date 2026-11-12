@@ -106,7 +106,8 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
 
   async function check() {
     setProblem("");
-    try { const { jobId } = await labContainerCheck(); setJob({ state: "running", kind: "check" }); void follow(jobId); } catch (e) { setProblem((e as Error).message); }
+    setChecking(true); // at once: an Approve from an older check must not be pressable while this one starts
+    try { const { jobId } = await labContainerCheck(); setJob({ state: "running", kind: "check" }); void follow(jobId); } catch (e) { setChecking(false); setProblem((e as Error).message); }
   }
   async function rebuild() {
     setProblem("");
