@@ -97,7 +97,7 @@ case "$cmd" in
       echo "STOP: this package is not the reviewed one (pinned: ${PIN:-none for $ARCH}). To build it anyway after you reviewed it: DF_EMULATOR_ACCEPT_PACKAGE=$SHA emulator.sh build, then record the new hash in docs/discovery/aws-emulator.md and PINNED_RPM_SHA256_AARCH64." >&2
       exit 1
     fi
-    cp "$TOOLS/emulator.Dockerfile" "$B/Dockerfile"
+    cp "$TOOLS/emulator/Dockerfile" "$B/Dockerfile"
     ( cd "$B" && docker build -q -t "$IMAGE" . >/dev/null )
     docker run --rm --entrypoint aws-emulator "$IMAGE" --version ;;
   up)

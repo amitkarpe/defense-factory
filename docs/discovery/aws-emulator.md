@@ -34,7 +34,7 @@ It **finds bugs in our code early. It proves nothing about real AWS.**
 | Result | abandoned (Amit: stop compiling, use Docker) | **works** |
 
 Amit's rule (12 Nov 2026): KISS, fast, plain `docker` commands (nothing OrbStack-only: OrbStack is a personal-lab licence, so no CI step may need it).
-The release build was killed on his instruction; the 77 GB `target/` folder of the clone is still on disk and can be deleted.
+The release build was killed on his instruction. Cleaned up (12 Nov 2026, manager's order): the 77 GB `target/`, the source clone (95 GB in all) and the cargo cache were deleted, and `brew uninstall rust` was run (brew also removed llvm, pkgconf and z3 as unused). About 90 GB freed. Only the Docker image remains.
 
 ### What is pinned (facts, 12 Nov 2026)
 
@@ -42,8 +42,10 @@ The release build was killed on his instruction; the 77 GB `target/` folder of t
 |---|---|
 | Emulator version | **1.0.322**, commit `7753983c6e495ec3612695b1336bf4936fc7b7fd` (the tag `v1.0.322` of `aws/aws-emulator`; the image reports the same) |
 | Package | `aws-emulator-aarch64.rpm` (LTS channel, `downloads.aws.com`, as in the AWS docs' Dockerfile), **sha256 `32ff11c5fe88527e6f647cb99c1011ff594f73d75dad7e7e576ea99bf09e1e55`**, 147,435,405 bytes |
-| Base image | `public.ecr.aws/amazonlinux/amazonlinux:2023-minimal` |
-| Image `df-aws-emulator` | `sha256:ce1c8145…` (1,623,849,967 bytes) |
+| Base image | `public.ecr.aws/amazonlinux/amazonlinux@sha256:61cf86a8168c2e0b8fc6b6badaac64968044c947718508d88fac06e61a596e6d` (AL2023 minimal, arm64), pinned by digest in `lab/tools/emulator/Dockerfile` |
+| Image `df-aws-emulator` | `sha256:ce1c814533a364b86c98a915480b089394a1f51b6b5e705789e0e3d56e331091`, **1,623,849,967 bytes** (1.62 GB), built 12 Nov 2026 |
+| Build time | about **32 s** for `docker build` with the package already downloaded; the 147 MB download itself depends on the network (one run took minutes) |
+| Start time | about **3 s** to a healthy emulator (`emulator.sh up`) |
 | Native build (for the record) | `Cargo.lock` sha256 `0407a75577a3bab0979c3bb15d63b76cb190f9d6bea6781314dd8fb47d9deecb` (the build did not change it; `--locked`); debug binary sha256 `a10b908937df810888082e64c909fe63a919fd88eec1eeb9d2e630c6ecc4d112`, 4,003,297,792 bytes |
 
 `emulator.sh build` downloads the package into its own empty folder, prints its sha256 and size, and only then `docker build`s. `build` **refuses** any package whose hash is not the pinned one above (`PINNED_RPM_SHA256_AARCH64` in `emulator.sh`; none is pinned for x86_64 yet), so a newer package is never taken silently. After a review, `DF_EMULATOR_ACCEPT_PACKAGE=<sha256> emulator.sh build` builds it; then update the pin and this table.
@@ -80,7 +82,7 @@ Known limit: the container runs as user 1000 and writes into the mounted folder.
 | `put-public-access-block` | ok |
 | `get-bucket-versioning` off / `put-bucket-versioning` / on | ok (`null`, then `Enabled`) |
 | `get-bucket-policy` with none | ok: `NoSuchBucketPolicy` (same as AWS) |
-| `put-bucket-policy`, a Deny-for-everyone HTTPS-only rule, **while Block Public Access is on** | **differs: `AccessDenied`.** The emulator reads a *Deny* for `*` as public. AWS accepts it. Test order: HTTPS-only rule first, then Block Public Access |
+| `put-bucket-policy`, the Deny-for-everyone HTTPS-only rule, with Block Public Access on (default or set) | ok, in both orders. **Correction:** an earlier note in this branch said the emulator refused this policy with `AccessDenied`; that could not be reproduced (12 Nov 2026, three set-ups and both orders through the bridge all succeed), so no difference is claimed and the test keeps the bridge's own order |
 | `put-bucket-policy` with Block Public Access off, then `get-bucket-policy` | ok |
 
 ### EC2, security groups, CloudFormation, SSM

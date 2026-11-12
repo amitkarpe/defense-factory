@@ -50,15 +50,15 @@ test("each fix is read again from the emulator: block public access, versioning,
   const name = bucket("fix-" + Date.now());
   make(name);
   try {
-    // The HTTPS-only rule goes first: the emulator reads a Deny-for-everyone policy as public and refuses it while Block Public Access is on (AWS does not; docs/discovery/aws-emulator.md).
+    // Block Public Access first, then the HTTPS-only rule, as the bridge does it. Both orders work on emulator 1.0.322 (checked 12 Nov 2026); nothing here is loosened.
+    assert.equal(await bucketBlockOn(name).catch(() => false), false);
+    assert.equal((await blockPublic(name)).status, "Success");
+    assert.equal(await bucketBlockOn(name), true);
+
     assert.equal(await bucketTlsOn(name).catch(() => false), false);
     assert.equal((await bucketTls(name)).status, "Success");
     assert.equal(await bucketTlsOn(name), true);
     assert.equal(JSON.parse(JSON.parse(cli(["s3api", "get-bucket-policy", "--bucket", name])).Policy).Statement[0].Sid, "DenyInsecureTransport");
-
-    assert.equal(await bucketBlockOn(name).catch(() => false), false);
-    assert.equal((await blockPublic(name)).status, "Success");
-    assert.equal(await bucketBlockOn(name), true);
 
     assert.equal(await bucketVersioningOn(name), false);
     assert.equal((await bucketVersioning(name)).status, "Success");
