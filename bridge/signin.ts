@@ -8,7 +8,8 @@
 import { createHash, randomBytes, randomInt } from "node:crypto";
 import { chmod, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { findPerson, type Person } from "../app/src/core/people.ts";
+import { findByEmail, findPerson, type Person } from "../app/src/core/people.ts";
+import { CognitoRefusal, loadCognito, passwordLogin } from "./cognito.ts";
 import { b64u, checkAssertion, checkClientData, keyProblem, newChallenge } from "./webauthn.ts";
 
 export const PASSKEY_FILE = process.env.DF_PASSKEY_FILE ?? `${homedir()}/.config/defense-factory/passkeys.json`;
@@ -133,7 +134,13 @@ async function makeInviteNow(name: string): Promise<string> {
 /** True when at least one passkey is registered: from then on every change needs a signed-in session. Throws 503 when the file cannot be read. */
 export async function signinOn(): Promise<boolean> {
   const s = await load();
-  return Object.values(s.people).some((k) => Array.isArray(k) && k.length > 0);
+  if (Object.values(s.people).some((k) => Array.isArray(k) && k.length > 0)) return true;
+  return await passwordOn();
+}
+
+/** Is password sign-in set up (Goal 28)? Then sign-in is on too, as with the first passkey. An unreadable Cognito file stops changes with 503. */
+export async function passwordOn(): Promise<boolean> {
+  try { return (await loadCognito()) !== null; } catch (e) { if (e instanceof CognitoRefusal) throw new SigninRefusal(e.status, e.message); throw e; }
 }
 
 /** Which people have a passkey. Names only. */
@@ -145,7 +152,7 @@ export async function registered(): Promise<string[]> {
 // ---------- challenges and sessions: in memory only, gone when the bridge stops ----------
 
 const challenges = new Map<string, { name: string; kind: "get" | "create"; until: number }>();
-const sessions = new Map<string, { name: string; until: number }>();
+const sessions = new Map<string, { name: string; until: number; method: "passkey" | "password"; since: number }>();
 
 /** Drops challenges and sessions whose time is over. Runs for every new challenge and session, and once a minute. */
 function prune(): void {
@@ -203,7 +210,21 @@ async function checkInvite(s: Store, name: string, code: string): Promise<Invite
 
 /** The routes under /api/signin. `origins`: the page addresses a passkey may come from. Returns the JSON answer. */
 export const signinRoute = (path: string, body: Record<string, unknown>, people: Person[], origins: ReadonlySet<string>): Promise<unknown> =>
-  exclusive(() => signinRouteNow(path, body, people, origins));
+  // The password sign-in waits for Cognito and touches no passkey file, so it does not take the lock the passkey routes share.
+  path === "/api/signin/password" ? passwordRoute(body, people) : exclusive(() => signinRouteNow(path, body, people, origins));
+
+// Sign in with an e-mail and a password (Goal 28): Cognito says which e-mail it is, the people list says whether that person may act, and in which role.
+async function passwordRoute(body: Record<string, unknown>, people: Person[]): Promise<unknown> {
+  const c = await loadCognito();
+  if (!c) throw new SigninRefusal(404, "Password sign-in is not set up. Run 'lab/lab.sh signin up'.");
+  let email: string;
+  try { email = await passwordLogin(c, text(body.email, 200).trim(), text(body.password, 256)); }
+  catch (e) { if (e instanceof CognitoRefusal) throw new SigninRefusal(e.status, e.message); throw e; }
+  const p = findByEmail(people, email);
+  // Cognito knows this e-mail, but the page does not: the wrong person is refused, whoever they are.
+  if (!p) throw new SigninRefusal(403, "This account is not on the people list of this page, so it may not act here.");
+  return startSession(p, "password");
+}
 
 async function signinRouteNow(path: string, body: Record<string, unknown>, people: Person[], origins: ReadonlySet<string>): Promise<unknown> {
   const name = text(body.name, 80).trim();
@@ -252,13 +273,23 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
     if (r.problem) throw new SigninRefusal(403, r.problem);
     key.counter = r.counter;
     await save(s);
-    const token = b64u(randomBytes(32));
-    prune();
-    sessions.set(token, { name: p.name, until: Date.now() + SESSION_MS });
-    return { token, name: p.name, role: p.role, until: new Date(Date.now() + SESSION_MS).toISOString() };
+    return startSession(p, "passkey");
   }
   if (path === "/api/signin/out") { sessions.delete(text(body.token, 100)); return { ok: true }; }
   throw new SigninRefusal(404, "Not found.");
+}
+
+function startSession(p: Person, method: "passkey" | "password"): { token: string; name: string; role: Person["role"]; method: string; until: string } {
+  const token = b64u(randomBytes(32));
+  prune();
+  sessions.set(token, { name: p.name, until: Date.now() + SESSION_MS, method, since: Date.now() });
+  return { token, name: p.name, role: p.role, method, until: new Date(Date.now() + SESSION_MS).toISOString() };
+}
+
+/** How and since when the session of this token signed in (for the profile). Only for a token that still holds. */
+export function sessionFacts(token: string): { method: string; since: string } | undefined {
+  const s = sessions.get(token);
+  return s && s.until >= Date.now() ? { method: s.method, since: new Date(s.since).toISOString() } : undefined;
 }
 
 /**
@@ -269,10 +300,10 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
 export async function whoPasses(list: { file: boolean; people: Person[]; problems?: string[] }, token: string): Promise<Person | null> {
   const on = await signinOn(); // throws 503 when the passkey file cannot be read
   if (!on) return null;
-  if (!list.file) throw new SigninRefusal(503, "The people list cannot be read, but passkeys are registered, so changes are stopped.");
+  if (!list.file) throw new SigninRefusal(503, "The people list cannot be read, but sign-in is on, so changes are stopped.");
   // A list that exists but cannot be used (bad JSON, empty, too big, wrong shape) is the same failure as a missing one: nobody could be found, so this is not "sign in first".
-  if (!list.people.length) throw new SigninRefusal(503, `The people list cannot be read: ${list.problems?.[0] ?? "it has no names."} Passkeys are registered, so changes are stopped. Fix the people list and try again.`);
+  if (!list.people.length) throw new SigninRefusal(503, `The people list cannot be read: ${list.problems?.[0] ?? "it has no names."} Sign-in is on, so changes are stopped. Fix the people list and try again.`);
   const person = sessionPerson(token.slice(0, 100), list.people);
-  if (!person) throw new SigninRefusal(401, "Sign in first. Use your passkey at the top of the page.");
+  if (!person) throw new SigninRefusal(401, "Sign in first, at the top of the page.");
   return person;
 }

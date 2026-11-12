@@ -155,7 +155,7 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
-          {lab && people?.file && people.people.length > 0 && <SignIn people={people} me={signed} on={signin} onMe={setSigned} onRegistered={() => void labPeople().then(setPeople)} />}
+          {lab && people?.file && people.people.length > 0 && <SignIn people={people} me={signed} on={signin} onMe={setSigned} onRegistered={() => void labPeople().then(setPeople)} entries={entries} />}
           {oneApproval && <Pill data-testid="one-approval-pill" className="bg-warn-bg font-bold text-warn">☝️ One approval only: no people list</Pill>}
           <Button size="sm" variant="quiet" data-testid="agent-open" aria-expanded={agentOpen} aria-label="Agent steps" onClick={() => setAgentOpen(!agentOpen)}>🤖<span className="hidden sm:inline"> Agent steps</span></Button>
           <label className="flex items-center gap-2 text-sm font-bold"><input data-testid="always-why" type="checkbox" className="size-5" checked={alwaysWhy} onChange={(e) => setAlwaysWhy(e.target.checked)} /> Always show why</label>
