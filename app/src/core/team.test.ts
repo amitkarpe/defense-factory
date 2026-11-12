@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LedgerEntry } from "./ledger.ts";
 import { seenBefore } from "./memory.ts";
+import { scrub } from "./reader.ts";
 import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
 import { readImport } from "./transfer.ts";
 
@@ -157,4 +158,43 @@ test("Codex P2 on PR 182: the whole secret value goes: with spaces, commas, esca
   const inner = sent({ answers: [{ file: "n.txt", rows: [], meta: { "client-secret": "has spaces, commas", note: "token: 'p q'" } }] }).answers[0].meta;
   assert.equal(inner["client-secret"], "(secret)");
   assert.doesNotMatch(inner.note, /p q/);
+});
+
+test("Issue #186: a secret word is a part of a key name, in free text and in field names", () => {
+  const sent = (e: Record<string, unknown>) => JSON.parse(toSend([{ ...drop, id: "s", ...e } as LedgerEntry], "x", new Map()).items[0].line);
+  // Free text: prefixed names, upper and lower case, quoted names, a value with an HTTP scheme.
+  const text = sent({ outcome: "DB_PASSWORD=hunter2 AWS_SECRET_ACCESS_KEY=wJalrXUtnFEMIK7MDENGbPxRfiCYEXAMPLEKEY GITHUB_TOKEN=abc123 dbPassword: p4ss " +
+    "secretKey=k1 x-api-key: k2 bearerToken=k3 passphrase=k4 apiSecret=k5 pwd=k6 --password=k7 \"db_password\": \"q q\" Authorization: Basic dXNlcjpwYXNzd29yZA== end" }).outcome as string;
+  assert.doesNotMatch(text, /hunter2|wJalr|abc123|p4ss|k[1-7]|q q|dXNlcj/);
+  assert.match(text, /DB_PASSWORD=\(secret\) AWS_SECRET_ACCESS_KEY=\(secret\) GITHUB_TOKEN=\(secret\)/);
+  assert.match(text, /Authorization: \(secret\) end$/);
+  // Prose and number-like names stay: a name that only starts like a secret word is not one.
+  assert.equal(sent({ outcome: "tokensIn: 7 and secretary=Ann and note=ok" }).outcome, "tokensIn: 7 and secretary=Ann and note=ok");
+  // A secret inside the value of a normal key is still found.
+  assert.doesNotMatch(sent({ outcome: 'note="password=zzz9"' }).outcome as string, /zzz9/);
+  // Field names: the whole value goes, nested or not; number fields (tokensIn, n) stay.
+  const f = sent({ db_password: "a b", DB_PASSWORD: { x: 1 }, github_token: "t", secretKey: 5, "x-api-key": "k", bearerToken: "b", passphrase: "p", apiSecret: "s", AWS_SECRET_ACCESS_KEY: "w", tokensIn: 123456, n: 4 });
+  for (const k of ["db_password", "DB_PASSWORD", "github_token", "secretKey", "x-api-key", "bearerToken", "passphrase", "apiSecret", "AWS_SECRET_ACCESS_KEY"]) assert.equal(f[k], "(secret)", k);
+  assert.equal(f.tokensIn, 123456);
+  assert.equal(f.n, 4);
+});
+
+test("Issue #186 Low: a 12-digit number joined to a word by _ or a letter is an account number; a longer number is not", () => {
+  const what = JSON.parse(toSend([{ ...drop, id: "n", what: "role_123456789012_admin acct123456789012 1234567890123 12345678901" } as LedgerEntry], "x", new Map()).items[0].line).what as string;
+  assert.equal(what, "role_(account)_admin acct(account) 1234567890123 12345678901");
+});
+
+test("Codex P2 on PR 188: the scheme of an Authorization value is read in any case, and a long chain of pairs is scanned in linear time", () => {
+  const sent = (outcome: string) => JSON.parse(toSend([{ ...drop, id: "s", outcome } as LedgerEntry], "x", new Map()).items[0].line).outcome as string;
+  for (const v of ["basic dXNlcjpwYXNz", "BASIC dXNlcjpwYXNz", "BeArEr tok-en-value-1", "dIgEsT abcdef"]) {
+    const text = sent(`Authorization: ${v} end`);
+    assert.equal(text, "Authorization: (secret) end", v);
+  }
+  // Chains of 60,000 characters: non-secret pairs, secret pairs, and unclosed quotes. Each is scrubbed well inside a second.
+  for (const chain of ["a=".repeat(30_000), "token=x ".repeat(7_500), 'password="'.repeat(6_000), "a: ".repeat(20_000)]) {
+    const t = Date.now();
+    scrub(chain);
+    assert.ok(Date.now() - t < 1000, `${chain.slice(0, 12)} took ${Date.now() - t} ms`);
+  }
+  assert.ok(!/x/.test(scrub("token=x ".repeat(3))));
 });

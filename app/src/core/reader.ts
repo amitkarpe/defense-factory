@@ -2,20 +2,46 @@
 // The reader is not trusted. The notice is untrusted text, so it is wrapped so that it cannot end its own block, and the rows that
 // come back are cut to a safe shape, so a name or a version from a hostile notice cannot carry anything but a name or a version.
 
-/** The names of a field whose value is a secret, whatever its case and separators (api_key, apiKey, API-KEY). */
-const SECRET_KEYS = new Set(["secret", "password", "passwd", "token", "apikey", "accesskey", "secretaccesskey", "privatekey", "authorization", "credential", "credentials",
-  "accesstoken", "refreshtoken", "sessiontoken", "clientsecret"]);
-const KEY_WORDS = "secret(?:[_-]?access[_-]?key)?|password|passwd|token|api[_-]?key|access[_-]?key|private[_-]?key|client[_-]?secret";
-/** In free text: the WHOLE value after "password:" or "token=" , quoted (with spaces, commas, escaped quotes) or not. The key and the separator stay. */
-const SECRET_TEXT = new RegExp(`(\\b(?:${KEY_WORDS})["']?\\s*[:=]\\s*)(?:"(?:[^"\\\\]|\\\\.)*"|'(?:[^'\\\\]|\\\\.)*'|[^\\s"',}]+)`, "gi");
+/**
+ * Is this the name of a secret (a field, or a key in free text)? The secret word counts as a PART of the name, whatever its case and any `_` or `-`
+ * or camel-case prefix or suffix: DB_PASSWORD, AWS_SECRET_ACCESS_KEY, GITHUB_TOKEN, dbPassword, secretKey, x-api-key, bearerToken, token_value.
+ * A name that only starts like one (tokensIn, secretary) is not a secret. Issue #186.
+ */
+export function isSecretName(name: string): boolean {
+  const flat = name.toLowerCase().replace(/[_-]/g, "");
+  if (/apikey|accesskey|privatekey|secretkey|clientsecret/.test(flat) || /(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization)$/.test(flat)) return true;
+  return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[\s_-]+/)
+    .some((w) => /^(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization|apikey)$/.test(w));
+}
+/**
+ * In free text: a name, then ":" or "=". The value is read only after a name that IS a secret, from the spot right after the separator (sticky), so a text
+ * with many non-secret "a=b" pairs is scanned once, not once per pair. The value is quoted (with spaces, commas, escaped quotes), or an HTTP scheme and
+ * its credentials ("Basic dXNl…", any case), or one word: an UNQUOTED value ends at the first space, so "token=abc def" leaves "def"
+ * (prose cannot be told from a value; quote a value with spaces).
+ */
+const KEY = /(?<![\w-])([\w-]+)(["']?\s*[:=]\s*)/g;
+const VALUE = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Digest|Negotiate)\s+)?[^\s"',}]+/iy;
+function scrubKeyValues(text: string): string {
+  let out = "", last = 0;
+  KEY.lastIndex = 0;
+  for (let m = KEY.exec(text); m; m = KEY.exec(text)) {
+    if (!isSecretName(m[1])) continue; // the search goes on right after the separator, so a value is searched too
+    VALUE.lastIndex = KEY.lastIndex;
+    const v = VALUE.exec(text);
+    if (!v) continue;
+    out += text.slice(last, m.index) + m[1] + m[2] + "(secret)";
+    last = KEY.lastIndex = VALUE.lastIndex;
+  }
+  return out + text.slice(last);
+}
 /** Key and token shapes: AWS access key ids, GitHub / Slack / OpenAI-style tokens, JWTs, bearer tokens and PEM private keys. */
 const SECRET_SHAPES = /\b(?:A[KS]IA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bxox[abprs]-[\w-]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|\bBearer\s+[A-Za-z0-9._~+\/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 
 /** Removes account numbers, resource identifiers and key or token text from one string. Keeps the text's shape (no cut, no space change). */
 export function scrub(text: string): string {
-  return text.replace(/arn:aws[^\s"'\\]*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
+  return scrubKeyValues(text.replace(/arn:aws[^\s"'\\]*/g, "(resource)").replace(/(?<!\d)\d{12}(?!\d)/g, "(account)")
     .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)")
-    .replace(SECRET_SHAPES, "(secret)").replace(SECRET_TEXT, "$1(secret)");
+    .replace(SECRET_SHAPES, "(secret)"));
 }
 
 /**
@@ -28,7 +54,7 @@ export function scrubDeep(value: unknown): unknown {
   if (typeof value === "number") return /^\d{12}$/.test(String(value)) ? "(account)" : value;
   if (Array.isArray(value)) return value.map(scrubDeep);
   if (value && typeof value === "object") {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [scrub(k), SECRET_KEYS.has(k.toLowerCase().replace(/[_-]/g, "")) ? "(secret)" : scrubDeep(v)]));
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [scrub(k), isSecretName(k) ? "(secret)" : scrubDeep(v)]));
   }
   return value;
 }
