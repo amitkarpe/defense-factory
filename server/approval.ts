@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {DatabaseSync} from 'node:sqlite';
 import type {Resource} from './store.ts';
+import {LAB} from '../bridge/lab.ts';
 export type Actor={name:string;role:'ops'|'manager'};
 export function approvalSchema(db:DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,mode TEXT,requester TEXT,state TEXT,items TEXT,approver TEXT,result TEXT);`);
@@ -65,7 +66,7 @@ export function approve(db:DatabaseSync,actor:Actor,id:string) {
 }
 export async function bridgeActor(token:string):Promise<Actor> {
   if(!token||token.length>100)throw new Error('Sign in first');
-  const port=Number(process.env.DF_BRIDGE_PORT??4401);
+  const port=LAB.bridge;
   if(!Number.isInteger(port)||port<1||port>65535)throw new Error('Bridge port invalid');
   const response=await fetch(`http://127.0.0.1:${port}/api/signin/me`,{method:'POST',headers:{'Content-Type':'application/json','x-defense-factory':'page','x-df-session':token},body:'{}',signal:AbortSignal.timeout(5000)});
   if(!response.ok)throw new Error('Sign in first');
