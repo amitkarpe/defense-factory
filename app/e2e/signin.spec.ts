@@ -79,8 +79,8 @@ test("two people register a passkey and sign in; the wrong person is refused", a
   }
   // A session is its person, and nobody else: Asha's session with Mei's name in the old header is still Asha.
   const who = async (token: string, extra: Record<string, string> = {}) => (await (await asha.page.request.post("/api/signin/me", { headers: { ...post, "x-df-session": token, ...extra }, data: {} })).json()) as { name: string; role: string };
-  expect(await who(ashaToken, { "x-df-person": encodeURIComponent("Mei Tan") })).toEqual({ name: "Asha Rao", role: "ops" });
-  expect(await who(meiToken)).toEqual({ name: "Mei Tan", role: "manager" });
+  expect(await who(ashaToken, { "x-df-person": encodeURIComponent("Mei Tan") })).toMatchObject({ name: "Asha Rao", role: "ops" });
+  expect(await who(meiToken)).toMatchObject({ name: "Mei Tan", role: "manager" });
   // Both sessions pass the gate of a real change (the answer after it is about the request, not about who sent it).
   expect((await promote(asha.page, { "x-df-session": ashaToken, "x-df-person": encodeURIComponent("Mei Tan") })).status()).not.toBe(401);
   expect((await promote(asha.page, { "x-df-session": meiToken })).status()).not.toBe(401);

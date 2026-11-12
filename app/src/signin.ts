@@ -3,7 +3,7 @@
 import { setSession } from "./backend.ts";
 
 const KEY = "defense-factory.session";
-export interface Me { name: string; role: "ops" | "manager" }
+export interface Me { name: string; role: "ops" | "manager"; email?: string | null; method?: string; since?: string }
 
 const b64u = (b: ArrayBuffer): string => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const fromB64u = (s: string): ArrayBuffer => { const p = s.replace(/-/g, "+").replace(/_/g, "/"); const bin = atob(p + "=".repeat((4 - (p.length % 4)) % 4)); return Uint8Array.from(bin, (c) => c.charCodeAt(0)).buffer; };
@@ -44,8 +44,19 @@ export async function signIn(name: string): Promise<Me> {
     clientDataJSON: b64u(r.clientDataJSON), authenticatorData: b64u(r.authenticatorData), signature: b64u(r.signature) });
   try { sessionStorage.setItem(KEY, done.token); } catch { /* the sign-in holds until a reload */ }
   setSession(done.token);
-  return { name: done.name, role: done.role };
+  return profileOf(done.token, { name: done.name, role: done.role, method: "passkey" });
 }
+
+/** Goal 28: sign in with an e-mail and a password. Cognito checks them in the bridge; the people list says whether this person may act. */
+export async function signInPassword(email: string, password: string): Promise<Me> {
+  const done = await post<Me & { token: string }>("/api/signin/password", { email, password });
+  try { sessionStorage.setItem(KEY, done.token); } catch { /* the sign-in holds until a reload */ }
+  setSession(done.token);
+  return profileOf(done.token, { name: done.name, role: done.role, method: "password" });
+}
+
+/** The profile (e-mail, how and since when) comes from the bridge, the one place that knows it. */
+const profileOf = (token: string, fallback: Me): Promise<Me> => post<Me>("/api/signin/me", {}, token).catch(() => fallback);
 
 /** Registers a passkey for `name` with the one-time code that `node bridge/enrol.ts` printed. */
 export async function register(name: string, code: string): Promise<void> {

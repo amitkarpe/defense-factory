@@ -278,7 +278,7 @@ export const labExample = (): Promise<FileInput> => call<FileInput>("/api/exampl
 export const labTrail = (entryId: string): Promise<Trail> => call<Trail>(`/api/trail?entry=${encodeURIComponent(entryId)}`);
 /** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator.
  * `signin`: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one. */
-export interface PeopleList { file: boolean; people: Person[]; problems: string[]; signin?: boolean; registered?: string[] }
+export interface PeopleList { file: boolean; people: Person[]; problems: string[]; signin?: boolean; registered?: string[]; password?: boolean }
 export const labPeople = (): Promise<PeopleList> => call<PeopleList>("/api/people").catch(() => ({ file: false, people: [], problems: [] }));
 /** A person says that the reply for a notice was sent. It writes one log line; nothing is sent. */
 export const labReplied = (dropId: string, file: string): Promise<void> => call("/api/replied", { dropId, file }).then(() => undefined);

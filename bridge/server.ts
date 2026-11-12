@@ -37,7 +37,7 @@ import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts }
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
-import { SigninRefusal, registered, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
+import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
 import { LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
@@ -998,8 +998,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
     if (path === "/api/people") { const list = await loadPeople(); 
       // An unreadable passkey file counts as "sign-in on": the page must never offer a name pick then.
-      try { return { file: list.file, people: list.people, problems: list.problems, signin: await signinOn(), registered: await registered() }; }
-      catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [] }; throw e; } }
+      try { return { file: list.file, people: list.people, problems: list.problems, signin: await signinOn(), registered: await registered(), password: await passwordOn() }; }
+      catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [], password: false }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
@@ -1041,7 +1041,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
         if (path === "/api/signin/me") {
           const person = sessionPerson(String(req.headers["x-df-session"] ?? "").slice(0, 100), list.people);
           if (!person) throw new Refusal(401, "Not signed in.");
-          return { name: person.name, role: person.role };
+          return { name: person.name, role: person.role, email: person.email ?? null, ...(sessionFacts(String(req.headers["x-df-session"] ?? "").slice(0, 100)) ?? {}) };
         }
         return await signinRoute(path, body, list.people, SIGNIN_ORIGINS);
       } catch (e) { if (e instanceof SigninRefusal) throw new Refusal(e.status, e.message); throw e; }

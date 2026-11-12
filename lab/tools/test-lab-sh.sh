@@ -37,6 +37,13 @@ case "$*" in
   "cloudformation delete-stack --stack-name defense-factory-base"*) /bin/rm -f "$DF_FAKE/base"; touch "$DF_FAKE/noprofile" ;;
   "cloudformation describe-stacks --stack-name defense-factory-base "*)
     if [ -f "$DF_FAKE/base" ]; then cat "$DF_FAKE/base"; else echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id defense-factory-base does not exist" >&2; exit 255; fi ;;
+  # The sign-in stack (Goal 28) keeps its state in a file like the base. Its outputs are the pool id and the client id.
+  "cloudformation create-stack --stack-name defense-factory-signin "*) echo CREATE_COMPLETE > "$DF_FAKE/signin"; echo arn:aws:cloudformation:fake:stack/defense-factory-signin/1 ;;
+  "cloudformation delete-stack --stack-name defense-factory-signin"*) /bin/rm -f "$DF_FAKE/signin" ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query Stacks[0].StackStatus"*)
+    if [ -f "$DF_FAKE/signin" ]; then cat "$DF_FAKE/signin"; else echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id defense-factory-signin does not exist" >&2; exit 255; fi ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query "*"OutputKey=='ClientId'"*) echo fakeclient0000 ;;
+  "cloudformation describe-stacks --stack-name defense-factory-signin --query "*"OutputKey=='PoolId'"*) echo ap-southeast-1_AbCdEf123 ;;
   "iam get-instance-profile"*)
     if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
     echo profile ;;
@@ -267,6 +274,29 @@ echo '{"LinkedAccount":["111122223333","999900001111"],"TagKeyValue":["user:proj
 if project; then fail "project setup passed with a second account in the filter"; fi
 ok "project setup passes only when the budget filters are exactly this account and the project tag"
 
+# 12. The sign-in stack and its users (Goal 28): up makes the stack once and writes the client id; add needs a password in the environment and never prints it;
+# down deletes the stack and the file, and reads back.
+signin() { DF_COGNITO_FILE="$T/cognito.json" run main signin "$@"; }
+command rm -f "$T/signin" "$T/cognito.json"; stacks "[]"
+signin up > "$T/signin.out" 2>&1 || fail "signin up did not run: $(cat "$T/signin.out")"
+grep -q '"clientId":"fakeclient0000"' "$T/cognito.json" || fail "signin up did not write the client id"
+[ "$(stat -f %Lp "$T/cognito.json" 2>/dev/null || stat -c %a "$T/cognito.json")" = "600" ] || fail "the Cognito file is not private to this Mac user"
+: > "$T/calls.log"; signin up > "$T/signin.out" 2>&1 || fail "second signin up failed"
+[ "$(count 'create-stack')" = "0" ] || fail "a second signin up created the stack again"
+if signin add asha@example.test > "$T/signin.out" 2>&1; then fail "signin add ran with no password in the environment"; fi
+grep -q "DF_SIGNIN_PASSWORD" "$T/signin.out" || fail "signin add did not say where the password comes from"
+[ "$(count 'admin-create-user')" = "0" ] || fail "signin add made a user with no password"
+if DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add "not an address" > /dev/null 2>&1; then fail "signin add took something that is not an e-mail address"; fi
+DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add asha@example.test > "$T/signin.out" 2>&1 || fail "signin add failed: $(cat "$T/signin.out")"
+! grep -q "Secret-pass-12345" "$T/signin.out" || fail "signin add printed the password"
+! grep -q "Secret-pass-12345" "$T/calls.log" || fail "signin add put the password in an aws argument"
+[ "$(count 'admin-set-user-password')" = "1" ] || fail "signin add did not set a permanent password"
+signin remove asha@example.test > /dev/null 2>&1 || fail "signin remove failed"
+[ "$(count 'admin-delete-user')" = "1" ] || fail "signin remove did not delete the user"
+signin down > "$T/signin.out" 2>&1 || fail "signin down failed: $(cat "$T/signin.out")"
+[ ! -e "$T/cognito.json" ] && [ ! -e "$T/signin" ] || fail "signin down left the file or the stack"
+grep -q "Read back: gone" "$T/signin.out" || fail "signin down did not read back"
+ok "signin up makes the stack once and a private client-id file; add needs a password from the environment and never prints it; remove deletes the user; down deletes both and reads back"
 # ssm-check (Issue #165): one call to each of the 3 package documents, with 40 names of 81 characters; it passes when the agent ran each one (an exit code of 0 or more, even
 # a script that stopped at "no match"); it fails for a document that no agent ran (-1) or that the API refused. Nothing but send-command and reads is called.
 stacks "[]"

@@ -1,0 +1,48 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab, Goal 28: the people who may sign in to the page with an e-mail and a password (Amazon Cognito user pool).
+  Made by "lab/lab.sh signin up", which tags the stack. A person can sign up with an e-mail and a code that Cognito mails to it, and can reset a
+  password the same way; "lab/lab.sh signin add" makes a user by hand. A pool user can do nothing on the page by being in the pool:
+  the page's people list stays the authority for who may act and in which role; this pool only proves who a person is.
+  Google can be added later as one more identity provider of this same pool (Issue #166, FUTURE row 38).
+  Delete it with "lab/lab.sh signin down".
+
+Resources:
+  Pool:
+    Type: AWS::Cognito::UserPool
+    Properties:
+      UserPoolName: defense-factory-lab
+      UsernameAttributes: [email]
+      AutoVerifiedAttributes: [email]
+      AdminCreateUserConfig:
+        AllowAdminCreateUserOnly: false
+      MfaConfiguration: "OFF"
+      Policies:
+        PasswordPolicy:
+          MinimumLength: 12
+          RequireLowercase: true
+          RequireUppercase: true
+          RequireNumbers: true
+          RequireSymbols: false
+      AccountRecoverySetting:
+        RecoveryMechanisms:
+          - { Name: verified_email, Priority: 1 }
+      UserPoolTags:
+        project: defense-factory
+        owner: amit
+        environment: lab
+        purpose: page-sign-in
+
+  Client:
+    Type: AWS::Cognito::UserPoolClient
+    Properties:
+      UserPoolId: !Ref Pool
+      ClientName: defense-factory-page
+      GenerateSecret: false
+      ExplicitAuthFlows: [ALLOW_USER_PASSWORD_AUTH, ALLOW_REFRESH_TOKEN_AUTH]
+      PreventUserExistenceErrors: ENABLED
+      EnableTokenRevocation: true
+
+Outputs:
+  PoolId: { Value: !Ref Pool }
+  ClientId: { Value: !Ref Client }
