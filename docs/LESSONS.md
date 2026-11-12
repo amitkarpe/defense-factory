@@ -19,3 +19,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Run `date` before you write a time; write it in SGT — a guessed or UTC time in a report.
 2026-11-12 — Run `./ci.sh` on the merged commit before you re-test, not only on the PR branch — a merge that changed the result.
 2026-11-12 — The product's agent only reads; a fix runs from an Approve on a fixed command, except a fix type the manager promoted in the lab and recorded on the Issue (POLICY.md) — an agent that writes by itself.
+2026-11-12 — Passkeys: open the page as `http://localhost:PORT`, not `127.0.0.1` (an IP cannot be a passkey host); check the signature before the counter — a dead sign-in button, or a forged answer reported as only "old".
+2026-11-12 — A browser test with no AWS can run the real bridge; fake only the one answer that needs AWS (`/api/health`) — a test that runs on sample data and never reaches the code.
+2026-11-12 — Show roles where the role check is the first check; a gate after a data lookup returns the lookup's error — a test that cannot tell two roles apart.
+2026-11-12 — Undo a mutation test with `git checkout` or `/bin/cp -f`, then grep to confirm — `cp` waits on an overwrite prompt and leaves the mutation in the code.
