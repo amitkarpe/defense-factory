@@ -699,7 +699,7 @@ cmd_project() {
       else
         aws resource-groups create-group --name "$PROJECT_VALUE" --description "Tagged resources of Defense Factory in ap-southeast-1" \
           --resource-query "{\"Type\":\"TAG_FILTERS_1_0\",\"Query\":\"{\\\"ResourceTypeFilters\\\":[\\\"AWS::AllSupported\\\"],\\\"TagFilters\\\":[{\\\"Key\\\":\\\"$PROJECT_TAG\\\",\\\"Values\\\":[\\\"$PROJECT_VALUE\\\"]}]}\"}" \
-          --tags "project=$PROJECT_VALUE" owner=amit environment=lab purpose=project-resource-group TTL=keep "Name=$PROJECT_VALUE" "created=$(date -u +%F)" >/dev/null || die "Could not make the resource group."
+          --tags "{\"project\":\"$PROJECT_VALUE\",\"owner\":\"amit\",\"environment\":\"lab\",\"purpose\":\"project-resource-group\",\"TTL\":\"keep\",\"Name\":\"$PROJECT_VALUE\",\"created\":\"$(date -u +%F)\"}" >/dev/null || die "Could not make the resource group."
         echo "Resource group $PROJECT_VALUE: made."
       fi
       # One budget, this account only. If it exists, bring it to this definition (an older one had no account filter).

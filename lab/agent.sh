@@ -50,7 +50,7 @@ cmd_up() {
       --capabilities CAPABILITY_NAMED_IAM --on-failure DELETE \
       --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
         Key=purpose,Value=advisory-reader-agent Key=phase,Value=1 Key=version,Value=1 \
-        Key=created,Value="$created" Key=ttl,Value=none Key=TTL,Value=keep Key=Name,Value="$STACK" Key=cleanup,Value=delete \
+        Key=created,Value="$created" Key=TTL,Value=keep Key=Name,Value="$STACK" Key=cleanup,Value=delete \
       --query StackId --output text > /dev/null
     record "role stack requested: $STACK"
     echo "Creating the role. Waiting..."

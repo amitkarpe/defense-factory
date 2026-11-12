@@ -24,7 +24,8 @@ function statements(text: string): { line: number; text: string }[] {
   return out;
 }
 
-const has = (text: string, key: string) => new RegExp(`(^|[\\s,{:"'\\[(])(Key=)?${key}(=|,|:)`).test(text);
+// A key is Key=name, name=value, or "name": (a JSON map, also with escaped quotes inside a shell string: \\"name\\":).
+const has = (text: string, key: string) => new RegExp(`(^|[\\s,{:"'\\[(])(Key=)?${key}\\\\?"?(=|,|:)`).test(text);
 const TS_TAGS = /const tags = Object\.entries\(\{([\s\S]*?)\}\)/g; // the tag list of a create call in TypeScript
 const isCall = (text: string) => FLAGS.test(text) && !NOT_A_CREATE.test(text) && /(Key=|=|:)/.test(text.replace(FLAGS, ""));
 

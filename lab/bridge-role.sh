@@ -74,7 +74,7 @@ cmd_up() {
   hash="$(template_hash)"
   # status, template-hash, ttl of the stack; NONE when there is no stack.
   now="$(aws cloudformation describe-stacks --stack-name "$STACK" \
-    --query "Stacks[0].[StackStatus, Tags[?Key=='template-hash'].Value|[0], Tags[?Key=='ttl'].Value|[0]]" --output text 2>/dev/null || echo NONE)"
+    --query "Stacks[0].[StackStatus, Tags[?Key=='template-hash'].Value|[0], Tags[?Key=='TTL'].Value|[0]]" --output text 2>/dev/null || echo NONE)"
   read -r now_status now_hash now_ttl <<< "$now"
   # Same template, complete, and the review date is more than 30 days away: nothing to deploy.
   if [[ "$now_status" =~ ^(CREATE|UPDATE)_COMPLETE$ ]] && [ "$now_hash" = "$hash" ] \
@@ -83,7 +83,7 @@ cmd_up() {
   else
     aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
       --tags project=defense-factory owner=amit environment=lab purpose=bridge-role \
-        created="$created" ttl="$ttl" TTL="$ttl" Name="$STACK" cleanup=review template-hash="$hash" > /dev/null
+        created="$created" TTL="$ttl" Name="$STACK" cleanup=review template-hash="$hash" > /dev/null
     record "up: stack $(stack_status)"
   fi
   for _ in $(seq 1 12); do can_take && { echo "The bridge role is ready. Start the bridge again to use it."; return 0; }; sleep 5; done
