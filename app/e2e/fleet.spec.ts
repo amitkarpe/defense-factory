@@ -46,13 +46,16 @@ test.describe("lab: six servers, batch size 4, restart window", () => {
     const bind = page.getByTestId("proof-batches").getByTestId("proof-batch");
     await expect(bind).toHaveCount(3);
     await expect(bind.nth(0)).toContainText(`${A}: ✅ Fixed, healthy.`);
-    for (const s of [B, C, D, E]) await expect(bind.nth(1)).toContainText(`${s}: ✅ Fixed, healthy.`);
+    // The page joins servers that were fixed the same way into one line: "b, c, d, e: ✅ Fixed, healthy. …".
+    for (const s of [B, C, D, E]) await expect(bind.nth(1)).toContainText(s);
+    await expect(bind.nth(1)).toContainText("✅ Fixed, healthy.");
     await expect(bind.nth(2)).toContainText(`${F}: ✅ Fixed, healthy.`);
     await page.screenshot({ path: `${shots}/f2-bind-three-batches.png`, fullPage: true });
 
     // 3. The kernel fix restarts servers: the window is closed, so it is refused. Without a reason the button stays off.
-    await page.getByRole("tab", { name: "Security" }).click();
-    await page.getByRole("button", { name: "Other files" }).click();
+    // From the proof page: back to the result, then "Start again" gives the drop zone.
+    await page.getByRole("button", { name: "← Back" }).click({ timeout: 15_000 });
+    await page.getByRole("button", { name: "Start again" }).click({ timeout: 15_000 });
     await dropUntilScannerReady(page, "../lab/scenarios/loop-restart-notice.csv");
     await expect(page.getByRole("heading", { name: /servers need a fix/ })).toBeVisible();
     await page.getByRole("button", { name: "None" }).click();
@@ -74,11 +77,12 @@ test.describe("lab: six servers, batch size 4, restart window", () => {
     await savePdf(page, `${shots}/fleet-proof.pdf`);
 
     // 5. The log keeps the override with its reason. The settings go back to the defaults.
-    await page.getByRole("tab", { name: "Audit" }).click();
+    await page.getByRole("button", { name: "← Back" }).click({ timeout: 15_000 });
+    await page.getByRole("tab", { name: "Audit" }).click({ timeout: 15_000 });
     const line = page.getByTestId("audit-line").filter({ hasText: "Restart outside the window" });
     await expect(line).toHaveCount(1);
     await expect(line).toContainText(REASON);
-    await page.getByRole("tab", { name: "Operations" }).click();
+    await page.getByRole("tab", { name: "Operations" }).click({ timeout: 15_000 });
     await page.getByTestId("fleet").getByTestId("fleet-window-clear").click();
     await page.getByTestId("fleet").getByTestId("fleet-size-2").click();
     await expect(page.getByTestId("fleet").getByTestId("fleet-size-2")).toHaveAttribute("aria-pressed", "true");

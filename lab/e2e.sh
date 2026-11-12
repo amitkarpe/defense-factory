@@ -349,7 +349,7 @@ print("yes" if len(s)==6 and all(x["online"] and x["scanned"] and x["findings"]>
     [ "$kernel" != "$(echo "$old" | awk '{print $4}')" ] || { echo "STOP: the running kernel did not change on $name." >&2; exit 1; }
   done < "$OUT/fleet-after.txt"
   say "    read back from AWS, without the bridge: bind and the running kernel changed on 6 of 6 servers (kernel $(awk 'NR==1{print $4}' "$OUT/fleet-before.txt") -> $(awk 'NR==1{print $4}' "$OUT/fleet-after.txt"))"
-  say "    bridge log: $(grep -c 'window-override\|Restart outside the window' "$OUT/bridge.log" || true) restart-window override lines; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed in all"
+  say "    bridge log: $(grep -c 'window-override' "$OUT/ledger.jsonl" || true) restart-window override line in the log (with its reason); $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed in all"
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
   say "    servers c to f deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d,$STACK-e,$STACK-f" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
