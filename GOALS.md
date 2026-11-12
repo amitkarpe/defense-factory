@@ -7,6 +7,12 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
+**Goal 39: Estate tab** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
+Separate worktree, five PRs; gatekeeper merges. M1 active: Hono + SQLite cache.
+M2 next: Refine table. M3 pending: CSV mapping. M4 pending: approval + bulk fix.
+M5 pending: token-gated lab run and teardown. No current blocker.
+Proof: CI on port 4700, mock browser loop, scoped live run; clip by Codex Terra.
+
 **Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Done 12 Nov 2026 ([pull request 82](https://github.com/amitkarpe/defense-factory/pull/82), [pull request 93](https://github.com/amitkarpe/defense-factory/pull/93)). Next in the manager's queue: Goals 12, 13 and 16 are parked (Amit, 11 Nov 2026, about 23:46 SGT).
 
 | | |
