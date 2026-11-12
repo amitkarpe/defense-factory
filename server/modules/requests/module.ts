@@ -33,7 +33,7 @@ export function propose(db: Db, actor: Actor, input: { reason?: unknown; ids?: u
   if (input.filter && typeof input.filter === 'object') {
     // "All that match": the server expands the filter. Only open findings can be requested.
     const except = new Set(Array.isArray(input.except) ? input.except.slice(0, MAX_ITEMS).map(String) : []);
-    items = matching<Item>(db, FINDINGS, { ...(input.filter as Query), status: 'open' }, 'id, revision', MAX_ITEMS + except.size).filter(i => !except.has(i.id));
+    items = matching<Item>(db, FINDINGS, input.filter as Query, 'id, revision', MAX_ITEMS + except.size).filter(i => !except.has(i.id));
   } else if (Array.isArray(input.ids)) {
     items = input.ids.map(i => ({ id: String(i?.id), revision: Number(i?.revision) }));
   } else throw new Refusal(400, 'Select findings first.');
@@ -137,7 +137,10 @@ export default {
       return c.json({ request, items });
     });
     api.post('/requests', need('requests.create'), async c => c.json(propose(c.var.db, c.var.actor, await c.req.json().catch(() => ({}))), 201));
-    api.post('/requests/:id/approve', need('requests.decide'), c => c.json(approve(c.var.db, c.var.actor, c.req.param('id'))));
+    api.post('/requests/:id/approve', need('requests.decide'), c => {
+      const result=approve(c.var.db,c.var.actor,c.req.param('id'));
+      return result.state==='stale'?c.json({...result,error:'Selection changed. Refresh first.'},409):c.json(result);
+    });
     api.post('/requests/:id/reject', need('requests.decide'), async c => c.json(reject(c.var.db, c.var.actor, c.req.param('id'), (await c.req.json().catch(() => ({}))).reason)));
   },
 } satisfies ServerModule;

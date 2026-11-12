@@ -6,6 +6,10 @@ import { createApp } from './kernel/http.ts';
 import { samplePeople } from './kernel/auth.ts';
 import { MODULES } from './modules/index.ts';
 import { PEOPLE } from '../docs/foundation/proto-kit/mockdata.ts';
+import {mkdtempSync,mkdirSync,realpathSync,symlinkSync,writeFileSync,statSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {privateDbPath} from './kernel/paths.ts';
 
 const PAGE = 'http://127.0.0.1:4470';
 function server() {
@@ -46,7 +50,7 @@ test('facets count with the other filters applied', async () => {
 
 test('a bad query is refused, never passed to SQL', async () => {
   const { call } = server();
-  for (const bad of ['?sort=id;DROP', '?order=up', '?limit=0', '?limit=201', '?offset=-1', '?colour=red', '?due=soon'])
+  for (const bad of ['?sort=id;DROP','?sort=constructor','?toString=oops', '?order=up', '?limit=0', '?limit=201', '?offset=-1', '?colour=red', '?due=soon'])
     assert.equal((await call('Asha Rao', '/findings' + bad)).status, 400, bad);
 });
 
@@ -118,7 +122,7 @@ test('"all that match" is expanded by the server, and capped', async () => {
   const tooMany = await post('Ben Tan', '/requests', { reason: 'Everything', filter: { severity: 'low' } });
   assert.equal(tooMany.status, 400);
   assert.match(tooMany.body.error, /up to 500/);
-  const some = await post('Ben Tan', '/requests', { reason: 'All idle servers in the sandbox', filter: { rule: 'ec2-idle', account: 'sandbox-dev' } });
+  const some = await post('Ben Tan', '/requests', { reason: 'All idle servers in the sandbox', filter: { status:'open',rule: 'ec2-idle', account: 'sandbox-dev' } });
   assert.equal(some.status, 201);
   assert.ok(some.body.count > 0 && some.body.count <= 500);
 });
@@ -149,4 +153,32 @@ test('the overview adds up', async () => {
   assert.equal(o.trend.length, 30);
   assert.equal(o.byModule.reduce((sum: number, r: any) => sum + r.n, 0), 6_889);
   assert.equal(o.topAccounts.length, 5);
+});
+
+test('overview fixed-seven tile and request links use matching server filters; due facets have counts',async()=>{
+  const {call}=server();const o=(await call('Mei Lin','/overview')).body;
+  assert.equal((await call('Mei Lin','/findings?fixed=7d&limit=1')).body.total,o.tiles.fixed7.value);
+  assert.equal((await call('Mei Lin','/findings?request=REQ-0002&limit=1')).body.total,4);
+  const f=(await call('Mei Lin','/findings/facets')).body;
+  assert.equal(f.due.find((r:any)=>r.value==='overdue').count,o.tiles.overdue.value);
+  assert.equal(f.due.find((r:any)=>r.value==='7d').count,o.tiles.due7.value);
+});
+test('select all expands the actual filter; it cannot substitute unselected open findings',async()=>{
+  const {post}=server();
+  const res=await post('Asha Rao','/requests',{reason:'Review the waiting rows',filter:{request:'REQ-0002',status:'requested'}});
+  assert.equal(res.status,409);assert.match(res.body.error,/not open/);
+});
+test('cache aliases, existing/dangling file links and sidecars cannot write into Git; folder is 0700',()=>{
+  const dir=realpathSync(mkdtempSync(join(tmpdir(),'proto-c-path-')));
+  try{
+    const repo=join(dir,'repo'),outside=join(dir,'out');mkdirSync(repo);mkdirSync(outside,{mode:0o755});
+    symlinkSync(repo,join(dir,'alias'));
+    const inside=join(repo,'cache.sqlite');symlinkSync(inside,join(outside,'dangling.sqlite'));
+    assert.throws(()=>privateDbPath(join(dir,'alias','cache.sqlite'),repo),/outside/);
+    assert.throws(()=>privateDbPath(join(outside,'dangling.sqlite'),repo),/outside/);
+    writeFileSync(inside,'test');assert.throws(()=>privateDbPath(join(outside,'dangling.sqlite'),repo),/outside/);
+    const normal=join(outside,'normal.sqlite');assert.equal(privateDbPath(normal,repo),normal);
+    assert.equal(statSync(outside).mode&0o777,0o700);
+    symlinkSync(inside,normal+'-wal');assert.throws(()=>privateDbPath(normal,repo),/sidecars/);
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
