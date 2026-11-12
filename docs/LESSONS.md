@@ -1,0 +1,21 @@
+# Lessons
+
+Read before each goal. One line per lesson, at most 25 lines. Format: `date — lesson — the mistake it prevents`. Merge or replace an old line when a new one covers it; do not only add. Seeded by the validator from validation cycles 9 and 10. Builder and fixer: add yours in your next PR.
+
+2026-11-12 — A scan that did not run, or did not cover the target (layers, no-result, unknown runtime), is never an all-clear; show "not checked" — a green card for something nobody looked at.
+2026-11-12 — A vulnerability with no fixed version stays a finding; do not drop it — a false "nothing to fix".
+2026-11-12 — Compare versions with a real order (PEP 440, zero padding: `1.0` equals `1.0.0`; pre-, post- and dev releases) and refuse what you cannot read — a wrong "newer" or a downgrade.
+2026-11-12 — Limit digits in version parts (15 at most) before you convert them to numbers — a silent precision loss.
+2026-11-12 — AWS changes a Lambda RevisionId by itself when an update becomes Active; re-read it after the wait and adopt it only when the settings and code still match — a false "someone else changed it", or a write over a real change.
+2026-11-12 — Guard every write with a hash of the settings taken at check time (handler, role, CPU, layers, env); refuse when it changed — Approve acting on a stale check.
+2026-11-12 — Build for the target's own runtime and CPU (pip `--python-version`, platform) — a package that installs here and fails in the function.
+2026-11-12 — Offer a fix only where the tool can prove it (python runtimes only); say so on the card — a fix button that cannot work.
+2026-11-12 — A fix is done only when a proof ran after it (new code hash, invoke, rescan from two sources) — "update accepted" taken as "fixed".
+2026-11-12 — Fake `aws` tests cannot show real AWS behaviour; run one live lab check per goal before you close — bugs that only the real service shows (the RevisionId bump).
+2026-11-12 — Close an Issue only after a live re-test on the merged commit, with the commit named in the comment — closing on a PR description.
+2026-11-12 — Test each fix with a negative case (the change that must be refused), not only the happy path — a guard that never fires.
+2026-11-12 — Keep every lab run inside the worker's own lab lock and stack, then read back count = 0 for functions, roles and stacks — leftover cost and clashes with other workers.
+2026-11-12 — Keep account numbers, ARNs, hashes, values and secrets out of Issues, comments and messages; use names — a leak into Git history.
+2026-11-12 — Run `date` before you write a time; write it in SGT — a guessed or UTC time in a report.
+2026-11-12 — Run `./ci.sh` on the merged commit before you re-test, not only on the PR branch — a merge that changed the result.
+2026-11-12 — The product's agent only reads; fixes run only from an Approve on a fixed command — an agent that writes by itself.
