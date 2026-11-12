@@ -12,8 +12,8 @@ Issue [#214](https://github.com/amitkarpe/defense-factory/issues/214) · phase R
 | Page | React 19 · Vite 8.2.4 · TypeScript ^5.9 · `@refinedev/core` 5.0.12 · `@refinedev/antd` 6.0.3 · **`antd` ^5.29** (the adapter's peer range is `^5.23.0`; **do not install antd 6**) |
 | Charts | `@ant-design/charts` ^2.6, or Recharts ^3.10 if the first is too heavy. Say which and why |
 | Server | Hono 4.13.18 · `@hono/node-server` 2.1.8 · `node:sqlite` (no ORM, no native add-on) |
-| Branch | `proto/c-antd`, an **orphan** branch (`git checkout --orphan`) in `amitkarpe/defense-factory`: a clean slate, no old code |
-| Pull request | Draft, title `proto(c): Refine + Ant Design (never merge, #214)`, screenshots in the body |
+| Branch | `proto/c-antd`, made from **`origin/proto/base`** (an empty branch: one note file, no old code): `git switch -c proto/c-antd origin/proto/base` |
+| Pull request | Draft, **base `proto/base`** (not `main`: a clean slate has no history in common with `main`), title `proto(c): Refine + Ant Design (never merge, #214)`, screenshots in the body |
 | Preview | `~/git/manager/scripts/preview up proto-c origin/proto/c-antd 4464` |
 
 Use the kit as it is meant to be used. The point of option C is to learn how far Ant Design gets **with little custom code**. Do not rebuild its parts by hand.
@@ -35,7 +35,7 @@ docs/foundation/proto-kit/mockdata.ts         (copied as it is from origin/proto
 | `DF_ESTATE_DB` | server | the SQLite file. It is outside Git. Create it `0600` |
 | `VITE_DF_ESTATE_URL` | page | the server address, for example `http://127.0.0.1:4465` |
 
-The page is opened in two ways: `http://127.0.0.1:<P>/` and `http://proto-c.localhost/`. The server must allow **both** origins. Vite must accept the host `proto-c.localhost` (`server.allowedHosts: ['.localhost']`) and bind to `127.0.0.1`.
+The page is opened in two ways: `http://127.0.0.1:<P>/` and `http://proto-c.localhost/` (the named host works only after the local proxy gets an entry; `127.0.0.1` always works). The server must allow **both** origins. Vite must accept the host `proto-c.localhost` (`server.allowedHosts: ['.localhost']`) and bind to `127.0.0.1`.
 
 ## 3. The mock estate (the same for A, B and C)
 
@@ -127,12 +127,12 @@ The box must show, in words, **who asked, who may approve, and why this person c
 
 ## 8. Marks the shared scripts need (`data-testid`)
 
-The architect runs one measure-and-screenshot script against A, B and C. Put these on the page:
+The architect runs one measure-and-screenshot script against A, B and C: [`proto-kit/measure.mjs`](proto-kit/measure.mjs). Run it yourself before the pull request (`node measure.mjs http://127.0.0.1:4464 <out-dir>`; add `--write` only against a throw-away database). Put these on the page:
 
 | `data-testid` | On |
 |---|---|
 | `mode-pill` | the MOCK pill |
-| `person-menu` | the acting-person control; and each choice has `person-<Name with dashes>` (for example `person-Mei-Lin`) |
+| `person-menu` | the acting-person control: a **click** on it shows the choices, and each choice has `person-<Name with dashes>` (for example `person-Mei-Lin`) and takes a click. A native `<select>` does not work with the script |
 | `theme-toggle` | the light/dark switch |
 | `nav-overview`, `nav-findings` | the two menu links |
 | `tile-open`, `tile-critical`, `tile-overdue`, `tile-due7`, `tile-fixed7` | the 5 tiles |
@@ -144,6 +144,7 @@ The architect runs one measure-and-screenshot script against A, B and C. Put the
 | `view-all-open`, `view-critical-high`, `view-overdue`, `view-waiting` | the 4 built-in saved views |
 | `view-save` | the Save view button |
 | `select-all-matching` | the "select all N that match" control |
+| row checkbox | in each `grid-row`: an element with `role="checkbox"` or an `input[type=checkbox]` |
 | `bulk-request` | the Request fix button |
 | `request-reason`, `request-submit` | the dialog's reason field and its confirm button |
 | `detail` | the detail screen root |
