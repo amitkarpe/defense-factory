@@ -180,9 +180,9 @@ export function ruleRows(before: RuleFinding[], after: RuleFinding[], chosen: Fi
     .sort((a, b) => Number(b.picked) - Number(a.picked) || rank(a.severity) - rank(b.severity) || a.rule.localeCompare(b.rule) || a.resource.localeCompare(b.resource));
 }
 
-/** True when every approved fix ran and every finding it was approved for passes now. */
+/** True when at least one fix ran, every approved fix ran, and every finding it was approved for passes now. No result at all is not a proof (a proof of nothing must not read as all clear). */
 /** Only PASS proves a fix. A finding that Prowler does not list any more ("gone") is not proof: it needs another check (Codex P1 on PR 52). */
-export const ruleProofOk = (proof: Pick<RuleProof, "results" | "rows">): boolean => proof.results.every((r) => r.status === "fixed") && proof.rows.every((r) => !r.picked || r.after === "PASS");
+export const ruleProofOk = (proof: Pick<RuleProof, "results" | "rows">): boolean => proof.results.length > 0 && proof.results.every((r) => r.status === "fixed") && proof.rows.every((r) => !r.picked || r.after === "PASS");
 
 /** On sample data the headline says "(sample)" and not "Prowler checked again": Prowler did not run. */
 export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows"> & { doer?: string }): string {
