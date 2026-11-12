@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {openStore} from './store.ts';
 import {approvalSchema,propose,approve} from './approval.ts';
 import {createApi} from './api.ts';
+import {spawnSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 test('frozen selection, roles, separate approver, replay refusal and readback ledger',()=>{
   const db=openStore();approvalSchema(db);
   const requester={name:'Sample requester',role:'ops' as const}, approver={name:'Sample approver',role:'manager' as const};
@@ -37,4 +39,11 @@ test('HTTP keeps old pending plans reachable and records the resolved actor on r
     }
     assert.deepEqual(db.prepare("SELECT actor FROM events WHERE action='approval-refused' ORDER BY seq").all().map(r=>r.actor),['Sample requester','Sample approver','unverified']);
   }finally{db.close();}
+});
+test('signed identity calls use each selected lab bridge, without opening a port',()=>{
+  const config=JSON.parse(readFileSync(new URL('../lab/labs.json',import.meta.url),'utf8')) as {labs:Record<string,{bridge:number}>};
+  for(const [name,lab] of Object.entries(config.labs)){
+    const result=spawnSync(process.execPath,['--input-type=module','-e',"globalThis.fetch=async url=>{process.stdout.write(String(url));return Response.json({name:'Sample requester',role:'ops'});};const {bridgeActor}=await import('./approval.ts');await bridgeActor('test-session');"],{cwd:import.meta.dirname,env:{...process.env,DF_LAB_NAME:name,DF_BRIDGE_PORT:undefined},encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);assert.equal(new URL(result.stdout).port,String(lab.bridge));
+  }
 });
