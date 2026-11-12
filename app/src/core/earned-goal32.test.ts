@@ -7,12 +7,12 @@ import type { LedgerEntry } from "./ledger.ts";
 
 const base = { mode: "LAB", who: "Sample Ops One (Ops engineer)", what: "", outcome: "" } as const;
 let n = 0;
-const state = (server: string, missing = 0, failed = 0) => ({ server, operation: "Install", missing, security: 0, installed: 4, restartPending: 0, failed });
+const state = (server: string, missing = 0, failed = 0, at?: string) => ({ server, operation: "Install", ...(at ? { at } : {}), missing, security: 0, installed: 4, restartPending: 0, failed });
 
 /** A weekly install of `servers` servers. `after`: what Patch Manager shows afterwards for the first server. */
 function patched(at: string, servers: number, opt: { restart?: boolean; fail?: boolean; left?: number; auto?: LedgerEntry["auto"] } = {}): LedgerEntry {
   const results = Array.from({ length: servers }, (_, i) => ({ server: `lab-${i}`, status: opt.fail && i === 0 ? "failed" : "installed", note: "" }));
-  const after = results.map((r, i) => state(r.server, i === 0 ? (opt.left ?? 0) : 0));
+  const after = results.map((r, i) => state(r.server, i === 0 ? (opt.left ?? 0) : 0, 0, at));
   return { ...base, id: `p-${++n}`, at, kind: "patched", ...(opt.auto ? { auto: opt.auto } : {}), patch: { before: [], after, results, restart: !!opt.restart, patches: 3, startedAt: at, finishedAt: at, approver: "x", approval: "HUMAN", doer: "", reviewer: "" } } as unknown as LedgerEntry;
 }
 const made = (at: string, ok: boolean, online = true): LedgerEntry => ({ ...base, id: `i-${++n}`, at, kind: "image-made", made: { image: "defense-factory-image-20261101-010000", ok, online, finishedAt: at } }) as LedgerEntry;
@@ -122,7 +122,7 @@ test("Codex P1 on PR 179: only an install with no problem on every server, read 
   const startedAt = "2026-11-16T01:00:00Z", at = "2026-11-16T01:05:00Z";
   const ok = (server: string) => ({ server, status: "installed", note: "" });
   const read = (server: string, over: Record<string, unknown> = {}) => ({ ...state(server), at, ...over });
-  const proof = (results: { server: string; status: string; note: string }[], after: ReturnType<typeof read>[]) => ({ results, after, startedAt }) as Parameters<typeof cleanInstall>[0];
+  const proof = (results: { server: string; status: string; note: string }[], after: ReturnType<typeof read>[]) => ({ results, after, startedAt, finishedAt: "2026-11-16T01:10:00Z" }) as Parameters<typeof cleanInstall>[0];
   assert.equal(cleanInstall(proof([ok("a"), ok("b")], [read("a"), read("b")])), true);
   assert.equal(cleanInstall(proof([ok("a"), { server: "b", status: "failed", note: "" }], [read("a"), read("b")])), false);
   assert.equal(cleanInstall(proof([ok("a"), { server: "b", status: "unknown", note: "" }], [read("a"), read("b")])), false);
@@ -153,4 +153,36 @@ test("Codex P1 on PR 179: a rule fix whose recheck does not list the rule is not
   // A proven pass, and a clear failure, are finished at once.
   assert.equal(openAutoRuns([{ ...ruled("2026-11-16T01:00:00Z", ["r1"], "PASS"), auto } as LedgerEntry], young).length, 0);
   assert.equal(openAutoRuns([{ ...ruled("2026-11-16T01:00:00Z", ["r1"], "FAIL"), auto } as LedgerEntry], young).length, 0);
+});
+
+test("Issue #185: a weekly install with no read-back of its own run does not count as a confirmed fix", () => {
+  const log = (at: string, over: (e: LedgerEntry) => void) => { const e = patched(at, 1); over(e); return e; };
+  const agrees = (e: LedgerEntry) => rec([e], "weekly-patch");
+  const fresh = agrees(patched("2026-11-09T01:00:00Z", 1));
+  assert.equal(fresh.agreed, 1);
+  assert.equal(fresh.streak, 1);
+  for (const [name, over] of [
+    ["an old Install state", (e: LedgerEntry) => { e.patch!.after[0].at = "2026-01-01T00:00:00Z"; }],
+    ["a Scan state", (e: LedgerEntry) => { e.patch!.after[0].operation = "Scan"; }],
+    ["no state at all", (e: LedgerEntry) => { e.patch!.after = []; }],
+    ["a state from the future", (e: LedgerEntry) => { e.patch!.after[0].at = "2027-01-01T00:00:00Z"; }],
+  ] as const) {
+    const r = agrees(log("2026-11-09T01:00:00Z", over));
+    assert.equal(r.agreed, 0, name);
+    assert.equal(r.streak, 0, name);
+    assert.equal(r.fixes, 1, name); // the install happened; it is just not confirmed
+    assert.equal(r.failures, 0, name);
+  }
+  // A fresh read-back that still lists a missing patch is a disagreement; an old one that does is only "not checked".
+  assert.equal(agrees(log("2026-11-09T01:00:00Z", (e) => { e.patch!.after[0].missing = 2; })).disagreed, 1);
+  assert.equal(agrees(log("2026-11-09T01:00:00Z", (e) => { e.patch!.after[0].missing = 2; e.patch!.after[0].at = "2026-01-01T00:00:00Z"; })).disagreed, 0);
+});
+
+test("Issue #185: the read-back may not end after the run (future state) either: the install-to-image gate says no", () => {
+  const run = { startedAt: "2026-11-16T01:00:00Z", finishedAt: "2026-11-16T01:10:00Z" };
+  const one = (at: string) => ({ results: [{ server: "a", status: "installed", note: "" }], after: [state("a", 0, 0, at)], ...run }) as unknown as Parameters<typeof cleanInstall>[0];
+  assert.equal(cleanInstall(one("2026-11-16T01:05:00Z")), true);
+  assert.equal(cleanInstall(one("2026-11-16T01:10:59Z")), true); // inside the clock skew allowed
+  assert.equal(cleanInstall(one("2026-11-16T01:12:00Z")), false);
+  assert.equal(cleanInstall(one("2027-01-01T00:00:00Z")), false);
 });

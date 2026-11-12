@@ -2,7 +2,7 @@
 // Pure rules. The record comes from the log alone, so the page and the bridge read the same facts.
 
 import type { LedgerEntry } from "./ledger.ts";
-import type { PatchState } from "./patching.ts";
+import { readBackOf, unreadServers, type PatchProof } from "./patching.ts";
 import type { FixGroup } from "./match.ts";
 import { plural } from "./plural.ts";
 import { ruleProofOk } from "./rules.ts";
@@ -98,15 +98,12 @@ const ruleWaiting = (p: NonNullable<LedgerEntry["rules"]>): boolean =>
 
 /**
  * A weekly install that went well on every server: only then may the next step (the monthly image) start by itself.
- * Each server's command must have succeeded AND Patch Manager's read-back must show that install (ended after this run started) with no patch missing or failed.
+ * Each server's command must have succeeded AND Patch Manager's read-back must be this run's (see readBackOf) with no patch missing or failed.
  * A partial, failed, stale or missing read-back starts nothing.
  */
-export const cleanInstall = (proof: { results: { status: string; server: string }[]; after: PatchState[]; startedAt: string }): boolean =>
-  proof.results.length > 0 && proof.results.every((r) => {
-    if (r.status !== "installed") return false;
-    const s = proof.after.find((x) => x.server === r.server);
-    return !!s && s.operation === "Install" && !!s.at && Date.parse(s.at) >= Date.parse(proof.startedAt) && s.missing === 0 && s.failed === 0;
-  });
+export const cleanInstall = (proof: Pick<PatchProof, "results" | "after" | "startedAt" | "finishedAt">): boolean =>
+  proof.results.length > 0 && proof.results.every((r) => r.status === "installed")
+    && unreadServers(proof).length === 0 && proof.after.every((s) => !proof.results.some((r) => r.server === s.server) || (s.missing === 0 && s.failed === 0));
 
 /** The proof that an entry of a fix type is finished: its own result. An automatic run without one is still open, or never finished. */
 const hasResult = (e: LedgerEntry): boolean => e.kind === "approved" ? !!e.proof : e.kind === "patched" ? !!e.patch : e.kind === "image-made" ? !!e.made : e.kind === "rule-fix" ? !!e.rules && !ruleWaiting(e.rules) : true;
@@ -139,8 +136,10 @@ function otherOutcome(e: LedgerEntry, type: FixType): Outcome | null {
     const p = e.patch, fixed = p.results.filter((r) => r.status === "installed").length;
     const broken = p.results.some((r) => r.status !== "installed");
     const installed = new Set(p.results.filter((r) => r.status === "installed").map((r) => r.server));
-    const left = p.after.some((s) => installed.has(s.server) && (s.missing > 0 || s.failed > 0)); // Patch Manager still lists a patch as missing or failed
-    return { at: p.finishedAt, fixed, rolled: 0, broken, sick: false, read: !fixed ? undefined : left ? "disagrees" : "agrees",
+    // Only a read-back of this run counts: Patch Manager lists a patch as missing or failed on a fresh state (disagrees), or the state is old, a scan or missing (not checked).
+    const left = p.after.some((s) => installed.has(s.server) && readBackOf(s, p) && (s.missing > 0 || s.failed > 0));
+    const unread = unreadServers(p).length > 0;
+    return { at: p.finishedAt, fixed, rolled: 0, broken, sick: false, read: !fixed ? undefined : left ? "disagrees" : unread ? "not-checked" : "agrees",
       bad: broken ? "A patch install did not complete." : left ? "Patch Manager still reported a missing patch after the install." : "" };
   }
   if (type === "monthly-image" && e.kind === "image-made" && e.made) {

@@ -546,10 +546,20 @@ test("patching: reads the scan of Patch Manager; one list for all servers; the p
   assert.notEqual(patchSetText(merged), patchSetText(merged.slice(1)));
   assert.equal(patchSetText(merged), patchSetText([...merged].reverse()));
 
-  const after = [{ ...a, operation: "Install" as const, missing: 0, security: 0, restartPending: 31 }, { ...a, server: "lab-b", operation: "Install" as const, missing: 0, security: 0, restartPending: 31 }];
-  assert.equal(patchOutcome({ results: [{ server: "lab-a", status: "installed", note: "" }, { server: "lab-b", status: "installed", note: "" }], after }),
-    "Installed and read back on 2 servers; restart pending: lab-a, lab-b.");
-  assert.equal(patchOutcome({ results: [{ server: "lab-a", status: "failed", note: "" }, { server: "lab-b", status: "not-started", note: "" }], after: [a, { ...a, server: "lab-b" }] }),
+  const run = { startedAt: "2026-11-02T10:00:00Z", finishedAt: "2026-11-02T10:10:00Z" };
+  const at = "2026-11-02T10:05:00Z";
+  const after = [{ ...a, operation: "Install" as const, at, missing: 0, security: 0, restartPending: 31 }, { ...a, server: "lab-b", operation: "Install" as const, at, missing: 0, security: 0, restartPending: 31 }];
+  const both = [{ server: "lab-a", status: "installed" as const, note: "" }, { server: "lab-b", status: "installed" as const, note: "" }];
+  assert.equal(patchOutcome({ results: both, after, ...run }), "Installed and read back on 2 servers; restart pending: lab-a, lab-b.");
+  // Issue #185: "read back" is said only when Patch Manager's state of each server is this run's Install. An old state, a scan, no state or a state from the future is not.
+  const notRead = (over: object | null) => patchOutcome({ results: both, after: over === null ? [after[0]] : [after[0], { ...after[1], ...over }], ...run });
+  const unreadText = "Installed on 2 servers, but Patch Manager's read-back is missing or old on lab-b; restart pending: lab-a, lab-b.";
+  assert.equal(notRead({ at: "2026-01-01T00:00:00Z" }), unreadText);
+  assert.equal(notRead({ operation: "Scan" }), unreadText);
+  assert.equal(notRead(null), unreadText.replace("; restart pending: lab-a, lab-b", "; restart pending: lab-a"));
+  assert.equal(notRead({ at: "2027-01-01T00:00:00Z" }), unreadText);
+  assert.equal(notRead({ at: undefined }), unreadText);
+  assert.equal(patchOutcome({ results: [{ server: "lab-a", status: "failed", note: "" }, { server: "lab-b", status: "not-started", note: "" }], after: [a, { ...a, server: "lab-b" }], ...run }),
     "Stopped. 0 of 2 servers patched; still missing patches: lab-a, lab-b.");
   assert.equal(patchSummary(after), "2 servers have every approved patch; 2 servers wait for a restart.");
 });
