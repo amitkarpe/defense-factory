@@ -57,3 +57,18 @@ export function cveChunks(cves: string[], size = 60): string[][] {
   for (let i = 0; i < ok.length; i += size) out.push(ok.slice(i, i + size));
   return out;
 }
+
+/**
+ * Reads the public CISA list of flaws that attackers use. Throws when the list is empty or ANY entry is not a CVE number with an add date:
+ * a bad feed must be "unreadable" (every CVE is then "unknown", treated as critical), never "not exploited".
+ */
+export function parseCisaList(body: unknown): Map<string, string> {
+  const list = (body as { vulnerabilities?: unknown } | null)?.vulnerabilities;
+  if (!Array.isArray(list) || !list.length) throw new Error("CISA list: empty");
+  const out = new Map<string, string>();
+  for (const v of list as { cveID?: unknown; dateAdded?: unknown }[]) {
+    if (!v || typeof v.cveID !== "string" || typeof v.dateAdded !== "string" || !CVE.test(v.cveID) || !/^\d{4}-\d{2}-\d{2}/.test(v.dateAdded)) throw new Error("CISA list: malformed entry");
+    out.set(v.cveID, v.dateAdded.slice(0, 10));
+  }
+  return out;
+}

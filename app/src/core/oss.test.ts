@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cveChunks, parseOss, withEpoch } from "./oss.ts";
+import { cveChunks, parseCisaList, parseOss, withEpoch } from "./oss.ts";
 
 const OK = `oss-scanned 1 6539
 oss-finding CVE-2025-15467 HIGH openssl 1:3.2.2-1.amzn2023.0.1 1:3.2.2-1.amzn2023.0.4
@@ -49,6 +49,17 @@ test("cveChunks: only CVE numbers, upper case, once each, at most 60 in a run", 
   const c = cveChunks(["cve-2026-1000", "CVE-2026-1000", "rm -rf", ...many]);
   assert.deepEqual(c.map((x) => x.length), [60, 60, 30]);
   assert.equal(c[0][0], "CVE-2026-1000");
+});
+
+test("parseCisaList: a good list is read; an empty list, a wrong-type entry or an invalid string makes the whole list unreadable", () => {
+  const good = { cveID: "CVE-2025-1234", dateAdded: "2025-09-29" };
+  assert.deepEqual([...parseCisaList({ vulnerabilities: [good, { cveID: "CVE-2024-0001", dateAdded: "2024-01-02T00:00:00Z" }] })], [["CVE-2025-1234", "2025-09-29"], ["CVE-2024-0001", "2024-01-02"]]);
+  for (const bad of [null, {}, { vulnerabilities: [] }, { vulnerabilities: "x" },
+    { vulnerabilities: [good, { cveID: {}, dateAdded: "2025-09-29" }] }, // wrong type
+    { vulnerabilities: [good, { cveID: "CVE-2025-1234", dateAdded: 20250929 }] }, // wrong type
+    { vulnerabilities: [good, { cveID: "not-a-cve", dateAdded: "yesterday" }] }, // invalid strings
+    { vulnerabilities: [good, { cveID: "CVE-2025-1234" }] }, // missing date
+    { vulnerabilities: [good, null] }]) assert.throws(() => parseCisaList(bad), /CISA list/);
 });
 
 // ---- part 2: the bridge with a fake aws ----

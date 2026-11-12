@@ -6,7 +6,7 @@
 // There is no general "run this command" path, for the page or for the AI agent.
 
 import type { ClosedFinding } from "../app/src/core/inspector.ts";
-import { cveChunks, parseOss } from "../app/src/core/oss.ts";
+import { cveChunks, parseCisaList, parseOss } from "../app/src/core/oss.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -821,11 +821,7 @@ async function cisaFeedLookup(valid: string[]): Promise<{ exploited: Map<string,
     try {
       const res = await fetch(CISA_FEED, { signal: AbortSignal.timeout(30_000) });
       if (!res.ok) throw new Error(`CISA list: HTTP ${res.status}`);
-      const body = await res.json() as { vulnerabilities?: { cveID?: string; dateAdded?: string }[] };
-      if (!Array.isArray(body.vulnerabilities) || !body.vulnerabilities.length) throw new Error("CISA list: empty");
-      // One entry without a CVE number or an add date makes the whole list unreadable: a dropped row would read as "not exploited".
-      if (body.vulnerabilities.some((v) => !v || !v.cveID || !v.dateAdded)) throw new Error("CISA list: malformed entry");
-      cisaList = { at: Date.now(), added: new Map(body.vulnerabilities.map((v) => [String(v.cveID), String(v.dateAdded).slice(0, 10)])) };
+      cisaList = { at: Date.now(), added: parseCisaList(await res.json()) }; // throws on an empty or malformed list
     } catch { return { exploited: new Map(), unknown: valid }; }
   }
   const list = cisaList.added;
