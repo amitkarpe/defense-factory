@@ -64,6 +64,8 @@ case "$*" in
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
+  "ec2 describe-images --owners self --query"*) echo "${DF_FAKE_USED-}" ;;
+  "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=monthly-image"*) echo "${DF_FAKE_SNAPS-}" ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
   "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
@@ -431,6 +433,11 @@ run fixer down > /dev/null 2>&1 || fail "down failed"
 grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation delete-stack --stack-name defense-factory-ib-fixer" "$T/calls.log" || fail "down left the Image Builder image or stack"
 : > "$T/calls.log"; run fixer imagebuilder down > /dev/null 2>&1 || fail "a second imagebuilder down failed"
 ! grep -qE "deregister-image|delete-snapshot|delete-image|delete-stack" "$T/calls.log" || fail "a down with nothing there deleted something"
+# Codex P2 on PR 201: the sweep after the builds deletes only snapshots that no registered image uses; the snapshot of a page-made image stays (AWS would refuse it as in use).
+: > "$T/calls.log"
+( export DF_FAKE_SNAPS=$'snap-0ddddddddddddddd0\tsnap-0eeeeeeeeeeeeeee0' DF_FAKE_USED="snap-0ddddddddddddddd0"; run fixer imagebuilder down > "$T/ib.out" 2>&1 ) || fail "imagebuilder down failed with a page-made image: $(cat "$T/ib.out")"
+grep -q "ec2 delete-snapshot --snapshot-id snap-0eeeeeeeeeeeeeee0" "$T/calls.log" || fail "an orphan snapshot was not deleted"
+! grep -q "snap-0ddddddddddddddd0" <(grep "delete-snapshot" "$T/calls.log") || fail "the snapshot of a registered image was deleted"
 ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"
