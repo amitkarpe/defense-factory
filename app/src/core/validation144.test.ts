@@ -1,7 +1,7 @@
 // Validation cycle 10 (Issue #144): the Functions card. One test per rule. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixTargets, fixWhat, functionOutcome, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
+import { comparePlain, fixTargets, fixWhat, fnProven, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, staleAfterRuntimeMove, type FnProof, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
 
 const base = { name: "defense-factory-main-fn-a", runtime: "python3.13", codeSha: "abc=", lastModified: "2026-11-12T00:00:00Z" };
 /** Trivy lists the library as installed and has no finding for it. */
@@ -118,4 +118,47 @@ test("F8: the approve text says the fix can be a major change, says 'Fixed comma
   assert.doesNotMatch(fixWhat(t), /Fixed AWS commands/);
   const lib = readFunction(base, { SchemaVersion: 2, Results: [{ Packages: [{ Name: "urllib3", Version: "1.26.4" }], Vulnerabilities: [{ VulnerabilityID: "C", PkgName: "urllib3", InstalledVersion: "1.26.4", FixedVersion: "2.8.0", Severity: "HIGH" }] }] }, { urllib3: { vulns: [] } });
   assert.match(fixWhat(fixTargets([lib])), /newest release, which can be a major change/);
+});
+
+// ---- Codex review of PR 145 ----
+test("Codex P1: 1.0 and 1.0.0 are the same release: a versions list and a range both keep the finding", () => {
+  assert.equal(comparePlain("1.0", "1.0.0"), 0);
+  assert.equal(comparePlain("1.10", "1.9.0"), 1);
+  const listed = scan("1.0", answer([], { versions: ["1.0.0"] }));
+  assert.equal(listed.libs.length, 1);
+  assert.doesNotMatch(functionSummary([listed], 0), ALL_CLEAR);
+  const ranged = scan("1.0", answer([{ introduced: "1.0.0" }, { fixed: "2.0" }]));
+  assert.equal(ranged.libs.length, 1);
+  assert.doesNotMatch(functionSummary([ranged], 0), ALL_CLEAR);
+  assert.equal(scan("1.0.0", answer([], { versions: ["1.0"] })).libs.length, 1);   // the other way round
+  assert.equal(scan("1.0", answer([{ introduced: "0" }, { fixed: "1.0.0" }])).libs.length, 0); // at the fixed version (padded): proven outside
+  assert.equal(scan("1.0", answer([], { versions: ["1.0rc1", "1.1"] })).libs.length, 0);       // other versions, not this one
+});
+test("Codex P2: after our runtime move, another writer's configuration-only change stops the fix before the build", () => {
+  const expect = { revision: "rev-ours", runtime: "python3.13", codeSha: "abcdef123456", architectures: ["arm64"] };
+  const ok = { revision: "rev-ours", runtime: "python3.13", codeSha: "abcdef123456==", architectures: ["arm64"] };
+  assert.equal(staleAfterRuntimeMove(expect, ok), undefined);
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: "rev-stranger", runtime: "python3.12" })!, /changed by someone else/); // runtime changed back by a stranger: the code hash still matches
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: "rev-stranger" })!, /changed by someone else/);                          // any other revision
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: undefined })!, /changed by someone else/);
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, runtime: "python3.12" })!, /runtime or the CPU/);
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, architectures: ["x86_64"] })!, /runtime or the CPU/);
+  assert.match(staleAfterRuntimeMove(expect, { ...ok, codeSha: "zzzzzz999999" })!, /code changed/);
+  assert.equal(staleAfterRuntimeMove({ ...expect, architectures: undefined }, { ...ok, architectures: ["x86_64"] }), undefined); // a missing field is x86_64
+});
+const proofFn = (over: Partial<FnProof> = {}): FnProof => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, left: 0, feed: "",
+  runtime: { was: "python3.8", now: "python3.13", inside: "3.13", to: "python3.13", state: "fixed" }, libs: [], ...over });
+const done = [{ name: "f", status: "done" as const, note: "" }];
+test("Codex P2: a write that went through is not a proven fix: left > 0 or scanned=false is never proofOk and never counted as fixed", () => {
+  const clean = { results: done, functions: [proofFn()] };
+  assert.equal(fnProven(proofFn()), true);
+  assert.equal(functionProofOk(clean), true);
+  assert.match(functionOutcome(clean), /^1 of 1 function proven fixed\./);
+  const left = { results: done, functions: [proofFn({ left: 1 })] };
+  assert.equal(functionProofOk(left), false);
+  assert.match(functionOutcome(left), /^0 of 1 function proven fixed \(1 changed, 1 not proven\)\./);
+  assert.match(functionOutcome(left), /still listed/);
+  const unscanned = { results: done, functions: [proofFn({ scanned: false })] };
+  assert.equal(functionProofOk(unscanned), false);
+  assert.match(functionOutcome(unscanned), /^0 of 1 function proven fixed \(1 changed, 1 not proven\)\./);
 });

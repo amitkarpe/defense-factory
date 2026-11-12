@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, type FixResult, type FixTarget, type FnProof,
+import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, staleAfterRuntimeMove, type FixResult, type FixTarget, type FnProof,
   type FnScan, type FunctionProof, type OsvAnswer, type TrivyFs } from "../app/src/core/functions.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -212,14 +212,18 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0
     if (t.toRuntime) {
       say(`Moving the runtime to ${t.toRuntime}.`);
       started = true;
-      await aws<unknown>(lambdaWriteArgs("runtime", t.name, t.toRuntime, revision));
+      const upd = await aws<{ RevisionId?: string }>(lambdaWriteArgs("runtime", t.name, t.toRuntime, revision));
       wrote = true;
       await wait(t.name);
       if (t.libs.length) {
-        // The runtime move made a new revision. Read it again, and stop if the code is no longer the approved code.
+        // The revision of OUR update is the only one the code write may use. Read the function again only to CHECK it: another writer's revision, a changed runtime or CPU,
+        // or other code stops the fix before the build (Codex, Issue #144). Never adopt a fresh revision.
+        if (!upd?.RevisionId) throw new Error("AWS gave no revision for the runtime move. The library was not touched.");
         const g = await readFn(t.name);
-        if ((g.Configuration.CodeSha256 ?? "").replace(/=+$/, "").slice(0, 12) !== t.codeSha || !g.Configuration.RevisionId) throw new Error("The code changed while the runtime was moved. The library was not touched.");
-        revision = g.Configuration.RevisionId; location = g.Code?.Location;
+        const stale = staleAfterRuntimeMove({ revision: upd.RevisionId, runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures },
+          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures });
+        if (stale) throw new Error(stale);
+        revision = upd.RevisionId; location = g.Code?.Location;
       }
     }
     if (t.libs.length) {
@@ -298,8 +302,8 @@ export async function startFunctionFix(body: { set?: unknown }, who: string, app
         const before = c.functions.find((x) => x.name === t.name)!;
         const { proof } = await fixOne(t, before, (note) => set("working", note), f);
         functions.push(proof);
-        set("done", "Fixed and read back.");
-        log(`function fix ${id} ${t.name}: done`);
+        set("done", "Changed and read back. See the proof for what was proven.");
+        log(`function fix ${id} ${t.name}: written`);
       } catch (e) {
         const started = (e as { changeStarted?: boolean }).changeStarted !== false;
         const note = clean((e as Error).message);

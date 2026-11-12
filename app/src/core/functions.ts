@@ -72,7 +72,7 @@ const norm = (n: string): string => n.toLowerCase().replace(/[-_.]+/g, "-");
 export function osvFixedFor(a: OsvAnswer | null | undefined, name: string, installed: string): { ids: string[]; fixed: string } {
   const ids: string[] = []; let fixed = "";
   const plain = isPlainRelease(installed);
-  const cmp = (x: string, y: string): number => compareVersionRelease(parseEvr(x), parseEvr(y));
+  const cmp = comparePlain;
   for (const v of a?.vulns ?? []) {
     const mine = (v.affected ?? []).filter((af) => af.package?.ecosystem === "PyPI" && norm(af.package.name ?? "") === norm(name));
     let hit = mine.length === 0; // OSV listed it for this package; if its record does not say how, it is not proven away
@@ -80,7 +80,8 @@ export function osvFixedFor(a: OsvAnswer | null | undefined, name: string, insta
       const ranges = (af.ranges ?? []).filter((r) => r.type === "ECOSYSTEM" || r.type === "SEMVER");
       // Anything that cannot be judged (no ranges and no versions list, another range type, an unreadable version) counts as affected.
       if ((af.ranges ?? []).length > ranges.length || (!(af.ranges ?? []).length && !(af.versions ?? []).length) || !plain) { hit = true; continue; }
-      if ((af.versions ?? []).includes(installed)) hit = true;
+      // A versions list is read with the same zero padding as a range: 1.0 is 1.0.0 (Codex, Issue #144). The installed version is plain here, and a listed pre-release is a different version, so it is skipped.
+      for (const lv of af.versions ?? []) if (isPlainRelease(lv) && comparePlain(lv, installed) === 0) hit = true;
       for (const r of ranges) {
         let from = "";
         for (const e of r.events ?? []) {
@@ -182,6 +183,17 @@ export function revisionRefusal(message: string, wrote: boolean): { message: str
   return { message: `The function was changed by someone else during the fix, so AWS refused our write and nothing of theirs was overwritten.${wrote ? " The runtime had already been moved." : ""}`, changeStarted: wrote };
 }
 
+/** What the function must still be after our own runtime move, before the build: our own revision (the one our update returned), the runtime we moved to, the approved code and the CPU
+ * that pip was told. Any other revision is somebody else's change, even one that touched only the configuration: nothing more is written (Codex, Issue #144). Undefined means: go on. */
+export function staleAfterRuntimeMove(expect: { revision: string; runtime: string; codeSha: string; architectures: string[] | undefined },
+  now: { revision?: string; runtime?: string; codeSha?: string; architectures?: string[] }): string | undefined {
+  const arch = (a: string[] | undefined): string => (a?.length ? a : ["x86_64"]).join(",");
+  if (!now.revision || now.revision !== expect.revision) return "The function was changed by someone else after our runtime move. The library was not touched.";
+  if (now.runtime !== expect.runtime || arch(now.architectures) !== arch(expect.architectures)) return "The runtime or the CPU of the function is not what the new code was built for. The library was not touched.";
+  if ((now.codeSha ?? "").replace(/=+$/, "").slice(0, 12) !== expect.codeSha) return "The code changed while the runtime was moved. The library was not touched.";
+  return undefined;
+}
+
 /** One function to fix: the runtime moves to TARGET_RUNTIME when it is past support; each library with a finding moves to its newest release. */
 export interface FixTarget { name: string; codeSha: string; runtime: string; toRuntime?: string; libs: { name: string; installed: string }[]; scanned: boolean }
 
@@ -204,6 +216,12 @@ export interface FixResult { name: string; status: "waiting" | "working" | "done
 /** One library of the old code, and what both sources say about the new code. Same states as a container library. */
 export interface LibRow { name: string; was: string; now: string; inside: string; trivy: string; osv: string; ids: string[]; state: "fixed" | "gone" | "one-source" | "not-fixed" | "unread" }
 
+/** Compares two PLAIN releases the PEP 440 way: trailing zero segments do not count, so 1.0 equals 1.0.0 (rpm order puts 1.0 below 1.0.0). Callers check isPlainRelease first. */
+export const comparePlain = (x: string, y: string): number => {
+  const canon = (v: string): string => v.split(".").map((n) => String(Number(n))).join(".").replace(/(\.0)+$/, "");
+  return compareVersionRelease(parseEvr(canon(x)), parseEvr(canon(y)));
+};
+
 /** A plain PEP 440 release: digits and dots only ("2.8.0"). A pre-release (2.0.0rc1), post-release (1.0.post1), dev or local tag, or an epoch is not: the rpm-style compare orders those wrongly (Issue #141). */
 export const isPlainRelease = (v: string): boolean => /^\d+(\.\d+)*$/.test(v);
 
@@ -219,7 +237,7 @@ export function libRows(before: FnScan, after: { scanned: boolean; libs: LibFind
     if (row.inside !== now) return { ...row, now, state: "not-fixed" as const };
     // Rule 1: the installed version of the new code must be a plain release. Rule 2: so must both fixed versions. Otherwise the order is a guess: "not read", never "fixed".
     if (![now, l.trivyFixed, l.osvFixed].every(isPlainRelease)) return { ...row, now, state: "unread" as const };
-    return { ...row, now, state: compareVersionRelease(parseEvr(now), parseEvr(stricter(l.trivyFixed, l.osvFixed))) >= 0 ? "fixed" as const : "not-fixed" as const };
+    return { ...row, now, state: comparePlain(now, comparePlain(l.trivyFixed, l.osvFixed) >= 0 ? l.trivyFixed : l.osvFixed) >= 0 ? "fixed" as const : "not-fixed" as const };
   });
 }
 
@@ -234,16 +252,19 @@ export function runtimeRow(was: string, to: string, now: string, inside: string)
 export interface FnProof { name: string; oldSha: string; newSha: string; scanned: boolean; invoked: boolean; runtime?: RuntimeRow; libs: LibRow[]; left: number; feed: string }
 export interface FunctionProof { results: FixResult[]; functions: FnProof[]; startedAt: string; finishedAt: string; approver: string; approval: "HUMAN" | "TEST"; doer: string; reviewer: string }
 
+/** One function is PROVEN fixed only when the new code was scanned and run, the runtime and every library are fixed, and no known vulnerability is still listed (left is 0). A write that went through is not a proof. */
+export const fnProven = (f: FnProof): boolean =>
+  f.scanned && f.invoked && f.left === 0 && (!f.runtime || f.runtime.state === "fixed") && f.libs.every((r) => r.state === "fixed") && (f.runtime !== undefined || f.libs.length > 0);
+
 export const functionProofOk = (p: Pick<FunctionProof, "results" | "functions">): boolean =>
-  p.results.length > 0 && p.results.every((r) => r.status === "done") && p.functions.length === p.results.length
-  && p.functions.every((f) => f.scanned && f.invoked && (!f.runtime || f.runtime.state === "fixed") && f.libs.every((r) => r.state === "fixed") && (f.runtime !== undefined || f.libs.length > 0));
+  p.results.length > 0 && p.results.every((r) => r.status === "done") && p.functions.length === p.results.length && p.functions.every(fnProven);
 
 const libs = (n: number): string => `${n} ${n === 1 ? "library" : "libraries"}`;
 const STATE_TEXT: Record<LibRow["state"], string> = { fixed: "fixed", gone: "not in the new code any more (not proof: it may be renamed)", "one-source": "only one source names a fixed version (not proof)", "not-fixed": "not fixed", unread: "not read" };
 
 export function functionOutcome(p: Pick<FunctionProof, "results" | "functions">): string {
-  const made = p.results.filter((r) => r.status === "done").length;
-  const head = `${made} of ${plural(p.results.length, "function")} fixed.${p.results.some((r) => r.status === "unknown" || r.status === "not-started") ? " Stopped." : ""}`;
+  const made = p.results.filter((r) => r.status === "done").length, proven = p.functions.filter((f) => fnProven(f) && p.results.some((r) => r.name === f.name && r.status === "done")).length;
+  const head = `${proven} of ${plural(p.results.length, "function")} proven fixed${made > proven ? ` (${made} changed, ${made - proven} not proven)` : ""}.${p.results.some((r) => r.status === "unknown" || r.status === "not-started") ? " Stopped." : ""}`;
   const parts = p.functions.map((f) => {
     if (!f.scanned) return `${f.name}: the new code could not be scanned. Not proven: check again.`;
     if (!f.invoked) return `${f.name}: the function could not be run to read its own version. Not proven.`;
