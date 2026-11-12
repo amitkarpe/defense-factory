@@ -8,10 +8,10 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 ## Goal
 
 **Goal 39: Estate tab** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
-Separate worktree, five PRs; gatekeeper merges. M1 review: PR #208, full CI passed.
+Separate worktree, five PRs; gatekeeper merges. M1 merged: PR #208, 17fba6e.
 M2 review: PR #209, full CI passed. M3 review: PR #210, full CI passed.
 M4 review: PR #211, full CI passed, including reviewed M1/M3 fixes.
-M5 active: token-gated lab run and teardown; only worker-owned sample S3 versioning writes.
+M5 review: PR #212; token-gated lab run and teardown; only worker-owned sample S3 versioning writes.
 Live proof passed 13 Nov 2026, 00:15 SGT: two signed-in roles, two bucket fixes,
 independent AWS readback and teardown to 0. An unset versioning reply is null;
 the real adapter now handles it. The first run failed closed and also cleared to 0.
@@ -19,7 +19,7 @@ The normal sample-page → token → sign-in path passed too. Terra's mock clip 
 verified: 147 seconds, H.264, 1440×900, refreshed for the base-owner design.
 Review fixes retain verified refusal actors, keep all pending plans reachable,
 name the approver's AWS session and key live references by resource type.
-All five PRs await gatekeeper merge.
+M2–M5 await gatekeeper merge. Stale plans retire; signed identity uses the selected lab bridge.
 Proof: CI on port 4700, mock browser loop, scoped live run; clip by Codex Terra.
 
 **Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Done 12 Nov 2026 ([pull request 82](https://github.com/amitkarpe/defense-factory/pull/82), [pull request 93](https://github.com/amitkarpe/defense-factory/pull/93)). Next in the manager's queue: Goals 12, 13 and 16 are parked (Amit, 11 Nov 2026, about 23:46 SGT).
