@@ -54,7 +54,8 @@ say "6/8 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and 
 if SKIP="$("$ROOT/lab/tools/emulator.sh" check 2>&1)"; then
   export DF_EMULATOR_DIR="$EMU_DIR"
   "$ROOT/lab/tools/emulator.sh" up > "$OUT/emulator-up.log" 2>&1 || { cat "$OUT/emulator-up.log"; exit 1; }
-  node --test "$ROOT"/lab/tools/emulator-*.test.ts > "$OUT/emulator-tests.log" 2>&1 || { tail -60 "$OUT/emulator-tests.log"; exit 1; }
+  # One file at a time: the files share one emulator, and the disk count of the EC2 test must not see the disk of the lessons test (Issue #144 run).
+  node --test --test-concurrency=1 "$ROOT"/lab/tools/emulator-*.test.ts > "$OUT/emulator-tests.log" 2>&1 || { tail -60 "$OUT/emulator-tests.log"; exit 1; }
   "$ROOT/lab/tools/emulator.sh" down > /dev/null
   unset DF_EMULATOR_DIR
   say "    $(grep -E '^ℹ (pass|fail)' "$OUT/emulator-tests.log" | tr '\n' ' ')"
