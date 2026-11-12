@@ -16,7 +16,7 @@ lab down -> delete the stack -> nothing left
 | `lab/lab.sh status` | Shows the stack and its servers | No |
 | `lab/lab.sh up` | Creates the stack | Yes. Personal lab only (`POLICY.md`) |
 | `lab/lab.sh update` | Applies a changed template. Servers are not replaced | Yes |
-| `lab/lab.sh servers 4` | Adds two more servers (c and d), for a fix that runs in batches. `servers 2` deletes them again | Yes |
+| `lab/lab.sh servers 4\|6\|8` | A fleet of 4, 6 or 8 servers (named `-a` to `-h`), for a fix that runs in batches. Before it adds servers it reads the account's vCPU quota (all labs share it; a server has 2 vCPUs) and refuses with the numbers when the fleet does not fit. `servers 2` deletes the extra servers again | Yes |
 | `lab/lab.sh fault <server> ...` | For tests only: plants a fault on one lab server, or clears it (see the head of `lab.sh`) | Yes, on that server |
 | `lab/lab.sh down` | Deletes the stack and everything in it, then this lab's images and snapshots that are left, and frees this lab's lock | Yes. Removes only what this lab made |
 | `lab/lab.sh janitor` | Deletes the lab stacks of this project whose TTL is over (of any lab), and what each one left. Reads back | Yes. Only expired stacks named `defense-factory-lab-<name>` with this project's tag |

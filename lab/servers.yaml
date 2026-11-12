@@ -13,7 +13,8 @@ Parameters:
   ImageA: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
   ImageB: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
   # Goal 17, batches: two more servers (c and d) for a fix that runs in batches. `lab/lab.sh servers 4` adds them; they start from the base image.
-  Servers: { Type: Number, Default: 2, AllowedValues: [2, 4] }
+  # Goal 33: up to eight servers (a to h), two at a time: `lab/lab.sh servers 6|8`. Each has 2 vCPUs, and the account's vCPU quota is shared (lab.sh checks it first).
+  Servers: { Type: Number, Default: 2, AllowedValues: [2, 4, 6, 8] }
   InstanceProfile: { Type: String, Description: "Existing instance profile that lets Systems Manager reach the server" }
   # 2 GiB of memory. With 1 GiB (t3.micro) the install of the full weekly patch set ran the server out of memory (Goal 6, measured).
   InstanceType: { Type: String, Default: t3.small, AllowedValues: [t3.micro, t3.small] }
@@ -25,7 +26,9 @@ Parameters:
 Conditions:
   OwnImageA: !Not [!Equals [!Ref ImageA, ""]]
   OwnImageB: !Not [!Equals [!Ref ImageB, ""]]
-  FourServers: !Equals [!Ref Servers, 4]
+  AtLeastFour: !Not [!Equals [!Ref Servers, 2]]
+  AtLeastSix: !Or [!Equals [!Ref Servers, 6], !Equals [!Ref Servers, 8]]
+  Eight: !Equals [!Ref Servers, 8]
 
 Resources:
   # No way in from the network. Servers are reached only through Systems Manager.
@@ -114,7 +117,7 @@ Resources:
 
   ServerC:
     Type: AWS::EC2::Instance
-    Condition: FourServers
+    Condition: AtLeastFour
     Properties:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
@@ -122,11 +125,43 @@ Resources:
 
   ServerD:
     Type: AWS::EC2::Instance
-    Condition: FourServers
+    Condition: AtLeastFour
     Properties:
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-d" }]
+
+  ServerE:
+    Type: AWS::EC2::Instance
+    Condition: AtLeastSix
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-e" }]
+
+  ServerF:
+    Type: AWS::EC2::Instance
+    Condition: AtLeastSix
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-f" }]
+
+  ServerG:
+    Type: AWS::EC2::Instance
+    Condition: Eight
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-g" }]
+
+  ServerH:
+    Type: AWS::EC2::Instance
+    Condition: Eight
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
+      PropagateTagsToVolumeOnCreation: true
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-h" }]
 
   # The only two things the page can ask a server to do. Fixed and reviewed here;
   # the page and the AI agent cannot send any other command.
@@ -329,14 +364,22 @@ Resources:
                   PY
 
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
-  # nothing. It covers the two servers of this stack and nothing else, and it is deleted with the stack.
+  # nothing. It covers the servers of this stack (two to eight) and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.
   WeeklyPatchScan:
     Type: AWS::SSM::Association
     Properties:
       AssociationName: !Sub "${AWS::StackName}-weekly-patch-scan"
       Name: AWS-RunPatchBaseline
-      Targets: [{ Key: InstanceIds, Values: [!Ref ServerA, !Ref ServerB] }]
+      Targets:
+        - Key: InstanceIds
+          Values: !If
+            - Eight
+            - [!Ref ServerA, !Ref ServerB, !Ref ServerC, !Ref ServerD, !Ref ServerE, !Ref ServerF, !Ref ServerG, !Ref ServerH]
+            - !If
+              - AtLeastSix
+              - [!Ref ServerA, !Ref ServerB, !Ref ServerC, !Ref ServerD, !Ref ServerE, !Ref ServerF]
+              - !If [AtLeastFour, [!Ref ServerA, !Ref ServerB, !Ref ServerC, !Ref ServerD], [!Ref ServerA, !Ref ServerB]]
       Parameters: { Operation: [Scan], RebootOption: [NoReboot] }
       ScheduleExpression: "cron(0 2 ? * MON *)" # Mondays 02:00 UTC, which is 10:00 in Singapore
       ApplyOnlyAtCronInterval: true # not at creation: a new server is busy enough
@@ -344,7 +387,7 @@ Resources:
 Outputs:
   Servers:
     Description: Names of the lab servers
-    Value: !Sub "${AWS::StackName}-a, ${AWS::StackName}-b"
+    Value: !Sub "${AWS::StackName}-a … (${Servers} servers, a to h at most)"
   EndOfLife:
     Description: Each server deletes itself by this time at the latest
     Value: !Ref Ttl

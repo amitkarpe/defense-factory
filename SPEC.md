@@ -167,7 +167,7 @@ In the lab (Goal 17, the loop, more exact: learned timing, batches, and a roll-b
 - **An undo when the earlier version is gone.** The package roll-back is tried first, as before. When it fails or its result is not known, the page offers the snapshot as the second way, for that server.
 - **Each roll-back is one decision**: asked once, sent once, read back, one Audit line. A snapshot roll-back takes the whole server back, so anything written on it after the snapshot is lost; the page names what goes back before the click.
 - **Snapshots do not stay.** They are deleted when the fix completed with no roll-back offer, and when the roll-back is done. `lab/lab.sh down` deletes any that are left. A run that stopped with an open offer keeps its snapshots until then.
-- Lab only. The health check knows systemd services, not an application's own health. Batches are proven on four servers.
+- Lab only. The health check knows systemd services, not an application's own health. Batches are proven on four servers; the lab can hold up to eight (Goal 33).
 
 In the lab (Goal 18, more ways in: mail files, scanned PDFs, other product kinds):
 

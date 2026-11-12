@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { documentName, expiredStacks, isOwn, labDataDir, labFor, labOfStack, labSession, labStacks, mayCreate, ownStackFilter, ownTagFilters, ownTagQuery,
-  serverLetter, serverName, type LabTable, type StackRow } from "./labname.ts";
+  fleetRoom, lettersOf, serverLetter, serverName, type LabTable, type StackRow } from "./labname.ts";
 import { CHECK_DOCUMENT, readEvents } from "./trail.ts";
 import { findWaste } from "./costs.ts";
 import { readProwler } from "./rules.ts";
@@ -57,7 +57,8 @@ test("#73/1: a query keeps to this lab: its own servers, its own stack tag, its 
   assert.equal(serverLetter(worker1, "defense-factory-lab-worker1-d"), "d");
   assert.equal(serverLetter(worker1, "defense-factory-lab-validator-a"), null); // another lab's server
   assert.equal(serverLetter(worker1, "defense-factory-lab-a"), null); // the server of the time before Goal 19
-  assert.equal(serverLetter(worker1, "defense-factory-lab-worker1-e"), null);
+  assert.equal(serverLetter(worker1, "defense-factory-lab-worker1-h"), "h"); // Goal 33: a fleet of up to eight
+  assert.equal(serverLetter(worker1, "defense-factory-lab-worker1-i"), null);
   assert.equal(serverLetter(worker1, "defense-factory-lab-worker1-ab"), null);
   assert.equal(ownStackFilter(validator), "Name=tag:aws:cloudformation:stack-name,Values=defense-factory-lab-validator");
   assert.deepEqual(ownTagFilters(validator, "before-fix"), ["Name=tag:project,Values=defense-factory", "Name=tag:Lab,Values=validator", "Name=tag:purpose,Values=before-fix"]);
@@ -136,4 +137,18 @@ test("#73/2: the janitor deletes expired lab stacks of this project only; no TTL
   assert.deepEqual(expired.map((r) => r.name), ["defense-factory-lab-worker1", "defense-factory-lab"]);
   assert.deepEqual(noTtl.map((r) => r.name), ["defense-factory-lab-fixer"]);
   assert.deepEqual(expiredStacks(rows, new Date("2026-11-11T12:00:00Z")).expired.map((r) => r.name), ["defense-factory-lab"]);
+});
+
+test("Goal 33: a fleet is two, four, six or eight servers, and it must fit the account's vCPU quota", () => {
+  assert.deepEqual(lettersOf(6), ["a", "b", "c", "d", "e", "f"]);
+  assert.equal(serverName(worker1, "h"), "defense-factory-lab-worker1-h");
+  // The lab account has a quota of 16 vCPUs. This lab runs 2 servers (4 vCPUs); 6 servers need 8 more.
+  assert.deepEqual(fleetRoom(16, 4, 2, 6), { ok: true, why: "" });
+  // Another lab runs 6 vCPUs too: 4 + 6 + 8 = 18 > 16, and the refusal names the numbers.
+  const no = fleetRoom(16, 10, 2, 8);
+  assert.equal(no.ok, false);
+  assert.match(no.why, /quota is 16; 10 are in use\. 6 more servers need 12, so only 3 more fit/);
+  assert.equal(fleetRoom(16, 16, 8, 8).ok, true); // a fleet that is already there needs no new room
+  assert.equal(fleetRoom(16, 0, 0, 3).ok, false); // three is not a fleet size
+  assert.equal(fleetRoom(16, 40, 2, 4).ok, false); // already over the quota (other work): never "fits"
 });

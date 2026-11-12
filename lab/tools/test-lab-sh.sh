@@ -22,6 +22,8 @@ echo "aws $*" >> "$DF_FAKE/calls.log"
 # Switches of the base stack checks: the account cannot be read (inventory, or the base stack), the second create of the base finds it made already.
 [ -z "${DF_FAKE_FAIL_INVENTORY:-}" ] || [ "${*:1:2}" != "cloudformation describe-stacks" ] || [ "${3:-}" = "--stack-name" ] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
 [ -z "${DF_FAKE_BASE_ERR:-}" ] || [[ "$*" != "cloudformation describe-stacks --stack-name defense-factory-base "* ]] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
+# Switch of the fleet checks (Goal 33): the lab's stack exists.
+[ -z "${DF_FAKE_UP:-}" ] || [[ "$*" != "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].StackStatus"* ]] || { echo CREATE_COMPLETE; exit 0; }
 # Switch of the inventory check: the CLI writes a warning to stderr and still answers with the JSON.
 [ -z "${DF_FAKE_WARN_INVENTORY:-}" ] || [ "$*" != "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json" ] || echo "warning: a notice on stderr" >&2
 case "$*" in
@@ -47,6 +49,7 @@ case "$*" in
   "iam get-instance-profile"*)
     if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
     echo profile ;;
+  "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters"*) echo "${DF_FAKE_SIZE-2}" ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
@@ -66,6 +69,10 @@ case "$*" in
     echo "cmd-${4}" ;;
   "ssm get-command-invocation --command-id "*)
     if [ -n "${DF_FAKE_SSM_BAD:-}" ] && [[ "$*" == *"$DF_FAKE_SSM_BAD"* ]]; then printf 'Failed\t-1\n'; else printf 'Failed\t1\n'; fi ;;
+  # Fleet checks (Goal 33): the vCPU quota, the vCPUs in use (a JSON list of [cores, threads]) and the servers this lab runs.
+  "service-quotas get-service-quota"*) echo "${DF_FAKE_QUOTA:-16.0}" ;;
+  "ec2 describe-instances"*CpuOptions*) echo "${DF_FAKE_CPUS:-[]}" ;;
+  "ec2 describe-instances"*"length(Reservations"*) echo "${DF_FAKE_MINE-0}" ;;
   *"--query length("*) echo 0 ;;
   *) ;;
 esac
@@ -321,5 +328,46 @@ FAKE_ENV="DF_FAKE_PING=ConnectionLost" run fixer ssm-check > "$T/ssm.out" 2>&1 &
 grep -q "is not Online in Systems Manager (ConnectionLost)" "$T/ssm.out" || fail "an offline server is not named: $(cat "$T/ssm.out")"
 ! grep -q "ssm send-command" "$T/calls.log" || fail "a command was sent to a server that is not Online"
 ok "ssm-check fails for a document that no agent ran, or that the API refused, and says which; it stops when server a is not running"
+
+# 13. A bigger fleet (Goal 33): 2, 4, 6 or 8 servers. More servers need room in the account's vCPU quota (shared by all labs, 2 vCPUs a server); a smaller fleet always goes.
+fleet() { ( export DF_FAKE_UP=1 DF_FAKE_MINE="$1" DF_FAKE_CPUS="$2" DF_FAKE_SIZE="${4-2}"; run fixer servers "$3" ); } # fleet <servers this lab runs> <vCPU list> <wanted> [size the stack is set to, 2]
+two='[[1,2],[1,2]]' ten='[[1,2],[1,2],[1,2],[1,2],[1,2]]'
+stacks "[]"
+if run fixer servers 3 > "$T/fleet.out" 2>&1; then fail "servers 3 was accepted"; fi
+grep -q "Usage: lab/lab.sh servers <2|4|6|8>" "$T/fleet.out" || fail "no usage for servers 3: $(cat "$T/fleet.out")"
+if run fixer servers 6 > "$T/fleet.out" 2>&1; then fail "servers 6 ran with no stack"; fi
+grep -q "does not exist. Run 'up'" "$T/fleet.out" || fail "a missing stack is not named: $(cat "$T/fleet.out")"
+! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with no stack"
+: > "$T/calls.log"
+fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 || fail "servers 6 failed although it fits: $(cat "$T/fleet.out")"
+grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=6" || fail "servers 6 did not ask for 6 servers"
+: > "$T/calls.log"
+if fleet 2 "$ten" 8 > "$T/fleet.out" 2>&1; then fail "servers 8 ran although the quota is full"; fi
+grep -q "quota is 16; 10 are in use. 6 more servers need 12, so only 3 more fit" "$T/fleet.out" || fail "the refusal does not give the numbers: $(cat "$T/fleet.out")"
+! grep -q "update-stack" "$T/calls.log" || fail "a fleet that does not fit was changed"
+: > "$T/calls.log"
+fleet 4 "[[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2]]" 2 > "$T/fleet.out" 2>&1 || fail "a smaller fleet was refused: $(cat "$T/fleet.out")"
+grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=2" || fail "servers 2 did not ask for 2 servers"
+# An unreadable count or vCPU list stops the change: it never counts as 0 (Codex and gatekeeper on PR 192).
+for bad in "" None; do
+  : > "$T/calls.log"
+  if fleet "$bad" "$two" 6 > "$T/fleet.out" 2>&1; then fail "servers 6 went on with the server count '$bad'"; fi
+  grep -q "is not a number" "$T/fleet.out" || fail "an unreadable server count '$bad' is not named: $(cat "$T/fleet.out")"
+  ! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with the server count '$bad'"
+done
+for bad in "null" "{}" "[null,null]" "[[null,null]]" '[["",""]]' "[[1]]" "[[0,2]]" "[[1.5,2]]" "nope"; do
+  : > "$T/calls.log"
+  if fleet 2 "$bad" 6 > "$T/fleet.out" 2>&1; then fail "servers 6 went on with the vCPU list '$bad'"; fi
+  ! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with the vCPU list '$bad'"
+done
+# A smaller fleet is decided by the size the stack is set to: an 8-server stack with 2 servers running (the others deleted themselves) goes to 6 with a full quota and an unreadable list.
+: > "$T/calls.log"
+fleet 2 "$ten" 6 8 > "$T/fleet.out" 2>&1 || fail "a shrink from a stack of 8 was refused: $(cat "$T/fleet.out")"
+grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=6" || fail "the shrink to 6 did not ask for 6 servers"
+! grep -q "service-quotas" "$T/calls.log" || fail "a shrink read the quota"
+: > "$T/calls.log"
+fleet 2 "$two" 6 abc > "$T/fleet.out" 2>&1 && fail "a stack size that is not a number went on"
+! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with an unreadable stack size"
+ok "servers takes 2, 4, 6 or 8; a bigger fleet is checked against the shared vCPU quota first and refused with the numbers; a smaller fleet always goes"
 
 echo "lab.sh with a fake aws: all checks passed"
