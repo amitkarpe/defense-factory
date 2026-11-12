@@ -2,7 +2,7 @@
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
+import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode, pollJob } from "../backend.ts";
 import { WINDOW_CLOSED } from "../core/fleet.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
@@ -56,32 +56,22 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   const alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labPatching().then((p) => { setNow(p); return p; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labPatching().then((p) => { if (alive.current) setNow(p); return p; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   /** Follows one scan or install until it is done. The work goes on in the bridge even if the page loses it. */
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
-    let misses = 0;
-    for (;;) {
-      await new Promise((r) => setTimeout(r, pollWait(misses, 2500)));
-      if (!alive.current) return;
-      try {
-        const j = await labPatchJob(id);
-        if (!alive.current) return;
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") break;
-      } catch (e) {
-        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
-      }
-    }
+    const r = await pollJob(() => labPatchJob(id), setJob, () => alive.current, 2500);
     following.current = "";
+    if (!r) return;
+    if ("lost" in r) setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${r.lost.message})`);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((p) => { if (p?.job) void follow(p.job.id); }); }, [load, follow, reload]);
+  useEffect(() => { void load().then((p) => { if (alive.current && p?.job) void follow(p.job.id); }); }, [load, follow, reload]);
   // Patch Manager gives the counts first and the list a little later. While they disagree, read again (a few times).
   const rereads = useRef(0);
   const listBehind = !!now && now.servers.some((s) => s.missing > 0) && now.patches === 0;
