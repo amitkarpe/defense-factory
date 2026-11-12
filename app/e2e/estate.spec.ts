@@ -14,6 +14,10 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await expect(estate.locator('tbody tr').first()).not.toHaveText(first);
   await estate.getByLabel('Select estate page').check();
   await expect(estate.getByText('25 selected',{exact:false})).toBeVisible();
+  await estate.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(estate.getByText('51–75 of 10,000 items')).toBeVisible(); // wait for page 3's rows, not the old ones
+  await estate.getByLabel('Select estate page').check();
+  await expect(estate.getByText('50 selected',{exact:false})).toBeVisible();
   await estate.getByLabel('Estate account').selectOption('Account 01');
   await expect(estate.getByText('1,000 items',{exact:false})).toBeVisible();
   await expect(estate.getByText('0 selected',{exact:false})).toBeVisible();
