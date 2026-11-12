@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers } from "../backend.ts";
 import { advisoryUrl } from "../core/alas.ts";
-import { holding, type ContainerProof, type ImageScan, type PackageRow, type RebuildResult, type Sev } from "../core/containers.ts";
+import { holding, provenImages, type ContainerProof, type ImageScan, type PackageRow, type RebuildResult, type Sev } from "../core/containers.ts";
 import { plural } from "../core/plural.ts";
 import { Button, Card, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -12,14 +12,14 @@ import { OriginPill } from "./Other.tsx";
 const SEV: Record<Sev, string> = { CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low", UNKNOWN: "unknown" };
 const counts = (i: ImageScan) => (["CRITICAL", "HIGH", "MEDIUM", "LOW"] as Sev[]).filter((s) => i.counts[s]).map((s) => `${i.counts[s]} ${SEV[s]}`).join(", ");
 
-function Row({ i, library }: { i: ImageScan; library: string }) {
+function Row({ i, library, both }: { i: ImageScan; library: string; both: boolean }) {
   const shown = library.trim() ? i.packages.filter((p) => p.name.toLowerCase().includes(library.trim().toLowerCase())) : i.packages.slice(0, 3);
   return (
     <li data-testid="container-image" data-tag={i.tag} data-scanned={String(i.scanned)} data-total={i.total} className="flex flex-col gap-1 rounded-2xl bg-surface-2 px-4 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span><b>{i.tag}</b> <span className="text-muted">· {i.os || "base not read"} · pushed {when(i.pushed)} · {i.digest}</span></span>
+        <span><b>{i.tag}</b> <span className="text-muted">· {i.os || "base not read"} · pushed {when(i.pushed)} · digest {i.digest}</span></span>
         {i.scanned
-          ? <b data-testid="container-count" className={`tabular ${i.total ? "text-warn" : ""}`}>{i.total ? `${`${i.total} known ${i.total === 1 ? "vulnerability" : "vulnerabilities"}`}${counts(i) ? ` (${counts(i)})` : ""}` : "Trivy found none (one source; not an all-clear yet)"}</b>
+          ? <b data-testid="container-count" className={`tabular ${i.total ? "text-warn" : ""}`}>{i.total ? `${`${i.total} known ${i.total === 1 ? "vulnerability" : "vulnerabilities"}`}${counts(i) ? ` (${counts(i)})` : ""}` : (both ? "Both checks agree: none known" : "Trivy found none (one source; not an all-clear yet)")}</b>
           : <b data-testid="container-count" className="text-crit">Could not be scanned. This is not an all-clear.</b>}
       </div>
       {!i.scanned && i.error && <span className="text-sm text-muted">{i.error}</span>}
@@ -33,7 +33,7 @@ function Row({ i, library }: { i: ImageScan; library: string }) {
 }
 
 const STATUS: Record<RebuildResult["status"], string> = { waiting: "waiting", building: "building", rebuilt: "rebuilt", failed: "not rebuilt", unknown: "unclear", "not-started": "not started" };
-const STATE: Record<PackageRow["state"], string> = { fixed: "Fixed", gone: "Not in the new image (not proof)", "one-source": "Only one source (not proof)", "not-fixed": "Not fixed", unread: "Not read" };
+const STATE: Record<PackageRow["state"], string> = { fixed: "Fixed", gone: "Not in the new image (not proof)", "one-source": "Only one source (not proof)", "not-fixed": "Not fixed", unread: "Not read", unclear: "Version not readable (not proof)" };
 
 /** What was proven for each rebuilt image: every library that had a finding, the version now, and what the two sources (Trivy and the Amazon Linux advisories) say. */
 function Proof({ proof, outcome }: { proof: ContainerProof; outcome?: string }) {
@@ -128,7 +128,7 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
           <span className="text-4xl leading-none" aria-hidden="true">📦</span>
           <div>
             <b className="text-2xl">Container images</b>
-            <p className="text-muted">Which images of this lab hold a vulnerable library, and which version fixes it.</p>
+            <p className="text-muted">Which images of this lab hold a vulnerable library, and which version fixes it. Trivy is the scanner. Amazon's advisories are the second check.</p>
           </div>
         </div>
         <OriginPill mode={opsMode()} />
@@ -143,13 +143,14 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
           <dt className="text-muted">Last check</dt><dd data-testid="container-last" className="tabular font-bold">{now.at ? when(now.at) : "None yet"}</dd>
           <dt className="text-muted">Next check due</dt><dd data-testid="container-due" data-overdue={String(now.due.overdue)} className="tabular font-bold">{now.due.overdue ? "Now" : when(now.due.at)}</dd>
           <dt className="text-muted">Scope</dt><dd className="font-bold">This lab's own repo only. Other repos are counted, not scanned, and nothing in them is changed.</dd>
+          <dt className="text-muted">Limit</dt><dd data-testid="container-limit" className="font-bold">A new repo of this lab refuses to overwrite any tag. A repo made before that may allow it: a new tag that someone makes just before the push would be replaced, and we would not see it. Old tags are checked again after the push.</dd>
         </dl>
       )}
 
       {now?.checked && (
         <div className="flex flex-col gap-3">
           {images.length === 0 ? <p data-testid="container-none" className="text-muted">This lab has no sample images yet. <code>lab/lab.sh containers plant</code> makes two.</p>
-            : <ul className="flex flex-col gap-2">{images.map((i) => <Row key={i.tag} i={i} library={library} />)}</ul>}
+            : <ul className="flex flex-col gap-2">{images.map((i) => <Row key={i.tag} i={i} library={library} both={provenImages(proof).some((p) => p.tag === i.tag && p.digest === i.digest)} />)}</ul>}
           {images.length > 0 && (
             <label className="flex flex-col gap-1 text-sm">
               <span className="font-bold">Which images hold a library?</span>

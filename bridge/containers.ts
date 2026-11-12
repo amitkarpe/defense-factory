@@ -9,7 +9,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { alasAdvisoryOf, alasFixedOf, staleDays, staleReason } from "../app/src/core/alas.ts";
-import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat,
+import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, dbProblem, packageRows, provenImages, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, withDbCheck,
   type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
 import { loadAlas } from "./alas.ts";
 import { nextDue } from "../app/src/core/patching.ts";
@@ -25,7 +25,7 @@ const CACHE = process.env.DF_TRIVY_CACHE ?? join(homedir(), ".AGENTS-temp", "def
 /** The official Trivy image, pinned by digest (Trivy 0.76.2, read 12 Nov 2026). No scanner is installed on the machine; plain docker runs it, on any docker runtime. */
 export const TRIVY_IMAGE = process.env.DF_TRIVY_IMAGE ?? "ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb";
 const DOCKER = process.env.DF_DOCKER ?? "docker";
-const DAYS = 7;
+const DAYS = 7;   // the next check is due in 7 days
 /** A rebuild is approved on a check that is less than an hour old. */
 const FRESH_MS = 60 * 60_000;
 /** What the Approve covers: the exact images (tag and digest) and the base. */
@@ -35,7 +35,7 @@ export const REPO = `defense-factory-${LAB.name}-images`;
 
 export class ContainerRefusal extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-interface Check { at: string; repo: boolean; images: ImageScan[]; otherRepos: number; /** The newest Amazon Linux 2023 base when the check ran: what a rebuild would use. */ base?: string }
+interface Check { at: string; /** When Trivy's database was updated, as read at this check. */ db?: string; repo: boolean; images: ImageScan[]; otherRepos: number; /** The newest Amazon Linux 2023 base when the check ran: what a rebuild would use. */ base?: string }
 interface Job { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }
 const jobs = new Map<string, Job>();
 let last: Check | null | undefined;
@@ -76,15 +76,10 @@ function trivy(image: string, token: string, listAll = false): Promise<TrivyRepo
   });
 }
 
-/** When Trivy's vulnerability database was last updated (read from its cache), and an error when that is unknown, in the future or older than 7 days: such a database is no source. */
+/** When Trivy's vulnerability database was last updated (read from its cache), and a problem when that is unknown, in the future or older than 7 days: such a database is no source. */
 function trivyDb(now = new Date()): { updated?: string; problem?: string } {
-  try {
-    const at = (JSON.parse(readFileSync(join(CACHE, "db", "metadata.json"), "utf8")) as { UpdatedAt?: string }).UpdatedAt;
-    const age = now.getTime() - Date.parse(at ?? "");
-    if (!at || Number.isNaN(age) || age < -60 * 60_000) return { problem: "Trivy's vulnerability database has no readable date." };
-    if (age > DAYS * 86_400_000) return { updated: at, problem: `Trivy's vulnerability database is ${Math.floor(age / 86_400_000)} days old: it is no source.` };
-    return { updated: at };
-  } catch { return { problem: "Trivy's vulnerability database has no readable date." }; }
+  try { return dbProblem((JSON.parse(readFileSync(join(CACHE, "db", "metadata.json"), "utf8")) as { UpdatedAt?: string }).UpdatedAt, now); }
+  catch { return dbProblem(undefined, now); }
 }
 
 /** The newest Amazon Linux 2023 tag of the public base repo (one page of the registry's tag list; a full page is refused, not guessed). Undefined when it cannot be read. */
@@ -120,7 +115,9 @@ async function check(): Promise<Check> {
       }
     }
   }
-  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images, otherRepos, base: await newestBase() };
+  // The database date is read at every check, not only at a rebuild: a database that is no source makes every scan "could not be scanned" (Issue #136, F5).
+  const db = images.some((i) => i.scanned) ? trivyDb() : {};
+  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images: images.map((i) => withDbCheck(i, db.problem)), otherRepos, ...(db.updated ? { db: db.updated } : {}), base: await newestBase() };
   last = made;
   mkdirSync(DIR, { recursive: true });
   writeFileSync(LAST, JSON.stringify(made));
@@ -136,7 +133,7 @@ export async function containersNow() {
   if (!c) return { ...base, checked: false as const };
   const offers = c.repo ? rebuildTargets(c.images, c.base) : [];
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
-  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos), images: c.images, otherRepos: c.otherRepos,
+  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, otherRepos: c.otherRepos,
     base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}) };
 }
 
