@@ -58,6 +58,7 @@
 #   DF_E2E_SKIP_EARNED=1       do not run earned automation (it needs the scanner's agreement on the main fix)
 #   DF_E2E_SKIP_WAYS=1         do not run the mail folder and the mixed drop (a mail, a scanned PDF, other product kinds)
 #   DF_E2E_SKIP_LOOP=1         do not run the four-server step (batches, learned timing, the roll-back to the snapshot; about 30 minutes)
+#   DF_E2E_SKIP_FLEET=1        do not run the six-server fleet step (batch size 4, a restart window; about 60 minutes; needs 12 vCPU of the shared quota)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
@@ -314,6 +315,43 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
   say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
+fi
+
+if [ -z "${DF_E2E_SKIP_FLEET:-}" ]; then
+  say "6f  A bigger fleet (Goal 33): six servers; batch size 4; a bind fix in 3 batches; a kernel fix refused by the closed restart window, started with a manager's reason"
+  "$HERE/lab.sh" servers 6 >> "$OUT/lab-up.log" 2>&1
+  ready=""
+  for _ in $(seq 1 90); do
+    curl -fs "$PAGE"/api/servers > "$OUT/servers-six.json" 2>/dev/null || true
+    ready="$(python3 -c 'import json,sys
+try: s=json.load(open(sys.argv[1]))["servers"]
+except Exception: s=[]
+print("yes" if len(s)==6 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers-six.json")"
+    [ -n "$ready" ] && break
+    sleep 20
+  done
+  [ -n "$ready" ] || { echo "STOP: the six servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
+  fleet_now() { # bind-utils and the running kernel of each server of this lab's stack, read from AWS without the bridge
+    local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
+      --parameters '{"commands":["echo $(rpm -q bind-utils) running-kernel $(uname -r)"]}' --query Command.CommandId --output text)"
+    sleep 10
+    aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,CommandPlugins[0].Output]' --output text | tr '\t' ' ' | grep running-kernel | sort
+  }
+  fleet_now > "$OUT/fleet-before.txt"
+  [ "$(wc -l < "$OUT/fleet-before.txt" | tr -d ' ')" = "6" ] || { echo "STOP: the six servers did not all answer." >&2; exit 1; }
+  pw env DF_E2E_FLEET=on DF_E2E_SHOTS="$OUT" npx playwright test e2e/fleet.spec.ts
+  fleet_now > "$OUT/fleet-after.txt"
+  [ "$(wc -l < "$OUT/fleet-after.txt" | tr -d ' ')" = "6" ] || { echo "STOP: the six servers did not all answer after the run." >&2; exit 1; }
+  # Independent proof, from AWS without the bridge: bind and the running kernel changed on every one of the six servers.
+  while read -r name bind _ kernel; do
+    old="$(grep "^$name " "$OUT/fleet-before.txt")"
+    [ -n "$old" ] && [ "$bind" != "$(echo "$old" | awk '{print $2}')" ] || { echo "STOP: bind was not updated on $name." >&2; exit 1; }
+    [ "$kernel" != "$(echo "$old" | awk '{print $4}')" ] || { echo "STOP: the running kernel did not change on $name." >&2; exit 1; }
+  done < "$OUT/fleet-after.txt"
+  say "    read back from AWS, without the bridge: bind and the running kernel changed on 6 of 6 servers (kernel $(awk 'NR==1{print $4}' "$OUT/fleet-before.txt") -> $(awk 'NR==1{print $4}' "$OUT/fleet-after.txt"))"
+  say "    bridge log: $(grep -c 'window-override\|Restart outside the window' "$OUT/bridge.log" || true) restart-window override lines; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed in all"
+  "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
+  say "    servers c to f deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d,$STACK-e,$STACK-f" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
 
 if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then

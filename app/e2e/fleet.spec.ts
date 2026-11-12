@@ -1,0 +1,86 @@
+import { expect, test } from "@playwright/test";
+import { server } from "./lab-names.ts";
+import { dropUntilScannerReady, savePdf } from "./helpers.ts";
+
+// A bigger fleet (Goal 33, Issue #171, M5), on six lab servers a to f (lab/lab.sh servers 6). Runs only when asked: DF_E2E_FLEET=on,
+// with the bridge started with DF_APPROVER=test-agent. lab/e2e.sh runs it and reads the result back from AWS.
+//   1. The batch size 4: a bind fix (no restart) runs on six servers in three batches: the first server alone, then four, then one.
+//   2. A restart window that does not include now: a kernel fix (it restarts every server) is refused. A manager's reason starts it; the log keeps
+//      the reason. It runs in the same three batches, each with a health check.
+const on = process.env.DF_E2E_FLEET === "on";
+const shots = process.env.DF_E2E_SHOTS ?? "test-results";
+const [A, B, C, D, E, F] = (["a", "b", "c", "d", "e", "f"] as const).map(server);
+const REASON = "Live proof of the restart window (Goal 33)";
+
+test.describe("lab: six servers, batch size 4, restart window", () => {
+  test.skip(!on, "lab only: set DF_E2E_FLEET=on");
+
+  test("a bind fix runs in batches of four; a kernel fix waits for the window, a reason starts it", async ({ page }) => {
+    test.setTimeout(90 * 60_000);
+    await page.goto("/");
+    await expect(page.getByTestId("mode")).toHaveText("🧪 Lab. Real servers. Test approvals.");
+    await expect(page.getByTestId("lab-servers")).toContainText("6 lab servers online", { timeout: 60_000 });
+
+    // 1. Batch size 4, and a window that does not include now (Singapore time, UTC+8): it starts 2 hours ahead and lasts 2 hours.
+    await page.getByRole("tab", { name: "Operations" }).click();
+    const card = page.getByTestId("fleet");
+    await card.getByTestId("fleet-size-4").click();
+    await expect(card.getByTestId("fleet-size-4")).toHaveAttribute("aria-pressed", "true");
+    await expect(card.getByTestId("fleet-plan")).toContainText("8 servers in 3 batches: the first server alone, then 4 servers, then 3 servers");
+    const hour = new Date(Date.now() + 8 * 3_600_000).getUTCHours();
+    await card.getByTestId("fleet-window-start").selectOption(String((hour + 2) % 24));
+    await card.getByTestId("fleet-window-end").selectOption(String((hour + 4) % 24));
+    await card.getByTestId("fleet-window-set").click();
+    await expect(card.getByTestId("fleet-window-state")).toContainText("Closed now");
+    await page.screenshot({ path: `${shots}/f1-fleet-settings.png`, fullPage: true });
+
+    // 2. A fix with no restart is not held by the window: six servers in three batches of 1, 4 and 1.
+    await page.getByRole("tab", { name: "Security" }).click();
+    await dropUntilScannerReady(page, "../lab/scenarios/loop-batches-notice.csv");
+    await expect(page.getByRole("heading", { name: "6 servers need a fix" })).toBeVisible();
+    await page.getByRole("button", { name: /^Approve fix/ }).click();
+    await expect(page.getByText("6 servers in 3 batches: the first server alone, then 4 servers, then 1 server, with a health check after each batch")).toBeVisible({ timeout: 60_000 });
+    await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 40 * 60_000 });
+    await expect(page.getByText("6 of 6 servers are on the safe version.")).toBeVisible();
+    await page.getByRole("button", { name: "Open the proof page" }).click();
+    const bind = page.getByTestId("proof-batches").getByTestId("proof-batch");
+    await expect(bind).toHaveCount(3);
+    await expect(bind.nth(0)).toContainText(`${A}: ✅ Fixed, healthy.`);
+    for (const s of [B, C, D, E]) await expect(bind.nth(1)).toContainText(`${s}: ✅ Fixed, healthy.`);
+    await expect(bind.nth(2)).toContainText(`${F}: ✅ Fixed, healthy.`);
+    await page.screenshot({ path: `${shots}/f2-bind-three-batches.png`, fullPage: true });
+
+    // 3. The kernel fix restarts servers: the window is closed, so it is refused. Without a reason the button stays off.
+    await page.getByRole("tab", { name: "Security" }).click();
+    await page.getByRole("button", { name: "Other files" }).click();
+    await dropUntilScannerReady(page, "../lab/scenarios/loop-restart-notice.csv");
+    await expect(page.getByRole("heading", { name: /servers need a fix/ })).toBeVisible();
+    await page.getByRole("button", { name: "None" }).click();
+    await page.getByRole("checkbox", { name: /Include kernel / }).click();
+    await page.getByRole("button", { name: /^Approve fix/ }).click();
+    await expect(page.getByRole("alert")).toContainText("the restart window is closed");
+    await expect(page.getByTestId("window-start-now")).toBeDisabled();
+    await page.screenshot({ path: `${shots}/f3-window-closed.png`, fullPage: true });
+
+    // 4. A manager's reason starts it. Six servers restart in three batches, each with a health check.
+    await page.getByTestId("window-reason").fill(REASON);
+    await page.getByTestId("window-start-now").click();
+    await expect(page.getByRole("heading", { name: "Fixed and checked again" })).toBeVisible({ timeout: 60 * 60_000 });
+    await page.getByRole("button", { name: "Open the proof page" }).click();
+    const kernel = page.getByTestId("proof-batches").getByTestId("proof-batch");
+    await expect(kernel).toHaveCount(3);
+    for (const b of [0, 1, 2]) await expect(kernel.nth(b)).toHaveAttribute("data-state", "healthy");
+    await page.screenshot({ path: `${shots}/f4-kernel-three-batches.png`, fullPage: true });
+    await savePdf(page, `${shots}/fleet-proof.pdf`);
+
+    // 5. The log keeps the override with its reason. The settings go back to the defaults.
+    await page.getByRole("tab", { name: "Audit" }).click();
+    const line = page.getByTestId("audit-line").filter({ hasText: "Restart outside the window" });
+    await expect(line).toHaveCount(1);
+    await expect(line).toContainText(REASON);
+    await page.getByRole("tab", { name: "Operations" }).click();
+    await page.getByTestId("fleet").getByTestId("fleet-window-clear").click();
+    await page.getByTestId("fleet").getByTestId("fleet-size-2").click();
+    await expect(page.getByTestId("fleet").getByTestId("fleet-size-2")).toHaveAttribute("aria-pressed", "true");
+  });
+});
