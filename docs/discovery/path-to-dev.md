@@ -48,7 +48,7 @@ Every AWS call is an `aws` command line call in `bridge/*.ts` (plus one SDK call
 
 | Action | What it does | How to narrow it |
 |---|---|---|
-| `ssm:SendCommand` | Runs **fixed documents only**: `defense-factory-update-packages`, `-check-packages`, `-undo-update`, `-health`, `-scan-now`, and `AWS-RunPatchBaseline` with three fixed parameters | Resource = these six documents only, and instances with the tag `project=defense-factory` |
+| `ssm:SendCommand` | Runs **fixed documents only**: `defense-factory-update-packages`, `-check-packages`, `-undo-update`, `-health`, `-scan-now`, `-scan-oss`, and `AWS-RunPatchBaseline` with three fixed parameters | Resource = these seven documents only, and instances with the tag `project=defense-factory` |
 | `ec2:CreateSnapshot`, `ec2:DeleteSnapshot` | A snapshot before a fix; delete our own old ones | Tag condition `project=defense-factory` |
 | `ec2:CreateReplaceRootVolumeTask` | The roll-back to the snapshot | Same tag condition |
 | `ec2:CreateImage`, `ec2:DeregisterImage`, `ec2:CreateTags` | The monthly image; delete our own old images | Same tag condition; `CreateTags` only on create |

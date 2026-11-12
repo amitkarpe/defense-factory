@@ -28,7 +28,7 @@ Authority is in `POLICY.md`, not here. This file says what must be true and how 
 
 In the lab (Goals 2 and 3):
 
-- The scanner (Amazon Inspector) decides what is affected. The advisory only names CVE numbers.
+- The scanner decides what is affected. The advisory only names CVE numbers. The scanner is Amazon Inspector where the account has it; where it does not (the free lab account, known gap #157), it is Trivy (open source), run on each lab server through the fixed command `scan-oss` (Goal 29, Issue #167). `DF_SCANNER=auto|inspector|oss` picks it. Trivy looks each time it is asked, reads only the package list, and a run that did not give an answer is an error, never "no finding".
 - A fix that needs a restart is shown apart and starts unticked.
 - A server can be asked to do fixed things only: update named packages, report installed versions, take back one update, and let the scanner look again now (all defined in `lab/servers.yaml`). The page and the AI agent cannot send any other command.
 - The decision is written to the log on disk before anything is sent to a server.

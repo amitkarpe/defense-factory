@@ -810,6 +810,22 @@ async function tagRootDisk(instanceId: string): Promise<void> {
 // ---------- the critical path (Goal 8) ----------
 
 const exploitedCache = new Map<string, string | null>();
+const CISA_FEED = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
+let cisaList: { at: number; added: Map<string, string> } | null = null;
+/** The public CISA list (about 2 MB), read at most once in 6 hours. Not readable: every CVE number is "unknown", so it is treated as critical, never as safe. */
+async function cisaFeedLookup(valid: string[]): Promise<{ exploited: Map<string, string>; unknown: string[] }> {
+  if (!cisaList || Date.now() - cisaList.at > 6 * 3600_000) {
+    try {
+      const res = await fetch(CISA_FEED, { signal: AbortSignal.timeout(30_000) });
+      if (!res.ok) throw new Error(`CISA list: HTTP ${res.status}`);
+      const body = await res.json() as { vulnerabilities?: { cveID?: string; dateAdded?: string }[] };
+      if (!Array.isArray(body.vulnerabilities) || !body.vulnerabilities.length) throw new Error("CISA list: empty");
+      cisaList = { at: Date.now(), added: new Map(body.vulnerabilities.filter((v) => v.cveID && v.dateAdded).map((v) => [String(v.cveID), String(v.dateAdded).slice(0, 10)])) };
+    } catch { return { exploited: new Map(), unknown: valid }; }
+  }
+  const list = cisaList.added;
+  return { exploited: new Map(valid.filter((c) => list.has(c)).map((c) => [c, list.get(c)!])), unknown: [] };
+}
 /**
  * Read-only: which of these CVE numbers are on the CISA list of flaws that attackers use (Known Exploited Vulnerabilities)?
  * Amazon Inspector's own vulnerability database answers, one CVE number for each call. Returns CVE number -> the day CISA listed it.
@@ -819,6 +835,8 @@ const exploitedCache = new Map<string, string | null>();
 export async function knownExploited(cves: string[]): Promise<{ exploited: Map<string, string>; unknown: string[] }> {
   await checkAccount();
   const valid = [...new Set(cves)].filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c));
+  // No Inspector (the open-source scanner is used): the public CISA list itself answers, one read for all CVE numbers (Goal 29).
+  if (await scannerKind() === "oss") return cisaFeedLookup(valid);
   const ask = valid.slice(0, 200);
   const todo = ask.filter((c) => !exploitedCache.has(c));
   for (let i = 0; i < todo.length; i += 4) {
