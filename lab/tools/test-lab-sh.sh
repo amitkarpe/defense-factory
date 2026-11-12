@@ -58,6 +58,14 @@ case "$*" in
   "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryName"*) grep -q "ecr delete-repository" "$DF_FAKE/calls.log" && exit 255; echo defense-factory-fixer-images ;;
   "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryArn"*) echo arn:aws:ecr:fake:repository/defense-factory-fixer-images ;;
   "ecr list-tags-for-resource"*) echo "${DF_FAKE_REPO_TAGS:-2}" ;;
+  # ssm-check (Issue #165): server a is running; a call is answered by name; a document in DF_FAKE_SSM_BAD is run by no agent (exit code -1), another is refused by the API.
+  "ec2 describe-instances"*"Reservations[0].Instances[0].InstanceId"*) echo "${DF_FAKE_SERVER:-i-0aaaaaaaaaaaaaaa0}" ;;
+  "ssm describe-instance-information"*) echo "${DF_FAKE_PING:-Online}" ;;
+  "ssm send-command --document-name "*)
+    [ -z "${DF_FAKE_SSM_REFUSE:-}" ] || [[ "$*" != *"$DF_FAKE_SSM_REFUSE"* ]] || { echo "An error occurred (InvalidParameters) when calling the SendCommand operation: pattern" >&2; exit 255; }
+    echo "cmd-${4}" ;;
+  "ssm get-command-invocation --command-id "*)
+    if [ -n "${DF_FAKE_SSM_BAD:-}" ] && [[ "$*" == *"$DF_FAKE_SSM_BAD"* ]]; then printf 'Failed\t-1\n'; else printf 'Failed\t1\n'; fi ;;
   *"--query length("*) echo 0 ;;
   *) ;;
 esac
@@ -289,5 +297,29 @@ signin down > "$T/signin.out" 2>&1 || fail "signin down failed: $(cat "$T/signin
 [ ! -e "$T/cognito.json" ] && [ ! -e "$T/signin" ] || fail "signin down left the file or the stack"
 grep -q "Read back: gone" "$T/signin.out" || fail "signin down did not read back"
 ok "signin up makes the stack once and a private client-id file; add needs a password from the environment and never prints it; remove deletes the user; down deletes both and reads back"
+# ssm-check (Issue #165): one call to each of the 3 package documents, with 40 names of 81 characters; it passes when the agent ran each one (an exit code of 0 or more, even
+# a script that stopped at "no match"); it fails for a document that no agent ran (-1) or that the API refused. Nothing but send-command and reads is called.
+stacks "[]"
+run fixer ssm-check > "$T/ssm.out" 2>&1 || fail "ssm-check failed although the agent ran all 3: $(cat "$T/ssm.out")"
+[ "$(grep -c 'send-command' "$T/calls.log")" = 3 ] || fail "ssm-check did not send exactly 3 calls"
+for kind in check-packages update-packages undo-update; do grep -q "send-command --document-name defense-factory-lab-fixer-$kind " "$T/calls.log" || fail "no call to $kind"; done
+grep -q 'Packages":\["dfchk-01-x\{72\} ' "$T/calls.log" || grep -q "dfchk-40-" "$T/calls.log" || fail "the name list is not the full size"
+longest="$(grep 'send-command --document-name defense-factory-lab-fixer-check-packages' "$T/calls.log" | grep -o 'dfchk-[0-9]*-x*' | awk '{ if (length($0) > m) m = length($0) } END { print m }')"
+[ "$longest" = 81 ] || fail "a name is not 81 characters long ($longest)"
+grep -c 'dfchk-' <(grep 'send-command --document-name defense-factory-lab-fixer-check-packages' "$T/calls.log" | grep -o 'dfchk-[0-9]*-x*') | grep -qx 40 || fail "the list does not hold 40 names"
+! grep -qE "ec2 (run-instances|terminate)|cloudformation (create|delete|update)|ssm (put|create|delete)" "$T/calls.log" || fail "ssm-check changed something"
+ok "ssm-check sends one call to each of 3 package documents with 40 names of 81 characters and passes when the agent ran them (even a script that stopped at no match)"
+FAKE_ENV="DF_FAKE_SSM_BAD=check-packages" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check passed although the agent did not run check-packages" || true
+grep -q "FAIL .*check-packages: the agent did not run it" "$T/ssm.out" || fail "the failed document is not named: $(cat "$T/ssm.out")"
+grep -q "ok   .*update-packages" "$T/ssm.out" || fail "the other documents are not reported: $(cat "$T/ssm.out")"
+FAKE_ENV="DF_FAKE_SSM_REFUSE=undo-update" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check passed although the API refused a document" || true
+grep -q "FAIL .*undo-update: Systems Manager refused the call: .*InvalidParameters" "$T/ssm.out" || fail "the refusal is not named: $(cat "$T/ssm.out")"
+FAKE_ENV="DF_FAKE_SERVER=None" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check ran with no server" || true
+grep -q "is not running. Run 'up' first" "$T/ssm.out" || fail "a missing server is not named: $(cat "$T/ssm.out")"
+: > "$T/calls.log"
+FAKE_ENV="DF_FAKE_PING=ConnectionLost" run fixer ssm-check > "$T/ssm.out" 2>&1 && fail "ssm-check ran with a server that is not Online" || true
+grep -q "is not Online in Systems Manager (ConnectionLost)" "$T/ssm.out" || fail "an offline server is not named: $(cat "$T/ssm.out")"
+! grep -q "ssm send-command" "$T/calls.log" || fail "a command was sent to a server that is not Online"
+ok "ssm-check fails for a document that no agent ran, or that the API refused, and says which; it stops when server a is not running"
 
 echo "lab.sh with a fake aws: all checks passed"

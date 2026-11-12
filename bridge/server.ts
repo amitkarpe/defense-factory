@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
-import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, staleDays } from "../app/src/core/alas.ts";
+import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
@@ -203,7 +203,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // No cache file: no second source, and the row stays with a person. The notice is never one of them.
   const feed = loadAlas();
   // A feed older than 7 days is no source (a stale cache can miss the advisory that finishes a fix): the rows stay with a person and say so.
-  const stale = feed ? staleDays(feed.fetchedAt) : undefined;
+  const stale = feed ? feedStaleDays(feed) : undefined;
   const alas = feed && stale === undefined ? alasFixedOf(feed.index) : undefined;
   // The findings that Amazon Inspector closed keep the fixed version of the package: a source after every server is patched, and one that needs no cache file.
   // Older than 7 days, or any failure of the call: no source.
@@ -993,7 +993,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/earned") return earnedNow();
     // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
-    if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, inspector: inspectorLast ?? { ok: null } };
+    if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null, newestUpdated: loadAlas()?.newestUpdated ?? null }, inspector: inspectorLast ?? { ok: null } };
     if (path === "/api/inbox") return inboxNow();
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
     if (path === "/api/people") { const list = await loadPeople(); 

@@ -1,5 +1,5 @@
 #!/bin/bash
-# An "aws" for the emulator tests (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Put its folder first on PATH, and the bridge's own code runs against the local emulator
+# An "aws" for the emulator tests (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Name it in DF_AWS_COMMAND (Issue #165; before that it sat first on PATH), and the bridge's own code runs against the local emulator
 # without one edit in bridge/: the bridge starts `aws ... --profile X --region Y`; this drops the profile and the region (Floci has its own, us-east-1, and keeps each region apart), keeps the rest, and starts the REAL aws
 # in a clean environment that holds only the emulator's endpoint and keys (from `emulator.sh env`). Real credentials cannot reach it.
 # It refuses to run when no emulator is up, so a missing setting can never mean "go to real AWS".

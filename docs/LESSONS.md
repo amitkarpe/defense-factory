@@ -17,7 +17,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Keep every lab run inside the worker's own lab lock and stack, then read back count = 0 for functions, roles and stacks — leftover cost and clashes with other workers.
 2026-11-12 — Keep account numbers, ARNs, config or environment hashes, values and secrets out of Issues, comments and messages; use names — a leak into Git history.
 2026-11-12 — Run `date` before you write a time; write it in SGT — a guessed or UTC time in a report.
-2026-11-12 — Run `./ci.sh` on the merged commit before you re-test, not only on the PR branch — a merge that changed the result.
+2026-11-12 — Run `./ci.sh` on the merged commit before you re-test, not only on the PR branch — a merge that changed the result. Stop a `ci.sh` only by its own PID or port, never `pkill -f ci.sh`: other workers run it on the same Mac — a killed run of someone else.
 2026-11-12 — The product's agent only reads; a fix runs from an Approve on a fixed command, except a fix type the manager promoted in the lab and recorded on the Issue (POLICY.md) — an agent that writes by itself.
 2026-11-12 — Cost and tag tools in a management account see the member accounts too: filter every cost view and budget to the verified lab account — another account's cost in the lab totals.
 2026-11-12 — Under `set -e`, `cmd && echo ok` and `cmd || echo fine` hide a failure: use `|| die`, accept only the one known benign error, and read the result back as JSON (stderr kept apart), checking every part you set (account and tag), not tab text — "Setup done" after a failed step, a warning that breaks the JSON.

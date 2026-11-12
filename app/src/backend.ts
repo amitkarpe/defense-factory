@@ -104,10 +104,11 @@ export async function loadPilotAlas(cves: string[], fetcher: typeof fetch = fetc
   try {
     const res = await fetcher(`/pilot-alas.json?cve=${ids.join(",")}`, { cache: "no-store" });
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return undefined;
-    const body = await res.json() as { fetchedAt?: unknown; index?: unknown; advisory?: unknown };
+    const body = await res.json() as { fetchedAt?: unknown; newestUpdated?: unknown; index?: unknown; advisory?: unknown };
     const ok = typeof body?.fetchedAt === "string" && !Number.isNaN(Date.parse(body.fetchedAt)) && !!body.index && typeof body.index === "object" && !Array.isArray(body.index);
     const advisory = body.advisory && typeof body.advisory === "object" && !Array.isArray(body.advisory) ? body.advisory as Record<string, string> : undefined;
-    return ok ? { fetchedAt: body.fetchedAt as string, index: body.index as AlasFeed["index"], ...(advisory ? { advisory } : {}) } : undefined;
+    const newest = typeof body.newestUpdated === "string" ? body.newestUpdated : undefined;
+    return ok ? { fetchedAt: body.fetchedAt as string, ...(newest ? { newestUpdated: newest } : {}), index: body.index as AlasFeed["index"], ...(advisory ? { advisory } : {}) } : undefined;
   } catch { return undefined; }
 }
 
@@ -127,7 +128,7 @@ export async function pilotFeeds(fetcher: typeof fetch = fetch): Promise<FeedFac
     const res = await fetcher("/pilot-feeds.json", { cache: "no-store" });
     if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
     const b = await res.json() as FeedFacts;
-    return b && typeof b === "object" ? { ...(b.alas ? { alas: { fetchedAt: typeof b.alas.fetchedAt === "string" ? b.alas.fetchedAt : null } } : {}), ...(b.osv ? { osv: { reachable: b.osv.reachable === true, cachedAt: typeof b.osv.cachedAt === "string" ? b.osv.cachedAt : null } } : {}) } : null;
+    return b && typeof b === "object" ? { ...(b.alas ? { alas: { fetchedAt: typeof b.alas.fetchedAt === "string" ? b.alas.fetchedAt : null, ...(typeof b.alas.newestUpdated === "string" ? { newestUpdated: b.alas.newestUpdated } : {}) } } : {}), ...(b.osv ? { osv: { reachable: b.osv.reachable === true, cachedAt: typeof b.osv.cachedAt === "string" ? b.osv.cachedAt : null } } : {}) } : null;
   } catch { return null; }
 }
 

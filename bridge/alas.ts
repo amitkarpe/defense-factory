@@ -64,7 +64,7 @@ export function loadAlas(file = alasFile(), now = Date.now()): AlasFeed | null {
       if (!newest || newest !== meta.newestUpdated) return null;
       // The fetch cannot be older than the newest advisory it holds (a little skew is allowed).
       if (Date.parse(meta.fetchedAt) < Date.parse(newest) - CLOCK_SKEW_MS) return null;
-      cached = { file, mtime: info.mtimeMs, metaMtime: metaInfo.mtimeMs, feed: { ...parseAlas(xml), fetchedAt: meta.fetchedAt }, newest };
+      cached = { file, mtime: info.mtimeMs, metaMtime: metaInfo.mtimeMs, feed: { ...parseAlas(xml), fetchedAt: meta.fetchedAt, newestUpdated: newest }, newest };
     }
     // The clock part, every time: no date of the feed may be ahead of now.
     if (inFuture(cached.feed.fetchedAt, new Date(now)) || inFuture(cached.newest, new Date(now))) return null;
@@ -75,9 +75,9 @@ export function loadAlas(file = alasFile(), now = Date.now()): AlasFeed | null {
 }
 
 /** Only the entries for these CVE numbers: small enough to send to the pilot page. */
-export function alasFor(feed: AlasFeed, cves: string[]): Pick<AlasFeed, "index" | "advisory"> {
+export function alasFor(feed: AlasFeed, cves: string[]): Pick<AlasFeed, "index" | "advisory" | "newestUpdated"> {
   const want = new Set(cves.map((c) => c.toUpperCase()));
   const only = <T>(all: Record<string, T> | undefined): Record<string, T> =>
     Object.fromEntries(Object.entries(all ?? {}).filter(([key]) => want.has(key.slice(key.lastIndexOf("|") + 1))));
-  return { index: only(feed.index), advisory: only(feed.advisory) };
+  return { index: only(feed.index), advisory: only(feed.advisory), ...(feed.newestUpdated ? { newestUpdated: feed.newestUpdated } : {}) };
 }

@@ -18,6 +18,8 @@ export type AlasIndex = Record<string, string[]>;
 export interface AlasFeed {
   index: AlasIndex;
   fetchedAt: string;
+  /** The newest `updated` date inside the feed (ISO): how old what Amazon itself published is, apart from when it was fetched. Left out: the fetch time alone is the age. */
+  newestUpdated?: string;
   /** "name|CVE" -> the id of the advisory that names the version in `index` ("ALAS2023-2023-412"), so a person can open it. Left out: no id is shown. */
   advisory?: Record<string, string>;
 }
@@ -152,6 +154,25 @@ export function staleDays(fetchedAt: string, today = new Date()): number | undef
   if (Number.isNaN(age) || age < -CLOCK_SKEW_MS) return Infinity;
   return age <= FEED_OLD_DAYS * DAY_MS ? undefined : Math.floor(age / DAY_MS);
 }
+
+/**
+ * A feed that Amazon itself has not changed for this many days is old, even when it was fetched today (FUTURE row 33).
+ * Longer than FEED_OLD_DAYS on purpose: the real feed goes quiet for 7 to 8 days now and then (the gaps between its advisory dates, 12 May to 12 Nov 2026: longest 8 days,
+ * once; 7 days, once), and a quiet week must not turn every row into a person's. Two weeks is a feed that has stopped.
+ */
+export const FEED_QUIET_DAYS = 14;
+
+/** Days since the feed's newest advisory when that is over FEED_QUIET_DAYS (Infinity: a date that cannot be read, or one in the future); undefined when fine or when no date was given. */
+export function quietDays(newest: string | null | undefined, today = new Date()): number | undefined {
+  if (newest === undefined || newest === null) return undefined;
+  const age = today.getTime() - Date.parse(newest);
+  if (Number.isNaN(age) || age < -CLOCK_SKEW_MS) return Infinity;
+  return age <= FEED_QUIET_DAYS * DAY_MS ? undefined : Math.floor(age / DAY_MS);
+}
+
+/** How old the feed is when it is too old to use, else undefined: the fetch time over 7 days, or its own newest advisory over 14 days. The first that applies. */
+export const feedStaleDays = (feed: { fetchedAt: string; newestUpdated?: string | null }, today = new Date()): number | undefined =>
+  staleDays(feed.fetchedAt, today) ?? quietDays(feed.newestUpdated, today);
 
 /** The date text of an updateinfo tag ("2026-11-10 08:15", "2026-11-10T08:15:00Z") as an ISO time in UTC, or undefined when it is not a date. */
 export const isoOf = (text: string): string | undefined => {
