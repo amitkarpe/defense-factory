@@ -16,5 +16,6 @@ Documents that help us learn before we build. Docs only: nothing here changes th
 | [pilot-expected.md](pilot-expected.md) | The correct answer for each row and today's minutes, committed before the page runs | Agent as L1; Amit corrects |
 | [pilot-result.md](pilot-result.md) | One-page result template for the pilot: the four numbers and the decision | Agent fills the numbers; Amit decides |
 | [lessons-from-earlier-repos.md](lessons-from-earlier-repos.md) | What awsops and agentCore2 reached and why they stopped, and the lessons for Goal 20 | Read by Amit; updated by agents |
+| [aws-emulator.md](aws-emulator.md) | The local AWS Emulator (Docker, no compile): rules, pinned package hash, telemetry-off check, and each bridge call as ok / 501 / differs | Agent writes; read by Amit and the reviewers |
 
 Keep names of people and account numbers out of these files: use roles.
