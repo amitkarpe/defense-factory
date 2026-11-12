@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import { cors } from 'hono/cors';
 import { bodyLimit } from 'hono/body-limit';
 import { parseImport,compareImport } from './import.ts';
-import {approvalSchema,propose,approve,bridgeActor} from './approval.ts';
+import {approvalSchema,propose,approve,bridgeActor,plansFor} from './approval.ts';
 import type {Actor} from './approval.ts';
 import type { MiddlewareHandler } from 'hono';
 import { list, facets } from './store.ts';
@@ -31,14 +31,16 @@ export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400'
     if(sample==='approver')return {name:'Sample approver',role:'manager'};
     return bridgeActor(c.req.header('x-df-session')??'');
   };
-  app.get('/estate/plans',c=>c.json({data:db.prepare("SELECT * FROM plans WHERE mode='MOCK' ORDER BY rowid DESC LIMIT 20").all().map(p=>({...p,items:JSON.parse(String(p.items)),result:p.result?JSON.parse(String(p.result)):null})),events:db.prepare("SELECT * FROM events WHERE mode='MOCK' ORDER BY seq DESC LIMIT 30").all()}));
+  app.get('/estate/plans',c=>c.json({data:plansFor(db,'MOCK'),events:db.prepare("SELECT * FROM events WHERE mode='MOCK' ORDER BY seq DESC LIMIT 30").all()}));
   app.post('/estate/plans',async c=>{
-    try {const actor=await actorOf(c);const body=await c.req.json();return c.json({data:propose(db,actor,body.resources)},201);}
-    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK','proposal-refused','unverified','{}');return c.json({error:'Proposal refused. Sign in as requester and refresh the selection.'},403);}
+    let actor:Actor|undefined;
+    try {actor=await actorOf(c);const body=await c.req.json();return c.json({data:propose(db,actor,body.resources)},201);}
+    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK','proposal-refused',actor?.name??'unverified','{}');return c.json({error:'Proposal refused. Sign in as requester and refresh the selection.'},403);}
   });
   app.post('/estate/plans/:id/approve',async c=>{
-    try {const actor=await actorOf(c);return c.json(approve(db,actor,c.req.param('id')));}
-    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK','approval-refused','unverified','{}');return c.json({error:'Approval refused. Use a different approver; the frozen selection must still match.'},403);}
+    let actor:Actor|undefined;
+    try {actor=await actorOf(c);return c.json(approve(db,actor,c.req.param('id')));}
+    catch{db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK','approval-refused',actor?.name??'unverified','{}');return c.json({error:'Approval refused. Use a different approver; the frozen selection must still match.'},403);}
   });
   app.post('/estate/import',async c => {
     if (!c.req.header('Content-Type')?.startsWith('application/json')) return c.json({error:'JSON required'},415);
