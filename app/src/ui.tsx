@@ -60,9 +60,9 @@ export function TabList({ children }: { children: ReactNode }) {
   return <RTabs.List className="flex gap-2 overflow-x-auto rounded-full border border-line bg-surface p-1.5" aria-label="Sections">{children}</RTabs.List>;
 }
 /** `short` is the label on a phone, so that all tabs fit on one line at 375 px. */
-export function Tab({ value, children, short }: { value: string; children: ReactNode; short?: ReactNode }) {
+export function Tab({ value, children, short, ...props }: { value: string; children: ReactNode; short?: ReactNode } & Omit<ComponentProps<typeof RTabs.Trigger>, "value" | "children">) {
   return (
-    <RTabs.Trigger value={value}
+    <RTabs.Trigger value={value} {...props}
       className="flex-1 whitespace-nowrap rounded-full px-3 py-3 text-base font-bold text-muted transition-colors sm:px-5 sm:text-lg data-[state=active]:bg-brand-soft data-[state=active]:text-brand">
       {short ? <><span className="sm:hidden">{short}</span><span className="hidden sm:inline">{children}</span></> : children}
     </RTabs.Trigger>

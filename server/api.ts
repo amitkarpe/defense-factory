@@ -10,21 +10,24 @@ import type { MiddlewareHandler } from 'hono';
 import { list, facets } from './store.ts';
 import type { DatabaseSync } from 'node:sqlite';
 import {LAB} from '../bridge/lab.ts';
+import {consoleApi} from './console.ts';
 const lockLive: MiddlewareHandler = async (c,next) => c.req.query('mode') === 'LIVE'&&!authorized(c.req.header('Authorization')) ? c.json({error:'Live mode locked'},403) : next();
-export function createApi(db: DatabaseSync, pageOrigin?:string) {
+export function createApi(db: DatabaseSync, pageOrigin?:string|string[]) {
   const app = new Hono();
-  const origins=pageOrigin?[pageOrigin]:[`http://127.0.0.1:${LAB.page}`,`http://localhost:${LAB.page}`];
+  const origins=pageOrigin?[pageOrigin].flat():[`http://127.0.0.1:${LAB.page}`,`http://localhost:${LAB.page}`];
   approvalSchema(db);
   liveSchema(db);
   let liveBusy=false;
   async function liveWork<T>(work:()=>Promise<T>|T):Promise<T>{if(liveBusy)throw new Error('Live operation in progress');liveBusy=true;try{return await work();}finally{liveBusy=false;}}
-  app.use('*',cors({origin:origins,allowMethods:['GET','POST'],allowHeaders:['Content-Type','Authorization','x-estate-person','x-df-session']}));
+  app.use('*',cors({origin:origins,allowMethods:['GET','POST','DELETE'],allowHeaders:['Content-Type','Authorization','x-estate-person','x-df-session','x-df-person']}));
   app.use('*',async (c,next) => {
     if (!['127.0.0.1','localhost'].includes(new URL(c.req.url).hostname)) return c.json({error:'Local access only'},403);
     const origin = c.req.header('Origin');
     if (origin && !origins.includes(origin)) return c.json({error:'Origin refused'},403);
     await next();
   });
+  // Goal 40 prototype A: the console API, behind the same loopback and origin checks.
+  app.route('/api',consoleApi(db));
   app.get('/estate/health',c => c.json({ok:true,mode:'MOCK'}));
   app.use('/estate/live/*',async(c,next)=>{if(!authorized(c.req.header('Authorization')))return c.json({error:'Live mode locked. Check the local token file and its permissions.'},403);await next();});
   // A decoded 1 MiB CSV can expand sixfold in JSON.

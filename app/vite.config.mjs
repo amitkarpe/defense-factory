@@ -10,6 +10,6 @@ const lab = labFor(JSON.parse(readFileSync(new URL("../lab/labs.json", import.me
 export default defineConfig({
   plugins: [tailwindcss()],
   // /api goes to the local bridge (also loopback only). Without the bridge the page runs on sample data.
-  server: { host: "127.0.0.1", port: lab.page, strictPort: true, proxy: { "/api": `http://127.0.0.1:${lab.bridge}` } },
+  server: { host: "127.0.0.1", port: lab.page, strictPort: true, allowedHosts: [".localhost"], proxy: { "/api": `http://127.0.0.1:${lab.bridge}` } },
   preview: { host: "127.0.0.1", port: lab.page, strictPort: true },
 });

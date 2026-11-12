@@ -9,13 +9,20 @@
   --go: #0f766e; --go-hover: #0b5f59; --on-go: #ffffff; --brand: #0f5c6e; --brand-soft: #dcecef;
   --ok: #19784a; --ok-bg: #e0f3e8; --warn: #8f5500; --warn-bg: #fcefd3; --crit: #b3261e; --crit-bg: #fbe5e3;
 }
+/* The system theme by default; the console's switch sets data-theme and wins (Goal 40 prototype A). */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     color-scheme: dark;
     --bg: #0f161b; --surface: #18222a; --surface-2: #1f2b34; --ink: #e8eef2; --muted: #9db0bd; --line: #31404c;
     --go: #14958b; --go-hover: #17a99e; --on-go: #ffffff; --brand: #7fd0e0; --brand-soft: #173440;
     --ok: #6fd49b; --ok-bg: #153524; --warn: #f0bb5b; --warn-bg: #3a2b0c; --crit: #ff8f86; --crit-bg: #431a17;
   }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #0f161b; --surface: #18222a; --surface-2: #1f2b34; --ink: #e8eef2; --muted: #9db0bd; --line: #31404c;
+  --go: #14958b; --go-hover: #17a99e; --on-go: #ffffff; --brand: #7fd0e0; --brand-soft: #173440;
+  --ok: #6fd49b; --ok-bg: #153524; --warn: #f0bb5b; --warn-bg: #3a2b0c; --crit: #ff8f86; --crit-bg: #431a17;
 }
 @theme inline {
   --color-bg: var(--bg); --color-surface: var(--surface); --color-surface-2: var(--surface-2);

@@ -26,6 +26,11 @@ import { AgentSidebar } from "./tabs/AgentSidebar.tsx";
 import { SignIn } from "./SignIn.tsx";
 import { Estate } from "./estate/Estate.tsx";
 import { restoreSession, type Me } from "./signin.ts";
+import { ConsoleControls, Palette, ServerGate } from "./console/Console.tsx";
+import { Overview } from "./console/Overview.tsx";
+import { Findings } from "./console/Findings.tsx";
+import { Detail } from "./console/Detail.tsx";
+import { ALL_OPEN, go, useRoute } from "./console/route.ts";
 
 /**
  * Lab or sample is a deliberate choice, never a surprise. `npm run lab` starts the page in the lab;
@@ -47,7 +52,17 @@ try {
 } catch { /* a browser with no storage has nothing to reset */ }
 
 export function App() {
-  const [tab, setTab] = useState("security");
+  // Goal 40 prototype A: the tab is in the address, so a link opens the same screen. "/" is the overview.
+  const route = useRoute();
+  const findingId = route.path.match(/^\/findings\/([^/]+)$/)?.[1];
+  const tab = route.path.startsWith("/findings") ? "findings" : route.query.get("tab") ?? "overview";
+  const setTab = useCallback((t: string) => go(t === "overview" ? "/" : t === "findings" ? ALL_OPEN : `/?tab=${t}`), []);
+  const consoleTab = tab === "overview" || tab === "findings";
+  const [palette, setPalette] = useState(false);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); setPalette((open) => !open); } };
+    window.addEventListener("keydown", key); return () => window.removeEventListener("keydown", key);
+  }, []);
   const [sampleEntries, setSampleEntries] = useState<LedgerEntry[]>(() => readLedger(localStorage));
   const [labEntries, setLabEntries] = useState<LedgerEntry[]>([]);
   const [proof, setProof] = useState<Proof | null>(null);
@@ -139,10 +154,11 @@ export function App() {
   const oneApproval = lab && !!people && !people.file;
 
   return (
-    <div className="mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-4 py-8">
+    <div className={consoleTab ? "mx-auto flex min-h-screen max-w-[96rem] flex-col gap-4 px-6 py-5" : "mx-auto flex min-h-screen max-w-3xl flex-col gap-6 px-4 py-8"}>
       <header className="no-print flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-2xl font-bold">🛡️ Defense Factory</h1>
         <div className="flex flex-wrap items-center gap-2">
+          {consoleTab ? <ConsoleControls onPalette={() => setPalette(true)} /> : <>
           {tab === 'estate' ? <Pill data-testid="mode" className="bg-brand-soft">Estate · mode shown below</Pill> : lab
             ? <Pill data-testid="mode" className="bg-brand-soft font-bold">🧪 Lab. Real servers.{health?.approval === "TEST" ? " Test approvals." : ""}</Pill>
             : <Pill data-testid="mode" className="border border-dashed border-muted text-muted">Sample data. Nothing real runs.</Pill>}
@@ -169,6 +185,7 @@ export function App() {
               <Button size="sm" variant="quiet" onClick={() => setAskLab(false)}>Cancel</Button>
             </span>
           )}
+          </>}
         </div>
       </header>
       {!lab && pilot && pilot.servers.length > 0 && pilot.problems.length > 0 && (
@@ -189,6 +206,8 @@ export function App() {
       <div className={proof || reply || patchProof || imageProof || ruleProof || tidyProof ? "hidden" : undefined}>
         <Tabs value={tab} onValueChange={(t) => { setTab(t); if (t === "audit") refresh(); }} className="flex flex-col gap-6">
           <TabList>
+            <Tab value="overview" data-testid="nav-overview">📊 Overview</Tab>
+            <Tab value="findings" data-testid="nav-findings" onClick={() => { if (findingId) go(ALL_OPEN); }}>📋 Findings</Tab>
             <Tab value="security">🔒 Security</Tab>
             <Tab value="operations" short="⚙️ Ops">⚙️ Operations</Tab>
             <Tab value="audit">🧾 Audit</Tab>
@@ -201,6 +220,8 @@ export function App() {
               onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>
           <TabPanel value="operations"><Operations lab={lab} bridge={health !== null} onLedger={refresh} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} /></TabPanel>
+          <TabPanel value="overview"><ServerGate><Overview /></ServerGate></TabPanel>
+          <TabPanel value="findings"><ServerGate>{findingId ? <Detail id={findingId} /> : <Findings />}</ServerGate></TabPanel>
           <TabPanel value="estate"><Estate showSignIn={!lab}/></TabPanel>
           <TabPanel value="audit">
             <Audit feeds={feedLinesNow} entries={entries} onOpenProof={setProof} onOpenPatchProof={setPatchProof} onOpenImageProof={setImageProof} onOpenRuleProof={setRuleProof} onOpenTidyProof={setTidyProof} onOpenReply={openReply} lab={lab} onChanged={refresh} canClear={!lab && sampleEntries.length > 0}
@@ -208,6 +229,7 @@ export function App() {
           </TabPanel>
         </Tabs>
       </div>
+      <Palette open={palette} onClose={() => setPalette(false)} onTab={setTab} />
       <AgentSidebar open={agentOpen} onClose={() => setAgentOpen(false)} lab={lab} />
     </div>
   );
