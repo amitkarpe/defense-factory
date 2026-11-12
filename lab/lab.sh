@@ -419,10 +419,10 @@ delete_images() {
   cmd_images
 }
 # Deletes this lab's tagged monthly-image snapshots that no registered image of the account still uses (what a stopped Image Builder clean-up left).
-# A snapshot of an image that is still there (a page-made one) stays: AWS would refuse it as in use, and "down" deregisters those images first.
+# A disabled image is still registered, so it counts too (--include-disabled). A snapshot of an image that is still there (a page-made one) stays: AWS would refuse it as in use, and "down" deregisters those images first.
 delete_orphan_snapshots() {
   local snap used
-  used=" $(aws ec2 describe-images --owners self --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text | tr -s '[:space:]' ' ') "
+  used=" $(aws ec2 describe-images --owners self --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --include-disabled --output text | tr -s '[:space:]' ' ') "
   for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     case "$used" in *" $snap "*) continue ;; esac
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }

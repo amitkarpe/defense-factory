@@ -438,6 +438,7 @@ grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation de
 ( export DF_FAKE_SNAPS=$'snap-0ddddddddddddddd0\tsnap-0eeeeeeeeeeeeeee0' DF_FAKE_USED="snap-0ddddddddddddddd0"; run fixer imagebuilder down > "$T/ib.out" 2>&1 ) || fail "imagebuilder down failed with a page-made image: $(cat "$T/ib.out")"
 grep -q "ec2 delete-snapshot --snapshot-id snap-0eeeeeeeeeeeeeee0" "$T/calls.log" || fail "an orphan snapshot was not deleted"
 ! grep -q "snap-0ddddddddddddddd0" <(grep "delete-snapshot" "$T/calls.log") || fail "the snapshot of a registered image was deleted"
+grep "ec2 describe-images --owners self --query" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the used-snapshot list leaves out disabled images (still registered, still holding snapshots)"
 ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"
