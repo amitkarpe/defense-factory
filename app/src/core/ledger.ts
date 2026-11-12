@@ -5,7 +5,7 @@ import type { Change, Mode, Plan, TargetResult } from "./run.ts";
 import type { NoticeAnswer } from "./notice.ts";
 import type { FixGroup, MatchResult } from "./match.ts";
 import type { PatchProof } from "./patching.ts";
-import type { ImageProof } from "./images.ts";
+import type { ImageMade, ImageProof } from "./images.ts";
 import type { RuleProof } from "./rules.ts";
 import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
@@ -217,6 +217,8 @@ export interface LedgerEntry {
   patch?: PatchProof;
   /** On an "image-replace" or "image-rollback" line: each server's image and patch state before and after. */
   image?: ImageProof;
+  /** On an "image-made" line, once it ended (Goal 32): whether the image was made, and the builder is online again. */
+  made?: ImageMade;
   /** On a "rule-fix" line: each fix, and what Prowler said before and after. */
   rules?: RuleProof;
   /** On a "container-fix" line: each image rebuilt, and what Trivy and the Amazon Linux advisories say library by library. */
@@ -232,7 +234,7 @@ export interface LedgerEntry {
   ended?: string;
   /** AWS's own record of this line (CloudTrail event history), kept once the time of the action is over. */
   trail?: Trail;
-  /** On an "approved" line that started with no Approve (Goal 11): the promotion that allowed it. */
+  /** On an "approved", "patched", "image-made" or "rule-fix" line that started with no Approve (Goals 11 and 32): the promotion that allowed it. */
   auto?: AutoRun;
   /** On a "promoted" or "demoted" line: the fix type, and the limit or the reason. */
   earned?: EarnedNote;

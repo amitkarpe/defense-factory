@@ -112,13 +112,34 @@ export function patchSummary(states: PatchState[]): string {
   return `${parts.join("; ")}.`;
 }
 
-/** The outcome line of an install, for the Audit tab. */
-export function patchOutcome(proof: Pick<PatchProof, "results" | "after"> & { doer?: string }): string {
+/** How far the AWS clock and this Mac's clock may differ when the end of a read-back is compared with the start and end of a run. */
+const SKEW_MS = 60_000;
+
+/**
+ * Does this state belong to THIS install? Patch Manager's last state of the server must be an Install that ended between the start of the run and its end
+ * (a Scan, an older Install, a state from the future or no state at all is not a read-back of this run).
+ */
+export function readBackOf(s: PatchState | undefined, run: { startedAt: string; finishedAt: string }): boolean {
+  if (!s || s.operation !== "Install" || !s.at) return false;
+  const at = Date.parse(s.at);
+  return at >= Date.parse(run.startedAt) && at <= Date.parse(run.finishedAt) + SKEW_MS; // a date that does not parse gives false
+}
+
+/** The servers that this run installed, but whose read-back is not a read-back of this run. */
+export const unreadServers = (proof: Pick<PatchProof, "results" | "after" | "startedAt" | "finishedAt">): string[] =>
+  proof.results.filter((r) => r.status === "installed" && !readBackOf(proof.after.find((s) => s.server === r.server), proof)).map((r) => r.server);
+
+/** The outcome line of an install, for the Audit tab. "Read back" is said only when Patch Manager's state of every server is this run's. */
+export function patchOutcome(proof: Pick<PatchProof, "results" | "after" | "startedAt" | "finishedAt"> & { doer?: string }): string {
   const done = proof.results.filter((r) => r.status === "installed").length;
   const total = proof.results.length;
   const pending = proof.after.filter((s) => s.restartPending > 0).map((s) => s.server);
   const left = proof.after.filter((s) => s.missing > 0 || s.failed > 0).map((s) => s.server);
-  const parts = [(done === total ? `Installed and read back on ${plural(total, "server")}` : `Stopped. ${done} of ${plural(total, "server")} patched`) + (isSampleProof(proof) ? " (sample)" : "")];
+  const unread = unreadServers(proof);
+  const head = done !== total ? `Stopped. ${done} of ${plural(total, "server")} patched`
+    : unread.length ? `Installed on ${plural(total, "server")}, but Patch Manager's read-back is missing or old on ${unread.join(", ")}`
+    : `Installed and read back on ${plural(total, "server")}`;
+  const parts = [head + (isSampleProof(proof) ? " (sample)" : "")];
   if (left.length) parts.push(`still missing patches: ${left.join(", ")}`);
   if (pending.length) parts.push(`restart pending: ${pending.join(", ")}`);
   return `${parts.join("; ")}.`;

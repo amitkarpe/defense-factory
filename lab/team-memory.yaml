@@ -1,0 +1,17 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab, team memory (Goal 31, Issue #168): ONE DynamoDB table that every lab shares.
+  It holds the memory lines (what was handled, what a person confirmed), nothing else. No IAM. Pay per request.
+  Delete the stack to remove it: lab/team-memory.sh down.
+
+Resources:
+  Table:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      TableName: defense-factory-team-memory
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions: [{ AttributeName: id, AttributeType: S }]
+      KeySchema: [{ AttributeName: id, KeyType: HASH }]
+
+Outputs:
+  TableName: { Value: !Ref Table }

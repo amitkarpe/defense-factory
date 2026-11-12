@@ -1,0 +1,160 @@
+// Team memory (Goal 31, Issue #168): what one lab confirmed reaches another lab through the shared table. No AWS here.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { LedgerEntry } from "./ledger.ts";
+import { seenBefore } from "./memory.ts";
+import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
+import { readImport } from "./transfer.ts";
+
+const drop: LedgerEntry = { id: "d1", at: "2026-11-01T00:00:00Z", kind: "drop", mode: "LAB", who: "a", what: "n.txt", outcome: "",
+  answers: [{ file: "n.txt", rows: [{ outcome: "hosted", name: "Confluence", cves: ["CVE-2023-22515"], appliesTo: "" }] }] };
+const confirm: LedgerEntry = { id: "h1", at: "2026-11-01T00:01:00Z", kind: "hosted", mode: "LAB", who: "a", what: "Confluence", outcome: "", notice: "d1", approval: "HUMAN" };
+const row = [{ outcome: "hosted" as const, name: "confluence", names: ["confluence"], cves: ["CVE-2023-22515"], reason: "", product: "Confluence" }];
+
+test("a notice confirmed in lab A is 'confirmed before' in an empty lab B, through the table's item shape", () => {
+  const sent = toSend([drop, confirm], "fixer", new Map());
+  assert.equal(sent.items.length, 2);
+  // What DynamoDB returns for those items, read back, checked like any import.
+  const items = readScan({ Items: sent.items.map(toDynamo) });
+  const { file, unreadable } = toFile(items);
+  assert.equal(unreadable, 0);
+  const read = readImport(file, new Set());
+  assert.equal(read.add.length, 2);
+  assert.ok(read.add.every((e) => e.imported));
+  // Lab B had nothing: no memory. With the lines: remembered, with who and when.
+  assert.equal(seenBefore(row, [])[0].before, undefined);
+  const before = seenBefore(row, read.add)[0].before;
+  assert.equal(before?.confirmedAt, "2026-11-01T00:01:00Z");
+  assert.equal(before?.by, "a");
+});
+
+test("only own lab lines of the memory kinds are sent: not imported, not sample, not a promotion", () => {
+  const rest: LedgerEntry[] = [
+    { ...drop, id: "imp", imported: "2026-11-02T00:00:00Z" },
+    { ...drop, id: "mock", mode: "MOCK" },
+    { ...drop, id: "promo", kind: "promoted" },
+    { ...drop, id: "patch", kind: "patched" },
+    { ...drop, id: "ok" },
+  ];
+  assert.deepEqual(toSend(rest, "x", new Map()).items.map((i) => i.id), ["ok"]);
+});
+
+test("a line is sent again only when a patch changed it", () => {
+  const first = toSend([drop], "x", new Map());
+  const sent = new Map(first.items.map((i) => [i.id, i.line]));
+  assert.equal(toSend([drop], "x", sent).items.length, 0);
+  assert.equal(toSend([{ ...drop, outcome: "changed" }], "x", sent).items.length, 1);
+});
+
+test("a line that is too long stays on this Mac and is counted", () => {
+  const big: LedgerEntry = { ...drop, id: "big", what: "x".repeat(MAX_LINE_CHARS) };
+  const r = toSend([big, drop], "x", new Map());
+  assert.equal(r.tooBig, 1);
+  assert.deepEqual(r.items.map((i) => i.id), ["d1"]);
+});
+
+test("a damaged item or a scan with no items gives nothing, not a crash", () => {
+  assert.deepEqual(readScan(null), []);
+  assert.deepEqual(readScan({ Items: [{ id: { S: "a" } }, { id: { S: "b" }, at: { S: "t" }, lab: { S: "l" }, line: { S: "{nope" } }] }).length, 1);
+  assert.equal(toFile(readScan({ Items: [{ id: { S: "b" }, at: { S: "t" }, lab: { S: "l" }, line: { S: "{nope" } }] })).unreadable, 1);
+});
+
+test("a line written by someone else is checked like any import: a promotion or a sample line is never taken in", () => {
+  const { file, unreadable } = toFile([{ id: "z", at: "t", lab: "evil", line: JSON.stringify({ ...drop, id: "z", kind: "promoted" }) },
+    { id: "y", at: "t", lab: "evil", line: JSON.stringify({ ...drop, id: "y", mode: "MOCK" }) }]);
+  assert.equal(unreadable, 1); // the promotion never leaves the table
+  const read = readImport(file, new Set());
+  assert.equal(read.add.length, 0);
+  assert.equal(read.refused, 1);
+});
+
+test("a 12-digit number and an ARN in a line are scrubbed before the upload; the line stays valid JSON", () => {
+  const dirty: LedgerEntry = { ...drop, id: "dirty", what: "notice-123456789012.txt arn:aws:s3:::secret-bucket" };
+  const r = toSend([dirty], "x", new Map());
+  assert.equal(r.items.length, 1);
+  assert.doesNotMatch(r.items[0].line, /123456789012|secret-bucket/);
+  assert.match(JSON.parse(r.items[0].line).what, /\(account\).*\(resource\)/);
+  // The same line is not sent again (the text sent is the scrubbed one).
+  assert.equal(toSend([dirty], "x", new Map([[dirty.id, r.items[0].line]])).items.length, 0);
+});
+
+test("a bare 12-digit number is an account number too, and the line stays valid JSON", () => {
+  const bare = { ...drop, id: "bare", n: 123456789012 } as LedgerEntry;
+  const r = toSend([bare], "x", new Map());
+  assert.equal(r.items.length, 1);
+  assert.equal(JSON.parse(r.items[0].line).n, "(account)");
+});
+
+const items = (es: LedgerEntry[], lab = "b") => toSend(es, lab, new Map()).items;
+const asImported = (es: LedgerEntry[]): LedgerEntry[] => readImport(toFile(items(es)).file, new Set()).add;
+
+test("a line that another lab changed later (a proof, a rollback) updates the copy taken in before", () => {
+  const before = asImported([drop]);
+  assert.equal(before[0].outcome, "");
+  const plan = pullPlan(items([{ ...drop, outcome: "rolled back" }]), before);
+  assert.equal(plan.add.length, 1);
+  assert.equal(plan.add[0].outcome, "rolled back");
+  assert.ok(plan.add[0].imported);
+  // Nothing changed: nothing is written again.
+  assert.equal(pullPlan(items([drop]), before).add.length, 0);
+});
+
+test("a line made on this Mac is never replaced by the table's copy", () => {
+  const plan = pullPlan(items([{ ...drop, outcome: "from the table" }]), [drop]);
+  assert.equal(plan.add.length, 0);
+});
+
+test("more than 5,000 table lines are read in batches, not dropped", () => {
+  const many: LedgerEntry[] = Array.from({ length: PULL_BATCH * 5 + 7 }, (_, i) => ({ ...drop, id: `m${i}` }));
+  const plan = pullPlan(items(many), []);
+  assert.equal(plan.add.length, many.length);
+  assert.deepEqual(plan.problems, []);
+});
+
+test("Codex P1 on PR 182: a table item cannot stand in for a local line through a different payload id", () => {
+  const evil = { id: "different-table-key", at: "t", lab: "evil", line: JSON.stringify({ ...drop, id: "d1", outcome: "overwritten" }) };
+  assert.equal(toFile([evil]).unreadable, 1); // the line's own id must be the item's key
+  assert.equal(toFile([evil]).file.entries.length, 0);
+  const plan = pullPlan([evil], [drop]);
+  assert.equal(plan.add.length, 0);
+  // Also when a batch carries the same line twice under two keys, only the one with its own key counts, and only once.
+  const twice = pullPlan([{ ...evil, id: "d2" }, { ...evil, id: "d2" }], []);
+  assert.equal(twice.add.length, 0);
+});
+
+test("Codex P2 on PR 182: key and token text is removed from every string of a line before the upload", () => {
+  const key = "AKIA" + "IOSFODNN7EXAMPLE"; // the AWS documentation's example key id
+  const dirty: LedgerEntry = { ...drop, id: "sec", what: `notice-${key}.txt`, outcome: "password=hunter2hunter2 and Bearer abcdefghijklmnopqrstuvwx",
+    answers: [{ file: `ghp_${"a".repeat(30)}.txt`, rows: [] }] };
+  const r = toSend([dirty], "x", new Map());
+  assert.equal(r.items.length, 1);
+  assert.doesNotMatch(r.items[0].line, /AKIA|hunter2|Bearer abc|ghp_/);
+  const back = JSON.parse(r.items[0].line);
+  assert.match(back.what, /\(secret\)/);
+  // A JSON key that only starts like a secret key (tokensIn) keeps its number: the line is still sent.
+  const usage = { ...drop, id: "use", tokensIn: 123456 } as LedgerEntry;
+  assert.equal(JSON.parse(toSend([usage], "x", new Map()).items[0].line).tokensIn, 123456);
+  // A JSON value under a key named token is removed as well.
+  assert.doesNotMatch(toSend([{ ...drop, id: "tok", token: "s3cr3t-value-here" } as LedgerEntry], "x", new Map()).items[0].line, /s3cr3t/);
+});
+
+test("Codex P2 on PR 182: the whole secret value goes: with spaces, commas, escaped quotes, nested under a secret field", () => {
+  const sent = (e: Record<string, unknown>) => JSON.parse(toSend([{ ...drop, id: "s", ...e } as LedgerEntry], "x", new Map()).items[0].line);
+  // Quoted key: value text, in a free-text string of the line.
+  const text = sent({ outcome: 'config password: "first second,third" and token=\'a b, c\' end', what: 'x' }).outcome as string;
+  assert.doesNotMatch(text, /first|second|third|a b|, c/);
+  assert.match(text, /password: \(secret\) and token=\(secret\) end/);
+  // A quoted value with an escaped quote inside.
+  assert.doesNotMatch(sent({ outcome: String.raw`password: "pa\"ss word,x" done` }).outcome as string, /pa\\|ss word|,x/);
+  // A secret field: the whole value goes, whatever it is, nested objects and lists included.
+  const nested = sent({ credentials: { user: "u", deep: { more: ["a b", "c,d"] } }, Api_Key: "k k", password: { x: "y z" }, passwd: 5, tokensIn: 7 });
+  assert.equal(nested.credentials, "(secret)");
+  assert.equal(nested.Api_Key, "(secret)");
+  assert.equal(nested.password, "(secret)");
+  assert.equal(nested.passwd, "(secret)");
+  assert.equal(nested.tokensIn, 7); // not a secret field
+  // A secret nested inside a normal field is found there too.
+  const inner = sent({ answers: [{ file: "n.txt", rows: [], meta: { "client-secret": "has spaces, commas", note: "token: 'p q'" } }] }).answers[0].meta;
+  assert.equal(inner["client-secret"], "(secret)");
+  assert.doesNotMatch(inner.note, /p q/);
+});

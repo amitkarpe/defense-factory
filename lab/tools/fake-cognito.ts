@@ -15,7 +15,7 @@ export function startFakeCognito(users: Record<string, string>, clientId: string
       let b: { ClientId?: string; AuthParameters?: { USERNAME?: string; PASSWORD?: string } } = {};
       try { b = JSON.parse(raw); } catch { return send(400, { __type: "SerializationException" }); }
       if (req.headers["x-amz-target"] !== "AWSCognitoIdentityProviderService.InitiateAuth" || b.ClientId !== clientId) return send(400, { __type: "ResourceNotFoundException" });
-      const mail = String(b.AuthParameters?.USERNAME ?? "").toLowerCase();
+      const mail = String(b.AuthParameters?.USERNAME ?? ""); // exact, like the real pool: the bridge must send the e-mail in lower case (Issue #181 L1)
       if (!Object.hasOwn(users, mail) || users[mail] !== b.AuthParameters?.PASSWORD) return send(400, { __type: "NotAuthorizedException", message: "Incorrect username or password." });
       const claims = { sub: "sub-" + mail, email: mail, email_verified: true, aud: clientId, token_use: "id", exp: Math.floor(Date.now() / 1000) + 3600 };
       send(200, { AuthenticationResult: { IdToken: `${part({ alg: "none" })}.${part(claims)}.x`, TokenType: "Bearer", ExpiresIn: 3600 } });

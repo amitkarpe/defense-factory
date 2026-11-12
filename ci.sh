@@ -44,6 +44,7 @@ say "3/8 lab.sh and bridge-role.sh against a fake aws, and every AWS call scoped
 bash "$ROOT/lab/tools/test-own-scope.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-tags.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
 

@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
-import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays } from "../app/src/core/alas.ts";
+import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays, feedReason } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
@@ -22,8 +22,10 @@ import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Targe
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
+import * as teamMemory from "./team-memory.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
+import { mailboxOn, pullMailbox } from "./mailbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerRebuild } from "./containers.ts";
 import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
@@ -34,7 +36,8 @@ import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
-import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
+import { hooks } from "./autohooks.ts";
+import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
@@ -115,6 +118,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const read = (name: string, result: ReturnType<typeof parseAdvisory>, more: Partial<Parameters<typeof answersFor>[0][number]> = {}) => {
     parsed.push(result); perFile.push({ file: name, items: result.items, ...more });
   };
+  await teamMemory.pullBriefly(); // the lines of the other labs (when team memory is on): waits 3 seconds at most; a failure or a slow table leaves the local log as it is
   const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.
@@ -222,7 +226,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
-  match = noteStaleFeed(match, stale);
+  match = noteStaleFeed(match, stale, feed ? feedReason(feed) : undefined);
   // A source that could not be read at all says so on the rows it could have decided.
   match = noteRows(noteRows(match, feed ? undefined : NO_ALAS_REASON), inspectorFailed ? NO_INSPECTOR_REASON : undefined);
   // A safe row says which source closed it, what is installed and how old the feed is, for Ops.
@@ -670,9 +674,9 @@ async function promote(body: { type?: string; limit?: unknown }) {
   if (problem) throw new Refusal(409, problem);
   if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, "Only a manager can promote a fix type.");
   const asked = Math.round(Number(body.limit ?? DEFAULT_LIMIT));
-  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Refusal(400, `The limit must be 1 to ${MAX_LIMIT} servers.`);
+  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Refusal(400, `The limit must be 1 to ${MAX_LIMIT} ${rec.unit}s.`);
   const line = ledger.record({ kind: "promoted", mode: "LAB", who: who(), approval: APPROVAL, what: rec.name,
-    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec)}`,
+    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, rec.unit)} in one run. ${rec.terms} Record at this time: ${recordText(rec)}`,
     earned: { type: rec.id, limit: asked, streak: rec.streak } });
   log(`earned: "${rec.name}" promoted by ${who()} (${APPROVAL}); limit ${asked}; no command sent`);
   return { ok: true, entryId: line.id };
@@ -737,6 +741,78 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
   const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
   return { ...started, type, promotedBy: promoted.who, promotedAt: promoted.at };
 }
+
+/**
+ * Goal 32: a promoted weekly patch, monthly image or rule fix starts by itself, after the step before it ended with no problem:
+ * a patch scan, a patch install, a rule check. The same checks, the same fixed commands, the same read-back and proof as an approved run.
+ * Anything over the limits, or any doubt, means nothing starts and the run waits for Approve, as before. Stop works at once: it is read again just before the start.
+ */
+const BY_ITSELF = "Defense Factory, by itself";
+let autoStarting = false; // one automatic start at a time, from the first read to the line in the log (two steps that end together must not both start)
+async function autoRun(type: FixType, prep: () => Promise<{ count: number; critical?: boolean; start: (auto: AutoRun, still: () => string | null) => Promise<unknown> } | null>): Promise<void> {
+  if (autoStarting) { log(`earned: "${typeName(type)}" not started by itself: another automatic start is in progress`); return; }
+  autoStarting = true;
+  const same = (entries: ReturnType<typeof ledger.readAll>, id: string) => earnedRecord(entries).find((t) => t.id === type)?.promoted?.entryId === id;
+  try {
+    const line = promotedLine(type);
+    const promoted = line && earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
+    if (!line || !promoted || promoted.entryId !== line.id) return;
+    if (openAutoRuns(ledger.readAll()).length) { log(`earned: "${typeName(type)}" not started by itself: an earlier automatic run has no proof yet`); return; }
+    const p = await prep();
+    if (!p) return;
+    const why = autoWhy(type, p, promoted.limit);
+    if (why) { log(`earned: "${typeName(type)}": ${why}`); return; }
+    // Stop may have been pressed during the waits above, or another run started: read again, with no wait before the start.
+    const after = ledger.readAll();
+    if (!same(after, promoted.entryId) || openAutoRuns(after).length) { log(`earned: "${typeName(type)}" not started by itself: stopped, or another automatic run is open`); return; }
+    log(`earned: "${typeName(type)}" starts by itself (promoted by ${promoted.who})`);
+    // The start itself reads the promotion and the open runs again right before its line is written: its own waits (AWS) come after the check above.
+    const still = () => { const now = ledger.readAll(); return same(now, promoted.entryId) && !openAutoRuns(now).length ? null : "Not started by itself: stopped, or another automatic run is open."; };
+    await p.start({ type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at }, still);
+  } catch (e) { log(`earned: "${typeName(type)}" not started by itself: ${(e as Error).message}`); }
+  finally { autoStarting = false; }
+}
+const byItself = (promotedBy: string) => `${BY_ITSELF}, promoted by ${promotedBy}`;
+
+/** After a clean weekly scan: install the missing patches, no restart, on at most the promoted number of servers. */
+async function autoPatch(): Promise<void> {
+  await autoRun("weekly-patch", async () => {
+    const now = await patchingNow();
+    if (!now.patches || now.servers.some((s) => !s.operation)) return null;
+    const count = now.servers.filter((s) => s.missing > 0 || s.failed > 0).length;
+    return { count, start: (auto, still) => startInstall({ set: now.set, restart: false }, byItself(auto.promotedBy), APPROVAL, beforePatching, auto, still) };
+  });
+}
+
+/** After a clean rule check: the fixed fixes on this project's own resources, none for a critical rule. */
+async function autoRules(): Promise<void> {
+  await autoRun("rule-fix", async () => {
+    const now = await rulesNow();
+    if (!now.checked || !now.offers.length) return null;
+    const count = now.offers.reduce((n, o) => n + o.targets.length, 0);
+    return { count, critical: now.offers.some((o) => o.severity === "critical"),
+      start: (auto, still) => startFix({ set: now.set, fixes: now.offers.map((o) => o.fix) }, byItself(auto.promotedBy), APPROVAL, beforeRules, auto, still) };
+  });
+}
+
+/** After a weekly install: the monthly image, when the builder misses no patch and the newest image is a month old. */
+async function autoImage(): Promise<void> {
+  await autoRun("monthly-image", async () => {
+    const now = await imagesNow();
+    if (now.cannotMake || !now.due.overdue) return null;
+    return { count: 1, start: (auto, still) => startMake(byItself(auto.promotedBy), APPROVAL, beforeImages, auto, still) };
+  });
+}
+
+/** A run of a promoted type wrote its proof. When it did not hold, the promotion ends at once, with a line in the log. */
+function provedRun(type: FixType): void {
+  const rec = earnedRecord(ledger.readAll()).find((t) => t.id === type);
+  if (rec && !rec.promoted && rec.demoted?.who === BY_ITSELF) demoteAfter([type], rec.demoted.why);
+}
+hooks.scanned = autoPatch;
+hooks.installed = async () => { await autoImage(); };
+hooks.checked = autoRules;
+hooks.proved = provedRun;
 
 // ---------- roll-back ----------
 
@@ -996,7 +1072,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/earned") return earnedNow();
     // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
     if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null, newestUpdated: loadAlas()?.newestUpdated ?? null }, inspector: inspectorLast ?? { ok: null } };
-    if (path === "/api/inbox") return inboxNow();
+    if (path === "/api/inbox") return { ...(await inboxNow()), mailbox: await mailboxOn() };
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
     if (path === "/api/people") { const list = await loadPeople(); 
       // An unreadable passkey file counts as "sign-in on": the page must never offer a name pick then.
@@ -1058,9 +1134,11 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
     // The mail folder (Goal 18): read one mail file; after the drop, move the mails that were read into "read".
-    if (path === "/api/inbox/read" || path === "/api/inbox/done") {
+    if (path === "/api/inbox/read" || path === "/api/inbox/done" || path === "/api/inbox/pull") {
       try {
         if (path === "/api/inbox/read") return await inboxRead(body);
+        // The test mailbox (Goal 36): new mail is copied into the mail folder. Receive only.
+        if (path === "/api/inbox/pull") { const r = await pullMailbox(); log(`test mailbox: ${plural(r.fetched, "new mail")} copied to the mail folder`); return r; }
         const r = await inboxDone(body); log(`mail folder: ${plural(r.moved, "mail file")} read and moved to "read"`); return r;
       } catch (e) { if (e instanceof InboxRefusal) throw new Refusal(e.status, e.message); throw e; }
     }
@@ -1126,4 +1204,4 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
 });
 
 // Loopback only. The bridge never listens on the network.
-server.listen(PORT, "127.0.0.1", () => { log(`bridge ready on http://127.0.0.1:${PORT} (lab, ${REGION}, approvals: ${APPROVAL}); log file ${ledger.LEDGER_FILE.replace(/^.*\/\.local/, "~/.local")}`); resumeScannerChecks(); });
+server.listen(PORT, "127.0.0.1", () => { log(`bridge ready on http://127.0.0.1:${PORT} (lab, ${REGION}, approvals: ${APPROVAL}); log file ${ledger.LEDGER_FILE.replace(/^.*\/\.local/, "~/.local")}`); resumeScannerChecks(); teamMemory.start(log); });

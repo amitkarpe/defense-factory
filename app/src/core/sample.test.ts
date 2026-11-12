@@ -15,7 +15,8 @@ const tidy = (doer: string) => ({ doer, left: 0, results: [1, 2].map((i): TidyRe
 const rules = (doer: string) => ({ doer, results: [{ status: "fixed" } as RuleFixResult],
   rows: [{ rule: "r", title: "t", severity: "high", resource: "x", before: "FAIL", after: "PASS", picked: true } as RuleRow] });
 const patch = (doer: string) => ({ doer, results: [{ server: "a", status: "installed", note: "" } as PatchResult],
-  after: [{ server: "a", operation: "Install", missing: 0, installed: 10, restartPending: 0, failed: 0 } as PatchState] });
+  after: [{ server: "a", operation: "Install", at: "2026-11-02T10:05:00Z", missing: 0, installed: 10, restartPending: 0, failed: 0 } as PatchState],
+  startedAt: "2026-11-02T10:00:00Z", finishedAt: "2026-11-02T10:10:00Z" });
 const image = (doer: string) => ({ doer, kind: "replace" as const, results: [{ server: "a", from: "i-1", to: "i-2", status: "replaced", note: "" } as ReplaceResult] });
 
 test("#77: a sample proof says (sample), and never that AWS or Prowler read it back", () => {

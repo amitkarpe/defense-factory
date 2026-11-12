@@ -168,7 +168,7 @@ cmd_up() {
     --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab \
       Key=purpose,Value=phase1-patch-demo Key=phase,Value=1 Key=version,Value=1 \
       Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
-      Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$lab_ttl" \
+      Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$lab_ttl" Key=Name,Value="$STACK" \
     --on-failure DELETE --query StackId --output text > /dev/null || die "The stack was not created."
   record "up requested: stack $STACK, lab $LAB, owner $OWNER, TTL $lab_ttl, servers end by $ttl"
   echo "Creating $STACK. Waiting until it is ready..."
@@ -353,7 +353,7 @@ cmd_leftovers() {
   case "${1:-}" in
     plant)
       [ "$(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query "length(Volumes${PICK})" --output text)" = "0" ] || die "Leftovers are already planted. Run 'leftovers clear' first."
-      tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER}"
+      tags="{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=tidy-up-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)}"
       zone="$(aws ec2 describe-availability-zones --query 'AvailabilityZones[0].ZoneName' --output text)"
       disk="$(aws ec2 create-volume --availability-zone "$zone" --size 1 --volume-type gp3 --encrypted \
         --tag-specifications "ResourceType=volume,Tags=[{Key=Name,Value=$STACK-leftover-disk},$tags]" --query VolumeId --output text)"
@@ -393,11 +393,11 @@ cmd_buckets() {
       else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT buckets" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
       [ -z "$(list_own_buckets)" ] || die "Sample buckets are already planted. Run 'buckets clear' first."
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%F 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%F)"
-      tags="TagSet=[{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=s3-sample},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$expires}]"
+      tags="TagSet=[{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=s3-sample},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$expires}"
       for n in a b; do
         b="$(bucket_prefix)$n-$(bucket_suffix)"
         aws s3api create-bucket --bucket "$b" --create-bucket-configuration "LocationConstraint=$AWS_REGION" > /dev/null
-        aws s3api put-bucket-tagging --bucket "$b" --tagging "$tags"
+        aws s3api put-bucket-tagging --bucket "$b" --tagging "$tags,{Key=Name,Value=$b}]"
         if [ "$n" = a ]; then
           # A new bucket has Block Public Access on. Bucket a lacks it (no policy and no ACL grants anything, so it is still private).
           aws s3api delete-public-access-block --bucket "$b"
@@ -460,7 +460,7 @@ cmd_containers() {
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)"
       aws ecr create-repository --repository-name "$(repo_name)" --image-scanning-configuration scanOnPush=false --image-tag-mutability IMMUTABLE \
         --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=container-sample Key=cleanup,Value=delete \
-        "Key=created,Value=$(date -u +%F)" "Key=Lab,Value=$LAB" "Key=Owner,Value=$OWNER" "Key=TTL,Value=$expires" > /dev/null
+        "Key=created,Value=$(date -u +%F)" "Key=Lab,Value=$LAB" "Key=Owner,Value=$OWNER" "Key=TTL,Value=$expires" "Key=Name,Value=$(repo_name)" > /dev/null
       record "sample repo planted: $(repo_name)"
       uri="$(aws ecr describe-repositories --repository-names "$(repo_name)" --query 'repositories[0].repositoryUri' --output text)"; host="${uri%%/*}"
       # A private Docker config, so the login never touches the owner's own ~/.docker. DOCKER_HOST keeps the runtime the owner already uses.
@@ -503,7 +503,7 @@ make_fn() {  # <name> <runtime> <dir> <role arn> <expires>
   (cd "$3" && zip -qr "$zip" .)
   for i in 1 2 3 4 5 6; do
     if aws lambda create-function --function-name "$1" --runtime "$2" --role "$4" --handler index.handler --zip-file "fileb://$zip" --timeout 10 --memory-size 128 \
-      --tags "project=defense-factory,owner=amit,environment=lab,purpose=function-sample,Lab=$LAB,Owner=$OWNER,TTL=$5" > /dev/null 2>"$3.err"; then return 0; fi
+      --tags "project=defense-factory,owner=amit,environment=lab,purpose=function-sample,Lab=$LAB,Owner=$OWNER,TTL=$5,Name=$1,created=$(date -u +%F)" > /dev/null 2>"$3.err"; then return 0; fi
     grep -q "cannot be assumed" "$3.err" || { cat "$3.err" >&2; return 1; }
     sleep 5
   done
@@ -521,7 +521,7 @@ cmd_functions() {
       [ "$(fn_count)" = "0" ] && ! fn_stack_exists || die "Sample functions or their role stack already exist. Run 'functions clear' first."
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)"
       aws cloudformation deploy --template-file "$HERE/fn-role.yaml" --stack-name "$(fn_stack)" --parameter-overrides "Lab=$LAB" "Ttl=$expires" --capabilities CAPABILITY_NAMED_IAM \
-        --tags project=defense-factory owner=amit environment=lab "Lab=$LAB" "TTL=$expires" --no-fail-on-empty-changeset > /dev/null
+        --tags project=defense-factory owner=amit environment=lab purpose=function-sample-role "created=$(date -u +%F)" "Name=$(fn_stack)" "Lab=$LAB" "TTL=$expires" --no-fail-on-empty-changeset > /dev/null
       record "function role stack planted: $(fn_stack)"
       arn="$(aws cloudformation describe-stacks --stack-name "$(fn_stack)" --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text)"
       tmp="$(mktemp -d)"; mkdir -p "$tmp/a" "$tmp/b"
@@ -646,7 +646,7 @@ cmd_base() {
       esac
       local out
       if ! out="$(aws cloudformation create-stack --stack-name "$BASE_STACK" --template-body "file://$HERE/base.yaml" --capabilities CAPABILITY_NAMED_IAM \
-        --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=server-ssm-role \
+        --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=server-ssm-role Key=TTL,Value=keep Key=Name,Value="$BASE_STACK" "Key=created,Value=$(date -u +%F)" \
         --on-failure DELETE --query StackId --output text 2>&1)"; then
         # Another run may have made it a moment ago: then wait for that one. Any other error stops here.
         [[ "$out" == *AlreadyExists* ]] || die "The base stack was not created ($out)."
@@ -699,7 +699,7 @@ cmd_project() {
       else
         aws resource-groups create-group --name "$PROJECT_VALUE" --description "Tagged resources of Defense Factory in ap-southeast-1" \
           --resource-query "{\"Type\":\"TAG_FILTERS_1_0\",\"Query\":\"{\\\"ResourceTypeFilters\\\":[\\\"AWS::AllSupported\\\"],\\\"TagFilters\\\":[{\\\"Key\\\":\\\"$PROJECT_TAG\\\",\\\"Values\\\":[\\\"$PROJECT_VALUE\\\"]}]}\"}" \
-          --tags "$PROJECT_TAG=$PROJECT_VALUE" >/dev/null || die "Could not make the resource group."
+          --tags "{\"project\":\"$PROJECT_VALUE\",\"owner\":\"amit\",\"environment\":\"lab\",\"purpose\":\"project-resource-group\",\"TTL\":\"keep\",\"Name\":\"$PROJECT_VALUE\",\"created\":\"$(date -u +%F)\"}" >/dev/null || die "Could not make the resource group."
         echo "Resource group $PROJECT_VALUE: made."
       fi
       # One budget, this account only. If it exists, bring it to this definition (an older one had no account filter).
@@ -745,7 +745,7 @@ cmd_project() {
   esac
 }
 
-# Goal 28 (Issue #166): the people who may sign in to the page. One stack of its own (lab/signin.yaml), like the base: "signin down" removes it, users included.
+# Goal 28 (Issue #166): the people who may sign in to the page. One stack of its own (lab/signin.yaml), like the base: "signin down" removes it, users included. It is ONE stack per account, shared by every lab, not one per lab (Issue #181 L4).
 SIGNIN_STACK="defense-factory-signin"
 COGNITO_FILE="${DF_COGNITO_FILE:-$HOME/.config/defense-factory/cognito.json}"
 signin_state() {
@@ -768,7 +768,7 @@ cmd_signin() {
         NONE)
           local out
           if ! out="$(aws cloudformation create-stack --stack-name "$SIGNIN_STACK" --template-body "file://$HERE/signin.yaml" \
-            --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=page-sign-in \
+            --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=page-sign-in Key=TTL,Value=keep Key=Name,Value="$SIGNIN_STACK" "Key=created,Value=$(date -u +%F)" \
             --on-failure DELETE --query StackId --output text 2>&1)"; then
             [[ "$out" == *AlreadyExists* ]] || die "The sign-in stack was not created ($out)."
           fi
@@ -783,6 +783,7 @@ cmd_signin() {
       record "signin up: $SIGNIN_STACK"; echo "Sign-in stack $SIGNIN_STACK: $st. Client id written to $COGNITO_FILE." ;;
     down)
       if [ "$st" = "NONE" ]; then /bin/rm -f "$COGNITO_FILE"; echo "Sign-in stack $SIGNIN_STACK: not there."; return 0; fi
+      echo "Note: $SIGNIN_STACK is one pool for the whole lab account, shared by every lab (every worker). Deleting it removes the users of all of them."
       aws cloudformation delete-stack --stack-name "$SIGNIN_STACK" || die "The sign-in stack was not deleted."
       aws cloudformation wait stack-delete-complete --stack-name "$SIGNIN_STACK" || die "The sign-in stack did not delete."
       /bin/rm -f "$COGNITO_FILE"

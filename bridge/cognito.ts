@@ -27,6 +27,7 @@ export async function loadCognito(): Promise<Cognito | null> {
 
 /** The e-mail that Cognito vouches for, or a refusal. `DF_COGNITO_ENDPOINT` points the call at a fake Cognito in the tests. */
 export async function passwordLogin(c: Cognito, email: string, password: string): Promise<string> {
+  email = email.trim().toLowerCase(); // Cognito keeps the e-mail in lower case: "Val.Listed@Example.com" must find "val.listed@example.com" (Issue #181 L1)
   if (!email || !password) throw new CognitoRefusal(400, "Type the e-mail and the password.");
   const endpoint = process.env.DF_COGNITO_ENDPOINT ?? `https://cognito-idp.${c.region}.amazonaws.com/`;
   let res: Response;

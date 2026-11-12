@@ -107,7 +107,7 @@ The bridge has its own AWS role: `lab/bridge-role.sh up` makes it once (one stac
 
 A fix runs in batches: the first server alone, then two at a time. After each batch every server of it gets a health check; a server that is not healthy stops the run. Right before its fix, each server gets a snapshot of its disk. With it, a restart fix can be undone, and so can a package change whose earlier version is gone: the page offers "the whole server back to the snapshot". The snapshots are deleted when no roll-back can use them. The scanner's timing is learned from the log, per fix type; the card "Earned automation" shows it. The sample notices for the test are `lab/scenarios/loop-batches-notice.csv`, `loop-gone-notice.csv` and `loop-restart-notice.csv`.
 
-More ways in: a mail file (`.eml`) can be dropped like any file; its attachments are read as files of their own. Mail files saved into the mail folder (`~/.config/defense-factory/inbox`) show on the Security tab, and one click reads them. A scanned PDF is read on this Mac. The product register can hold the version we run, so a GitLab, MongoDB, Docker or npm notice gets an answer with versions. The sample files are `lab/scenarios/mail-with-table.eml`, `forwarded-notice.eml`, `scanned-notice.pdf` (made from `agency-notice.pdf` with `lab/tools/make-scan.swift`), `mongodb-notice.txt`, `docker-notice.txt` and `npm-notice.txt`.
+More ways in: a mail file (`.eml`) can be dropped like any file; its attachments are read as files of their own. Mail files saved into the mail folder (`~/.config/defense-factory/inbox`) show on the Security tab, and one click reads them. A scanned PDF is read on this Mac. With the AgentMail key file in place (`~/.config/defense-factory/agentmail.env`), the mail-folder card also has "Fetch from the test mailbox" (Goal 36): it copies new mail from `df-analyst-2@agentmail.to` (receive only, fake mail only) into the mail folder. The product register can hold the version we run, so a GitLab, MongoDB, Docker or npm notice gets an answer with versions. The sample files are `lab/scenarios/mail-with-table.eml`, `forwarded-notice.eml`, `scanned-notice.pdf` (made from `agency-notice.pdf` with `lab/tools/make-scan.swift`), `mongodb-notice.txt`, `docker-notice.txt` and `npm-notice.txt`.
 
 Earned automation is the card at the end of the Operations tab. It shows the record of each fix type. When the no-restart type has a clean record (5 fixes in a row from at least 2 runs, each confirmed by the scanner), a manager can promote it; from then on a notice with only such fixes is fixed when it is dropped, with no Approve. One fix that does not hold ends the promotion. "Stop automation" ends it too. The sample notices for the test are `lab/scenarios/earned-vim-notice.csv` and `lab/scenarios/earned-bind-notice.csv`.
 
@@ -115,7 +115,7 @@ The critical path needs a people list: names with the role `ops` or `manager`, i
 
 **Real sign-in (Goal 27).** To make the name a proof, register a passkey for each person: `node bridge/enrol.ts "Name"` prints a one-time code (10 minutes, one use); open the page as `http://localhost:PORT` (not `127.0.0.1`: a passkey is tied to the name `localhost`), pick the name, choose Register a passkey, type the code, touch the sensor. From the first registered passkey on, every change needs a signed-in person and the name comes from the sign-in, never from the page. The file `~/.config/defense-factory/passkeys.json` (or `DF_PASSKEY_FILE`) holds public keys only. Details and limits: `docs/discovery/signin.md`.
 
-**Sign-in for other people (Goal 28).** A second way in, with an e-mail and a password, checked by an Amazon Cognito user pool in the `lab` account (free up to 10,000 people a month). `lab/lab.sh signin up` makes the pool (`lab/signin.yaml`) and writes its client id to `~/.config/defense-factory/cognito.json` (or `DF_COGNITO_FILE`); from then on sign-in is on. A person can sign up and reset a password with a code that Cognito mails to the e-mail; being in the pool gives no right on the page. `DF_SIGNIN_PASSWORD='…' lab/lab.sh signin add name@example.com` makes one user by hand (the password is never printed or stored in a file), `signin remove` deletes one, `signin down` deletes the pool and the file. **The people list stays the authority:** give each person an `"email"` in `people.json`; a pool user whose e-mail is not on the list is refused, and the role always comes from the list. The page shows a Profile button (name, role, e-mail, how and since when, and the person's own log lines). Passkeys work as before. Google (a Gmail account) is a later switch that needs a Google OAuth client from the owner: `docs/FUTURE.md` row 38.
+**Sign-in for other people (Goal 28).** A second way in, with an e-mail and a password, checked by an Amazon Cognito user pool in the `lab` account (free up to 10,000 people a month). `lab/lab.sh signin up` makes the pool (`lab/signin.yaml`) and writes its client id to `~/.config/defense-factory/cognito.json` (or `DF_COGNITO_FILE`); from then on sign-in is on. A person can sign up and reset a password with a code that Cognito mails to the e-mail; being in the pool gives no right on the page. `DF_SIGNIN_PASSWORD='…' lab/lab.sh signin add name@example.com` makes one user by hand (the password is never printed or stored in a file), `signin remove` deletes one, `signin down` deletes the pool and the file. **The pool is one per lab account, shared by every lab (every worker): `signin down` by one worker deletes the users of all of them, and `signin up` finds the pool that is already there.** Use `down` only when nobody else uses the pool (Issue #181 L4). **The people list stays the authority:** give each person an `"email"` in `people.json`; a pool user whose e-mail is not on the list is refused, and the role always comes from the list. The page shows a Profile button (name, role, e-mail, how and since when, and the person's own log lines). Passkeys work as before. An e-mail is matched in lower case, whatever letters were typed. A signed-in password session is for the person by name and lasts its 8 hours: taking the e-mail off the people list stops new password sign-ins (403) but does not end a live session; removing the whole person does (Issue #181 L3: by design). The "Register a passkey" button is always there: the first passkey starts with a one-time code (`node bridge/enrol.ts "Name"`), also when password sign-in is on (L2). Google (a Gmail account) is a later switch that needs a Google OAuth client from the owner: `docs/FUTURE.md` row 38.
 
 **Test sign-in users with real mail (Issue #166).** Two AgentMail inboxes exist for tests: `df-analyst-1@agentmail.to` and `df-analyst-2@agentmail.to` (the AgentMail account allows no more; the key is in `~/.config/defense-factory/agentmail.env`, never in Git). The same inboxes are meant for the mailbox intake (Issue #173). `lab/tools/signin-mail-proof.sh <inbox> "<name>"` signs the person up in the pool, reads the 6-digit code from the inbox, confirms, signs in through the bridge, shows the profile, then resets the password by mail code. The pool of the lab account is up (`defense-factory-signin`) with these two users; its client id is in `~/.config/defense-factory/cognito.lab.json`. **That file is not read by the bridge on purpose**: with `cognito.json` in place sign-in is on and every change needs a signed-in person. To turn password sign-in on for this Mac, copy it to `cognito.json` and give each person an `"email"` in `people.json`.
 
@@ -124,6 +124,14 @@ A server that starts from the image is a new server: it gets its own idle timer 
 The stack also owns one schedule, `<stack>-weekly-patch-scan`: a scan only, every Monday at 10:00 SGT, for its own two servers. It is deleted with the stack. An install never runs from a schedule. The approved list is the AWS default one for Amazon Linux 2023; this project changes no patch list and touches no schedule of another project.
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
+
+## Tags on every resource (Goal 37, Issue #178)
+
+The project tagging rule (from aws-factory#223): every resource the lab creates carries `project`, `owner`, `environment`, `purpose`, `TTL`, `Name` and `created`, and `issue` and `cleanup` where they apply. Keys are case sensitive (`TTL`, not `ttl`). A stack's tags reach its resources.
+
+- `lab/tools/test-tags.sh` (run by `./ci.sh`, no AWS) reads every create call with tags in `lab/lab.sh`, `lab/agent.sh`, `lab/kb.sh`, `lab/bridge-role.sh` and `bridge/aws.ts`, and fails when one lacks a key. It also proves that it fails for a missing key and for a lower-case `ttl`.
+- The `TTL` value of a short-lived lab resource stays a precise time (`2026-11-12T11:00:00Z`): the janitor reads it, and a lab lives hours, not days. A resource kept on purpose (the base, bridge role and sign-in stacks, the resource group) has `TTL=keep`; the bridge's images and snapshots have a review date in `DD-MM-YY`.
+- The lab inventory by tag: `aws resourcegroupstaggingapi get-resources --tag-filters Key=project,Values=defense-factory`. The tag finds; the owner decides. Nothing with another `project` value, or with no tag, is ever deleted by this project.
 
 ## The AI agent
 
@@ -207,6 +215,33 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 **This Mac only. Never use it on an office host.** Floci starts real Lambda and EC2 containers, so the container mounts the Docker socket (`-v /var/run/docker.sock`), and a process with that socket controls Docker on the host. `emulator.sh up` refuses on anything but macOS.
 
 Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab, CIS, patching and Prowler stay real AWS). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Its port is open to 127.0.0.1 only. Use no lab, no ports 4400/4401. Details, the pinned digest and the works / differs / 501 table: `docs/discovery/aws-emulator.md`.
+
+## Team memory: one shared table (Goal 31, Issue #168)
+
+The "already handled" memory is the log. With team memory on, the memory lines are also kept in **one DynamoDB table in the lab account**, so a second lab (a second worker) is told what the first one handled or confirmed.
+
+| Step | Command |
+|---|---|
+| Make the table (once; pay per request; no IAM) | `lab/team-memory.sh up` |
+| Use it | start the bridge with `DF_TEAM_MEMORY=1` (off by default; with it off, nothing here runs) |
+| How many lines | `lab/team-memory.sh status` |
+| Prove it with two labs | start two bridges with `DF_TEAM_MEMORY=1` and different lab names, then `python3 lab/tools/team-memory.py <port A> <port B>` |
+| Remove it (the memory in it is gone) | `lab/team-memory.sh down` |
+
+What goes in: lab lines of four kinds only (`drop`, `approved`, `hosted`, `not-ours`) that were made on this Mac, as the log has them. Not sample lines, not imported lines, not promotions. A line is sent a moment after it is written, and again when a patch changed it. A bridge reads the table at start and before each notice, and takes new lines in **as imported lines** (the same checks as a memory file; an imported line never counts for earned automation or hides a live finding). A fix still counts as handled only on the same servers, so another lab's fix does not close a server that it never touched. If the table cannot be reached, the notice is answered from the local log and the bridge log says so.
+
+Limits: the table holds what a lab wrote, in clear text, to anyone who can use the lab account (the log holds names only, no account numbers). A line longer than 60,000 characters stays on this Mac. A read takes the whole table (a few hundred lines: milliseconds).
+
+**Why DynamoDB (compared on 12 Nov 2026, Singapore prices from the AWS price list):**
+
+| | DynamoDB table (chosen) | AgentCore Memory | Knowledge base (spike, Goal 5) |
+|---|---|---|---|
+| Fit | Exact: a line is kept and read back as it is | Events by actor and session, and long-term records that an AI model writes. No exact look-up by CVE number or outcome | Finds meaning, not facts. Measured on 11 Nov: 7 of 7 repeats found, **0 of 3 look-alikes kept apart** |
+| A wrong answer | Never: a line is what was written | A summary can differ from what was confirmed | A look-alike notice could be called "handled" |
+| Cost per month for this use (about 300 lines, 100 notices) | **under USD 0.01** (a write unit is USD 0.00000071, a read unit USD 0.0000001425; the first 25 GB of storage is free) | About USD 0.25 and more: long-term records are USD 0.75 per 1,000 a month, plus short-term events and model use (not tried) | Vector index, embedding model and queries (the spike needed an extra Marketplace agreement) |
+| Needs | One table, no IAM (the bridge role already has it) | A memory, strategies, a model | A bucket, a vector index, one IAM role, a model |
+
+The memory must give the same answer from the same lines every time. Only the table does that, and it is the cheapest. Ten times the use is still about USD 0.05.
 
 ## Safety
 

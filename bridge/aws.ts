@@ -16,6 +16,7 @@ import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } fr
 import { IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
+import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
 
 import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsCommand, awsEnv } from "./identity.ts";
@@ -30,6 +31,8 @@ export const OSS_DOCUMENT = documentName(LAB, "scan-oss");
 const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
 const LAB_TAGS = { Lab: LAB.name, Owner: LAB.name };
+/** The TTL tag of a resource this bridge makes: a review date, DD-MM-YY (the project tagging rule), `days` from now. */
+const reviewDate = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(2, 10).split("-").reverse().join("-");
 
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log (core/reader.ts). */
 export { clean };
@@ -412,7 +415,7 @@ export async function createImage(instanceId: string, name: string, builder: str
   if (!IMAGE_NAME.test(name)) return { status: "NotSent", error: "The image name was not valid." };
   try { if (!(await instances()).some((i) => i.id === instanceId && i.name === builder)) return { status: "NotSent", error: "This is not a running server of this project." }; }
   catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  const tags = Object.entries({ Name: name, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: IMAGE_PURPOSE, cleanup: "delete", created: name.replace(/^.*-(\d{4})(\d{2})(\d{2})-\d{6}$/, "$1-$2-$3"),
+  const tags = Object.entries({ Name: name, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: IMAGE_PURPOSE, cleanup: "delete", TTL: reviewDate(35), created: name.replace(/^.*-(\d{4})(\d{2})(\d{2})-\d{6}$/, "$1-$2-$3"),
     builder, "patches-installed": String(Math.max(0, Math.floor(installed))) }).map(([k, v]) => `{Key=${k},Value=${v}}`).join(",");
   try {
     await aws<string>(["ec2", "create-image", "--instance-id", instanceId, "--name", name, "--description", "Defense Factory monthly image: a patched lab server.",
@@ -729,7 +732,7 @@ export async function snapshotBefore(instanceId: string, server: string, run: st
       "--query", "Reservations[0].Instances[0].[RootDeviceName,BlockDeviceMappings[].[DeviceName,Ebs.VolumeId]]"]);
     const volume = disks.find(([name]) => name === root)?.[1];
     if (!volume) return { ok: false, error: "The root disk was not found." };
-    const tags = Object.entries({ Name: `defense-factory-before-fix-${server}`, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: "before-fix", run: tagValue(run), server,
+    const tags = Object.entries({ Name: `defense-factory-before-fix-${server}`, project: PROJECT, ...LAB_TAGS, owner: "amit", environment: "lab", purpose: "before-fix", run: tagValue(run), server, TTL: reviewDate(7),
       created: new Date().toISOString().slice(0, 10), cleanup: "delete" }).map(([Key, Value]) => ({ Key, Value }));
     sent += 1;
     await aws(["ec2", "create-snapshot", "--volume-id", volume, "--description", `Defense Factory: ${server} before a fix`,
@@ -851,4 +854,21 @@ export async function knownExploited(cves: string[]): Promise<{ exploited: Map<s
   const out = new Map<string, string>();
   for (const c of ask) { const since = exploitedCache.get(c); if (since) out.set(c, since); }
   return { exploited: out, unknown: [...valid.slice(200), ...ask.filter((c) => !exploitedCache.has(c))] };
+}
+
+// ---------- the team memory (Goal 31) ----------
+
+/** The one shared table of the lab account (lab/team-memory.sh). Every lab reads and writes the same one. */
+export const TEAM_TABLE = "defense-factory-team-memory";
+
+/** Writes one memory line to the shared table. A line with the same id is replaced (a patch changed it). */
+export async function teamMemoryPut(item: TeamItem): Promise<void> {
+  await checkAccount();
+  await aws(["dynamodb", "put-item", "--table-name", TEAM_TABLE, "--item", JSON.stringify(toDynamo(item))], 20_000);
+}
+
+/** Reads every line of the shared table (the CLI follows the pages). */
+export async function teamMemoryScan(): Promise<TeamItem[]> {
+  await checkAccount();
+  return readScan(await aws<unknown>(["dynamodb", "scan", "--table-name", TEAM_TABLE], 60_000));
 }
