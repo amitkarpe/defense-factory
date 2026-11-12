@@ -18,7 +18,7 @@ Kept by the architect while working on Issue [#214](https://github.com/amitkarpe
 
 | What happened | Learning |
 |---|---|
-| One mock estate, one server contract and one list of `data-testid` marks were written **before** A and B. One script (`proto-kit/measure.mjs`) then ran the same 14 checks on both | **Write the shared contract and its test marks first.** Options become comparable, and a third builder (Codex Sol) can work at the same time. |
+| One mock estate, one server contract and one list of `data-testid` marks were written **before** A and B. One script (`proto-kit/measure.mjs`) then ran the same 14 checks on both (11 read-only, plus 3 write checks with `--write`) | **Write the shared contract and its test marks first.** Options become comparable, and a third builder (Codex Sol) can work at the same time. |
 | The script found three real faults in B that `tsc` and 13 server tests did not: a stale role after a person switch, a crash in ⌘K, a doubled error toast | **Type checks are not proof. Drive the real page** through the whole flow (ask → approve → timeline) before any screenshot. |
 | Refine caches each `useCan` answer. After "act as Ben Tan" the old person's answer came back, because the provider took the role from a closure | **A permission question must read "who" at the time it is asked**, not when the provider was made. |
 | shadcn/ui 4.23 generated a `CommandDialog` without its `Command` root, and wanted a preset name (`-p nova`), unlike older versions | **Read a generated part before you use it.** The generator is newer than the agent's memory. |
@@ -44,10 +44,29 @@ Kept by the architect while working on Issue [#214](https://github.com/amitkarpe
 | The R2 times came from dev servers (first row 140 and 344 ms). On production builds, 5 interleaved rounds, the same options gave 94 and 127 ms | **Compare on production builds, in interleaved rounds, with medians.** One dev-server run is not a comparison. |
 | My first jump test used round positions (10%, 50%, 90%). They all fell just before a multiple of 200 rows, so C failed 6 of 8; with seeded random rows it failed 10 of 100 | **Check the sample before you trust a bad result for another builder's work.** Keep the random test and the named edge test apart, and say which is which. |
 | C marks only loaded rows with `grid-row`, so "12 row elements" was not comparable with A and B (30 and 35) | **A shared test mark needs an exact meaning** ("every row slot, loaded or not"). The fair number was the count of all page elements. |
-| C loads only the page of the top row. Near every 200th row the lower rows stay empty until the next scroll | **A windowed grid must load every page that the viewport touches**, not one "current page". A one-page table hook pushes toward this fault. |
+| C loads only the page of the top row. Near every 200th row the lower rows stay empty until the next scroll | **A windowed grid must load every page that the viewport touches**, not one "current page". This is a loader bug in the prototype, not a limit of Ant Design (see the independent check below). |
 | The small feature (one column, one filter) needed 4 to 6 lines in every option and worked at the first try in all three | **A small feature test measures the "list of columns, list of filters" pattern, which all three share.** The options differ at module size, not at column size. |
-| Codex Sol reused B's server (kernel + modules) for C and added to it without changing its structure | **The server foundation and the page kit are two separate decisions.** A second builder who reuses a part is the best review of that part. |
+| Codex Sol reused B's server (kernel + modules) for C and added to it without changing its structure | **The server foundation and the page kit are two separate decisions.** Reuse by a second builder shows that a part is usable. It does not prove that the part is complete. |
 | C's page is formatted, with no line over 160 characters. A and B have 128 and 135 such lines | **Format the code in the real foundation.** Dense lines look short in a line count and cost every later reader and every diff. |
 | B lists the shadcn command-line tool under `dependencies`: 385 installed runtime packages, 161 without it | **A generator belongs in `devDependencies`.** Count installed packages, not only the direct list. |
 | Sol built C in about 15 minutes after the first commit, with B's server and the shared spec | **A kit that an agent knows from memory is fast to build with.** The cost comes later: 576 KB against 343 KB, and an adapter that is one major behind. |
+
+## R3 independent check (Codex Astra, 13 Nov 2026)
+
+Astra ran the shared scripts again, read-only, and agreed with the structure (B, in this repository). These are its corrections to my comparison. The decision is on [#214](https://github.com/amitkarpe/defense-factory/issues/214#issuecomment-6836385063).
+
+| What the check found | Learning |
+|---|---|
+| The three previews are development servers. My production numbers came from separate builds, so the reviewer could not repeat them and measured other values (cold open 286 / 395 / 467 ms) | **Give the reviewer the thing you measured.** Serve the production build in the preview, or put the build command in the report. Rank speed only from production builds. |
+| `measure.mjs` did not start from the research checkout: it could not find `playwright-core` | **A shared script must start from a clean checkout.** Its header says what it needs and where to run it. |
+| The reviewer ran without `--write` and got 11 of 11. My report said 14 of 14 | **Say "11 read-only + 3 write".** A count without its mode cannot be checked. |
+| The totals 28 / 25 / 22 are a sum of seven rows with no weights and no pass marks | **A score sum is judgement, not a measured winner.** Set the weights and the pass marks before the measuring, or give no total. |
+| C's one loader bug lowered its speed score and its risk score | **Count one fault once.** Keep "loads correctly" apart from "is fast". |
+| The cause in C: one `useTable` page of 200 used as the window. Fix: load every page between the first and the last visible row, check again after each answer, drop stale answers after a filter change. Half a day to a day | **Blame the code, not the kit, until the kit is shown to be the cause.** |
+| A's bundle also holds the old app. C shows 9 rows because its grid is 360 px high | **Compare only the same scope.** A size or a density number needs its reason beside it. |
+| The scorecard had no row for keyboard and screen-reader use, error and stale-data recovery, bulk selection across pages and filters, server-side permission checks, audit integrity, restart and repeat safety, schema changes, or "does the operator finish the task" | **These rows come first in the next scorecard**, with more weight than bundle bytes or a score sum. |
+| One column plus one filter is too small a test | **The real ease test is "add a new module with one action", safely.** |
+| B's compliance, cost and monitoring modules mostly filter one shared findings table | **A module that only filters a shared table does not prove the module system.** Milestone 1 moves one real feature, with old and new results compared. |
+| "13 tabs and about 50 routes" was loose: the old app has 3 top-level tabs in 13 files | **Use the route list from the R0 discovery**, not a round number. |
+| Append-only triggers stop an ordinary UPDATE or DELETE, not a person with the file. The mock people header is not sign-in | **Write down what a control does not do**, next to what it does. |
 
