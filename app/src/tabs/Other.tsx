@@ -11,6 +11,7 @@ import type { Trail } from "../core/trail.ts";
 import { afterRollback, leftOutText, NO_APPROVAL, OPERATOR, snapshotLine, summarize, whoShown } from "../core/ledger.ts";
 import { span } from "../core/critical.ts";
 import { typeName } from "../core/earned.ts";
+import { splitTrace } from "../core/agentcost.ts";
 import { batchLines } from "../core/batches.ts";
 import { SAMPLE_FIRST_KIND, SAMPLE_FIRST_WAITS, SAMPLE_PROMOTED_KIND, SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
@@ -43,6 +44,12 @@ export function OriginPill({ mode, approval }: { mode?: string; approval?: strin
       {approval === "TEST" && <Pill className="whitespace-normal bg-warn-bg text-warn">Test approval by agent. Not a human approval.</Pill>}
     </>
   );
+}
+
+/** What the AI agent used for a line. A reading by the AgentCore reader ends with its trace, linked to the AWS console (Goal 38 M4). */
+function AgentLine({ agent }: { agent: string }) {
+  const { text, id, url } = splitTrace(agent);
+  return <span className="text-sm text-muted">🤖 {text}{url && <> · <a data-testid="agent-trace" className="underline" href={url} target="_blank" rel="noreferrer">Trace {id!.slice(0, 8)}</a></>}</span>;
 }
 
 export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof, onOpenRuleProof, onOpenTidyProof, onOpenReply, onClear, canClear, lab, onChanged, feeds }: {
@@ -143,7 +150,7 @@ export function Audit({ entries, onOpenProof, onOpenPatchProof, onOpenImageProof
               <span>{e.what}</span>
               <span className="text-muted">{e.outcome}</span>
               <Roles entry={e} />
-              {e.agent && <span className="text-sm text-muted">🤖 {e.agent}</span>}
+              {e.agent && <AgentLine agent={e.agent} />}
               <div className="mt-1 flex flex-wrap items-center gap-2">
                 <span data-testid="audit-line-who" className="text-sm text-muted">{whoShown(e)}</span>
                 {/* The approval badge only on a line that carries an approval: a dropped file or a check has none (validation #61/10). */}

@@ -16,7 +16,7 @@ export { AGENT_TEXT_LIMIT };
 const NAME = "defense_factory_advisory_reader";
 /** The same value as in lab/agent.sh. */
 const NO_TOOLS = "no_tools_allowed";
-export interface AgentUse { calls: number; tokensIn: number; tokensOut: number }
+export interface AgentUse { calls: number; tokensIn: number; tokensOut: number; trace?: string } // trace: the AgentCore trace of the first reading (Goal 38 M4)
 export type AgentRow = ReaderRow;
 
 let arn: { value: string | null; at: number } | null = null;
@@ -106,11 +106,12 @@ async function askRuntime(task: AgentTask, document: string, use: AgentUse, runt
     payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> } };
   use.calls += 1;
   const body = await res.response?.transformToString();
-  let parsed: { answer?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };
+  let parsed: { answer?: unknown; trace?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };
   try { parsed = JSON.parse(body ?? ""); } catch { throw new Error("The AI reader gave no usable answer."); }
   if (!parsed.answer || typeof parsed.answer !== "object" || Array.isArray(parsed.answer)) throw new Error("The AI reader gave no usable answer.");
   const tokensIn = Number(parsed.usage?.tokensIn ?? 0), tokensOut = Number(parsed.usage?.tokensOut ?? 0);
   use.tokensIn += tokensIn; use.tokensOut += tokensOut;
+  if (!use.trace && typeof parsed.trace === "string" && /^[0-9a-f]{32}$/.test(parsed.trace)) use.trace = parsed.trace; // one trace id per decision: the first reading
   const usd = agentDollars(model, tokensIn, tokensOut);
   emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn, tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
   return parsed.answer as Record<string, unknown>;
@@ -176,4 +177,4 @@ export async function summarize(facts: unknown, use: AgentUse): Promise<string> 
   return short(answer.summary, 400);
 }
 
-export const showUse = (u: AgentUse) => showAgentUse(u, model);
+export const showUse = (u: AgentUse) => showAgentUse(u, model) + (u.trace ? `. Trace ${u.trace}` : "");

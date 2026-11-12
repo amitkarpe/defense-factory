@@ -18,11 +18,11 @@ const app = new BedrockAgentCoreApp({
       try {
         const harnessArn = MEMORY_TASKS.includes(payload.task) ? process.env.ADVISOR_ARN : process.env.HARNESS_ARN;
         if (!harnessArn) throw new Error("The reader is not set up (no harness ARN).");
-        const { text, evidence, usage, tools, blocked } = await askHarness(harnessArn, payload.task, envelope(payload.task, payload.text), payload.session);
-        if (blocked) return JSON.stringify({ blocked: true, reason: "guardrail", usage }); // no answer object: the caller treats it as a refusal
+        const { text, evidence, usage, tools, blocked, trace } = await askHarness(harnessArn, payload.task, envelope(payload.task, payload.text), payload.session);
+        if (blocked) return JSON.stringify({ blocked: true, reason: "guardrail", usage, trace }); // no answer object: the caller treats it as a refusal
         const parsed = answerOf(text);
         const answer = payload.task === "DOCS" ? { answer: checkCitation(parsed.answer, evidence) } : parsed;
-        return JSON.stringify({ ...answer, usage, ...(tools.length ? { tools } : {}) }); // a string: the reply is then plain JSON text whatever the content type
+        return JSON.stringify({ ...answer, usage, trace, ...(tools.length ? { tools } : {}) }); // a string: the reply is then plain JSON text whatever the content type
       } catch (e) { // log here: an error thrown after the stream has started only shows as "Cannot write headers" and hides the cause
         console.error("reader_api failed:", (e as Error).name, (e as Error).message);
         throw e;
