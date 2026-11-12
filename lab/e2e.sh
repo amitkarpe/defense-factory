@@ -38,8 +38,10 @@
 #   lab/e2e.sh                 the whole loop
 #   DF_E2E_REUSE=1             use servers that are already running
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
-#   DF_E2E_SKIP_SCANNER=1      skip only the final agreement of Amazon Inspector (step 6). Step 3 still needs the scanner: it checks once and stops with exit code 3 when there is none
-#   exit code 3                step 3 found no scanner in this account (Amazon Inspector is off or not subscribed: known gap, #157); it stops at once instead of waiting 30 minutes
+#   DF_E2E_SKIP_SCANNER=1      skip only the final agreement of the scanner (step 6). Step 3 still needs the scanner
+#   DF_SCANNER=auto|inspector|oss   which scanner (Goal 29, #167). auto (the default): Amazon Inspector when it is on in the account, else Trivy (open source), run on each server
+#                              through Systems Manager. In the free lab account Inspector is not available (known gap, #157), so Trivy is used.
+#   exit code 3                only with DF_SCANNER=inspector: step 3 found no Amazon Inspector in this account; it stops at once instead of waiting 30 minutes
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
 #   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
@@ -100,8 +102,9 @@ else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
   # The product register of the test is the sample one from Git. A real list stays outside Git.
   # The mail folder of the test (Goal 18) is a folder in the evidence folder. It is empty until its step.
+  # The test must not depend on a cache of Amazon advisories that another run left on this Mac: pair 10 is defined for "one source only" (no ALAS file).
   mkdir -p "$OUT/inbox"
-  (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/no-cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/app" && DF_ALAS_FILE="$OUT/no-alas.xml.gz" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/no-cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null "$PAGE/"; then
   (cd "$ROOT/app" && VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)

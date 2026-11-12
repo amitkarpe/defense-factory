@@ -269,6 +269,65 @@ Resources:
                 # Amazon Inspector installs this service and starts it at boot and every three hours. One more start; a run in progress is left alone.
                 - if systemctl cat inspector-vm-scanner.service >/dev/null 2>&1; then systemctl start --no-block inspector-vm-scanner.service && echo scan-asked; else echo no-scanner; fi
 
+  # Issue #167 (Goal 29): the open-source scanner. Used when Amazon Inspector is not in the account (known gap, #157).
+  # Trivy (open source, version and sha256 fixed here) reads the package list of this server and prints only the CVEs it is asked about.
+  # It installs nothing on the system and changes no package: it keeps its own program and database under /var/lib/defense-factory/trivy.
+  ScanOss:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-scan-oss"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Scans this server with Trivy (open source) and prints one line for each asked CVE that is open here. Changes no package.
+        parameters:
+          Cves:
+            type: String
+            description: "CVE numbers, separated by spaces (at most 60). Empty means only count."
+            default: ""
+            # Only letters, digits, space and minus: safe inside the quotes below. (A pattern that counts each CVE number is too big for the agent's regular-expression engine.)
+            allowedPattern: "^[A-Za-z0-9 -]*$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: scan
+            inputs:
+              timeoutSeconds: "600"
+              runCommand:
+                - set -u
+                - d=/var/lib/defense-factory; t=$d/trivy; v=0.76.2
+                - touch $d/last-used || true
+                - mkdir -p $t
+                - |
+                  if [ ! -x $t/trivy ]; then
+                    curl -fsSL --retry 3 -o $t/trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz || { echo "oss-error download"; exit 1; }
+                    echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $t/trivy.tgz" | sha256sum -c - >/dev/null 2>&1 || { rm -f $t/trivy.tgz; echo "oss-error checksum"; exit 1; }
+                    tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
+                  fi
+                - $t/trivy rootfs --cache-dir $t/cache --scanners vuln --pkg-types os --skip-dirs /proc,/sys,/dev,/run,/var/lib/defense-factory --format json --quiet -o $t/last.json / >$t/last.log 2>&1 || { echo "oss-error scan $(tail -c 300 $t/last.log | tr '\n' ' ')"; exit 1; }
+                - |
+                  python3 - "{{ Cves }}" <<'PY'
+                  import json, sys
+                  want = set(sys.argv[1].split())
+                  data = json.load(open("/var/lib/defense-factory/trivy/last.json"))
+                  # Only results of the operating system package list count: a scan with no such result is not a clean server.
+                  results = [r for r in (data.get("Results") or []) if r.get("Class") == "os-pkgs" and r.get("Type")]
+                  if not results:
+                      print("oss-error no operating system package list in the scan result")
+                      sys.exit(1)
+                  print("oss-scanned", len(results), sum(len(r.get("Vulnerabilities") or []) for r in results))
+                  n = 0
+                  for r in results:
+                      for v in r.get("Vulnerabilities") or []:
+                          if v.get("VulnerabilityID") in want and v.get("PkgName"):
+                              print("oss-finding", v["VulnerabilityID"], v.get("Severity", "UNKNOWN"), v["PkgName"], v.get("InstalledVersion", "-") or "-", (v.get("FixedVersion", "") or "-").split(",")[0].strip() or "-")
+                              n += 1
+                  # The end line proves the answer was not cut (Systems Manager cuts long output): parseOss counts the rows against it.
+                  print("oss-end", n)
+                  PY
+
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
   # nothing. It covers the two servers of this stack and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.

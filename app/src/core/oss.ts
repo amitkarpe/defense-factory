@@ -1,0 +1,74 @@
+// The open-source scanner (Goal 29, Issue #167): Trivy runs on a lab server through the fixed Systems Manager command `scan-oss`
+// and prints one line for each asked CVE that is open there. This file reads those lines. Pure: no network, no file system.
+// A scan that did not see an operating system package list, or that printed no "oss-scanned" line, is NOT a clean server: it is an error.
+
+import type { Severity } from "./advisory.ts";
+import type { Finding } from "./lab.ts";
+
+export interface OssScan {
+  /** All open vulnerabilities that Trivy found on the server, asked for or not. Like the finding count of Amazon Inspector. */
+  total: number;
+  /** One row for each asked CVE that is open on the server. `server` is filled in by the caller. */
+  rows: Omit<Finding, "server">[];
+}
+
+const SEVERITY: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low" };
+const CVE = /^CVE-\d{4}-\d{4,7}$/;
+const VERSION = /^[\w.:~+-]+$/;
+
+/** The package version as Amazon Inspector writes it: epoch:version-release. Trivy leaves out an epoch of 0. */
+export const withEpoch = (v: string): string => (/^\d+:/.test(v) ? v : `0:${v}`);
+
+/**
+ * Reads the answer of the scan command. Throws when the answer says the scan failed or never saw a package list:
+ * the caller must not take that for "no finding".
+ */
+export function parseOss(output: string): OssScan {
+  const lines = output.split("\n").map((l) => l.trim());
+  const failed = lines.find((l) => l.startsWith("oss-error"));
+  if (failed) throw new Error(`The scan on the server failed (${failed.slice("oss-error".length).trim().slice(0, 120) || "no reason given"}).`);
+  const seen = lines.map((l) => /^oss-scanned (\d+) (\d+)$/.exec(l)).find((m) => m);
+  if (!seen) throw new Error("The scan on the server gave no answer that could be read.");
+  if (Number(seen[1]) < 1) throw new Error("The scan saw no operating system package list on the server. That is not an all-clear.");
+  // The end line carries the number of rows printed. Output that Systems Manager cut short has no end line, or a count that is too high.
+  const end = lines.map((l) => /^oss-end (\d+)$/.exec(l)).find((m) => m);
+  const printed = lines.filter((l) => l.startsWith("oss-finding ")).length;
+  if (!end) throw new Error("The scan answer was cut short (no end line). That is not an all-clear.");
+  if (Number(end[1]) !== printed) throw new Error(`The scan answer was cut short (${printed} of ${end[1]} rows). That is not an all-clear.`);
+  // One row for each CVE; several packages of one CVE go into one row (a CVE can name two packages).
+  const byCve = new Map<string, Omit<Finding, "server">>();
+  for (const line of lines) {
+    const m = /^oss-finding (\S+) (\S+) (\S+) (\S+) (\S+)$/.exec(line);
+    if (!m) continue;
+    const [, cve, sev, name, installed, fixed] = m;
+    if (!CVE.test(cve)) continue;
+    const row = byCve.get(cve) ?? { cve, severity: SEVERITY[sev] ?? "unknown", packages: [] };
+    // A finding with no fixed version is still a finding; it has no package with a fix, like an Inspector finding with no fixedInVersion.
+    if (fixed !== "-" && VERSION.test(fixed) && VERSION.test(installed) && /^[\d:]/.test(fixed)) row.packages.push({ name, installed: withEpoch(installed), fixed: withEpoch(fixed) });
+    byCve.set(cve, row);
+  }
+  return { total: Number(seen[2]), rows: [...byCve.values()] };
+}
+
+/** The `Cves` parameter of the command: at most 60 CVE numbers (a row is about 100 characters and Systems Manager keeps 24,000) in one run. Anything that is not a CVE number is dropped. */
+export function cveChunks(cves: string[], size = 60): string[][] {
+  const ok = [...new Set(cves.map((c) => c.toUpperCase()).filter((c) => CVE.test(c)))];
+  const out: string[][] = [];
+  for (let i = 0; i < ok.length; i += size) out.push(ok.slice(i, i + size));
+  return out;
+}
+
+/**
+ * Reads the public CISA list of flaws that attackers use. Throws when the list is empty or ANY entry is not a CVE number with an add date:
+ * a bad feed must be "unreadable" (every CVE is then "unknown", treated as critical), never "not exploited".
+ */
+export function parseCisaList(body: unknown): Map<string, string> {
+  const list = (body as { vulnerabilities?: unknown } | null)?.vulnerabilities;
+  if (!Array.isArray(list) || !list.length) throw new Error("CISA list: empty");
+  const out = new Map<string, string>();
+  for (const v of list as { cveID?: unknown; dateAdded?: unknown }[]) {
+    if (!v || typeof v.cveID !== "string" || typeof v.dateAdded !== "string" || !CVE.test(v.cveID) || !/^\d{4}-\d{2}-\d{2}/.test(v.dateAdded)) throw new Error("CISA list: malformed entry");
+    out.set(v.cveID, v.dateAdded.slice(0, 10));
+  }
+  return out;
+}

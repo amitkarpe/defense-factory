@@ -72,6 +72,7 @@ The page can ask a server to do the things in this table, and nothing else. The 
 | `defense-factory-check-packages` | Reports the installed versions and the running kernel | No |
 | `defense-factory-health` | The health check after a batch: what systemd says about the whole system, and each failed service | No |
 | `defense-factory-undo-update` | Takes back one update, named by the number the update command printed (`dnf history undo`). Only after a person asks for the roll-back | Yes |
+| `defense-factory-scan-oss` | Goal 29 (#167), used when Amazon Inspector is not in the account: scans the server with Trivy (open source; the version and its sha256 are fixed in the template), and prints one line for each asked CVE that is open here, plus the count of all open findings. It keeps its own program and database under `/var/lib/defense-factory/trivy` and changes no package. Needs outbound HTTPS only | No |
 | `defense-factory-scan-now` | After a confirmed fix: starts the Amazon Inspector scanner on the server once, now. Amazon Inspector installs that scanner and by itself starts it at boot and every three hours | No |
 | `AWS-RunPatchBaseline`, scan (an AWS document) | Weekly patching: reports which approved patches are missing | No |
 | `AWS-RunPatchBaseline`, install (an AWS document) | Weekly patching, after Approve: installs the approved patches. Three fixed parameters: install, one snapshot for all servers, restart or not. No restart unless it was ticked | Yes |
