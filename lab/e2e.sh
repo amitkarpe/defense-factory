@@ -48,6 +48,7 @@
 #   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
 #   DF_E2E_SKIP_S3=1           do not run the S3 bucket step (Prowler again; about 7 minutes)
 #   DF_E2E_SKIP_CONTAINERS=1   do not run the container images step (docker on this Mac; about 5 minutes)
+#   DF_E2E_SKIP_FUNCTIONS=1    do not run the Lambda functions step (docker on this Mac; about 5 minutes)
 #   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
@@ -360,6 +361,18 @@ if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   "$HERE/lab.sh" containers clear 2>&1 | tee -a "$OUT/steps.log"
   python3 "$HERE/tools/containers-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
   say "    containers of this run left: $(docker ps -a --format '{{.Names}}' | grep -cE '^df-(old|new|trivy)-' || true)"
+fi
+
+if [ -z "${DF_E2E_SKIP_FUNCTIONS:-}" ]; then
+  say "6l  Lambda functions (Operations tab): this lab's role and two planted sample functions, Trivy and OSV, Approve, a new runtime and a new library zip, the function run, Lambda read back, proof"
+  "$HERE/lab.sh" functions plant >> "$OUT/steps.log" 2>&1
+  python3 "$HERE/tools/functions-readback.py" before "$OUT/functions-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  pw env DF_E2E_FUNCTIONS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/functions-lab.spec.ts
+  say "    read back from Lambda, without the bridge, Trivy or OSV:"
+  python3 "$HERE/tools/functions-readback.py" after "$OUT/functions-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  "$HERE/lab.sh" functions clear 2>&1 | tee -a "$OUT/steps.log"
+  python3 "$HERE/tools/functions-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
+  say "    containers of this run left: $(docker ps -a --format '{{.Names}}' | grep -cE '^df-trivy-' || true)"
 fi
 
 if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then

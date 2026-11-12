@@ -38,7 +38,7 @@ export function searchLog(entries: LedgerEntry[], query: string): LedgerEntry[] 
  * by the second approver, and its text names the first one too: both find it.
  */
 export function namesOn(e: LedgerEntry): string[] {
-  const p = e.proof ?? e.patch ?? e.image ?? e.rules ?? e.tidy ?? e.containers;
+  const p = e.proof ?? e.patch ?? e.image ?? e.rules ?? e.tidy ?? e.containers ?? e.functions;
   return [...new Set([e.who, p?.approver, e.proof?.secondApprover].filter((n): n is string => !!n))];
 }
 /** The Audit filter: lines of one kind and/or one person ("" means any). Newest first stays. */
@@ -52,7 +52,7 @@ export const AUDIT_PAGE = 25;
 
 export const EXPORT_FORMAT = "defense-factory-memory";
 export const MAX_IMPORT_ENTRIES = 5000;
-const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "approved-1", "replied", "promoted", "demoted"];
+const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "function-check", "function-fix", "approved-1", "replied", "promoted", "demoted"];
 const OUTCOMES = ["fix", "hosted", "not-ours", "person", "safe", "handled"];
 
 export interface MemoryFile { format: typeof EXPORT_FORMAT; version: 1; exportedAt: string; entries: LedgerEntry[] }

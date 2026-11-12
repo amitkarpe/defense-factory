@@ -1,0 +1,25 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Defense Factory. The execution role of the sample Lambda functions of one lab (Goal 13). Only the Lambda service can take it. No user, no key. Deleted with the lab's functions.
+Parameters:
+  Lab: { Type: String }
+  Ttl: { Type: String }
+Resources:
+  FnRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "defense-factory-${Lab}-fn"
+      Description: Execution role of the sample functions of lab ${Lab}. Writes logs only.
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole"
+      Tags:
+        - { Key: project, Value: defense-factory }
+        - { Key: owner, Value: amit }
+        - { Key: environment, Value: lab }
+        - { Key: Lab, Value: !Ref Lab }
+        - { Key: TTL, Value: !Ref Ttl }
+Outputs:
+  RoleArn: { Value: !GetAtt FnRole.Arn }

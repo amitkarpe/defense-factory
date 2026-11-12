@@ -22,6 +22,8 @@
 #   lab/lab.sh buckets clear        Deletes those again (only buckets with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh containers plant    For the container images test (Goal 12): one ECR repo of this lab with two tiny sample images (an old base and the newest base), made with plain docker.
 #   lab/lab.sh containers clear    Deletes that repo again (only a repo with this project's tag and this lab's Lab tag), and reads back.
+#   lab/lab.sh functions plant     For the Lambda test (Goal 13): this lab's execution role (a small stack) and two sample functions: one on python3.8, one on python3.13 with urllib3 1.26.4 inside.
+#   lab/lab.sh functions clear     Deletes those again (only functions with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
@@ -181,7 +183,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; free_lock; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -195,6 +197,7 @@ cmd_down() {
   cmd_leftovers clear
   cmd_buckets clear
   cmd_containers clear
+  cmd_functions clear
   free_lock
 }
 
@@ -454,6 +457,92 @@ cmd_containers() {
   echo "Sample repos of this lab: $(repo_exists && echo 1 || echo 0)"
 }
 
+# ---------- sample Lambda functions (Goal 13) ----------
+fn_prefix() { echo "defense-factory-$LAB-fn-"; }
+fn_stack() { echo "defense-factory-$LAB-fn"; }
+# True when the function carries this project's tag and this lab's Lab tag.
+own_fn() {
+  local arn
+  arn="$(aws lambda get-function-configuration --function-name "$1" --query FunctionArn --output text 2>/dev/null)" || return 1
+  aws lambda list-tags --resource "$arn" --output json 2>/dev/null | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const t=JSON.parse(s).Tags||{};process.exit(t.project==="defense-factory"&&t.Lab===process.argv[1]?0:1)})' "$LAB"
+}
+own_fn_names() { aws lambda list-functions --query "Functions[?starts_with(FunctionName, '$(fn_prefix)')].FunctionName" --output text | tr '\t' '\n' | grep . || true; }
+fn_count() { own_fn_names | grep -c . || true; }
+fn_stack_exists() { aws cloudformation describe-stacks --stack-name "$(fn_stack)" > /dev/null 2>&1; }
+# One sample function: a zip of the folder, created with this lab's role and tags. The role may need a moment before Lambda can take it.
+make_fn() {  # <name> <runtime> <dir> <role arn> <expires>
+  local zip="$3.zip" i
+  (cd "$3" && zip -qr "$zip" .)
+  for i in 1 2 3 4 5 6; do
+    if aws lambda create-function --function-name "$1" --runtime "$2" --role "$4" --handler index.handler --zip-file "fileb://$zip" --timeout 10 --memory-size 128 \
+      --tags "project=defense-factory,owner=amit,environment=lab,purpose=function-sample,Lab=$LAB,Owner=$OWNER,TTL=$5" > /dev/null 2>"$3.err"; then return 0; fi
+    grep -q "cannot be assumed" "$3.err" || { cat "$3.err" >&2; return 1; }
+    sleep 5
+  done
+  cat "$3.err" >&2; return 1
+}
+cmd_functions() {
+  check_account
+  [ -n "$LAB" ] || die "A lab name is needed."
+  local expires tmp arn n i
+  case "${1:-}" in
+    plant)
+      command -v zip > /dev/null && command -v python3 > /dev/null || die "zip and python3 are needed to make the sample functions. Nothing was made."
+      if [ -e "$LOCK" ]; then grep -q "stack $STACK\$" "$LOCK" || grep -q " functions" "$LOCK" || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name."
+      else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT functions" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
+      [ "$(fn_count)" = "0" ] && ! fn_stack_exists || die "Sample functions or their role stack already exist. Run 'functions clear' first."
+      expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)"
+      aws cloudformation deploy --template-file "$HERE/fn-role.yaml" --stack-name "$(fn_stack)" --parameter-overrides "Lab=$LAB" "Ttl=$expires" --capabilities CAPABILITY_NAMED_IAM \
+        --tags project=defense-factory owner=amit environment=lab "Lab=$LAB" "TTL=$expires" --no-fail-on-empty-changeset > /dev/null
+      record "function role stack planted: $(fn_stack)"
+      arn="$(aws cloudformation describe-stacks --stack-name "$(fn_stack)" --query "Stacks[0].Outputs[?OutputKey=='RoleArn'].OutputValue" --output text)"
+      tmp="$(mktemp -d)"; mkdir -p "$tmp/a" "$tmp/b"
+      cat > "$tmp/a/index.py" <<'PY'
+import sys
+def handler(event, context):
+    out = {"python": "%d.%d.%d" % sys.version_info[:3]}
+    try:
+        import urllib3
+        out["urllib3"] = urllib3.__version__
+    except ImportError:
+        pass
+    return out
+PY
+      cp "$tmp/a/index.py" "$tmp/b/index.py"
+      # b: the newest runtime, but an old library inside the code (urllib3 1.26.4 has known findings).
+      python3 -I -m pip install --quiet --no-deps --no-compile --only-binary=:all: --python-version 3.13 --implementation cp --platform manylinux2014_x86_64 --platform any --target "$tmp/b" "urllib3==1.26.4" \
+        || { /bin/rm -rf "$tmp"; die "pip could not fetch urllib3 1.26.4. Run 'functions clear'."; }
+      make_fn "$(fn_prefix)old-runtime" python3.8 "$tmp/a" "$arn" "$expires" && make_fn "$(fn_prefix)old-library" python3.13 "$tmp/b" "$arn" "$expires" \
+        || { /bin/rm -rf "$tmp"; die "A sample function was not made. Run 'functions clear'."; }
+      # A new role can be taken by Lambda for a create and still be refused for a later update. Settle it: a no-change update must go through for each function.
+      for n in old-runtime old-library; do
+        for i in 1 2 3 4 5 6 7 8 9 10 11 12; do
+          aws lambda wait function-active-v2 --function-name "$(fn_prefix)$n"
+          aws lambda update-function-configuration --function-name "$(fn_prefix)$n" --timeout 10 > /dev/null 2>"$tmp/settle.err" && break
+          grep -q "cannot be assumed" "$tmp/settle.err" || { cat "$tmp/settle.err" >&2; break; }
+          sleep 5
+        done
+        aws lambda wait function-updated-v2 --function-name "$(fn_prefix)$n"
+      done
+      /bin/rm -rf "$tmp"
+      record "sample functions planted: $(fn_prefix)old-runtime (python3.8), $(fn_prefix)old-library (python3.13, urllib3 1.26.4)" ;;
+    clear)
+      for n in $(own_fn_names); do
+        if own_fn "$n"; then aws lambda delete-function --function-name "$n"; record "sample function deleted: $n"
+        else echo "Function $n has no tag of this project and lab. It is not deleted." >&2; fi
+      done
+      if fn_stack_exists; then
+        if [ "$(aws cloudformation describe-stacks --stack-name "$(fn_stack)" --query "length(Stacks[0].Tags[?(Key=='project' && Value=='defense-factory') || (Key=='Lab' && Value=='$LAB')])" --output text)" = "2" ]; then
+          aws cloudformation delete-stack --stack-name "$(fn_stack)"; aws cloudformation wait stack-delete-complete --stack-name "$(fn_stack)"; record "function role stack deleted: $(fn_stack)"
+        else echo "Stack $(fn_stack) has no tag of this project and lab. It is not deleted." >&2; fi
+      fi
+      # A lock that plant took (no stack of the lab) is freed here, when nothing is left. A lock of "up" stays.
+      { [ "$(fn_count)" != "0" ] || fn_stack_exists; } || { ! grep -q " functions" "$LOCK" 2>/dev/null || free_lock; } ;;
+    *) die "Usage: lab/lab.sh functions <plant|clear>" ;;
+  esac
+  echo "Sample functions of this lab: $(fn_count)"
+}
+
 # Goal 19: deletes the lab stacks of this project whose TTL is over, of any lab, with what each one left
 # (its images, its snapshots from before a fix, its planted leftovers). Only stacks named defense-factory-lab-<name>
 # (or the one legacy stack) that carry this project's tag. A stack with no TTL is listed and left for a person.
@@ -474,7 +563,7 @@ cmd_janitor() {
     fi
     record "janitor: delete complete: stack $name"
     # What that lab made outside its stack: images, snapshots from before a fix, planted leftovers, all with its Lab tag.
-    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; rm -f "$LOCK_DIR/$lab.lock"; fi
+    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; rm -f "$LOCK_DIR/$lab.lock"; fi
   done <<< "$expired"
   # What the time before Goal 19 left has no Lab tag. Once the legacy stack is gone, no lab can use it any more: delete it.
   if [ "$(aws cloudformation describe-stacks --stack-name "$LEGACY_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)" = "NONE" ]; then
@@ -498,7 +587,8 @@ case "${1:-}" in
   leftovers) cmd_leftovers "${2:-}" ;;
   buckets) cmd_buckets "${2:-}" ;;
   containers) cmd_containers "${2:-}" ;;
+  functions) cmd_functions "${2:-}" ;;
   janitor) cmd_janitor ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

@@ -26,6 +26,7 @@ import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
 import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerRebuild } from "./containers.ts";
+import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
@@ -997,6 +998,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
     const costWork = /^\/api\/costs\/jobs\/([0-9a-f-]{36})$/.exec(path);
     if (costWork) return costJob(costWork[1]);
     if (path === "/api/containers") return containersNow();
+    if (path === "/api/functions") return functionsNow();
+    const functionWork = /^\/api\/functions\/jobs\/([0-9a-f-]{36})$/.exec(path);
+    if (functionWork) return functionJob(functionWork[1]);
     const containerWork = /^\/api\/containers\/jobs\/([0-9a-f-]{36})$/.exec(path);
     if (containerWork) return containerJob(containerWork[1]);
     if (path === "/api/rules") return rulesNow();
@@ -1040,6 +1044,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/patching/install") return startInstall(body, who(), APPROVAL, beforePatching);
     if (path === "/api/containers/check") return startContainerCheck(who(), APPROVAL);
     if (path === "/api/containers/rebuild") return startContainerRebuild(body, who(), APPROVAL);
+    if (path === "/api/functions/check") return startFunctionCheck(who(), APPROVAL);
+    if (path === "/api/functions/fix") return startFunctionFix(body, who(), APPROVAL);
     if (path === "/api/costs/check") return startCostCheck(who(), APPROVAL);
     if (path === "/api/costs/tidy") return startTidy(body, who(), APPROVAL, beforeTidy);
     if (path === "/api/rules/check") return startCheck(who(), APPROVAL, beforeRules);
@@ -1079,7 +1085,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {
-      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof CostRefusal || e instanceof ContainerRefusal || e instanceof TrailRefusal ? e.status : 502;
+      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof CostRefusal || e instanceof ContainerRefusal || e instanceof FunctionRefusal || e instanceof TrailRefusal ? e.status : 502;
       const message = clean(e instanceof Error ? e.message : "Something went wrong.");
       if (status >= 500) log(`error ${req.method} ${req.url}: ${message}`);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
