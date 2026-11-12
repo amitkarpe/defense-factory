@@ -8,7 +8,7 @@
  * A name that only starts like one (tokensIn, secretary) is not a secret. Issue #186.
  */
 export function isSecretName(name: string): boolean {
-  const flat = name.toLowerCase().replace(/[_-]/g, "");
+  const flat = name.toLowerCase().replace(/[\s_-]/g, "");
   if (/apikey|accesskey|privatekey|secretkey|clientsecret|sessionkey/.test(flat) || /(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization)$/.test(flat)) return true;
   return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[\s_-]+/)
     .some((w) => /^(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization|apikey)$/.test(w));
@@ -21,7 +21,7 @@ export function isSecretName(name: string): boolean {
  * (prose cannot be told from a value; quote a value with spaces). Issue #190.
  */
 const KEY = /(?<![\w-])([\w-]+(?: [\w-]+)?)(\\?["']?\s*[:=]\s*)/g;
-const VALUE = /Digest\s+[^\n]*|\\"(?:(?!\\")[\s\S])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Negotiate)\s+)?[^\s"',}]+/iy;
+const VALUE = /Digest\s+[^\n]*|\\"(?:(?!(?<!\\)\\")[\s\S])*(?<!\\)\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Negotiate)\s+)?[^\s"',}]+/iy;
 /** The end of a balanced `{…}` or `[…]` that starts at `from` (quoted strings skipped), or the end of the text when it is never closed. */
 function groupEnd(text: string, from: number): number {
   let depth = 0;

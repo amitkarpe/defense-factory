@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LedgerEntry } from "./ledger.ts";
 import { seenBefore } from "./memory.ts";
-import { scrub } from "./reader.ts";
+import { scrub, scrubDeep } from "./reader.ts";
 import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
 import { readImport } from "./transfer.ts";
 
@@ -219,4 +219,17 @@ test("Issue #190: a bare lowercase bearer, JSON inside a string, an object value
   scrub('password: {"a" '.repeat(4000));
   scrub("api key ".repeat(8000));
   assert.ok(Date.now() - t0 < 2000);
+});
+
+test("PR 191 (Codex P2, gatekeeper): a secret with quotes inside, encoded as JSON twice, goes whole; two-word field names are secret in objects too", () => {
+  const twice = JSON.stringify(JSON.stringify({ password: 'first "inside" sensitive-tail', ok: "fine" }));
+  const out = scrub(twice);
+  assert.doesNotMatch(out, /first|inside|sensitive-tail/);
+  assert.match(out, /fine/); // the field after it stays
+  assert.doesNotMatch(scrub(`log ${JSON.stringify(JSON.stringify({ token: 'a "b" c' }))} end`), /a \\|\bb\b|\bc\b/);
+  // A field named with two words: the whole value goes, in a field, nested, and in a list of fields.
+  const deep = scrubDeep({ "api key": "synthetic-secret-value", n: { "Secret Key": ["x y"], "client secret": { a: 1 } }, "plain words": "keep" }) as Record<string, unknown>;
+  assert.equal(deep["api key"], "(secret)");
+  assert.deepEqual(deep.n, { "Secret Key": "(secret)", "client secret": "(secret)" });
+  assert.equal(deep["plain words"], "keep");
 });
