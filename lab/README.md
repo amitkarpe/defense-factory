@@ -136,6 +136,8 @@ The project tagging rule (from aws-factory#223): every resource the lab creates 
 
 `lab/agent.sh up` creates one role (stack `defense-factory-agent`) and one agent on Amazon Bedrock AgentCore, `defense_factory_advisory_reader`. The name uses underscores because AgentCore does not allow a minus sign.
 
+Goal 38 (Issue #183): the same reader also runs as an agentcore-cli project in `dfg38/` (Runtime adapter in front of a Harness). The bridge uses it when it is READY and falls back to the reader above. See `dfg38/README.md`.
+
 | | |
 |---|---|
 | Job | Reads a free-text notice into rows; says if a notice with no CVE number is the same advice as an earlier one; writes two sentences for the proof |
