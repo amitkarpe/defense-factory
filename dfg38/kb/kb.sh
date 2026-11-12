@@ -31,9 +31,10 @@ cmd_up() {
   role="$(out RoleArn)"; bucket="$(out Bucket)"; acct="$(aws sts get-caller-identity --query Account --output text)"
   sleep 10 # a new role needs a few seconds to be usable
   say "managed knowledge base"
+  ttl="$(date -u -v+7d +%F 2>/dev/null || date -u -d '+7 days' +%F)"
   kb="$(aws bedrock-agent create-knowledge-base --name dfg38-docs --role-arn "$role" \
     --knowledge-base-configuration '{"type":"MANAGED","managedKnowledgeBaseConfiguration":{"embeddingModelType":"MANAGED"}}' \
-    --tags project=defense-factory-g38,owner=amit,environment=lab --query 'knowledgeBase.knowledgeBaseId' --output text)"
+    --tags project=defense-factory-g38,owner=amit,environment=lab,TTL=$ttl,cleanup=delete --query 'knowledgeBase.knowledgeBaseId' --output text)"
   echo "KB_ID=$kb" > "$ENVF"
   until [ "$(aws bedrock-agent get-knowledge-base --knowledge-base-id "$kb" --query 'knowledgeBase.status' --output text)" != "CREATING" ]; do sleep 10; done
   say "data source"
@@ -61,17 +62,26 @@ cmd_status() {
   aws bedrock-agent get-knowledge-base --knowledge-base-id "$KB_ID" --query 'knowledgeBase.{name:name,status:status,kind:knowledgeBaseConfiguration.type}' --output json
   aws bedrock-agent get-data-source --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID" --query 'dataSource.{name:name,status:status}' --output json
 }
+# A delete that fails for a real reason stops the teardown and keeps kb.env (the ids are the only way back to the knowledge base). "Not found" means already gone.
+gone() { local out; if out="$("$@" 2>&1)"; then return 1; fi; case "$out" in *ResourceNotFoundException*) return 0;; *) die "unexpected answer: ${out:0:200}";; esac; }
 cmd_down() {
   check_account
   if [ -r "$ENVF" ]; then
     . "$ENVF"
-    aws bedrock-agent delete-data-source --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID" > /dev/null || true
-    sleep 15
-    aws bedrock-agent delete-knowledge-base --knowledge-base-id "$KB_ID" > /dev/null || true
+    local out i
+    if ! out="$(aws bedrock-agent delete-data-source --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID" 2>&1)"; then
+      case "$out" in *ResourceNotFoundException*) ;; *) die "data source not deleted (kb.env kept): ${out:0:200}";; esac
+    fi
+    for i in $(seq 1 30); do gone aws bedrock-agent get-data-source --knowledge-base-id "$KB_ID" --data-source-id "$DS_ID" && break; sleep 10; done
+    if ! out="$(aws bedrock-agent delete-knowledge-base --knowledge-base-id "$KB_ID" 2>&1)"; then
+      case "$out" in *ResourceNotFoundException*) ;; *) die "knowledge base not deleted (kb.env kept): ${out:0:200}";; esac
+    fi
+    for i in $(seq 1 60); do gone aws bedrock-agent get-knowledge-base --knowledge-base-id "$KB_ID" && break; sleep 10; done
+    gone aws bedrock-agent get-knowledge-base --knowledge-base-id "$KB_ID" || die "knowledge base still there after 10 minutes (kb.env kept)"
   fi
-  aws s3 rm "s3://$(out Bucket)" --recursive --only-show-errors || true
+  aws s3 rm "s3://$(out Bucket)" --recursive --only-show-errors || true # a bucket that is not empty makes the stack delete fail below, loudly
   aws cloudformation delete-stack --stack-name "$STACK"; aws cloudformation wait stack-delete-complete --stack-name "$STACK"
   rm -f "$ENVF"
-  say "down: stack and knowledge base removed"
+  say "down: stack and knowledge base removed (read back: knowledge base gone)"
 }
 case "${1:-}" in up) cmd_up;; load) cmd_load;; status) cmd_status;; down) cmd_down;; *) echo "usage: kb.sh up|load|status|down"; exit 2;; esac

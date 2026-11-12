@@ -1,6 +1,6 @@
 // The one call to the Harness. Limits are fixed here, per task, not taken from the caller. Three tasks offer no tool; LABSTATUS offers one read tool.
 import { BedrockAgentCoreClient, InvokeHarnessCommand } from "@aws-sdk/client-bedrock-agentcore";
-import { LIMITS, MEMORY_ACTOR, MEMORY_TASKS, NO_TOOLS, type Task } from "./task.ts";
+import { LIMITS, evidenceText, MEMORY_ACTOR, MEMORY_TASKS, NO_TOOLS, type Task } from "./task.ts";
 
 const client = new BedrockAgentCoreClient({});
 
@@ -30,7 +30,7 @@ export async function askHarness(harnessArn: string, task: Task, text: string, s
     if (tool && typeof tool.name === "string") tools.push(tool.name.slice(0, 80));
     if (event.messageStop?.stopReason === "guardrail_intervened") blocked = true; // a block is a refusal, never a finding
     const result = event.contentBlockDelta?.delta?.toolResult ?? event.contentBlockStart?.start?.toolResult;
-    if (result) evidence += JSON.stringify(result);
+    if (result) evidence += evidenceText(result) + "\n";
     const piece = event.contentBlockDelta?.delta?.text;
     if (typeof piece === "string") out += piece;
     const usage = event.metadata?.usage;

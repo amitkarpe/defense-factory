@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { DOCS_TOOL, LIMITS, checkCitation, MEMORY_ACTOR, MEMORY_TASKS, NO_TOOLS, READ_TOOL, SESSION_ID, TASKS, TEXT_LIMIT, answerOf, envelope } from "./task.ts";
+import { DOCS_TOOL, LIMITS, checkCitation, evidenceText, MEMORY_ACTOR, MEMORY_TASKS, NO_TOOLS, READ_TOOL, SESSION_ID, TASKS, TEXT_LIMIT, answerOf, envelope } from "./task.ts";
 
 test("answerOf: one JSON object is read, with text around it", () => {
   assert.deepEqual(answerOf('Here: {"summary":"x","rows":[]} done'), { answer: { summary: "x", rows: [] } });
@@ -44,4 +44,15 @@ test("DOCS: the one search tool only; an answer needs a quote that is in the ret
   assert.equal(checkCitation({ ...good, quote: "" }, passage).found, false); // no quote
   assert.equal(checkCitation({ ...good, found: false }, passage).found, false);
   assert.equal(checkCitation(good, "").found, false); // nothing was retrieved
+});
+
+test("DOCS: a quote with quotation marks, a backslash or a line break is found in a JSON tool result", () => {
+  const passage = 'Use "NoReboot" for the patch install.\nPath: C:\\temp stays as it is.';
+  const result = { content: [{ text: JSON.stringify({ results: [{ content: { text: passage }, location: "advisory-x.md" }] }) }] }; // JSON inside JSON, like the Gateway answer
+  const evidence = evidenceText(result);
+  const good = { found: true, answer: "Use NoReboot.", source: "advisory-x.md", quote: 'Use "NoReboot" for the patch install.' };
+  assert.deepEqual(checkCitation(good, evidence), good);
+  assert.equal(checkCitation({ ...good, quote: "Use NoReboot for the patch install." }, evidence).found, false); // a changed quote is still refused
+  assert.equal(checkCitation({ ...good, quote: "Path: C:\\temp stays as it is." }, evidence).found, true); // across the line break
+  assert.equal(evidenceText(null), "");
 });

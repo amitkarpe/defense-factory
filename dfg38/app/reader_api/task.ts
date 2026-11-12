@@ -49,6 +49,22 @@ export function envelope(task: string, text: string): string {
   return `TASK: ${task}\n<document>\n${body}\n</document>`;
 }
 
+/**
+ * The passage text of a tool result: every string in it, one per line. A string that is itself JSON (the Gateway returns the KB answer as a JSON text) is opened too,
+ * so a quote, a backslash or a line break in the passage is plain text again and not an escape sequence. The depth is bounded.
+ */
+export function evidenceText(value: unknown, depth = 0): string {
+  if (depth > 12) return "";
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.startsWith("{") || t.startsWith("[")) { try { return evidenceText(JSON.parse(t), depth + 1); } catch { /* plain text */ } }
+    return value;
+  }
+  if (Array.isArray(value)) return value.map((v) => evidenceText(v, depth + 1)).join("\n");
+  if (value && typeof value === "object") return Object.values(value).map((v) => evidenceText(v, depth + 1)).join("\n");
+  return "";
+}
+
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
 /**
  * DOCS: an answer counts only with a quote that really is in the passages the search returned. The model's word is not enough:
