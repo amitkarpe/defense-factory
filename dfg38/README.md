@@ -36,3 +36,12 @@ agentcore deploy          # after a change; the stack is AgentCore-dfg38-default
 
 Private and not in Git: `agentcore/aws-targets.json` (holds the lab account), `agentcore/.cli/`. The CDK bootstrap stack `CDKToolkit` is shared in the lab account and stays after teardown.
 Teardown: delete the stack `AgentCore-dfg38-default` (CloudFormation removes the Harness, Runtime, Gateway, Policy engine and Lambda). Removing single resources from `agentcore.json` is not supported while `agentcore/cdk/lib/cdk-stack.ts` looks them up by name.
+
+## M3: memory, a managed knowledge base, a guardrail
+
+- **Memory** (`df_memory`, short-term plus long-term facts) belongs to one Harness only: `advisor` (`app/advisor/`). Tasks `NOTE` and `RECALL` go there; the actor is fixed to `operator` by the adapter. The reader stays stateless, so old advisory text can never leak into an extraction. A `session` name is allowed only for these two tasks (33 to 64 characters, lower case, digits, dashes). Long-term facts show up after a short delay (the service extracts them in the background).
+- **Knowledge base**: a managed Bedrock knowledge base over `kb/corpus/` (sample advisories and docs, no private data), reached through the Gateway as the one tool `docs___Retrieve`. Cedar policy `allow_docs_retrieve` allows only that action. Task `DOCS` returns an answer only with a quote that is found word for word in the retrieved passage; otherwise `found: false`.
+- **Guardrail** (`CfnGuardrail`, prompt-attack filter and secret/key patterns, input and output): sent on every Harness call. If it is not set up, the adapter refuses (fails closed). A block returns `{"blocked":true,"reason":"guardrail"}`.
+- Setup order: `kb/kb.sh up`, then `kb/kb.sh load` (own stack `dfg38-kb`: bucket, role, KB, data source; prints private ids to a file outside Git), then `export DFG38_KB_ID=<id>` and `agentcore deploy` (the CDK app puts the id into the Gateway target and fails if it is missing).
+- Calling by hand: add `--accept application/json --content-type application/json` to `agentcore invoke`. Without them the CLI asks for an event stream and a reply that takes more than a few seconds can end as "Cannot write headers after they are sent" (a limit of the adapter library in stream mode; the bridge already asks for JSON).
+- Teardown: `kb/kb.sh down` (KB, data source, then the `dfg38-kb` stack), then delete `AgentCore-dfg38-default`.

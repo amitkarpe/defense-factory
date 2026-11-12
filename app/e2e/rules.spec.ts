@@ -56,7 +56,7 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
   await expect(card.getByTestId("rule-running")).toHaveAttribute("data-kind", "fix");
   await expect(card.getByTestId("rule-done")).toHaveAttribute("data-kind", "fix", { timeout: 10 * 60_000 });
   await expect(card.getByTestId("rule-done")).toHaveAttribute("data-ok", "true");
-  await expect(card.getByTestId("rule-done")).toContainText(`${3 + stacks} fixes on. Prowler checked again:`);
+  await expect(card.getByTestId("rule-done")).toContainText(new RegExp(`${3 + stacks} fixes on \\d+ resources made\\. Prowler checked again:`));
   for (const fix of ["close-inbound", "protect-stack", "monitor-server"]) {
     for (const row of await card.getByTestId(`rule-result-${fix}`).all()) await expect(row).toHaveAttribute("data-status", "fixed");
   }

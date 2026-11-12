@@ -3,6 +3,7 @@
 
 import type { Approval } from "./ledger.ts";
 import type { PatchState } from "./patching.ts";
+import { FLEET_LETTERS } from "./labname.ts";
 import { plural } from "./plural.ts";
 import { isSampleProof } from "./sample.ts";
 
@@ -11,6 +12,8 @@ export const BASE = "base image";
 /** A server that runs from an image that is not the base image and not one of ours. Never a target. */
 export const OTHER = "another image";
 export const IMAGE_NAME = /^defense-factory-image-\d{8}-\d{6}$/;
+/** The images the page lists and may use: the ones it makes itself (above) and the ones EC2 Image Builder makes (defense-factory-image-ib-<build date>, lab/imagebuilder.yaml). The page only makes names of the first kind. */
+export const LISTED_IMAGE_NAME = /^defense-factory-image-(\d{8}-\d{6}|ib-[0-9A-Za-z._-]{1,60})$/;
 /** Images are named by the time they were made (UTC): defense-factory-image-20261111-031500. */
 export function imageName(now = new Date()): string {
   return `defense-factory-image-${now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}`;
@@ -54,6 +57,16 @@ export function cannotMake(builder: PatchState | undefined): string {
   if (!builder.operation) return "Server a was not scanned yet. Scan it in Weekly patching first.";
   if (builder.missing > 0 || builder.failed > 0) return `Server a misses ${plural(builder.missing + builder.failed, "patch")}. Do the weekly patching first.`;
   return "";
+}
+
+/**
+ * A replace or roll-back needs every server of the fleet (a to the stack's size) running. A stopped or missing one is not skipped, because the
+ * others would change and the fleet would be half done. Returns the plain sentence that refuses, or "" when all are there.
+ */
+export function missingMembers(fleet: number, running: readonly (string | null)[]): string {
+  const missing = FLEET_LETTERS.slice(0, fleet).filter((l) => !running.includes(l));
+  if (!missing.length) return "";
+  return `${missing.join(", ")} ${missing.length > 1 ? "are" : "is"} not running; start ${missing.length > 1 ? "them" : "it"} or shrink the fleet first. Nothing was changed.`;
 }
 
 /** The servers to replace, in order: the builder (server a) goes last. A server on an image that is not ours is never a target. */

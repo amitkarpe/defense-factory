@@ -82,7 +82,7 @@ The monthly image uses three more fixed operations. They are AWS calls, not comm
 | Operation | What it does | Changes the lab? |
 |---|---|---|
 | Copy server a to an image | A plain image copy of the patched builder. AWS restarts the builder once. The image and its snapshot get this project's tags | Yes: one image, one snapshot |
-| Set the image of one server | Changes one setting of this stack (`ImageA` or `ImageB`): the base image, or an image this project made. The stack starts a new server from it and removes the old one. Nothing else in the stack changes | Yes: one server is replaced |
+| Set the image of one server | Changes one setting of this stack (`ImageA` to `ImageH`, one per server): the base image, or an image this project made. The stack starts a new server from it and removes the old one. Nothing else in the stack changes | Yes: one server is replaced |
 | Delete old images | Deregisters this project's images that no server runs from, and deletes their snapshots. The newest ready image stays | Yes |
 | Remove open inbound rules | Rule checks, after Approve: removes the inbound rules that are open to the whole internet from this stack's security group. The servers need none | Yes |
 | Termination protection on | Rule checks, after Approve: for this project's stacks. `lab/lab.sh down` and `lab/agent.sh down` turn it off first | Yes |
@@ -217,6 +217,19 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 **This Mac only. Never use it on an office host.** Floci starts real Lambda and EC2 containers, so the container mounts the Docker socket (`-v /var/run/docker.sock`), and a process with that socket controls Docker on the host. `emulator.sh up` refuses on anything but macOS.
 
 Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab, CIS, patching and Prowler stay real AWS). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Its port is open to 127.0.0.1 only. Use no lab, no ports 4400/4401. Details, the pinned digest and the works / differs / 501 table: `docs/discovery/aws-emulator.md`.
+
+## The monthly image by EC2 Image Builder (Goal 33, Issue #171, M4)
+
+One small pipeline in the lab, made from `lab/imagebuilder.yaml`. Its stack is `defense-factory-ib-<lab>`, outside the lab-stack names, so it never counts as a lab stack. The build server has no inbound rule; Systems Manager runs the steps. No schedule: a person starts a build.
+
+| Step | Command |
+|---|---|
+| Make the pipeline, role, recipe (takes the lab lock) | `lab/lab.sh imagebuilder up` |
+| Build one image (about 20 to 30 minutes): update, restart, test, then the AMI | `lab/lab.sh imagebuilder run` |
+| What exists now | `lab/lab.sh imagebuilder status` |
+| Delete pipeline, recipe, Image Builder images, AMIs, snapshots, log groups; reads back 0 | `lab/lab.sh imagebuilder down` |
+
+The image is named `defense-factory-image-ib-<date>` and tagged like the page's own images, so the Images list shows it. `lab.sh down` and `janitor` also remove the pipeline. The build server needs 2 vCPU of the shared account quota (16).
 
 ## Team memory: one shared table (Goal 31, Issue #168)
 

@@ -49,11 +49,25 @@ case "$*" in
   "iam get-instance-profile"*)
     if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
     echo profile ;;
+  "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters[].ParameterKey"*) echo "${DF_FAKE_KEYS-}" ;;
   "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters"*) echo "${DF_FAKE_SIZE-2}" ;;
+  # EC2 Image Builder (Goal 33 M4): the pipeline stack and its one image keep their state in the files ib and ibimg.
+  "cloudformation create-stack --stack-name defense-factory-ib-fixer "*) touch "$DF_FAKE/ib"; echo arn:aws:cloudformation:fake:stack/defense-factory-ib-fixer/1 ;;
+  "cloudformation describe-stacks --stack-name defense-factory-ib-fixer --query Stacks[0].StackStatus"*) if [ -e "$DF_FAKE/ib" ]; then echo CREATE_COMPLETE; else echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255; fi ;;
+  "cloudformation delete-stack --stack-name defense-factory-ib-fixer"*) /bin/rm -f "$DF_FAKE/ib" ;;
+  "imagebuilder list-images --owner Self"*"imageVersionList[].arn"*) [ ! -e "$DF_FAKE/ibimg" ] || echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0 ;;
+  "imagebuilder list-image-build-versions"*) echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0/1 ;;
+  "imagebuilder get-image --image-build-version-arn"*outputResources*) echo ami-0bbbbbbbbbbbbbbb0 ;;
+  "imagebuilder delete-image"*) /bin/rm -f "$DF_FAKE/ibimg" ;;
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
+  # A disabled page-made monthly image: AWS lists it only with --include-disabled (DF_FAKE_DISABLED=1 puts one there).
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=name,Values=defense-factory-image-"*"ImageId"*) [ -z "${DF_FAKE_DISABLED-}" ] || echo ami-0fffffffffffffff0 ;;
+  "ec2 describe-images --owners self --query"*) echo "${DF_FAKE_USED-}" ;;
+  "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=monthly-image"*) echo "${DF_FAKE_SNAPS-}" ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
   "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
@@ -352,6 +366,15 @@ grep -q "quota is 16; 10 are in use. 6 more servers need 12, so only 3 more fit"
 : > "$T/calls.log"
 fleet 4 "[[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2]]" 2 > "$T/fleet.out" 2>&1 || fail "a smaller fleet was refused: $(cat "$T/fleet.out")"
 grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=2" || fail "servers 2 did not ask for 2 servers"
+# Goal 33 M4: an older stack has no image setting for servers c to h and starts them at the default; a stack that has one keeps its value (UsePreviousValue).
+: > "$T/calls.log"
+( export DF_FAKE_KEYS=$'ImageA\tImageB\tImageC\tImageF'; fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 ) || fail "servers 6 failed on a stack with image settings: $(cat "$T/fleet.out")"
+upd="$(grep "update-stack" "$T/calls.log")"
+for k in ImageC ImageF; do grep -q "ParameterKey=$k,UsePreviousValue=true" <<< "$upd" || fail "the stack has $k but update did not keep it"; done
+for k in ImageD ImageE ImageG ImageH; do ! grep -q "ParameterKey=$k" <<< "$upd" || fail "update named $k, which the stack does not have yet"; done
+: > "$T/calls.log"
+fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 || fail "servers 6 failed on an older stack"
+! grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Image[C-H]" || fail "an older stack was sent image settings it does not have"
 # An unreadable count or vCPU list stops the change: it never counts as 0 (Codex and gatekeeper on PR 192).
 for bad in "" None; do
   : > "$T/calls.log"
@@ -366,12 +389,67 @@ for bad in "null" "{}" "[null,null]" "[[null,null]]" '[["",""]]' "[[1]]" "[[0,2]
 done
 # A smaller fleet is decided by the size the stack is set to: an 8-server stack with 2 servers running (the others deleted themselves) goes to 6 with a full quota and an unreadable list.
 : > "$T/calls.log"
-fleet 2 "$ten" 6 8 > "$T/fleet.out" 2>&1 || fail "a shrink from a stack of 8 was refused: $(cat "$T/fleet.out")"
+( export DF_FAKE_KEYS=$'ImageA\tImageB\tImageC'; fleet 2 "$ten" 6 8 > "$T/fleet.out" 2>&1 ) || fail "a shrink from a stack of 8 was refused: $(cat "$T/fleet.out")"
 grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=6" || fail "the shrink to 6 did not ask for 6 servers"
 ! grep -q "service-quotas" "$T/calls.log" || fail "a shrink read the quota"
+# Codex P1 on PR 200: a fleet of 4 or more made with the older template has no image setting on c to h; the new template would replace those servers. Refused, nothing sent. Shrinking to 2 goes.
+for want in 6 8; do
+  : > "$T/calls.log"
+  if fleet 4 "[[1,2],[1,2],[1,2],[1,2]]" "$want" 4 > "$T/fleet.out" 2>&1; then fail "servers $want went on with an older stack of 4"; fi
+  grep -q "made with an older template: updating would replace servers c to h" "$T/fleet.out" || fail "the older stack is not named: $(cat "$T/fleet.out")"
+  ! grep -q "update-stack" "$T/calls.log" || fail "an older stack of 4 was updated"
+done
+: > "$T/calls.log"
+fleet 4 "[[1,2],[1,2],[1,2],[1,2]]" 2 4 > "$T/fleet.out" 2>&1 || fail "a shrink to 2 of an older stack was refused: $(cat "$T/fleet.out")"
+grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=2" || fail "the shrink of an older stack to 2 did not go"
 : > "$T/calls.log"
 fleet 2 "$two" 6 abc > "$T/fleet.out" 2>&1 && fail "a stack size that is not a number went on"
 ! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with an unreadable stack size"
 ok "servers takes 2, 4, 6 or 8; a bigger fleet is checked against the shared vCPU quota first and refused with the numbers; a smaller fleet always goes"
+
+# 14. EC2 Image Builder (Goal 33 M4): one pipeline stack per lab; "down" deletes the image records, the image and its snapshot BEFORE the stack (a recipe in use cannot be deleted).
+stacks "[]"; /bin/rm -f "$T/ib" "$T/ibimg" "$T/noprofile"
+if run fixer imagebuilder sing > "$T/ib.out" 2>&1; then fail "imagebuilder sing was accepted"; fi
+grep -q "Usage: lab/lab.sh imagebuilder" "$T/ib.out" || fail "no usage for a bad imagebuilder command: $(cat "$T/ib.out")"
+if run fixer imagebuilder up > "$T/ib.out" 2>&1; then fail "imagebuilder up ran with no lab stack"; fi
+grep -q "lab stack defense-factory-lab-fixer is not there" "$T/ib.out" || fail "a missing lab stack is not named: $(cat "$T/ib.out")"
+! grep -q "create-stack --stack-name defense-factory-ib" "$T/calls.log" || fail "the pipeline was made with no lab stack"
+: > "$T/calls.log"
+( export DF_FAKE_UP=1; run fixer imagebuilder up > "$T/ib.out" 2>&1 ) || fail "imagebuilder up failed: $(cat "$T/ib.out")"
+c="$(grep "create-stack --stack-name defense-factory-ib-fixer " "$T/calls.log")"
+for need in "CAPABILITY_IAM" "ParameterKey=Lab,ParameterValue=fixer" "Key=Lab,Value=fixer" "Key=project,Value=defense-factory" "Key=TTL,Value="; do grep -q -- "$need" <<< "$c" || fail "the pipeline stack lacks $need"; done
+[ ! -e "$T/locks/fixer.lock" ] || true
+touch "$T/ibimg"; : > "$T/calls.log"
+run fixer imagebuilder down > "$T/ib.out" 2>&1 || fail "imagebuilder down failed: $(cat "$T/ib.out")"
+line() { grep -n -- "$1" "$T/calls.log" | head -1 | cut -d: -f1; }
+d="$(line "imagebuilder delete-image")" tg="$(line "ec2 create-tags --resources snap-0cccccccccccccccc")" r="$(line "ec2 deregister-image --image-id ami-0bbbbbbbbbbbbbbb0")" sn="$(line "ec2 delete-snapshot --snapshot-id snap-0cccccccccccccccc")" ds="$(line "cloudformation delete-stack --stack-name defense-factory-ib-fixer")"
+[ -n "$d" ] && [ -n "$r" ] && [ -n "$sn" ] && [ -n "$ds" ] || fail "down missed a step (delete-image '$d', deregister '$r', snapshot '$sn', delete-stack '$ds')"
+# Codex P2 on PR 201: the build record goes LAST, so a failed image or snapshot delete leaves it for the next run; the snapshots are tagged before the image goes.
+[ -n "$tg" ] && [ "$tg" -lt "$r" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$d" ] && [ "$d" -lt "$ds" ] || fail "down deleted in the wrong order (tags '$tg', deregister '$r', snapshot '$sn', delete-image '$d', delete-stack '$ds')"
+grep "ec2 create-tags --resources snap-0cccccccccccccccc" "$T/calls.log" | grep -q "Key=Lab,Value=fixer" || fail "the snapshot was not tagged with this lab before it was deleted"
+grep "ec2 describe-images --owners self --include-disabled --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+# Codex P2 on PR 215: a disabled Image Builder image is still registered, so its lookup by image-id and the read-back both use --include-disabled.
+grep "Name=image-id,Values=ami-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the image lookup by id leaves out a disabled Image Builder image (it would stay registered)"
+grep "Name=name,Values=defense-factory-image-ib-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the read-back of images left leaves out disabled images"
+grep -q "Image Builder of lab fixer: stack NONE, image records left: 0" "$T/ib.out" || fail "no read-back of 0: $(cat "$T/ib.out")"
+# "lab down" clears Image Builder too, also when the lab stack is already gone, and with nothing there it deregisters nothing.
+touch "$T/ib" "$T/ibimg"; : > "$T/calls.log"
+run fixer down > /dev/null 2>&1 || fail "down failed"
+grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation delete-stack --stack-name defense-factory-ib-fixer" "$T/calls.log" || fail "down left the Image Builder image or stack"
+: > "$T/calls.log"; run fixer imagebuilder down > /dev/null 2>&1 || fail "a second imagebuilder down failed"
+! grep -qE "deregister-image|delete-snapshot|delete-image|delete-stack" "$T/calls.log" || fail "a down with nothing there deleted something"
+# Codex P2 on PR 201: the sweep after the builds deletes only snapshots that no registered image uses; the snapshot of a page-made image stays (AWS would refuse it as in use).
+: > "$T/calls.log"
+( export DF_FAKE_SNAPS=$'snap-0ddddddddddddddd0\tsnap-0eeeeeeeeeeeeeee0' DF_FAKE_USED="snap-0ddddddddddddddd0"; run fixer imagebuilder down > "$T/ib.out" 2>&1 ) || fail "imagebuilder down failed with a page-made image: $(cat "$T/ib.out")"
+grep -q "ec2 delete-snapshot --snapshot-id snap-0eeeeeeeeeeeeeee0" "$T/calls.log" || fail "an orphan snapshot was not deleted"
+! grep -q "snap-0ddddddddddddddd0" <(grep "delete-snapshot" "$T/calls.log") || fail "the snapshot of a registered image was deleted"
+grep "ec2 describe-images --owners self --query" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the used-snapshot list leaves out disabled images (still registered, still holding snapshots)"
+# Codex P2 on PR 215 (round 2): delete_images and "images" list disabled monthly images too; with one there, "down" deregisters it (else its snapshot stays in use and the cleanup stops).
+: > "$T/calls.log"
+( export DF_FAKE_DISABLED=1; run fixer down > "$T/ib.out" 2>&1 ) || fail "down failed with a disabled page-made image: $(cat "$T/ib.out")"
+grep -q "ec2 deregister-image --image-id ami-0fffffffffffffff0" "$T/calls.log" || fail "down left a disabled page-made image registered"
+: > "$T/calls.log"; run fixer images > "$T/ib.out" 2>&1 || fail "images failed"
+grep "length(Images" "$T/calls.log" | grep "defense-factory-image-" | grep -q -- "--include-disabled" || fail "the images count leaves out disabled images"
+ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"

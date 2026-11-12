@@ -13,12 +13,12 @@ import { readFile } from "node:fs/promises";
 import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
-import { IMAGE_NAME } from "../app/src/core/images.ts";
+import { IMAGE_NAME, LISTED_IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
 
-import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
+import { documentName, FLEET_LETTERS, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix, type ServerLetter } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsCommand, awsEnv } from "./identity.ts";
 import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
@@ -383,6 +383,7 @@ export async function patchSchedule(): Promise<PatchSchedule | null> {
 
 export const STACK = LAB.stack;
 const IMAGE_PURPOSE = "monthly-image";
+const BUILDER_IMAGE = /^defense-factory-image-ib-/;
 const refusedByAws = (text: string) => /InvalidParameter|InvalidAMI|InvalidInstanceID|InvalidSnapshot|IncorrectInstanceState|UnauthorizedOperation|AccessDenied|AuthFailure|ValidationError|MissingParameter|ExpiredToken|RequestExpired|InsufficientCapabilities/.test(text);
 
 /** One image that this project made. It carries this project's tags and this project's kind of name. */
@@ -394,7 +395,7 @@ export async function ownImages(): Promise<OwnImage[]> {
   await checkAccount();
   const rows = await aws<RawImage[]>(["ec2", "describe-images", "--owners", "self",
     "--filters", ...ownTagFilters(LAB, IMAGE_PURPOSE), "--query", "Images"]);
-  return (rows ?? []).filter((r) => IMAGE_NAME.test(r.Name ?? "")).map((r) => {
+  return (rows ?? []).filter((r) => LISTED_IMAGE_NAME.test(r.Name ?? "")).map((r) => {
     const tag = (key: string) => r.Tags?.find((t) => t.Key === key)?.Value ?? "";
     return { id: r.ImageId, name: r.Name as string, state: r.State ?? "", createdAt: r.CreationDate ?? "", builder: tag("builder"), installed: Number(tag("patches-installed")) || 0,
       snapshots: (r.BlockDeviceMappings ?? []).map((b) => b.Ebs?.SnapshotId ?? "").filter(Boolean) };
@@ -430,7 +431,7 @@ export async function createImage(instanceId: string, name: string, builder: str
   }
 }
 
-export interface StackState { status: string; base: string; images: { a: string; b: string }; keys: string[] }
+export interface StackState { status: string; base: string; images: Record<ServerLetter, string>; keys: string[]; /** The Servers setting of the stack: how many servers it should have (2 when the stack has none). */ servers: number }
 /** The lab stack: its state, the base image, and the image setting of each server. Read-only. */
 export async function stackState(): Promise<StackState | null> {
   await checkAccount();
@@ -439,17 +440,17 @@ export async function stackState(): Promise<StackState | null> {
   catch (e) { if (/does not exist/.test((e as Error).message)) return null; throw e; }
   if (!row) return null;
   const value = (key: string) => row![1].find((p) => p.ParameterKey === key)?.ParameterValue ?? "";
-  return { status: row[0], base: value("ImageId"), images: { a: value("ImageA"), b: value("ImageB") }, keys: row[1].map((p) => p.ParameterKey) };
+  return { status: row[0], base: value("ImageId"), images: Object.fromEntries(FLEET_LETTERS.map((l) => [l, value(`Image${l.toUpperCase()}`)])) as Record<ServerLetter, string>, keys: row[1].map((p) => p.ParameterKey), servers: Number(value("Servers")) || 2 };
 }
 
 const STACK_AT_REST = ["CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"];
 /**
- * The one change the bridge may make to the lab stack: the image of server a or of server b.
+ * The one change the bridge may make to the lab stack: the image of one server (a to h).
  * The value is "" (the base image of the stack) or an available image that this project made. Every other
  * setting keeps its value, and the template is not changed. AWS then starts a new server from that image and removes the old one.
  * "Same": the server is already on it, nothing was sent. "Unknown": we cannot tell; it is not sent again.
  */
-export async function setServerImage(letter: "a" | "b", imageId: string): Promise<{ status: "Started" | "Same" | "NotSent" | "Unknown"; error?: string }> {
+export async function setServerImage(letter: ServerLetter, imageId: string): Promise<{ status: "Started" | "Same" | "NotSent" | "Unknown"; error?: string }> {
   let state: StackState | null;
   try {
     await checkAccount(true);
@@ -458,7 +459,7 @@ export async function setServerImage(letter: "a" | "b", imageId: string): Promis
     if (!STACK_AT_REST.includes(state.status)) return { status: "NotSent", error: "The lab stack is busy with another change." };
     if (imageId !== "" && !(await ownImages()).some((i) => i.id === imageId && i.state === "available")) return { status: "NotSent", error: "This is not an available image of this project." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  const key = letter === "a" ? "ImageA" : "ImageB";
+  const key = `Image${letter.toUpperCase()}`;
   if (!state.keys.includes(key)) return { status: "NotSent", error: "The lab stack is older than this page. Run lab/lab.sh update first." };
   if (state.images[letter] === imageId) return { status: "Same" };
   const parameters = state.keys.map((k) => (k === key ? { ParameterKey: k, ParameterValue: imageId } : { ParameterKey: k, UsePreviousValue: true }));
@@ -490,8 +491,8 @@ export async function waitStack(waitMs: number): Promise<"Done" | "RolledBack" |
 }
 
 /** The server that the stack holds for this letter now. */
-export async function stackServer(letter: "a" | "b"): Promise<string> {
-  return aws<string>(["cloudformation", "describe-stack-resource", "--stack-name", STACK, "--logical-resource-id", letter === "a" ? "ServerA" : "ServerB",
+export async function stackServer(letter: ServerLetter): Promise<string> {
+  return aws<string>(["cloudformation", "describe-stack-resource", "--stack-name", STACK, "--logical-resource-id", `Server${letter.toUpperCase()}`,
     "--query", "StackResourceDetail.PhysicalResourceId"]);
 }
 
@@ -503,7 +504,8 @@ export async function isOnline(instanceId: string): Promise<boolean> {
 
 /**
  * Deletes one image that this project made, and its snapshots. Checked again right here: it carries this project's tags,
- * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too.
+ * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too
+ * (an Image Builder image is the exception: Image Builder tags the image only, so its own snapshots go with it).
  */
 export async function deleteImage(name: string): Promise<{ deleted: boolean; snapshots: number; error?: string }> {
   let image: OwnImage | undefined;
@@ -514,7 +516,7 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
     const users = await aws<number>(["ec2", "describe-instances", "--filters", `Name=image-id,Values=${image.id}`, "Name=instance-state-name,Values=pending,running,stopping,stopped",
       "--query", "length(Reservations[].Instances[])"]);
     const stack = await stackState();
-    if (users || (stack && (stack.images.a === image.id || stack.images.b === image.id || stack.base === image.id))) return { deleted: false, snapshots: 0, error: "A server uses this image." };
+    if (users || (stack && (Object.values(stack.images).includes(image.id) || stack.base === image.id))) return { deleted: false, snapshots: 0, error: "A server uses this image." };
     sent += 1;
     await aws(["ec2", "deregister-image", "--image-id", image.id]);
   } catch (e) { return { deleted: false, snapshots: 0, error: (e as Error).message }; }
@@ -522,7 +524,8 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
   try {
     for (const snap of image.snapshots) {
       const ours = await aws<number>(["ec2", "describe-snapshots", "--snapshot-ids", snap, "--query", `length(Snapshots[?${OWN}])`]);
-      if (!ours) continue;
+      // Image Builder tags the image it makes, not its snapshots: a snapshot in the mapping of our own Image Builder image is ours too.
+      if (!ours && !BUILDER_IMAGE.test(image.name)) continue;
       // Right after the image is gone AWS can still call the snapshot "in use". That is a clear refusal, so asking again is safe.
       for (let tries = 0; tries < 5; tries++) {
         try { await aws(["ec2", "delete-snapshot", "--snapshot-id", snap]); snapshots += 1; break; }
