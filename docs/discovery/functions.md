@@ -26,7 +26,13 @@ For each function ours, one at a time:
 1. old runtime: `update-function-configuration --runtime python3.13`, wait;
 2. library with a finding: download the old zip, remove the old library folder and its `dist-info`, `pip install --no-deps --upgrade --only-binary=:all:` the newest release for the Lambda platform (`manylinux2014_x86_64`), zip, `update-function-code`, wait. The handler is untouched.
 
-Per function, before any write: the function is ours, its code hash and runtime are the ones that were approved. A run that fails after a change started stops with "unclear" and is read back.
+Per function, before any write (Issue #144, validation cycle 10): the function is ours, its code hash and runtime are the ones that were approved; the runtime is Python (a library fix is never offered for another runtime) and its CPU is x86-64 or arm64, so pip is told the Python of the runtime the function will have and the matching platform; every write carries the **revision id** read at the guard, so a deploy by someone else in between is refused by AWS and never overwritten; pip gets `--` before the library names, and a name must start with a letter or digit.
+
+**Reading OSV (F1, F2).** OSV already answered for this library and version, so a vulnerability it lists is a finding unless it is proven not to hold. One with no fixed version (only `introduced`, only `last_affected`, only a `versions` list), a range type that cannot be read, or an installed version that is not a plain release (`2.0.0rc1`, `.post1`, `.dev1`) stays a finding with no fixed version named. It is never an all-clear.
+
+**Limit (F6).** Only the function's own code (`$LATEST`) is read. A function with a layer, or an alias that points to an older published version, is "not an all-clear".
+
+Also: the function is ours, its code hash and runtime are the ones that were approved. A run that fails after a change started stops with "unclear" and is read back.
 
 ## Proof (two sources)
 

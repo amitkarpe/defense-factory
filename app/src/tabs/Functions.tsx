@@ -13,13 +13,13 @@ function Row({ f }: { f: FnScan }) {
   return (
     <li data-testid="function-item" data-name={f.name} data-scanned={String(f.scanned)} data-status={f.status} data-libs={lines} className="flex flex-col gap-1 rounded-2xl bg-surface-2 px-4 py-3">
       <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <span><b>{f.name}</b> <span className="text-muted">· {f.runtime || "runtime not read"} · changed {when(f.lastModified)} · {f.codeSha}</span></span>
+        <span><b>{f.name}</b> <span className="text-muted">· {f.runtime || "runtime not read"} · changed {when(f.lastModified)} · code <span title="The first 12 characters of the code hash">{f.codeSha}</span></span></span>
         <b data-testid="function-runtime" className={f.status === "deprecated" ? "text-warn" : ""}>
           {f.status === "deprecated" ? `Runtime past support since ${f.since}` : f.status === "supported" ? "Runtime supported" : "Runtime not judged (not an all-clear)"}
         </b>
       </div>
       {!f.scanned && <span className="text-sm text-crit">Could not be scanned. This is not an all-clear. {f.error}</span>}
-      {f.scanned && lines === 0 && <span data-testid="function-libs" className="text-sm text-muted">{f.osvOk ? "No known vulnerability in the libraries, in Trivy or in OSV." : "Trivy found none; OSV did not answer for every library (not an all-clear)."}</span>}
+      {f.scanned && lines === 0 && <span data-testid="function-libs" className="text-sm text-muted">{!f.osvOk ? "Trivy found none; OSV did not answer for every library (not an all-clear)." : f.layers ? `No known vulnerability in the function's own libraries, but it uses ${plural(f.layers, "layer")} and layers are not scanned (not an all-clear).` : "No known vulnerability in the libraries, in Trivy or in OSV."}</span>}
       {f.scanned && lines > 0 && (
         <ul className="flex flex-col gap-0.5 text-sm">
           {f.libs.map((l) => <li key={l.name} data-testid="function-lib" data-name={l.name}>{l.name} <span className="text-muted">{l.installed}</span> · {plural(l.count, "finding")} · fixed in <span className="tabular">{l.trivyFixed || "?"}</span> (Trivy), <span className="tabular">{l.osvFixed || "?"}</span> (OSV)</li>)}
@@ -143,6 +143,8 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
           <dt className="text-muted">Last check</dt><dd data-testid="function-last" className="tabular font-bold">{now.at ? when(now.at) : "None yet"}</dd>
           <dt className="text-muted">Next check due</dt><dd data-testid="function-due" data-overdue={String(now.due.overdue)} className="tabular font-bold">{now.due.overdue ? "Now" : when(now.due.at)}</dd>
           <dt className="text-muted">Scope</dt><dd className="font-bold">This lab's own functions only. Other functions are counted, never touched.</dd>
+          <dt className="text-muted">Scanners</dt><dd className="font-bold">Trivy is the scanner. OSV is the second check.</dd>
+          <dt className="text-muted">Limit</dt><dd data-testid="function-limit" className="font-bold">Only the function's own code ($LATEST) is read. Layers and older published versions are not scanned. A library fix is for Python functions only.</dd>
         </dl>
       )}
 
@@ -171,7 +173,7 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
             </Button>
           )}
           {!now.fresh && <p data-testid="function-stale" className="text-sm text-muted">The last check is more than an hour old. Check again, then approve.</p>}
-          {now.fresh && <p className="text-sm text-muted">Approve covers {offers.map((o) => o.name).join(", ")}: an old runtime moves to {now.target}, a library with a finding moves to its newest release (a new zip of the same code). One function at a time, on this lab's own functions only. Then AWS is read back, the function runs and says its own versions, and Trivy and OSV look at the new code.</p>}
+          {now.fresh && <p className="text-sm text-muted">Approve covers {offers.map((o) => o.name).join(", ")}: an old runtime moves to {now.target}, a library with a finding moves to its newest release, which can be a major change (a new zip of the same code). One function at a time, on this lab's own functions only. Then AWS is read back, the function runs and says its own versions, and Trivy and OSV look at the new code.</p>}
         </div>
       )}
       {proof && <Proof proof={proof} outcome={job?.proof ? job.outcome : undefined} />}

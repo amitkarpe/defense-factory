@@ -70,7 +70,7 @@ test("PEP 440 rule 1: a pre-, post-, dev or local version in the new code is nev
 });
 
 test("PEP 440 rule 2: a fixed version that is not a plain release is never proof", () => {
-  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "1.26.4", fix: "2.0.0rc1" }]), { urllib3: osv("2.0.0rc1") });
+  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "1.26.4", fix: "2.0.0rc1" }]), { urllib3: osv("2.0.0") });
   const clean = (v: string) => ({ scanned: true, libs: [], osvOk: true, installed: { urllib3: v } });
   assert.equal(libRows(before, clean("2.8.0"), { urllib3: "2.8.0" })[0].state, "unread");
   assert.equal(isPlainRelease("2.8.0"), true);
