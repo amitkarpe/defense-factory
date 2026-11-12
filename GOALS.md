@@ -47,6 +47,7 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 19 | [Issue #73](https://github.com/amitkarpe/defense-factory/issues/73) | Lab | Parallel labs: one stack per worker (`DF_LAB_NAME`), no global lab lock; tags, at most 4 stacks, a janitor; lane 1 CI (`./ci.sh`) | done 11 Nov 2026 ([pull request 76](https://github.com/amitkarpe/defense-factory/pull/76)): two labs ran side by side and tore down to zero |
 | 21 | [Issue #127](https://github.com/amitkarpe/defense-factory/issues/127) | Lab | AWS Emulator spike: the bridge's AWS calls tested on a local fake AWS inside `./ci.sh` | done |
 | 22 | [Issue #138](https://github.com/amitkarpe/defense-factory/issues/138) | Lab | The local emulator is Floci, with IAM enforcement on | done |
+| 23 | [Issue #150](https://github.com/amitkarpe/defense-factory/issues/150) | Lab | Cost and resources per project: the `project` tag, a budget and a resource group; `lab/lab.sh project`; [docs/COST.md](docs/COST.md) | built 12 Nov 2026; Cost Explorer by tag shows after up to 24 hours |
 
 **What's next:** the roadmap is done. Only Amit's items 21 to 23 of `docs/FUTURE.md` are left, and they stay his decisions.
 

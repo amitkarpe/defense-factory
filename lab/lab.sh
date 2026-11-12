@@ -25,6 +25,10 @@
 #   lab/lab.sh functions plant     For the Lambda test (Goal 13): this lab's execution role (a small stack) and two sample functions: one on python3.8, one on python3.13 with urllib3 1.26.4 inside.
 #   lab/lab.sh functions clear     Deletes those again (only functions with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
+#   lab/lab.sh project setup   For Goal 23 (cost per project): activates the cost allocation tag "project", makes the resource group and the budget of this
+#                              project (alert only, none of them costs anything), and asks for this month's tag data. Safe to run again.
+#   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
+#   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -574,6 +578,54 @@ cmd_janitor() {
   echo "Expired lab stacks deleted: $n. Expired lab stacks left: $(all_stacks | node "$HERE/tools/lab-name.ts" expired | grep -c . || true). Lab stacks now: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS."
 }
 
+# Goal 23: what this project owns and what it costs this month, apart from every other project in the account.
+# One tag does it: every resource this project makes already carries project=defense-factory (see docs/COST.md).
+# These commands change no resource. They set up the view: a cost allocation tag, a budget (alert only) and a resource group.
+PROJECT_TAG="project"; PROJECT_VALUE="defense-factory"
+PROJECT_BUDGET_USD="${DF_PROJECT_BUDGET_USD:-15}"
+cmd_project() {
+  check_account
+  local account; account="$(aws sts get-caller-identity --query Account --output text)"
+  case "${1:-}" in
+    setup)
+      # Cost Explorer and Budgets are global services: they live in us-east-1.
+      aws ce update-cost-allocation-tags-status --region us-east-1 --cost-allocation-tags-status "TagKey=$PROJECT_TAG,Status=Active" >/dev/null
+      aws ce start-cost-allocation-tag-backfill --region us-east-1 --backfill-from "$(date -u +%Y-%m-01T00:00:00Z)" >/dev/null 2>&1 \
+        || echo "Backfill not asked for (one is already running, or one was asked for in the last 24 hours). Tag data then appears within 24 hours."
+      if aws resource-groups get-group --group-name "$PROJECT_VALUE" >/dev/null 2>&1; then echo "Resource group $PROJECT_VALUE: exists."
+      else
+        aws resource-groups create-group --name "$PROJECT_VALUE" --description "Everything Defense Factory owns by the project tag" \
+          --resource-query "{\"Type\":\"TAG_FILTERS_1_0\",\"Query\":\"{\\\"ResourceTypeFilters\\\":[\\\"AWS::AllSupported\\\"],\\\"TagFilters\\\":[{\\\"Key\\\":\\\"$PROJECT_TAG\\\",\\\"Values\\\":[\\\"$PROJECT_VALUE\\\"]}]}\"}" \
+          --tags "$PROJECT_TAG=$PROJECT_VALUE" >/dev/null || die "Could not make the resource group."
+        echo "Resource group $PROJECT_VALUE: made."
+      fi
+      if aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" >/dev/null 2>&1; then echo "Budget $PROJECT_VALUE: exists."
+      else
+        aws budgets create-budget --region us-east-1 --account-id "$account" --budget "{\"BudgetName\":\"$PROJECT_VALUE\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$PROJECT_BUDGET_USD\",\"Unit\":\"USD\"},\"CostFilters\":{\"TagKeyValue\":[\"user:$PROJECT_TAG\$$PROJECT_VALUE\"]}}" \
+          && echo "Budget $PROJECT_VALUE: made (USD $PROJECT_BUDGET_USD a month, tracks only; add an email alert in the console if you want one)."
+      fi
+      echo "Setup done. Run 'lab/lab.sh project show'. Tag data can take up to 24 hours to appear." ;;
+    show)
+      local month_start tomorrow; month_start="$(date -u +%Y-%m-01)"; tomorrow="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
+      echo "Cost this month so far (USD), by the $PROJECT_TAG tag:"
+      aws ce get-cost-and-usage --region us-east-1 --time-period "Start=$month_start,End=$tomorrow" --granularity MONTHLY --metrics UnblendedCost \
+        --group-by "Type=TAG,Key=$PROJECT_TAG" --output json | node -e '
+          const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const g=(d.ResultsByTime[0]||{Groups:[]}).Groups;
+          if(!g.length){console.log("  (no tag data yet: it can take up to 24 hours after setup)");}
+          for(const x of g.sort((a,b)=>b.Metrics.UnblendedCost.Amount-a.Metrics.UnblendedCost.Amount)){
+            const v=x.Keys[0].replace(/^[^$]*\$/,"")||"(no project tag)"; console.log("  "+Number(x.Metrics.UnblendedCost.Amount).toFixed(2).padStart(8)+"  "+v);}'
+      echo "Budget:"
+      aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
+        --query 'Budget.[BudgetName,BudgetLimit.Amount,CalculatedSpend.ActualSpend.Amount]' --output text 2>/dev/null \
+        | awk '{printf "  %s: limit USD %s, spent so far USD %s\n",$1,$2,($3=="None"?"0 (no tag data yet)":$3)}' || echo "  none yet: run 'project setup'"
+      echo "Resource group $PROJECT_VALUE: $(aws resource-groups list-group-resources --group "$PROJECT_VALUE" --query 'length(ResourceIdentifiers)' --output text 2>/dev/null || echo 'not made') resources in $AWS_REGION. 'project list' shows them." ;;
+    list)
+      aws resource-groups list-group-resources --group "$PROJECT_VALUE" --query 'ResourceIdentifiers[?ResourceType!=`AWS::ResourceGroups::Group`].[ResourceType,ResourceArn]' --output text 2>/dev/null | sort \
+        || die "Resource group $PROJECT_VALUE not made: run 'project setup'." ;;
+    *) die "Usage: lab/lab.sh project <setup|show|list>" ;;
+  esac
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -589,6 +641,7 @@ case "${1:-}" in
   containers) cmd_containers "${2:-}" ;;
   functions) cmd_functions "${2:-}" ;;
   janitor) cmd_janitor ;;
+  project) cmd_project "${2:-}" ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
