@@ -27,6 +27,9 @@ case "$*" in
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
   "iam get-instance-profile"*) echo profile ;;
+  "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
+  "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
+  "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-b-111111"*) echo 1 ;;
   *"--query length("*) echo 0 ;;
   *) ;;
 esac
@@ -112,5 +115,15 @@ stacks "[]"
 FAKE_ENV="DF_FAKE_FAIL_CREATE=1" run main up > /dev/null 2>&1 && fail "up of a failed stack did not stop"
 [ ! -e "$T/locks/main.lock" ] || fail "a failed up left the lock of main"
 ok "a failed up frees its lock"
+
+# 8. Sample buckets (Goal 16): clear deletes only a bucket that has this project's tag AND this lab's Lab tag (checked on the bucket), and down clears them.
+: > "$T/calls.log"
+run fixer buckets clear > /dev/null 2>&1 || fail "buckets clear did not run"
+grep -q "s3api list-buckets --query Buckets\[?starts_with(Name, 'defense-factory-fixer-sample-')\]" "$T/calls.log" || fail "buckets clear did not list with this lab's prefix: $(grep list-buckets "$T/calls.log")"
+[ "$(grep -c "s3api delete-bucket" "$T/calls.log")" = "1" ] && grep -q "delete-bucket --bucket defense-factory-fixer-sample-a-111111" "$T/calls.log" || fail "buckets clear did not delete exactly the bucket with both tags: $(grep delete-bucket "$T/calls.log")"
+: > "$T/calls.log"; stacks "[]"
+run fixer down > /dev/null 2>&1 || fail "down did not run"
+grep -q "s3api delete-bucket --bucket defense-factory-fixer-sample-a-111111" "$T/calls.log" || fail "down did not clear the sample buckets"
+ok "buckets clear lists by this lab's prefix and deletes only a bucket with both tags; down clears them"
 
 echo "lab.sh with a fake aws: all checks passed"

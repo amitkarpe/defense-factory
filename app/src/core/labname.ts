@@ -97,6 +97,9 @@ export const ownStackFilter = (lab: Pick<Lab, "stack">): string => `Name=tag:aws
 export const ownTagFilters = (lab: Pick<Lab, "name">, purpose: string): string[] =>
   [`Name=tag:project,Values=${PROJECT}`, `Name=tag:Lab,Values=${lab.name}`, `Name=tag:purpose,Values=${purpose}`];
 
+/** The name that the sample S3 buckets of a lab start with (Goal 16). lab/lab.sh builds the same prefix. A bucket must have it AND this project's and this lab's tags before it is changed. */
+export const sampleBucketPrefix = (lab: Pick<Lab, "name">): string => `defense-factory-${lab.name}-sample-`;
+
 /** A JMESPath test for "this project's and this lab's", for a `--query` on a resource with `Tags`. */
 export const ownTagQuery = (lab: Pick<Lab, "name">): string =>
   `Tags[?Key=='project' && Value=='${PROJECT}'] && Tags[?Key=='Lab' && Value=='${lab.name}']`;

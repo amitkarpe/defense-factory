@@ -17,6 +17,9 @@
 #   lab/lab.sh rule-fault clear     Removes that again.
 #   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
 #   lab/lab.sh leftovers clear      Deletes those again.
+#   lab/lab.sh buckets plant        For the S3 test (Goal 16): two small sample buckets of this lab. They hold no object and are not public. One lacks Block Public
+#                                   Access, a TLS-only rule and versioning; the other lacks versioning only.
+#   lab/lab.sh buckets clear        Deletes those again (only buckets with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
@@ -176,7 +179,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; free_lock; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; free_lock; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -188,6 +191,7 @@ cmd_down() {
   delete_images
   delete_before_fix
   cmd_leftovers clear
+  cmd_buckets clear
   free_lock
 }
 
@@ -332,6 +336,46 @@ cmd_leftovers() {
   echo "Planted leftovers of this project: $(aws ec2 describe-volumes --filters "${LEFTOVER_FILTERS[@]}" --query "length(Volumes${PICK})" --output text) disks, $(aws ec2 describe-snapshots --owner-ids self --filters "${LEFTOVER_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text) snapshots"
 }
 
+# For the S3 test only (Goal 16). Two sample buckets of this lab: no object, never public, private bucket names with a short suffix from the account (no account number).
+# Bucket a lacks Block Public Access, a TLS-only rule and versioning. Bucket b has the first two and lacks versioning. Both carry this project's tags, Lab=<name> and a TTL.
+# "clear" deletes only a bucket whose name starts with this lab's prefix AND whose tags are this project's and this lab's (checked on the bucket itself). Cost: none to speak of.
+bucket_prefix() { echo "defense-factory-$LAB-sample-"; }
+bucket_suffix() { printf '%s' "$(tr -d '[:space:]' < "$ACCOUNT_FILE")" | shasum -a 256 | cut -c1-6; }
+own_bucket() {  # true when this bucket carries this project's tag and this lab's Lab tag
+  local tags; tags="$(aws s3api get-bucket-tagging --bucket "$1" --query "length(TagSet[?(Key=='project' && Value=='defense-factory') || (Key=='Lab' && Value=='$LAB')])" --output text 2>/dev/null)" || return 1
+  [ "$tags" = "2" ]
+}
+list_own_buckets() {
+  local b; for b in $(aws s3api list-buckets --query "Buckets[?starts_with(Name, '$(bucket_prefix)')].Name" --output text); do own_bucket "$b" && echo "$b"; done
+}
+cmd_buckets() {
+  check_account
+  [ -n "$LAB" ] || die "A lab name is needed."
+  local b n expires tags
+  case "${1:-}" in
+    plant)
+      [ -z "$(list_own_buckets)" ] || die "Sample buckets are already planted. Run 'buckets clear' first."
+      expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%F 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%F)"
+      tags="TagSet=[{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=s3-sample},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$expires}]"
+      for n in a b; do
+        b="$(bucket_prefix)$n-$(bucket_suffix)"
+        aws s3api create-bucket --bucket "$b" --create-bucket-configuration "LocationConstraint=$AWS_REGION" > /dev/null
+        aws s3api put-bucket-tagging --bucket "$b" --tagging "$tags"
+        if [ "$n" = a ]; then
+          # A new bucket has Block Public Access on. Bucket a lacks it (no policy and no ACL grants anything, so it is still private).
+          aws s3api delete-public-access-block --bucket "$b"
+        else
+          aws s3api put-bucket-policy --bucket "$b" --policy "$(printf '{"Version":"2012-10-17","Statement":[{"Sid":"DenyInsecureTransport","Effect":"Deny","Principal":"*","Action":"s3:*","Resource":["arn:aws:s3:::%s","arn:aws:s3:::%s/*"],"Condition":{"Bool":{"aws:SecureTransport":"false"}}}]}' "$b" "$b")"
+        fi
+        record "sample bucket planted: $b"
+      done ;;
+    clear)
+      for b in $(list_own_buckets); do aws s3api delete-bucket --bucket "$b"; record "sample bucket deleted: $b"; done ;;
+    *) die "Usage: lab/lab.sh buckets <plant|clear>" ;;
+  esac
+  echo "Sample buckets of this lab: $(list_own_buckets | grep -c . || true)"
+}
+
 # Goal 19: deletes the lab stacks of this project whose TTL is over, of any lab, with what each one left
 # (its images, its snapshots from before a fix, its planted leftovers). Only stacks named defense-factory-lab-<name>
 # (or the one legacy stack) that carry this project's tag. A stack with no TTL is listed and left for a person.
@@ -352,7 +396,7 @@ cmd_janitor() {
     fi
     record "janitor: delete complete: stack $name"
     # What that lab made outside its stack: images, snapshots from before a fix, planted leftovers, all with its Lab tag.
-    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; rm -f "$LOCK_DIR/$lab.lock"; fi
+    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; rm -f "$LOCK_DIR/$lab.lock"; fi
   done <<< "$expired"
   # What the time before Goal 19 left has no Lab tag. Once the legacy stack is gone, no lab can use it any more: delete it.
   if [ "$(aws cloudformation describe-stacks --stack-name "$LEGACY_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)" = "NONE" ]; then
@@ -374,6 +418,7 @@ case "${1:-}" in
   fault) cmd_fault "${2:-}" "${3:-}" "${4:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
+  buckets) cmd_buckets "${2:-}" ;;
   janitor) cmd_janitor ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
   *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;

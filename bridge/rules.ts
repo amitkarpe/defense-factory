@@ -12,7 +12,7 @@ import { FIX, countRules, fixOffers, fixSetText, fixTargets, groupFails, mergeCh
   type FixId, type FixTarget, type RuleFinding, type RuleFixResult, type RuleProof } from "../app/src/core/rules.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
-import { PROFILE, REGION, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
+import { PROFILE, REGION, blockPublic, bucketTls, bucketVersioning, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
 import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
@@ -139,10 +139,12 @@ export async function startCheck(who: string, approval: Approval, otherWork: () 
 
 const RUN: Record<FixId, (ref: string) => Promise<{ status: string; error?: string; removed?: number }>> = {
   "close-inbound": closeInbound, "protect-stack": protectStack, "monitor-server": monitorServer,
+  "block-public": blockPublic, "bucket-tls": bucketTls, "bucket-versioning": bucketVersioning,
 };
 const DONE: Record<FixId, (r: { removed?: number }) => string> = {
   "close-inbound": (r) => (r.removed ? `${plural(r.removed, "inbound rule")} removed.` : "No inbound rule was open any more."),
   "protect-stack": () => "Termination protection is on.", "monitor-server": () => "Detailed monitoring is on.",
+  "block-public": () => "Block Public Access is on. AWS shows it as on.", "bucket-tls": () => "The HTTPS-only rule is in. AWS shows it.", "bucket-versioning": () => "Versioning is on. AWS shows it as on.",
 };
 
 /**
@@ -189,7 +191,7 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
     catch (e) { problem = clean((e as Error).message); }
     const rows = ruleRows(check.findings, problem ? check.findings : after, targets);
     const proof: RuleProof = { results: job.results.map((r) => ({ ...r })), rows, startedAt, finishedAt: new Date().toISOString(), approver: who, approval,
-      doer: "Fixed AWS calls of the bridge, each on a resource with this project's tag: remove open inbound rules; termination protection on; detailed monitoring on",
+      doer: "Fixed AWS calls of the bridge, each on a resource with this project's tag: remove open inbound rules; termination protection on; detailed monitoring on; for a sample bucket: Block Public Access on, an HTTPS-only rule, versioning on",
       reviewer: problem ? `Prowler did not check again: ${problem}` : `Prowler, read-only, checked ${plural(rules.length, "rule")} again` };
     job.proof = proof;
     job.ok = !problem && ruleProofOk(proof);
