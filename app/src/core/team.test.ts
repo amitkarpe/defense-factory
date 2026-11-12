@@ -244,3 +244,14 @@ test("PR 191 (Codex round 2): an encoded secret that ends in a backslash goes wh
   assert.doesNotMatch(scrub(enc({ password: 'a\\b "c\\" tail-x', ok: "fine" })), /tail-x|a\\|\bc\b/);
   assert.match(scrub(enc({ password: 'a\\b "c\\" tail-x', ok: "fine" })), /fine/);
 });
+
+test("PR 195 (Codex round 3): an encoded secret that is cut before its closing quote goes to the end of the text", () => {
+  const whole = JSON.stringify(JSON.stringify({ password: "sensitive-tail" }));
+  // Cut the closing encoded quote and what follows it.
+  const cut = whole.slice(0, whole.indexOf("sensitive-tail") + "sensitive-tail".length);
+  assert.doesNotMatch(scrub(cut), /sensitive/);
+  // The same cut after a trailing backslash.
+  assert.doesNotMatch(scrub(cut + "\\"), /sensitive/);
+  // Text before the key is kept.
+  assert.match(scrub(`log start ${cut}`), /^log start /);
+});

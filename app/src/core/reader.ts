@@ -56,8 +56,9 @@ function scrubKeyValues(text: string): string {
     let end: number;
     if (text[KEY.lastIndex] === "{" || text[KEY.lastIndex] === "[") end = groupEnd(text, KEY.lastIndex);
     else {
-      const enc = text.startsWith('\\"', KEY.lastIndex) ? encodedEnd(text, KEY.lastIndex) : -1;
-      if (enc >= 0) end = enc;
+      const encoded = text.startsWith('\\"', KEY.lastIndex);
+      // An encoded opening with no closing \" (a cut log or notice): the rest of the text goes, as groupEnd does for an open group.
+      if (encoded) { const enc = encodedEnd(text, KEY.lastIndex); end = enc >= 0 ? enc : text.length; }
       else {
         VALUE.lastIndex = KEY.lastIndex;
         if (!VALUE.exec(text)) continue;
