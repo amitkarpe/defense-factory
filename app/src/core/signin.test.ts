@@ -140,3 +140,85 @@ test("a registration code works once, for one name, and a wrong guess five times
   await route("/api/signin/register", { name: "Asha Rao", code: code2, challenge: c2.challenge, credentialId: "second-device", publicKey: passkey().publicKey, clientDataJSON: ok });
   await refused(route("/api/signin/enrol-challenge", { name: "Asha Rao", code: code2 }), 403, /no valid code/);
 });
+
+// ---- review fixes (PR 156): never fail open, one try count, one write at a time ----
+import { copyFileSync, renameSync, rmSync, writeFileSync, readdirSync } from "node:fs";
+
+/** Runs `fn` with the passkey file replaced by `text` (or removed when null), then puts the real file back. */
+async function withFile(text: string | null, fn: () => Promise<void>) {
+  const keep = join(dir, "keep.json");
+  copyFileSync(S.PASSKEY_FILE, keep);
+  try {
+    if (text === null) rmSync(S.PASSKEY_FILE); else writeFileSync(S.PASSKEY_FILE, text);
+    await fn();
+  } finally { renameSync(keep, S.PASSKEY_FILE); }
+}
+const peopleList = { file: true, people };
+
+test("a passkey file that cannot be used stops every change: sign-in never turns itself off", async () => {
+  const before = readFileSync(S.PASSKEY_FILE, "utf8");
+  for (const bad of ["{ not json", "[]", '{"people":[]}', '{"people":{"Asha Rao":"x"}}', '{"people":{},"invites":{}}', "x".repeat(300 * 1024)]) {
+    await withFile(bad, async () => {
+      await refused(S.signinOn(), 503, /cannot be read/);
+      await refused(S.whoPasses(peopleList, "any"), 503, /cannot be read/);
+      await refused(S.whoPasses({ file: false, people: [], }, ""), 503, /cannot be read/);
+      await refused(S.makeInvite("Asha Rao"), 503, /cannot be read/);
+      await refused(route("/api/signin/challenge", { name: "Asha Rao" }), 503, /cannot be read/);
+      assert.equal(readFileSync(S.PASSKEY_FILE, "utf8"), bad); // nothing was saved over it
+    });
+  }
+  assert.equal(readFileSync(S.PASSKEY_FILE, "utf8"), before);
+  // No file at all is the only "no passkeys": the name pick of Goal 8 stays.
+  await withFile(null, async () => {
+    assert.equal(await S.signinOn(), false);
+    assert.equal(await S.whoPasses(peopleList, ""), null);
+  });
+});
+
+test("the gate of every change: a missing people list does not let a request through while passkeys exist", async () => {
+  await refused(S.whoPasses({ file: false, people: [] }, "anything"), 503, /people list cannot be read/);
+  await refused(S.whoPasses(peopleList, ""), 401, /Sign in first/);
+  await refused(S.whoPasses(peopleList, "made-up"), 401, /Sign in first/);
+  const mei = await enrolAgain("Mei Tan");
+  const { body } = await signIn("Mei Tan", mei, 9);
+  const r = await route("/api/signin/verify", body) as { token: string };
+  assert.equal((await S.whoPasses(peopleList, r.token))?.name, "Mei Tan");
+  await route("/api/signin/out", { token: r.token });
+});
+
+/** Another passkey for a name that already has one (a second device). */
+async function enrolAgain(name: string) {
+  const k = passkey();
+  const code = await S.makeInvite(name);
+  const c = await route("/api/signin/enrol-challenge", { name, code }) as { challenge: string };
+  const client = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: ORIGIN }));
+  const id = b64u(Buffer.from(`cred-${name}-${Math.random()}`));
+  await route("/api/signin/register", { name, code, challenge: c.challenge, credentialId: id, publicKey: k.publicKey, clientDataJSON: b64u(client) });
+  return { ...k, id };
+}
+
+test("wrong codes sent straight to register count too, and five cancel the code", async () => {
+  const code = await S.makeInvite("Asha Rao");
+  const send = (c: string) => route("/api/signin/register", { name: "Asha Rao", code: c, challenge: "none", credentialId: "x", publicKey: "", clientDataJSON: "" });
+  for (let i = 1; i < 5; i++) await refused(send("WRONG-CODE-0000"), 403, /not right/);
+  await refused(send("WRONG-CODE-0000"), 403, /cancelled/);
+  await refused(send(code), 403, /no valid code/); // the right code is dead, and says nothing else
+});
+
+test("two requests at once do not lose a try count or a new key", async () => {
+  // Six wrong codes at once: exactly five are counted, the sixth finds the code gone.
+  await S.makeInvite("Asha Rao");
+  const six = await Promise.allSettled(Array.from({ length: 6 }, () => route("/api/signin/enrol-challenge", { name: "Asha Rao", code: "WRONG-CODE-0000" })));
+  const words = six.map((r) => (r.status === "rejected" ? (r.reason as Error).message : "ok")).sort();
+  assert.equal(words.filter((m) => /not right/.test(m)).length, 4);
+  assert.equal(words.filter((m) => /cancelled/.test(m)).length, 1);
+  assert.equal(words.filter((m) => /no valid code/.test(m)).length, 1);
+  // Two people register at the same moment: both keys are in the file, and no temporary file is left.
+  const before = JSON.parse(readFileSync(S.PASSKEY_FILE, "utf8")).people as Record<string, unknown[]>;
+  const [a, m] = await Promise.all([enrolAgain("Asha Rao"), enrolAgain("Mei Tan")]);
+  const after = JSON.parse(readFileSync(S.PASSKEY_FILE, "utf8")).people as Record<string, { id: string }[]>;
+  assert.equal(after["Asha Rao"].length, before["Asha Rao"].length + 1);
+  assert.equal(after["Mei Tan"].length, before["Mei Tan"].length + 1);
+  assert.ok(after["Asha Rao"].some((k) => k.id === a.id) && after["Mei Tan"].some((k) => k.id === m.id));
+  assert.deepEqual(readdirSync(dir).filter((f) => f.endsWith(".tmp")), []);
+});

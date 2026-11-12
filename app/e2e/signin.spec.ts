@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
 
 // Real sign-in with passkeys, two people (Goal 27, Issue #151). Runs only when asked: DF_E2E_SIGNIN=1, the page opened as
@@ -122,6 +123,18 @@ test("two people register a passkey and sign in; the wrong person is refused", a
   await expect(asha.page.getByText("Sign in to approve")).toBeVisible();
   expect((await promote(asha.page, { "x-df-session": ashaToken })).status()).toBe(401);
   expect((await promote(mei.page, { "x-df-session": meiToken })).status()).not.toBe(401); // Mei is not signed out by that
+
+  // 6b. A passkey file that cannot be read stops every change (it never turns sign-in off), even for a valid session.
+  const passkeyFile = process.env.DF_PASSKEY_FILE!, good = readFileSync(passkeyFile, "utf8");
+  try {
+    writeFileSync(passkeyFile, "{ broken");
+    for (const headers of [{ "x-df-session": meiToken }, { "x-df-person": encodeURIComponent("Mei Tan") }, {}]) {
+      const r = await promote(mei.page, headers);
+      expect(r.status()).toBe(503);
+      expect(((await r.json()) as { error: string }).error).toMatch(/cannot be read/);
+    }
+  } finally { writeFileSync(passkeyFile, good, { mode: 0o600 }); }
+  expect((await promote(mei.page, { "x-df-session": meiToken })).status()).not.toBe(503);
 
   // 7. Opened as 127.0.0.1 a passkey cannot be used (it is tied to "localhost"): the page says so and the button is off.
   const ip = await asha.ctx.newPage();

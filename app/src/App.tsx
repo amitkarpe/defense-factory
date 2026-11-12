@@ -194,7 +194,7 @@ export function App() {
           </TabList>
           {/* forceMount keeps the Security step alive while you look at another tab. */}
           <TabPanel value="security" forceMount className="data-[state=inactive]:hidden">
-            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named} oneApproval={oneApproval}
+            <Security key={backend.mode} backend={backend} labServers={lab ? servers : undefined} clocks={clocks} named={named} signed={signed !== null} oneApproval={oneApproval}
               onLedger={refresh} onOpenProof={setProof} onOpenReply={openReply} onGoAudit={() => { setTab("audit"); refresh(); }}
               onClearSample={lab ? undefined : () => { clearLedger(localStorage); resetSampleOps(); refresh(); }} />
           </TabPanel>

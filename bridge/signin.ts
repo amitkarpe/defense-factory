@@ -6,7 +6,7 @@
 // never from the page. With none, the page works as in Goal 8: a picked name that is not proof.
 
 import { createHash, randomBytes, randomInt } from "node:crypto";
-import { chmod, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { chmod, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { findPerson, type Person } from "../app/src/core/people.ts";
 import { b64u, checkAssertion, checkClientData, keyProblem, newChallenge } from "./webauthn.ts";
@@ -27,25 +27,53 @@ interface Key { id: string; publicKey: string; counter: number; added: string }
 interface Invite { name: string; hash: string; expires: string; tries: number }
 interface Store { people: Record<string, Key[]>; invites: Invite[] }
 
+/**
+ * Reads the passkey file. Only "there is no file" means "no passkeys". Any other problem (cannot be read, too big, not valid,
+ * wrong shape) stops every change with 503: an empty answer there would turn sign-in off and let a picked name through.
+ */
 async function load(): Promise<Store> {
+  const broken = () => new SigninRefusal(503, "The passkey file cannot be read, so changes are stopped. Fix or restore the file, then try again.");
+  let text: string;
   try {
-    if ((await stat(PASSKEY_FILE)).size > MAX_BYTES) return { people: {}, invites: [] };
-    const d = JSON.parse(await readFile(PASSKEY_FILE, "utf8")) as Partial<Store>;
-    return { people: d.people && typeof d.people === "object" ? d.people : {}, invites: Array.isArray(d.invites) ? d.invites : [] };
-  } catch { return { people: {}, invites: [] }; }
+    if ((await stat(PASSKEY_FILE)).size > MAX_BYTES) throw broken();
+    text = await readFile(PASSKEY_FILE, "utf8");
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException)?.code === "ENOENT") return { people: {}, invites: [] };
+    throw e instanceof SigninRefusal ? e : broken();
+  }
+  let d: Partial<Store>;
+  try { d = JSON.parse(text) as Partial<Store>; } catch { throw broken(); }
+  const keyOk = (k: unknown): boolean => !!k && typeof k === "object" && typeof (k as Key).id === "string" && typeof (k as Key).publicKey === "string" && Number.isInteger((k as Key).counter);
+  const inviteOk = (i: unknown): boolean => !!i && typeof i === "object" && typeof (i as Invite).name === "string" && typeof (i as Invite).hash === "string" && typeof (i as Invite).expires === "string" && Number.isInteger((i as Invite).tries);
+  if (!d || typeof d !== "object" || Array.isArray(d)) throw broken();
+  const people = d.people ?? {}, invites = d.invites ?? [];
+  if (typeof people !== "object" || Array.isArray(people) || !Array.isArray(invites)) throw broken();
+  if (!Object.values(people).every((ks) => Array.isArray(ks) && ks.every(keyOk)) || !invites.every(inviteOk)) throw broken();
+  return { people, invites };
+}
+
+// One write at a time, in this process: each read-check-update-save runs alone, so no request works from an old copy.
+let chain: Promise<unknown> = Promise.resolve();
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  const run = chain.then(fn, fn);
+  chain = run.then(() => undefined, () => undefined);
+  return run;
 }
 
 async function save(s: Store): Promise<void> {
-  const tmp = `${PASSKEY_FILE}.${process.pid}.tmp`;
-  await writeFile(tmp, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
-  await chmod(tmp, 0o600);
-  await rename(tmp, PASSKEY_FILE);
+  const tmp = `${PASSKEY_FILE}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await writeFile(tmp, JSON.stringify(s, null, 2) + "\n", { mode: 0o600 });
+    await chmod(tmp, 0o600);
+    await rename(tmp, PASSKEY_FILE);
+  } catch (e) { await rm(tmp, { force: true }); throw e; }
 }
 
 const hashCode = (code: string): string => createHash("sha256").update(code.replace(/[\s-]/g, "").toUpperCase()).digest("hex");
 
 /** One-time code for one person to register a passkey. Run on this Mac by a person at the keyboard (bridge/enrol.ts). */
-export async function makeInvite(name: string): Promise<string> {
+export const makeInvite = (name: string): Promise<string> => exclusive(() => makeInviteNow(name));
+async function makeInviteNow(name: string): Promise<string> {
   const alphabet = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
   const code = Array.from({ length: 12 }, () => alphabet[randomInt(alphabet.length)]).join("");
   const s = await load();
@@ -56,7 +84,7 @@ export async function makeInvite(name: string): Promise<string> {
   return `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`;
 }
 
-/** True when at least one passkey is registered: from then on every change needs a signed-in session. */
+/** True when at least one passkey is registered: from then on every change needs a signed-in session. Throws 503 when the file cannot be read. */
 export async function signinOn(): Promise<boolean> {
   const s = await load();
   return Object.values(s.people).some((k) => Array.isArray(k) && k.length > 0);
@@ -73,9 +101,17 @@ export async function registered(): Promise<string[]> {
 const challenges = new Map<string, { name: string; kind: "get" | "create"; until: number }>();
 const sessions = new Map<string, { name: string; until: number }>();
 
-function newOne(name: string, kind: "get" | "create"): string {
+/** Drops challenges and sessions whose time is over. Runs for every new challenge and session, and once a minute. */
+function prune(): void {
   const now = Date.now();
   for (const [c, v] of challenges) if (v.until < now) challenges.delete(c);
+  for (const [t, v] of sessions) if (v.until < now) sessions.delete(t);
+}
+setInterval(prune, 60_000).unref();
+
+function newOne(name: string, kind: "get" | "create"): string {
+  prune();
+  const now = Date.now();
   const challenge = newChallenge();
   challenges.set(challenge, { name, kind, until: now + CHALLENGE_MS });
   return challenge;
@@ -103,31 +139,39 @@ function personOf(people: Person[], name: string): Person {
   return p;
 }
 
+/**
+ * The one check of a one-time code, for both register steps. A wrong code counts, and the fifth cancels the invite.
+ * Must run inside `exclusive`: it saves the new try count.
+ */
+async function checkInvite(s: Store, name: string, code: string): Promise<Invite> {
+  const invite = s.invites.find((i) => i.name === name);
+  if (!invite || Date.parse(invite.expires) < Date.now()) throw new SigninRefusal(403, "There is no valid code for this name. Ask for a new one.");
+  if (invite.hash !== hashCode(code)) {
+    invite.tries += 1;
+    if (invite.tries >= MAX_TRIES) s.invites = s.invites.filter((i) => i !== invite);
+    await save(s);
+    throw new SigninRefusal(403, invite.tries >= MAX_TRIES ? "Too many wrong codes. The code was cancelled. Ask for a new one." : "The code is not right.");
+  }
+  return invite;
+}
+
 /** The routes under /api/signin. `origins`: the page addresses a passkey may come from. Returns the JSON answer. */
-export async function signinRoute(path: string, body: Record<string, unknown>, people: Person[], origins: ReadonlySet<string>): Promise<unknown> {
+export const signinRoute = (path: string, body: Record<string, unknown>, people: Person[], origins: ReadonlySet<string>): Promise<unknown> =>
+  exclusive(() => signinRouteNow(path, body, people, origins));
+
+async function signinRouteNow(path: string, body: Record<string, unknown>, people: Person[], origins: ReadonlySet<string>): Promise<unknown> {
   const name = text(body.name, 80).trim();
 
   // Register: the first call checks the one-time code and gives a challenge; the second stores the public key.
   if (path === "/api/signin/enrol-challenge") {
     const p = personOf(people, name);
-    const s = await load();
-    const hash = hashCode(text(body.code, 40));
-    const invite = s.invites.find((i) => i.name === p.name);
-    if (!invite || Date.parse(invite.expires) < Date.now()) throw new SigninRefusal(403, "There is no valid code for this name. Ask for a new one.");
-    if (invite.hash !== hash) {
-      invite.tries += 1;
-      if (invite.tries >= MAX_TRIES) s.invites = s.invites.filter((i) => i !== invite);
-      await save(s);
-      throw new SigninRefusal(403, invite.tries >= MAX_TRIES ? "Too many wrong codes. The code was cancelled. Ask for a new one." : "The code is not right.");
-    }
+    await checkInvite(await load(), p.name, text(body.code, 40));
     return { challenge: newOne(p.name, "create"), rpId: RP_ID, rpName: RP_NAME, user: b64u(Buffer.from(p.name)), name: p.name };
   }
   if (path === "/api/signin/register") {
     const p = personOf(people, name);
     const s = await load();
-    const hash = hashCode(text(body.code, 40));
-    const invite = s.invites.find((i) => i.name === p.name);
-    if (!invite || invite.hash !== hash || Date.parse(invite.expires) < Date.now()) throw new SigninRefusal(403, "The code is not valid any more. Ask for a new one.");
+    const invite = await checkInvite(s, p.name, text(body.code, 40));
     takeOne(text(body.challenge, 100), p.name, "create");
     const client = checkClientData(text(body.clientDataJSON), { type: "webauthn.create", challenge: text(body.challenge, 100), origins });
     if (client) throw new SigninRefusal(400, client);
@@ -163,9 +207,24 @@ export async function signinRoute(path: string, body: Record<string, unknown>, p
     key.counter = r.counter;
     await save(s);
     const token = b64u(randomBytes(32));
+    prune();
     sessions.set(token, { name: p.name, until: Date.now() + SESSION_MS });
     return { token, name: p.name, role: p.role, until: new Date(Date.now() + SESSION_MS).toISOString() };
   }
   if (path === "/api/signin/out") { sessions.delete(text(body.token, 100)); return { ok: true }; }
   throw new SigninRefusal(404, "Not found.");
+}
+
+/**
+ * The sign-in gate of every change (used by the bridge's actorOf). Returns the signed-in person when sign-in is on, and
+ * null when no passkey is registered (the Goal 8 name pick then applies). It never lets a request through by accident:
+ * an unreadable passkey file or people list, while a passkey exists or may exist, stops the change.
+ */
+export async function whoPasses(list: { file: boolean; people: Person[] }, token: string): Promise<Person | null> {
+  const on = await signinOn(); // throws 503 when the passkey file cannot be read
+  if (!on) return null;
+  if (!list.file) throw new SigninRefusal(503, "The people list cannot be read, but passkeys are registered, so changes are stopped.");
+  const person = sessionPerson(token.slice(0, 100), list.people);
+  if (!person) throw new SigninRefusal(401, "Sign in first. Use your passkey at the top of the page.");
+  return person;
 }

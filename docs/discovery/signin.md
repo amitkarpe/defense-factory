@@ -38,3 +38,6 @@
 - This is a sign-in for the page. A person who can edit files on this Mac can still edit the passkey file or the people list; it does not protect against the owner of the machine.
 - Not run live: a critical fix with two signed-in people in the lab. `app/e2e/critical.spec.ts` still runs with the name pick (no passkey file). Open in `docs/FUTURE.md`, row 29.
 - Passkey sync (iCloud Keychain) always reports counter 0: the counter rule only applies to a key that counts.
+- Registration does not prove that the key is held by a real authenticator (attestation: none). Accepted: the one-time code is made at the keyboard on this Mac.
+- Writes to the passkey file are one at a time inside the bridge. `node bridge/enrol.ts` is another process: its write and a bridge write at the same moment could still overwrite each other (the file is replaced atomically, so it is never half-written). Run it when nobody is registering.
+- The passkey file never fails open: an unreadable, oversized or malformed file stops every change (503) until it is fixed or restored.

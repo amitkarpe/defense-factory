@@ -37,7 +37,7 @@ import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts }
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
-import { SigninRefusal, registered, sessionPerson, signinOn, signinRoute } from "./signin.ts";
+import { SigninRefusal, registered, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
 import { LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
@@ -959,13 +959,14 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
  */
 async function actorOf(req: IncomingMessage): Promise<Actor> {
   const list = await loadPeople();
-  if (!list.file) return { who: APPROVER };
-  if (await signinOn()) {
-    const person = sessionPerson(String(req.headers["x-df-session"] ?? "").slice(0, 100), list.people);
-    if (!person) throw new Refusal(401, "Sign in first. Use your passkey at the top of the page.");
-    const signed = `${showPerson(person)}, signed in`;
-    return { who: APPROVAL === "TEST" ? `${TEST_ACTOR}, as ${signed}` : signed, person };
+  let signed: Person | null;
+  try { signed = await whoPasses(list, String(req.headers["x-df-session"] ?? "")); }
+  catch (e) { if (e instanceof SigninRefusal) throw new Refusal(e.status, e.message); throw e; }
+  if (signed) {
+    const text = `${showPerson(signed)}, signed in`;
+    return { who: APPROVAL === "TEST" ? `${TEST_ACTOR}, as ${text}` : text, person: signed };
   }
+  if (!list.file) return { who: APPROVER };
   let name = "";
   try { name = decodeURIComponent(String(req.headers["x-df-person"] ?? "")).slice(0, 80); } catch { /* not a name */ }
   const person = findPerson(list.people, name);
@@ -995,7 +996,10 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, inspector: inspectorLast ?? { ok: null } };
     if (path === "/api/inbox") return inboxNow();
     // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
-    if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems, signin: list.file && await signinOn(), registered: await registered() }; }
+    if (path === "/api/people") { const list = await loadPeople(); 
+      // An unreadable passkey file counts as "sign-in on": the page must never offer a name pick then.
+      try { return { file: list.file, people: list.people, problems: list.problems, signin: list.file && await signinOn(), registered: await registered() }; }
+      catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [] }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.

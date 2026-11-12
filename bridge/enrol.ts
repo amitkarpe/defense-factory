@@ -14,7 +14,9 @@ if (!person) {
   console.error(list.people.length ? `Names: ${list.people.map((p) => p.name).join(", ")}` : "The people list is empty or cannot be read.");
   process.exit(1);
 }
-const code = await makeInvite(person.name);
+let code: string;
+try { code = await makeInvite(person.name); }
+catch (e) { console.error(`No code was made: ${(e as Error).message}`); process.exit(1); }
 console.log(`One-time code for ${person.name} (valid 10 minutes, works once):\n\n  ${code}\n`);
 console.log(`On the page, open it as http://localhost:<port>, pick this name, choose "Register a passkey" and type the code.`);
 console.log(`Passkeys are kept in ${PASSKEY_FILE.replace(process.env.HOME ?? "~", "~")} (public keys only).`);
