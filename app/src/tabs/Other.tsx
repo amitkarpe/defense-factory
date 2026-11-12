@@ -21,7 +21,7 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   "rule-check": "📏 Rule check", "rule-fix": "🔧 Rule fixes approved",
   "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved", "container-check": "📦 Container image check", "container-fix": "📦 Container rebuilds approved", "function-check": "λ Function check", "function-fix": "λ Function fixes approved",
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
-  promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
+  promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again", "fleet-setting": "🚢 Fleet setting changed" };
 /**
  * The label of one log line. A sample first approval (validation #91/2, #91/4) starts with the kind filter's own name, and
  * says "waits" only while the page still holds it; its outcome says how it ended.

@@ -35,6 +35,7 @@ import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, 
 import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
+import { batchSizeProblem, batchSizeText, fleetSettings } from "../app/src/core/fleet.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { hooks } from "./autohooks.ts";
 import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
@@ -458,7 +459,7 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
     // fix is confirmed before the next one starts. After a batch every server of it gets a health check. A fix that is not
     // confirmed, or a server that is not healthy, stops the run: the batches after it are not touched.
     let stopped = "";
-    const batches = batchesOf(run.servers);
+    const batches = batchesOf(run.servers, fleetSettings(ledger.readAll(), "LAB").batchSize);
     run.batches = batches.map((servers): Batch => ({ servers, state: "waiting", note: "" }));
     for (const [n, batch] of batches.entries()) {
       const mark = run.batches[n];
@@ -652,6 +653,23 @@ async function healthAfter(instanceId: string, comment: string): Promise<HealthF
 }
 
 // ---------- earned automation (Goal 11) ----------
+
+/** The fleet settings now, and who may change them. Reads the log only. */
+async function fleetNow() {
+  const list = await loadPeople();
+  return { settings: fleetSettings(ledger.readAll(), "LAB"), named: list.file, managers: list.people.filter((p) => p.role === "manager").map((p) => p.name) };
+}
+
+/** A manager sets the batch size (Goal 33). With a people list only a manager can. It writes one log line; nothing is sent to a server. */
+async function setFleet(body: { batchSize?: unknown }) {
+  const problem = batchSizeProblem(body.batchSize);
+  if (problem) throw new Refusal(400, problem);
+  if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, "Only a manager can change the fleet settings.");
+  const was = fleetSettings(ledger.readAll(), "LAB").batchSize, size = body.batchSize as number;
+  ledger.record({ kind: "fleet-setting", mode: "LAB", who: who(), approval: APPROVAL, what: "Batch size", outcome: batchSizeText(size, was), fleet: { batchSize: size } });
+  log(`fleet: batch size ${was} -> ${size} by ${who()}; no command sent`);
+  return { ok: true };
+}
 
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
 async function earnedNow() {
@@ -1068,6 +1086,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/trail") return trailFor(String(url.searchParams.get("entry") ?? ""));
     // The people list of this Mac (Goal 8). Names only; there is no secret in it.
     if (path === "/api/earned") return earnedNow();
+    if (path === "/api/fleet") return fleetNow();
     // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
     if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null, newestUpdated: loadAlas()?.newestUpdated ?? null }, inspector: inspectorLast ?? { ok: null } };
     if (path === "/api/inbox") return { ...(await inboxNow()), mailbox: await mailboxOn() };
@@ -1129,6 +1148,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
+    if (path === "/api/fleet") return setFleet(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
     // The mail folder (Goal 18): read one mail file; after the drop, move the mails that were read into "read".

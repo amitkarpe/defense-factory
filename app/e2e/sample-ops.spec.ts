@@ -157,3 +157,16 @@ test("sample data: no text on the Earned automation card claims that a promoted 
   expect(auditBad).toEqual([]);
   await expect(page.getByTestId("audit-kind").locator("option", { hasText: "Fix type promoted" })).toHaveText("Fix type promoted (sample: press Approve)");
 });
+
+test("sample data: the fleet card sets the batch size, keeps it across a reload, and the plan follows it (Goal 33)", async ({ page }) => {
+  await open(page);
+  const card = page.getByTestId("fleet");
+  await expect(card.getByTestId("fleet-size-2")).toHaveAttribute("aria-pressed", "true");
+  await expect(card.getByTestId("fleet-plan")).toContainText("8 servers in 5 batches: the first server alone, then 2 servers, then 2 servers, then 2 servers, then 1 server");
+  await card.getByTestId("fleet-size-4").click();
+  await expect(card.getByTestId("fleet-size-4")).toHaveAttribute("aria-pressed", "true");
+  await expect(card.getByTestId("fleet-plan")).toContainText("8 servers in 3 batches: the first server alone, then 4 servers, then 3 servers");
+  await page.reload();
+  await page.getByRole("tab", { name: "Operations" }).click();
+  await expect(page.getByTestId("fleet").getByTestId("fleet-size-4")).toHaveAttribute("aria-pressed", "true");
+});

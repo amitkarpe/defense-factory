@@ -14,6 +14,7 @@ import { CostTidy } from "./Costs.tsx";
 import { ContainerImages } from "./Containers.tsx";
 import { LambdaFunctions } from "./Functions.tsx";
 import { EarnedAutomation } from "./Earned.tsx";
+import { FleetSettingsCard } from "./Fleet.tsx";
 import type { TidyProof } from "../core/costs.ts";
 import { plural } from "../core/plural.ts";
 
@@ -209,6 +210,7 @@ export function Operations({ lab, bridge = false, onLedger, onOpenPatchProof, on
         <ContainerImages onLedger={onLedger} />
         <LambdaFunctions onLedger={onLedger} />
         <CostTidy onLedger={onLedger} onOpenProof={onOpenTidyProof} />
+        <FleetSettingsCard onLedger={onLedger} />
         <EarnedAutomation onLedger={onLedger} />
       </Fragment>
     </div>
