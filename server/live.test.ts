@@ -8,6 +8,7 @@ import {openStore} from './store.ts';
 import {createApi} from './api.ts';
 import {liveSchema,findLiveRef,asApprover} from './live.ts';
 import {sessionNow,sessionName} from '../bridge/identity.ts';
+import {retirePlan} from './approval.ts';
 test('token file states and every live route fail closed without cloud access',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'df-live-gates-')),path=join(dir,'token');
   process.env.DF_ESTATE_TOKEN_FILE=path;
@@ -45,4 +46,17 @@ test('approver context survives async work and leaves the reader context unchang
     const during=await asApprover(actor,async()=>{await Promise.resolve();return sessionNow();});
     assert.equal(during,sessionName(actor.name,true));assert.equal(sessionNow(),before);
   }finally{if(previous===undefined)delete process.env.DF_ESTATE_TEST;else process.env.DF_ESTATE_TEST=previous;}
+});
+test('retiring a live selection is terminal, mode-bound and cannot retire a consumed plan',()=>{
+  const db=openStore();createApi(db);
+  const actor={name:'Sample approver',role:'manager' as const};
+  try{
+    db.prepare('INSERT INTO plans VALUES (?,?,?,?,?,?,?)').run('stale-live','LIVE','Sample requester','pending','[]',null,null);
+    assert.throws(()=>retirePlan(db,'MOCK',actor,'stale-live'));
+    assert.equal(retirePlan(db,'LIVE',actor,'stale-live').state,'stale');
+    assert.throws(()=>retirePlan(db,'LIVE',actor,'stale-live'));
+    db.prepare("UPDATE plans SET state='running' WHERE id=?").run('stale-live');
+    assert.throws(()=>retirePlan(db,'LIVE',actor,'stale-live'));
+    assert.equal(db.prepare("SELECT actor FROM events WHERE action='stale-plan'").get()!.actor,actor.name);
+  }finally{db.close();}
 });

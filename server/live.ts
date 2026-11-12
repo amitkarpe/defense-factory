@@ -6,6 +6,7 @@ import {aws,checkAccount,PROFILE,REGION} from '../bridge/aws.ts';
 import {LAB} from '../bridge/lab.ts';
 import {ACCOUNT_FILE,session,sessionName} from '../bridge/identity.ts';
 import type {Actor} from './approval.ts';
+import {retirePlan} from './approval.ts';
 import type {Resource} from './store.ts';
 const owner=()=>process.env.DF_LAB_OWNER??LAB.name;
 export function liveSchema(db:DatabaseSync) {
@@ -109,8 +110,16 @@ export async function approveLive(db:DatabaseSync,actor:Actor,id:string) {
   for(const item of items) {
     const ref=db.prepare('SELECT r.*,p.fingerprint approved FROM live_refs r JOIN live_plan_refs p ON p.id=r.id WHERE p.plan=? AND r.id=?').get(id,item.id);
     const row=db.prepare("SELECT * FROM resources WHERE mode='LIVE' AND id=?").get(item.id);
-    if(!ref||!row||row.revision!==item.revision||(await inspectBucket(String(ref.ref))).fingerprint!==ref.approved)throw new Error('Selection changed');
-    refs.push(ref);
+    let matches=false;
+    if(ref&&row&&ref.type==='S3'&&ref.writable===1&&row.finding==='Needs fix'&&row.revision===item.revision){
+      try{matches=(await inspectBucket(String(ref.ref))).fingerprint===ref.approved;}catch{/* An unprovable selection must be proposed again. */}
+    }
+    if(!matches){
+      db.exec('BEGIN IMMEDIATE');
+      try{const retired=retirePlan(db,'LIVE',actor,id);db.exec('COMMIT');return retired;}
+      catch(error){db.exec('ROLLBACK');throw error;}
+    }
+    refs.push(ref!);
   }
   // Durable one-shot consumption before the first AWS write. A crash or unknown result cannot replay this plan.
   const claimed=db.prepare("UPDATE plans SET state=?,approver=?,result=? WHERE id=? AND state='pending'").run('running',actor.name,'[]',id);
