@@ -6,6 +6,8 @@ import {join} from 'node:path';
 import {makeToken,authorized,privatePath} from './private.ts';
 import {openStore} from './store.ts';
 import {createApi} from './api.ts';
+import {liveSchema,findLiveRef,asApprover} from './live.ts';
+import {sessionNow,sessionName} from '../bridge/identity.ts';
 test('token file states and every live route fail closed without cloud access',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'df-live-gates-')),path=join(dir,'token');
   process.env.DF_ESTATE_TOKEN_FILE=path;
@@ -24,4 +26,23 @@ test('token file states and every live route fail closed without cloud access',a
     symlinkSync(join(dir,'missing'),join(dir,'dangling'));assert.throws(()=>privatePath(join(dir,'dangling')));
     assert.equal((await app.request('http://localhost/estate/live/plans',{method:'POST',headers:{Authorization:'Bearer '+value,'Content-Type':'application/json','x-estate-person':'approver'},body:'{}'})).status,403);
   }finally{db.close();delete process.env.DF_ESTATE_TOKEN_FILE;rmSync(dir,{recursive:true});}
+});
+test('legacy live cache migrates without losing IDs, and equal references have distinct type identities',()=>{
+  const db=openStore();
+  try{
+    db.exec("CREATE TABLE live_refs(id TEXT PRIMARY KEY,type TEXT,ref TEXT UNIQUE,fingerprint TEXT,writable INTEGER); INSERT INTO live_refs VALUES ('bucket-row','S3','same-name','old-proof',1)");
+    liveSchema(db);
+    db.prepare('INSERT INTO live_refs VALUES (?,?,?,?,?)').run('role-row','IAM','same-name','',0);
+    assert.equal(findLiveRef(db,'S3','same-name')!.id,'bucket-row');assert.equal(findLiveRef(db,'S3','same-name')!.fingerprint,'old-proof');
+    assert.equal(findLiveRef(db,'IAM','same-name')!.id,'role-row');
+    liveSchema(db);assert.equal(db.prepare('SELECT count(*) n FROM live_refs').get()!.n,2);
+  }finally{db.close();}
+});
+test('approver context survives async work and leaves the reader context unchanged',async()=>{
+  const before=sessionNow(),previous=process.env.DF_ESTATE_TEST;process.env.DF_ESTATE_TEST='1';
+  try{
+    const actor={name:'Sample approver',role:'manager' as const};
+    const during=await asApprover(actor,async()=>{await Promise.resolve();return sessionNow();});
+    assert.equal(during,sessionName(actor.name,true));assert.equal(sessionNow(),before);
+  }finally{if(previous===undefined)delete process.env.DF_ESTATE_TEST;else process.env.DF_ESTATE_TEST=previous;}
 });

@@ -4,25 +4,27 @@ One page. The Estate tab has three layers, and each job touches one place.
 
 ```
 server/store.ts   TYPES, FILTERS, the SQLite table, list() and facets()
-server/api.ts     GET /estate/resources, GET /estate/facets (loopback, MOCK only until M5)
+server/api.ts     resources/facets, imports, approved plans and token-gated live routes (loopback)
 app/src/estate/   provider.ts (Refine data provider) · controls.tsx · Estate.tsx (the screen)
 ```
 
 Rules that keep it small: the **server pages, filters and sorts**; the page only asks. The page lists
 no types, accounts or findings of its own: it reads them from `/estate/facets`. MOCK and LIVE
-never share a query: every read carries a `mode`, and LIVE is refused in one middleware (`lockLive`).
+never share inventory queries: each carries a `mode`, and cached LIVE reads require the token
+(`lockLive`). Live plan routes also require the token and signed-in roles for changes.
 
 ## Worked example: add an `RDS` resource type
 
 1. **Type.** In `server/store.ts` add one entry: `TYPES = { S3: 1000, SG: 20, IAM: 20, EC2: 20, RDS: 20 }`
-   (the number is mock items per account). Delete the old cache file (`~/.config/defense-factory/estate.sqlite`);
-   it is only mock data and is seeded again on start.
+   (the number is mock items per account). Use a fresh DF_ESTATE_DB path outside Git for the new seed.
+   Keep the existing cache: it may hold live references, approvals and audit evidence.
 2. **Screen.** Nothing to change. The Type drop-down, the summary line and the item counts come from
    `/estate/facets`, so `RDS` appears by itself.
 3. **Test.** In `server/estate.test.ts` change the total in the first test (10,600 becomes 10,800); the facets
    test reads `Object.keys(TYPES)` and needs no change. In `app/e2e/estate.spec.ts` the "10,600 items" line
    changes the same way.
-4. **Import (M3).** CSV import must read its allowed types from `Object.keys(TYPES)`, not its own list.
+4. **Import and live adapters.** Extend CSV type validation and the live adapter for an approved new
+   type too. Adding mock rows alone never authorizes another live fix.
 
 Check it: `cd server && npm test`, then `DF_CI_PORT=4700 ./ci.sh`.
 

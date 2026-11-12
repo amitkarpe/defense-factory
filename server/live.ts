@@ -4,14 +4,26 @@ import {homedir} from 'node:os';
 import type {DatabaseSync} from 'node:sqlite';
 import {aws,checkAccount,PROFILE,REGION} from '../bridge/aws.ts';
 import {LAB} from '../bridge/lab.ts';
-import {ACCOUNT_FILE} from '../bridge/identity.ts';
+import {ACCOUNT_FILE,session,sessionName} from '../bridge/identity.ts';
 import type {Actor} from './approval.ts';
 import type {Resource} from './store.ts';
 const owner=()=>process.env.DF_LAB_OWNER??LAB.name;
 export function liveSchema(db:DatabaseSync) {
-  db.exec(`CREATE TABLE IF NOT EXISTS live_refs(id TEXT PRIMARY KEY,type TEXT,ref TEXT UNIQUE,fingerprint TEXT,writable INTEGER);
+  const old=db.prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='live_refs'").get();
+  if(old&&!/UNIQUE\s*\(\s*type\s*,\s*ref\s*\)/i.test(String(old.sql))){
+    db.exec('BEGIN IMMEDIATE');
+    try{
+      db.exec(`ALTER TABLE live_refs RENAME TO live_refs_legacy;
+        CREATE TABLE live_refs(id TEXT PRIMARY KEY,type TEXT,ref TEXT,fingerprint TEXT,writable INTEGER,UNIQUE(type,ref));
+        INSERT INTO live_refs SELECT id,type,ref,fingerprint,writable FROM live_refs_legacy;
+        DROP TABLE live_refs_legacy; COMMIT;`);
+    }catch(error){db.exec('ROLLBACK');throw error;}
+  }
+  db.exec(`CREATE TABLE IF NOT EXISTS live_refs(id TEXT PRIMARY KEY,type TEXT,ref TEXT,fingerprint TEXT,writable INTEGER,UNIQUE(type,ref));
     CREATE TABLE IF NOT EXISTS live_plan_refs(plan TEXT,id TEXT,fingerprint TEXT,PRIMARY KEY(plan,id));`);
 }
+export const findLiveRef=(db:DatabaseSync,type:string,ref:string)=>db.prepare('SELECT * FROM live_refs WHERE type=? AND ref=?').get(type,ref);
+export const asApprover=<T>(actor:Actor,work:()=>T):T=>session.run({name:sessionName(actor.name,process.env.DF_ESTATE_TEST==='1'),began:Date.now()},work);
 async function account() {
   if(PROFILE!=='lab'||REGION!=='ap-southeast-1'||process.env.DF_AWS_COMMAND||Object.keys(process.env).some(k=>k.startsWith('AWS_ENDPOINT_URL')&&process.env[k]))throw new Error('Lab profile only');
   await checkAccount(true);
@@ -47,7 +59,7 @@ export async function refreshLive(db:DatabaseSync) {
   const inventory=[...buckets.Buckets.map(b=>({type:'S3',ref:b.Name})),...groups.SecurityGroups.map(g=>({type:'SG',ref:g.GroupId})),...roles.Roles.map(r=>({type:'IAM',ref:r.RoleName})),...instances.Reservations.flatMap(r=>r.Instances).filter(i=>i.State.Name!=='terminated').map(i=>({type:'EC2',ref:i.InstanceId}))];
   const rows=[];
   for(const item of inventory) {
-    const prior=db.prepare('SELECT * FROM live_refs WHERE ref=?').get(item.ref);
+    const prior=findLiveRef(db,item.type,item.ref);
     const id=prior?String(prior.id):randomUUID();
     const old=db.prepare("SELECT * FROM resources WHERE mode='LIVE' AND id=?").get(id);
     let finding='Read only · not checked',fingerprint='',writable=0;

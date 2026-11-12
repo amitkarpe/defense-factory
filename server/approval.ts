@@ -5,6 +5,11 @@ export type Actor={name:string;role:'ops'|'manager'};
 export function approvalSchema(db:DatabaseSync) {
   db.exec(`CREATE TABLE IF NOT EXISTS plans(id TEXT PRIMARY KEY,mode TEXT,requester TEXT,state TEXT,items TEXT,approver TEXT,result TEXT);`);
 }
+export function plansFor(db:DatabaseSync,mode:'MOCK'|'LIVE') {
+  const pending=db.prepare("SELECT * FROM plans WHERE mode=? AND state='pending' ORDER BY rowid").all(mode);
+  const recent=db.prepare("SELECT * FROM plans WHERE mode=? AND state!='pending' ORDER BY rowid DESC LIMIT 20").all(mode);
+  return [...pending,...recent].map(p=>({...p,items:JSON.parse(String(p.items)),result:p.result?JSON.parse(String(p.result)):null}));
+}
 function log(db:DatabaseSync,action:string,actor:Actor,detail:unknown) {
   db.prepare('INSERT INTO events(mode,action,actor,detail) VALUES (?,?,?,?)').run('MOCK',action,actor.name,JSON.stringify(detail));
 }

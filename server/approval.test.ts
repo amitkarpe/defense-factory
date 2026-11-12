@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {openStore} from './store.ts';
 import {approvalSchema,propose,approve} from './approval.ts';
+import {createApi} from './api.ts';
 test('frozen selection, roles, separate approver, replay refusal and readback ledger',()=>{
   const db=openStore();approvalSchema(db);
   const requester={name:'Sample requester',role:'ops' as const}, approver={name:'Sample approver',role:'manager' as const};
@@ -18,5 +19,20 @@ test('frozen selection, roles, separate approver, replay refusal and readback le
     assert.throws(()=>approve(db,approver,plan.id));
     assert.throws(()=>approve(db,approver,stale.id));
     assert.equal(db.prepare("SELECT count(*) n FROM events WHERE action='rechecked'").get()!.n,1);
+  }finally{db.close();}
+});
+test('HTTP keeps old pending plans reachable and records the resolved actor on refusals',async()=>{
+  const db=openStore(),app=createApi(db);
+  const requester={name:'Sample requester',role:'ops' as const};
+  try{
+    const oldest=propose(db,requester,[{id:'mock-1-s3-0002',revision:1}]);
+    for(let i=0;i<25;i++)propose(db,requester,[{id:'mock-1-s3-0002',revision:1}]);
+    const listing=await(await app.request('http://localhost/estate/plans')).json() as {data:{id:string}[]};
+    assert.equal(listing.data.length,26);assert.ok(listing.data.some(p=>p.id===oldest.id));
+    for(const person of ['requester','approver','']){
+      const result=await app.request('http://localhost/estate/plans/missing/approve',{method:'POST',headers:{'Content-Type':'application/json',...(person?{'x-estate-person':person}:{})},body:'{}'});
+      assert.equal(result.status,403);
+    }
+    assert.deepEqual(db.prepare("SELECT actor FROM events WHERE action='approval-refused' ORDER BY seq").all().map(r=>r.actor),['Sample requester','Sample approver','unverified']);
   }finally{db.close();}
 });
