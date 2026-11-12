@@ -280,3 +280,39 @@ test("the lock is removed only while it holds our token; a lock that cannot be r
   await S.makeInvite("Mei Tan"); // the queue is usable after all of that
   assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".lock")), []);
 });
+
+// ---- Issue #159: a name is a plain name; a people list that cannot be used fails closed with 503 ----
+test("a person named like an object property (constructor, toString, valueOf, hasOwnProperty) can register and sign in", async () => {
+  const odd = ["constructor", "toString", "valueOf", "hasOwnProperty"].map((name) => ({ name, role: "ops" as const }));
+  const routeOdd = (path: string, body: Record<string, unknown>) => S.signinRoute(path, body, odd, origins);
+  for (const { name } of odd) {
+    const k = passkey();
+    const code = await S.makeInvite(name);
+    const c = await routeOdd("/api/signin/enrol-challenge", { name, code }) as { challenge: string };
+    const client = b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: ORIGIN })));
+    const id = b64u(Buffer.from(`cred-${name}`));
+    assert.deepEqual(await routeOdd("/api/signin/register", { name, code, challenge: c.challenge, credentialId: id, publicKey: k.publicKey, clientDataJSON: client }), { ok: true, name });
+    // The key is stored under the name as a plain own key, and the person is listed.
+    const stored = JSON.parse(readFileSync(S.PASSKEY_FILE, "utf8")).people as Record<string, { id: string }[]>;
+    assert.ok(Object.hasOwn(stored, name) && stored[name].length === 1 && stored[name][0].id === id, name);
+    assert.ok((await S.registered()).includes(name), name);
+    // Sign in: a challenge that lists exactly this person's key, then the passkey's answer.
+    const ch = await routeOdd("/api/signin/challenge", { name }) as { challenge: string; credentialIds: string[] };
+    assert.deepEqual(ch.credentialIds, [id]);
+    const r = await routeOdd("/api/signin/verify", { name, challenge: ch.challenge, credentialId: id, ...answer(k.priv, ch.challenge, { counter: 1 }) }) as { token: string; name: string };
+    assert.equal(r.name, name);
+    assert.equal(S.sessionPerson(r.token, odd)?.name, name);
+  }
+  // A name with no passkey is still "no passkey yet", not a crash from a built-in property.
+  await refused(S.signinRoute("/api/signin/challenge", { name: "Kay Lim" }, [{ name: "Kay Lim", role: "ops" }, ...odd], origins), 403, /no passkey yet/);
+});
+
+test("a people list that exists but cannot be used stops every change with 503 and says why, not 401", async () => {
+  const bad = (problem?: string) => ({ file: true, people: [], problems: problem ? [problem] : [] });
+  await refused(S.whoPasses(bad("The people list is not valid JSON."), "a-real-looking-token"), 503, /people list cannot be read.*not valid JSON/);
+  await refused(S.whoPasses(bad("The people list is larger than 64 KB. It was not read."), ""), 503, /cannot be read.*64 KB/);
+  await refused(S.whoPasses(bad("The people list must be a list of names with a role."), ""), 503, /cannot be read.*must be a list/);
+  await refused(S.whoPasses(bad(), ""), 503, /cannot be read.*no names/); // empty list
+  // A usable list still says 401 for a person who is not signed in: that case is not changed.
+  await refused(S.whoPasses({ file: true, people: [{ name: "Asha Rao", role: "ops" }], problems: [] }, "made-up"), 401, /Sign in first/);
+});
