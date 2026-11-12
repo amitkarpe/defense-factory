@@ -47,6 +47,7 @@ bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-tags.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
+node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }
 
 [ -d "$ROOT/bridge/node_modules" ] || { say "    installing the bridge's packages (npm ci)"; (cd "$ROOT/bridge" && npm ci > "$OUT/npm-ci-bridge.log" 2>&1); }
 cd "$ROOT/app"
