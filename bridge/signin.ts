@@ -215,11 +215,12 @@ export const signinRoute = (path: string, body: Record<string, unknown>, people:
 
 // Sign in with an e-mail and a password (Goal 28): Cognito says which e-mail it is, the people list says whether that person may act, and in which role.
 async function passwordRoute(body: Record<string, unknown>, people: Person[]): Promise<unknown> {
-  const c = await loadCognito();
-  if (!c) throw new SigninRefusal(404, "Password sign-in is not set up. Run 'lab/lab.sh signin up'.");
   let email: string;
-  try { email = await passwordLogin(c, text(body.email, 200).trim(), text(body.password, 256)); }
-  catch (e) { if (e instanceof CognitoRefusal) throw new SigninRefusal(e.status, e.message); throw e; }
+  try {
+    const c = await loadCognito(); // an unreadable file is a 503, like the passkey file
+    if (!c) throw new SigninRefusal(404, "Password sign-in is not set up. Run 'lab/lab.sh signin up'.");
+    email = await passwordLogin(c, text(body.email, 200).trim(), text(body.password, 256));
+  } catch (e) { if (e instanceof CognitoRefusal) throw new SigninRefusal(e.status, e.message); throw e; }
   const p = findByEmail(people, email);
   // Cognito knows this e-mail, but the page does not: the wrong person is refused, whoever they are.
   if (!p) throw new SigninRefusal(403, "This account is not on the people list of this page, so it may not act here.");

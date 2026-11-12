@@ -796,7 +796,11 @@ cmd_signin() {
         [ "${#DF_SIGNIN_PASSWORD}" -ge 12 ] 2>/dev/null || die "Set DF_SIGNIN_PASSWORD (12 or more characters, upper and lower case and a number) in the environment first."
         aws cognito-idp admin-create-user --user-pool-id "$pool" --username "$mail" --message-action SUPPRESS \
           --user-attributes "Name=email,Value=$mail" "Name=email_verified,Value=true" >/dev/null || die "The user was not made."
-        aws cognito-idp admin-set-user-password --user-pool-id "$pool" --username "$mail" --password "$DF_SIGNIN_PASSWORD" --permanent >/dev/null \
+        # The password goes in by a file (JSON built by jq from the environment; mode 600, removed at once), so `ps` never shows it.
+        local pwfile; pwfile="$(umask 077; mktemp)"
+        jq -n --arg pool "$pool" --arg user "$mail" --arg pw "$DF_SIGNIN_PASSWORD" '{UserPoolId:$pool,Username:$user,Password:$pw,Permanent:true}' > "$pwfile"
+        aws cognito-idp admin-set-user-password --cli-input-json "file://$pwfile" >/dev/null; local setrc=$?; rm -f "$pwfile"
+        [ "$setrc" = 0 ] \
           || { aws cognito-idp admin-delete-user --user-pool-id "$pool" --username "$mail" >/dev/null 2>&1; die "The password was not set (the user was removed again)."; }
         record "signin add: $mail"; echo "User $mail: made, password set (not shown)."
       else

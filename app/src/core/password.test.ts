@@ -76,6 +76,8 @@ test("a Cognito file that cannot be read stops every change: sign-in never turns
     writeFileSync(process.env.DF_COGNITO_FILE!, bad);
     await refused(S.signinOn(), 503, /Cognito file cannot be read/);
     await refused(S.whoPasses({ file: true, people }, "any"), 503, /Cognito file cannot be read/);
+    // The password route itself says 503 too, not a generic 502.
+    await refused(route("/api/signin/password", { email: "asha@example.test", password: "Asha-pass-1234" }), 503, /Cognito file cannot be read/);
   }
 });
 

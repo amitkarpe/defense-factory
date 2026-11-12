@@ -15,6 +15,7 @@ ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 D="$(mktemp -d)"; BR=""
 trap '[ -z "$BR" ] || kill "$BR" 2>/dev/null; rm -rf "$D"' EXIT
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*"; }
+# The passwords of this script are random one-off test values on a lab pool. They go in aws arguments (so `ps` could show them for a moment); that is accepted here.
 cog() { aws cognito-idp "$@" --no-sign-request --region "$REGION" --output json; }
 am() { curl -sS -H "Authorization: Bearer $AGENTMAIL_API_KEY" "https://api.agentmail.to/v0/inboxes/$INBOX/$1"; }
 PW="Aa1-$(openssl rand -hex 10)"; NEWPW="Bb2-$(openssl rand -hex 10)"
@@ -54,6 +55,7 @@ c="$(post /api/signin/password "$(jq -n --arg e "$INBOX" --arg p "$PW" '{email:$
 say "sign-in through the bridge: HTTP $c, name=$(field name), role=$(field role), method=$(field method)"
 [ "$c" = 200 ] || exit 1
 c="$(post /api/signin/me '{}' "$TOK")"; say "profile: HTTP $c, name=$(field name), email=$(field email), method=$(field method)"
+[ "$c" = 200 ] && [ "$(field name)" = "$NAME" ] || { echo "FAIL: the profile does not show $NAME." >&2; exit 1; }
 
 # Password reset by mail code.
 say "password reset"
@@ -63,5 +65,7 @@ CODE="$(code_after "$T1")" || { echo "STOP: no reset mail arrived in 3 minutes."
 say "reset mail arrived; code read (not printed)"
 cog confirm-forgot-password --client-id "$CID" --username "$INBOX" --confirmation-code "$CODE" --password "$NEWPW" > /dev/null || { echo "STOP: the reset code was not accepted." >&2; exit 1; }
 c="$(post /api/signin/password "$(jq -n --arg e "$INBOX" --arg p "$PW" '{email:$e,password:$p}')")"; say "old password after the reset: HTTP $c (want 401)"
+[ "$c" = 401 ] || { echo "FAIL: the old password still works after the reset (HTTP $c)." >&2; exit 1; }
 c="$(post /api/signin/password "$(jq -n --arg e "$INBOX" --arg p "$NEWPW" '{email:$e,password:$p}')")"; say "new password after the reset: HTTP $c, name=$(field name) (want 200)"
+[ "$c" = 200 ] && [ "$(field name)" = "$NAME" ] || { echo "FAIL: the new password does not sign $NAME in." >&2; exit 1; }
 say "done"

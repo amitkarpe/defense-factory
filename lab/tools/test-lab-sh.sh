@@ -281,7 +281,8 @@ grep -q "DF_SIGNIN_PASSWORD" "$T/signin.out" || fail "signin add did not say whe
 if DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add "not an address" > /dev/null 2>&1; then fail "signin add took something that is not an e-mail address"; fi
 DF_SIGNIN_PASSWORD="Secret-pass-12345" signin add asha@example.test > "$T/signin.out" 2>&1 || fail "signin add failed: $(cat "$T/signin.out")"
 ! grep -q "Secret-pass-12345" "$T/signin.out" || fail "signin add printed the password"
-[ "$(count 'admin-set-user-password.*--permanent')" = "1" ] || fail "signin add did not set a permanent password"
+! grep -q "Secret-pass-12345" "$T/calls.log" || fail "signin add put the password in an aws argument"
+[ "$(count 'admin-set-user-password')" = "1" ] || fail "signin add did not set a permanent password"
 signin remove asha@example.test > /dev/null 2>&1 || fail "signin remove failed"
 [ "$(count 'admin-delete-user')" = "1" ] || fail "signin remove did not delete the user"
 signin down > "$T/signin.out" 2>&1 || fail "signin down failed: $(cat "$T/signin.out")"
