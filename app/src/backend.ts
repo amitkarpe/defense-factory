@@ -18,7 +18,7 @@ import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readL
 import { sampleHandled } from "./core/memory.ts";
 import { answersFor, type NoticeAnswer } from "./core/notice.ts";
 import { parseInventory, type Inventory } from "./core/inventory.ts";
-import type { FleetSettings } from "./core/fleet.ts";
+import { fleetSettings, restartGate, windowText, type FleetSettings, type RestartWindow } from "./core/fleet.ts";
 import { pilotMatch } from "./core/pilot.ts";
 import type { AlasFeed } from "./core/alas.ts";
 import { ecosystemsOf, type OsvFeed } from "./core/osv.ts";
@@ -57,11 +57,11 @@ export interface Backend {
   /** `names` are all the files that were dropped, also those the page could not open: the log names them. */
   drop(inputs: FileInput[], extraProblems: string[], names?: string[]): Promise<DropAnswer>;
   /** Lab with a people list, and sample data: a critical fix comes back as a PendingFix. It waits for a manager (on sample data: the Team leader), and nothing has run. */
-  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void): Promise<Proof | PendingFix>;
+  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void, windowReason?: string): Promise<Proof | PendingFix>;
   /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
   followRun?(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
   /** The second approval of a critical fix, by the named manager (on sample data: the Team leader). Only then the fix runs. */
-  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
+  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void, windowReason?: string): Promise<Proof>;
   /** Declines a critical fix that waits for the second approval. */
   declineSecond?(pending: PendingFix, reason: string): Promise<void>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
@@ -155,6 +155,15 @@ export async function loadPilotOsv(cves: string[], fetcher: typeof fetch = fetch
  * hosted, not ours and "needs a person" are answered too. A `pilot` with no server is a file that cannot be read: a drop is refused with `pilot.problems`.
  */
 export function sampleBackend(servers: Server[], provider: () => FixProvider, store: Store, pilot?: Pick<Inventory, "servers" | "register" | "problems">): Backend {
+  /** The restart window of the sample log (Goal 33). A fix that restarts a server waits for it; a reason starts it anyway, and a line of the log says so. Sample data has no people list. */
+  const sampleWindowGate = (chosen: FixGroup[], reason?: string): void => {
+    const w = fleetSettings(readLedger(store), "MOCK").window;
+    const refusal = restartGate(w, chosen.some((g) => g.restart), new Date());
+    if (!refusal) return;
+    const why = (reason ?? "").trim().slice(0, 200);
+    if (!why) throw new Error(refusal);
+    addEntry(store, { kind: "window-override", mode: "MOCK", who: OPERATOR, what: "Restart outside the window", outcome: `The window is ${windowText(w)}. Reason: ${why}` });
+  };
   /** Critical sample fixes after their first approval. Kept in memory, like the lab's. */
   const waiting = new Map<string, { answer: DropAnswer; chosen: FixGroup[]; plan: Plan; why: string[]; receivedAt: string; at: number; entryId: string }>();
   // A first approval that still waits in the log belongs to a page that is gone (a reload): nothing can approve it now.
@@ -210,7 +219,8 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       arrived.set(answer, dropped.at);
       return answer;
     },
-    async approve(answer, chosen, onUpdate) {
+    async approve(answer, chosen, onUpdate, windowReason) {
+      sampleWindowGate(chosen, windowReason);
       const plan = await makePlan(answer.files, chosen);
       // A critical fix (Goal 8): this is the first approval, by the L1 ops engineer. Nothing runs; the Team leader gives the second one.
       const why = chosen.filter((g) => g.critical).map((g) => `${g.pkg}: ${g.critical}`);
@@ -224,9 +234,10 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       }
       return run(answer, chosen, plan, onUpdate);
     },
-    async second(pending, manager, onUpdate) {
+    async second(pending, manager, onUpdate, windowReason) {
       const p = waiting.get(pending.pendingId);
       if (!p) throw new Error("This approval is not known any more. Drop the files again.");
+      sampleWindowGate(p.chosen, windowReason);
       // The same rule as the lab: the person who gave the first approval cannot give the second one.
       if (manager !== SAMPLE_TEAM_LEADER) throw new Error(`On sample data only the ${SAMPLE_TEAM_LEADER} gives the second approval.`);
       waiting.delete(pending.pendingId);
@@ -312,7 +323,7 @@ export interface Patching {
 export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
 export const labPatching = ops(sampleOps.patching, () => call<Patching>("/api/patching"));
 export const labPatchScan = ops(sampleOps.patchScan, () => call<{ jobId: string }>("/api/patching/scan", {}));
-export const labPatchInstall = ops(sampleOps.patchInstall, (set: string, restart: boolean) => call<{ jobId: string }>("/api/patching/install", { set, restart }));
+export const labPatchInstall = ops(sampleOps.patchInstall, (set: string, restart: boolean, windowReason?: string) => call<{ jobId: string }>("/api/patching/install", { set, restart, ...(windowReason ? { windowReason } : {}) }));
 export const labPatchJob = ops(sampleOps.patchJob, (id: string) => call<PatchJob>(`/api/patching/jobs/${id}`));
 
 /** The monthly image (Operations tab). Reads; one click makes an image; Approve replaces the servers; roll-back; delete old images. */
@@ -387,9 +398,11 @@ export const labPromote = ops(sampleOps.promote, (type: FixType, limit: number) 
 export const labDemote = ops(sampleOps.demote, (type: FixType) => call("/api/earned/demote", { type }).then(() => undefined));
 
 /** Fleet settings (Operations tab, Goal 33): the batch size, and who may change it. */
+export interface FleetChange { batchSize?: number; window?: RestartWindow | null }
 export interface Fleet { settings: FleetSettings; named: boolean; managers: string[] }
 export const labFleet = ops(sampleOps.fleet, () => call<Fleet>("/api/fleet"));
-export const labSetFleet = ops(sampleOps.setFleet, (batchSize: number) => call("/api/fleet", { batchSize }).then(() => undefined));
+/** A manager changes the batch size and/or the restart window (`window: null` clears it). */
+export const labSetFleet = ops(sampleOps.setFleet, (change: FleetChange) => call("/api/fleet", change).then(() => undefined));
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */
@@ -423,14 +436,14 @@ export function labBackend(): Backend {
       answer.problems.unshift(...extraProblems.filter((p) => !answer.problems.includes(p)));
       return answer;
     },
-    async approve(answer, chosen, onUpdate) {
+    async approve(answer, chosen, onUpdate, windowReason) {
       // The bridge builds the plan again from its own copy of the list. The page only names the groups.
-      const r = await call<{ runId?: string } & Partial<PendingFix>>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id) });
+      const r = await call<{ runId?: string } & Partial<PendingFix>>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), ...(windowReason ? { windowReason } : {}) });
       if (r.pendingId) return r as PendingFix; // a critical fix: it waits for the management approval
       return follow(r.runId!, onUpdate);
     },
-    async second(pending, manager, onUpdate) {
-      const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId }, manager);
+    async second(pending, manager, onUpdate, windowReason) {
+      const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId, ...(windowReason ? { windowReason } : {}) }, manager);
       return follow(runId, onUpdate);
     },
     followRun: (runId, onUpdate) => follow(runId, onUpdate),

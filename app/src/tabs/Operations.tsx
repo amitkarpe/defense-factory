@@ -3,6 +3,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode } from "../backend.ts";
+import { WINDOW_CLOSED } from "../core/fleet.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -47,6 +48,8 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   const [problem, setProblem] = useState("");
   const [job, setJob] = useState<PatchJob | null>(null);
   const [restart, setRestart] = useState(false);
+  /** The reason a manager gives to restart outside the restart window (Goal 33). */
+  const [reason, setReason] = useState("");
   const [showList, setShowList] = useState(false);
   const following = useRef("");
 
@@ -83,10 +86,10 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
     return () => clearTimeout(timer);
   }, [listBehind, now, load]);
 
-  async function start(kind: "scan" | "install") {
+  async function start(kind: "scan" | "install", windowReason?: string) {
     setProblem("");
     try {
-      const { jobId } = kind === "scan" ? await labPatchScan() : await labPatchInstall(now!.set, restart);
+      const { jobId } = kind === "scan" ? await labPatchScan() : await labPatchInstall(now!.set, restart, windowReason);
       setJob({ kind, state: "running", results: [], entryId: "" });
       setShowList(false);
       void follow(jobId);
@@ -185,6 +188,12 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
         </>
       )}
       {problem && <p data-testid="patch-problem" className="text-crit">⚠️ {problem}</p>}
+      {problem.startsWith(WINDOW_CLOSED) && (
+        <div data-testid="window-override" className="flex flex-wrap items-center gap-3">
+          <input data-testid="window-reason" className="min-w-64 flex-1 rounded-xl border border-line bg-card px-3 py-2" placeholder="Why now? (a manager, with a reason)" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} />
+          <Button variant="outline" data-testid="window-start-now" disabled={!reason.trim()} onClick={() => void start("install", reason)}>Start now, outside the window</Button>
+        </div>
+      )}
     </Card>
   );
 }

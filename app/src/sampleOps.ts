@@ -2,7 +2,7 @@
 // Everything here is invented: two made-up servers, made-up names, round dollar figures. Nothing real runs and nothing leaves the page.
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
-import type { Containers, ContainerJob, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
+import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
@@ -13,7 +13,7 @@ import { countRules, fixOffers, fixSetText, fixTargets, groupFails, personGroups
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
-import { batchSizeProblem, batchSizeText, fleetSettings } from "./core/fleet.ts";
+import { batchSizeProblem, batchSizeText, fleetSettings, restartGate, windowProblem, windowText } from "./core/fleet.ts";
 import { SAMPLE_DOER, SAMPLE_MANAGER, SAMPLE_PROMOTED_OUTCOME } from "./core/sample.ts";
 
 const store: Store = {
@@ -132,7 +132,15 @@ function patchScan(): { jobId: string } {
   return r;
 }
 
-function patchInstall(set: string, restart: boolean): { jobId: string } {
+function patchInstall(set: string, restart: boolean, windowReason?: string): { jobId: string } {
+  // The restart window (Goal 33): an install that restarts the servers waits for it; a reason starts it anyway, and a line of the log says so.
+  const w = fleetSettings(readLedger(store), "MOCK").window;
+  const refusal = restartGate(w, restart, new Date());
+  if (refusal) {
+    const why = (windowReason ?? "").trim().slice(0, 200);
+    if (!why) throw new Error(refusal);
+    log({ kind: "window-override", what: "Restart outside the window", outcome: `The window is ${windowText(w)}. Reason: ${why}` });
+  }
   const missing = missingList();
   if (!missing.length) throw new Error("No patch is missing. Scan first.");
   if (set !== patchSetText(missing)) throw new Error("The list of missing patches changed. Scan again, then approve.");
@@ -440,10 +448,17 @@ function fleet(): Fleet {
   return { settings: fleetSettings(readLedger(store), "MOCK"), named: false, managers: [SAMPLE_MANAGER] };
 }
 
-function setFleet(batchSize: number): void {
-  const problem = batchSizeProblem(batchSize);
+function setFleet(change: FleetChange): void {
+  const hasSize = change.batchSize !== undefined, hasWindow = change.window !== undefined;
+  if (!hasSize && !hasWindow) throw new Error("Nothing to change: give a batch size or a window.");
+  const problem = (hasSize ? batchSizeProblem(change.batchSize) : "") || (hasWindow ? windowProblem(change.window) : "");
   if (problem) throw new Error(problem);
-  log({ kind: "fleet-setting", who: SAMPLE_MANAGER, what: "Batch size", outcome: batchSizeText(batchSize, fleet().settings.batchSize), fleet: { batchSize } });
+  const was = fleet().settings;
+  if (hasSize) log({ kind: "fleet-setting", who: SAMPLE_MANAGER, what: "Batch size", outcome: batchSizeText(change.batchSize!, was.batchSize), fleet: { batchSize: change.batchSize } });
+  if (hasWindow) {
+    const w = change.window ?? null;
+    log({ kind: "fleet-setting", who: SAMPLE_MANAGER, what: "Restart window", outcome: `Restart window: ${windowText(w)} (was: ${windowText(was.window)}).`, fleet: { window: w ? { start: w.start, end: w.end } : null } });
+  }
 }
 
 // ---------- Lambda functions ----------
