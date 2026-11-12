@@ -5,7 +5,7 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
-import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
+import { labExample, signedIn, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
 import { useAlwaysWhy } from "../why.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
@@ -674,12 +674,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <dt className="text-muted">First approval</dt><dd data-testid="second-first" className="font-bold">✅ {pending.first}</dd>
             <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{pending.plan.digest.slice(0, 16)}</dd>
           </dl>
-          <label className="flex flex-wrap items-center gap-2 font-bold">{lab ? "Manager" : SAMPLE_TEAM_LEADER}
-            <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
-              {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
-          <p className="text-sm text-muted">{lab ? "The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked."
+          {lab && signedIn()
+            ? <p data-testid="second-signed" className="font-bold">🔑 The manager who is signed in gives this approval.</p>
+            : <label className="flex flex-wrap items-center gap-2 font-bold">{lab ? "Manager" : SAMPLE_TEAM_LEADER}
+                <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
+                  {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>}
+          <p className="text-sm text-muted">{lab ? (signedIn() ? "It must be a manager, and not the person who gave the first approval. The bridge takes the name from the sign-in, not from the page."
+            : "The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked.")
             : `Sample data: the ${SAMPLE_TEAM_LEADER} gives the second approval. It cannot be the person who gave the first approval. In the lab a manager from the people list gives it.`}</p>
         </Card>
         <div className="flex flex-wrap items-center gap-3">

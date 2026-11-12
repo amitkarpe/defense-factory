@@ -248,6 +248,10 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
 // ---------- the lab, through the local bridge ----------
 
 let person = "";
+let session = "";
+/** The session of the person who signed in with a passkey (Goal 27). While it is set, the name is never sent: the bridge takes it from the session. */
+export const setSession = (token: string): void => { session = token; };
+export const signedIn = (): boolean => session !== "";
 /** The name picked at the top of the page (Goal 8). The bridge checks it against the people list of this Mac. */
 export const setPerson = (name: string): void => { person = name; };
 
@@ -256,7 +260,7 @@ async function call<T>(path: string, body?: unknown, as?: string): Promise<T> {
   let res: Response;
   try {
     res = await fetch(path, body === undefined ? undefined
-      : { method: "POST", headers: { "content-type": "application/json", "x-defense-factory": "page", ...(name ? { "x-df-person": encodeURIComponent(name) } : {}) }, body: JSON.stringify(body) });
+      : { method: "POST", headers: { "content-type": "application/json", "x-defense-factory": "page", ...(session ? { "x-df-session": session } : name ? { "x-df-person": encodeURIComponent(name) } : {}) }, body: JSON.stringify(body) });
   } catch { throw new Error("The lab bridge does not answer. Is it running?"); }
   let data: unknown = null;
   try { data = await res.json(); } catch { /* handled below */ }
@@ -271,8 +275,9 @@ export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEnt
 export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
 /** AWS's own record of one log line (Goal 15): CloudTrail event history. Read-only. */
 export const labTrail = (entryId: string): Promise<Trail> => call<Trail>(`/api/trail?entry=${encodeURIComponent(entryId)}`);
-/** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator. */
-export interface PeopleList { file: boolean; people: Person[]; problems: string[] }
+/** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator.
+ * `signin`: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one. */
+export interface PeopleList { file: boolean; people: Person[]; problems: string[]; signin?: boolean; registered?: string[] }
 export const labPeople = (): Promise<PeopleList> => call<PeopleList>("/api/people").catch(() => ({ file: false, people: [], problems: [] }));
 /** A person says that the reply for a notice was sent. It writes one log line; nothing is sent. */
 export const labReplied = (dropId: string, file: string): Promise<void> => call("/api/replied", { dropId, file }).then(() => undefined);

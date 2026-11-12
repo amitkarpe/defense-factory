@@ -1,0 +1,142 @@
+// Goal 27 (Issue #151): the passkey check and the sign-in routes. A software passkey (P-256) stands in for the person's sensor.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createHash, generateKeyPairSync, sign, type KeyObject } from "node:crypto";
+import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { b64u, checkAssertion, keyProblem } from "../../../bridge/webauthn.ts";
+
+const ORIGIN = "http://localhost:4490", RP = "localhost";
+const origins = new Set([ORIGIN]);
+const sha = (b: Buffer | string) => createHash("sha256").update(b).digest();
+
+function passkey() {
+  const { publicKey, privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+  return { priv: privateKey, publicKey: b64u(publicKey.export({ type: "spki", format: "der" })) };
+}
+/** What a passkey sends for a challenge. `flags`: 0x05 = present and verified. */
+function answer(priv: KeyObject, challenge: string, o: { origin?: string; rp?: string; flags?: number; counter?: number; type?: string } = {}) {
+  const client = Buffer.from(JSON.stringify({ type: o.type ?? "webauthn.get", challenge, origin: o.origin ?? ORIGIN, crossOrigin: false }));
+  const auth = Buffer.alloc(37);
+  sha(o.rp ?? RP).copy(auth, 0);
+  auth[32] = o.flags ?? 0x05;
+  auth.writeUInt32BE(o.counter ?? 0, 33);
+  const signature = sign("sha256", Buffer.concat([auth, sha(client)]), priv);
+  return { clientDataJSON: b64u(client), authenticatorData: b64u(auth), signature: b64u(signature) };
+}
+const want = (challenge: string) => ({ type: "webauthn.get" as const, challenge, origins });
+
+test("a good answer passes, and the counter is taken", () => {
+  const k = passkey();
+  const r = checkAssertion(answer(k.priv, "c1", { counter: 7 }), { publicKey: k.publicKey, counter: 3 }, want("c1"), RP);
+  assert.deepEqual(r, { problem: "", counter: 7 });
+});
+
+test("each wrong part is refused with its own reason", () => {
+  const k = passkey(), other = passkey();
+  const key = { publicKey: k.publicKey, counter: 0 };
+  const bad = (a: ReturnType<typeof answer>, w = want("c1")) => checkAssertion(a, key, w, RP).problem;
+  assert.match(bad(answer(k.priv, "c1"), want("c2")), /not for this request/);
+  assert.match(bad(answer(k.priv, "c1", { origin: "http://localhost:9999" })), /another web address/);
+  assert.match(bad(answer(k.priv, "c1", { origin: "http://127.0.0.1:4490" })), /another web address/);
+  assert.match(bad(answer(k.priv, "c1", { rp: "example.com" })), /another site/);
+  assert.match(bad(answer(k.priv, "c1", { flags: 0x04 })), /not touched/);
+  assert.match(bad(answer(k.priv, "c1", { flags: 0x01 })), /did not check who you are/);
+  assert.match(bad(answer(k.priv, "c1", { type: "webauthn.create" })), /another kind/);
+  assert.match(bad(answer(other.priv, "c1")), /does not match/); // signed by a key that is not the stored one
+  const tampered = answer(k.priv, "c1"); tampered.signature = b64u(Buffer.from("not a signature"));
+  assert.match(bad(tampered), /does not match/);
+  assert.match(checkAssertion(answer(k.priv, "c1", { counter: 5 }), { ...key, counter: 5 }, want("c1"), RP).problem, /old/);
+  assert.match(checkAssertion(answer(k.priv, "c1", { counter: 4 }), { ...key, counter: 5 }, want("c1"), RP).problem, /old/);
+  assert.match(checkAssertion(answer(k.priv, "c1", { counter: 0 }), { ...key, counter: 5 }, want("c1"), RP).problem, /old/);
+});
+
+test("only an ES256 key can be stored", () => {
+  assert.equal(keyProblem(passkey().publicKey), "");
+  assert.match(keyProblem("AAAA"), /cannot be read/);
+  const rsa = generateKeyPairSync("rsa", { modulusLength: 2048 }).publicKey.export({ type: "spki", format: "der" });
+  assert.match(keyProblem(b64u(rsa)), /ES256/);
+});
+
+// ---- the routes, against a passkey file in a temp folder (DF_PASSKEY_FILE is read when the module loads) ----
+const dir = mkdtempSync(join(tmpdir(), "df-signin-"));
+process.env.DF_PASSKEY_FILE = join(dir, "passkeys.json");
+const S = await import("../../../bridge/signin.ts");
+const people = [{ name: "Asha Rao", role: "ops" as const }, { name: "Mei Tan", role: "manager" as const }];
+const route = (path: string, body: Record<string, unknown>) => S.signinRoute(path, body, people, origins);
+const refused = async (p: Promise<unknown>, status: number, words: RegExp) => assert.rejects(p, (e: Error & { status?: number }) => e.status === status && words.test(e.message));
+
+/** Registers a passkey for `name` the way the page does, and returns the key. */
+async function enrol(name: string) {
+  const k = passkey();
+  const code = await S.makeInvite(name);
+  const c = await route("/api/signin/enrol-challenge", { name, code }) as { challenge: string };
+  const client = Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: ORIGIN }));
+  const id = b64u(Buffer.from(`cred-${name}`));
+  await route("/api/signin/register", { name, code, challenge: c.challenge, credentialId: id, publicKey: k.publicKey, clientDataJSON: b64u(client) });
+  return { ...k, id };
+}
+async function signIn(name: string, who: { priv: KeyObject; id: string }, counter = 1) {
+  const c = await route("/api/signin/challenge", { name }) as { challenge: string };
+  return { c, body: { name, challenge: c.challenge, credentialId: who.id, ...answer(who.priv, c.challenge, { counter }) } };
+}
+
+test("the file holds public keys only, and nothing signs in before a passkey is registered", async () => {
+  assert.equal(await S.signinOn(), false);
+  await refused(route("/api/signin/challenge", { name: "Asha Rao" }), 403, /no passkey yet/);
+  const asha = await enrol("Asha Rao");
+  assert.equal(await S.signinOn(), true);
+  const text = readFileSync(S.PASSKEY_FILE, "utf8");
+  assert.ok(!text.includes("PRIVATE") && !text.includes(asha.priv.export({ type: "pkcs8", format: "pem" }).toString().split("\n")[1]));
+  assert.equal(statSync(S.PASSKEY_FILE).mode & 0o777, 0o600);
+});
+
+test("a person signs in, and the session is that person's", async () => {
+  const mei = await enrol("Mei Tan");
+  const { body } = await signIn("Mei Tan", mei);
+  const r = await route("/api/signin/verify", body) as { token: string; name: string; role: string };
+  assert.equal(r.name, "Mei Tan");
+  assert.equal(r.role, "manager");
+  assert.equal(S.sessionPerson(r.token, people)?.name, "Mei Tan");
+  assert.equal(S.sessionPerson("made-up", people), undefined);
+  assert.equal(S.sessionPerson(r.token, people.filter((p) => p.name !== "Mei Tan")), undefined); // removed from the list: out at once
+  await route("/api/signin/out", { token: r.token });
+  assert.equal(S.sessionPerson(r.token, people), undefined);
+});
+
+test("the wrong person is refused: another person's passkey, a replay, a forged answer", async () => {
+  const keys = JSON.parse(readFileSync(S.PASSKEY_FILE, "utf8")).people as Record<string, { id: string }[]>;
+  const ashaId = keys["Asha Rao"][0].id, meiId = keys["Mei Tan"][0].id;
+  assert.notEqual(ashaId, meiId);
+  // Asha's passkey cannot sign in as Mei, even if Asha holds a good answer for her own challenge.
+  const mei = { priv: passkey().priv, id: meiId };
+  const { body } = await signIn("Mei Tan", mei);
+  await refused(route("/api/signin/verify", { ...body, credentialId: ashaId }), 403, /does not belong/);
+  // A signature by a key that is not Mei's stored key.
+  const { body: b2 } = await signIn("Mei Tan", mei);
+  await refused(route("/api/signin/verify", b2), 403, /does not match/);
+  // A challenge is good once: the second use of the same one fails, and a challenge made for Asha is not good for Mei.
+  const asha = { priv: passkey().priv, id: ashaId };
+  const { c } = await signIn("Asha Rao", asha);
+  await refused(route("/api/signin/verify", { name: "Mei Tan", challenge: c.challenge, credentialId: meiId, ...answer(mei.priv, c.challenge) }), 400, /too old or was used/);
+  await refused(route("/api/signin/verify", { name: "Mei Tan", challenge: "never-made", credentialId: meiId, ...answer(mei.priv, "never-made") }), 400, /too old or was used/);
+  await refused(route("/api/signin/challenge", { name: "Nobody" }), 400, /not on the people list/);
+});
+
+test("a registration code works once, for one name, and a wrong guess five times cancels it", async () => {
+  const code = await S.makeInvite("Asha Rao");
+  await refused(route("/api/signin/enrol-challenge", { name: "Mei Tan", code }), 403, /no valid code/); // the code of Asha is not Mei's
+  for (let i = 1; i < 5; i++) await refused(route("/api/signin/enrol-challenge", { name: "Asha Rao", code: "WRONG-CODE-0000" }), 403, /not right/);
+  await refused(route("/api/signin/enrol-challenge", { name: "Asha Rao", code: "WRONG-CODE-0000" }), 403, /cancelled/);
+  await refused(route("/api/signin/enrol-challenge", { name: "Asha Rao", code }), 403, /no valid code/); // even the right code is dead now
+  // One use: after a registration the same code is gone.
+  const code2 = await S.makeInvite("Asha Rao");
+  const c = await route("/api/signin/enrol-challenge", { name: "Asha Rao", code: code2 }) as { challenge: string };
+  const client = b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c.challenge, origin: "http://evil.example" })));
+  await refused(route("/api/signin/register", { name: "Asha Rao", code: code2, challenge: c.challenge, credentialId: "x", publicKey: passkey().publicKey, clientDataJSON: client }), 400, /another web address/);
+  const c2 = await route("/api/signin/enrol-challenge", { name: "Asha Rao", code: code2 }) as { challenge: string };
+  const ok = b64u(Buffer.from(JSON.stringify({ type: "webauthn.create", challenge: c2.challenge, origin: ORIGIN })));
+  await route("/api/signin/register", { name: "Asha Rao", code: code2, challenge: c2.challenge, credentialId: "second-device", publicKey: passkey().publicKey, clientDataJSON: ok });
+  await refused(route("/api/signin/enrol-challenge", { name: "Asha Rao", code: code2 }), 403, /no valid code/);
+});

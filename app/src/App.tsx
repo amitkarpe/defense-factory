@@ -23,6 +23,8 @@ import { ReplyPage } from "./tabs/Reply.tsx";
 import { Button, Pill, Tab, TabList, TabPanel, Tabs } from "./ui.tsx";
 import { setAlwaysWhy, useAlwaysWhy } from "./why.ts";
 import { AgentSidebar } from "./tabs/AgentSidebar.tsx";
+import { SignIn } from "./SignIn.tsx";
+import { restoreSession, type Me } from "./signin.ts";
 
 /**
  * Lab or sample is a deliberate choice, never a surprise. `npm run lab` starts the page in the lab;
@@ -72,6 +74,8 @@ export function App() {
   const alwaysWhy = useAlwaysWhy();
   const [agentOpen, setAgentOpen] = useState(false);
   const [me, setMe] = useState("");
+  // Signed in with a passkey (Goal 27): set once a passkey is registered on this Mac. Then the name is never picked, it is proved.
+  const [signed, setSigned] = useState<Me | null>(null);
   const [now, setNow] = useState(() => new Date());
   useEffect(() => { const timer = setInterval(() => setNow(new Date()), 30_000); return () => clearInterval(timer); }, []);
   const pick = useCallback((name: string) => {
@@ -92,8 +96,9 @@ export function App() {
     if (!lab) return;
     setServers(null);
     void labServers().then(setServers, () => setServers([]));
-    void labPeople().then((list) => {
+    void labPeople().then(async (list) => {
       setPeople(list);
+      if (list.file && list.signin) { setSigned(await restoreSession()); return; }
       let saved = "";
       try { saved = localStorage.getItem("defense-factory.person") ?? ""; } catch { /* nothing saved */ }
       // The first ops engineer is picked already. A person changes it with one click.
@@ -127,7 +132,8 @@ export function App() {
   const entries = useMemo(() => [...(lab ? labEntries : sampleEntries)].sort((a, b) => b.at.localeCompare(a.at)), [lab, labEntries, sampleEntries]);
   // `now` is the tick: the clocks are worked out again every 30 seconds, and after every change of the log, from the time at that moment.
   const clocks = useMemo(() => { void now; return lab ? openClocks(labEntries, new Date()) : []; }, [lab, labEntries, now]);
-  const named = lab && !!people?.file;
+  const signin = lab && !!people?.file && !!people.signin;
+  const named = lab && !!people?.file && !signin;
   // Lab, and the people list was read, and there is none: every fix, a critical one too, needs one approval (threat model R2).
   const oneApproval = lab && !!people && !people.file;
 
@@ -149,6 +155,7 @@ export function App() {
                 </select>
               </label>
             : <Pill data-testid="people-problem" className="bg-warn-bg text-warn">⚠️ The people list cannot be read</Pill>)}
+          {lab && people?.file && people.people.length > 0 && <SignIn people={people} me={signed} on={signin} onMe={setSigned} onRegistered={() => void labPeople().then(setPeople)} />}
           {oneApproval && <Pill data-testid="one-approval-pill" className="bg-warn-bg font-bold text-warn">☝️ One approval only: no people list</Pill>}
           <Button size="sm" variant="quiet" data-testid="agent-open" aria-expanded={agentOpen} aria-label="Agent steps" onClick={() => setAgentOpen(!agentOpen)}>🤖<span className="hidden sm:inline"> Agent steps</span></Button>
           <label className="flex items-center gap-2 text-sm font-bold"><input data-testid="always-why" type="checkbox" className="size-5" checked={alwaysWhy} onChange={(e) => setAlwaysWhy(e.target.checked)} /> Always show why</label>

@@ -37,6 +37,7 @@ import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts }
 import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
+import { SigninRefusal, registered, sessionPerson, signinOn, signinRoute } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
 import { LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
@@ -930,6 +931,8 @@ function importMemory(body: { file?: unknown }) {
 
 const ALLOWED_HOSTS = new Set([PORT, PAGE_PORT].flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PAGE_PORT}`, `http://localhost:${PAGE_PORT}`]);
+/** A passkey is tied to "localhost" (Goal 27), so only that address of the page can use one. */
+const SIGNIN_ORIGINS = new Set([`http://localhost:${PAGE_PORT}`]);
 
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
@@ -950,10 +953,19 @@ async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> 
   try { return JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>; } catch { throw new Refusal(400, "The request could not be read."); }
 }
 
-/** Who sends this request. With a people list the page names the person in a header, and the name must be on the list. */
+/**
+ * Who sends this request. With a people list the page names the person in a header, and the name must be on the list.
+ * With a passkey registered (Goal 27) the name is never taken from the page: it is the person of the signed-in session.
+ */
 async function actorOf(req: IncomingMessage): Promise<Actor> {
   const list = await loadPeople();
   if (!list.file) return { who: APPROVER };
+  if (await signinOn()) {
+    const person = sessionPerson(String(req.headers["x-df-session"] ?? "").slice(0, 100), list.people);
+    if (!person) throw new Refusal(401, "Sign in first. Use your passkey at the top of the page.");
+    const signed = `${showPerson(person)}, signed in`;
+    return { who: APPROVAL === "TEST" ? `${TEST_ACTOR}, as ${signed}` : signed, person };
+  }
   let name = "";
   try { name = decodeURIComponent(String(req.headers["x-df-person"] ?? "")).slice(0, 80); } catch { /* not a name */ }
   const person = findPerson(list.people, name);
@@ -982,7 +994,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // How fresh each source of the fixed version is (Goal 20 phase B M5). Facts only: the page words them.
     if (path === "/api/feeds") return { alas: { fetchedAt: loadAlas()?.fetchedAt ?? null }, inspector: inspectorLast ?? { ok: null } };
     if (path === "/api/inbox") return inboxNow();
-    if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems }; }
+    // signin: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one.
+    if (path === "/api/people") { const list = await loadPeople(); return { file: list.file, people: list.people, problems: list.problems, signin: list.file && await signinOn(), registered: await registered() }; }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
@@ -1016,6 +1029,19 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // A custom header and a JSON body: another web site cannot send this without the browser asking first, and we never say yes.
     if (req.headers["x-defense-factory"] !== "page" || !String(req.headers["content-type"]).startsWith("application/json")) throw new Refusal(403, "Not allowed.");
     const body = await readBody(req);
+    // The sign-in routes are open: they are how a person gets a session (Goal 27). Every one is checked inside.
+    if (path.startsWith("/api/signin/")) {
+      const list = await loadPeople();
+      if (!list.file) throw new Refusal(400, "There is no people list, so there is nothing to sign in to.");
+      try {
+        if (path === "/api/signin/me") {
+          const person = sessionPerson(String(req.headers["x-df-session"] ?? "").slice(0, 100), list.people);
+          if (!person) throw new Refusal(401, "Not signed in.");
+          return { name: person.name, role: person.role };
+        }
+        return await signinRoute(path, body, list.people, SIGNIN_ORIGINS);
+      } catch (e) { if (e instanceof SigninRefusal) throw new Refusal(e.status, e.message); throw e; }
+    }
     const sender = await actorOf(req);
     // The work of this request runs in AWS under a session with the sender's name (Goal 15).
     return actor.run(sender, () => session.run({ name: sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), began: Date.now() }, async () => {
