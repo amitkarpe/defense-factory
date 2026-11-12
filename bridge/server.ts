@@ -19,7 +19,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
+import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type LedgerEntry, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import * as teamMemory from "./team-memory.ts";
@@ -35,7 +35,7 @@ import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, 
 import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
-import { batchSizeProblem, batchSizeText, fleetSettings, restartGate, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
+import { batchSizeProblem, batchSizeText, fleetSettings, windowDecision, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { hooks } from "./autohooks.ts";
 import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
@@ -393,9 +393,11 @@ async function startRun(body: { matchId?: string; groupIds?: string[]; windowRea
   const { m, chosen } = chosenGroups(body);
   if (!chosen.length) throw new Refusal(400, "Tick at least one group.");
   if (m.used) throw new Refusal(409, "This list was already decided. Drop the files again.");
-  await windowGate(chosen.some((g) => g.restart), body);
+  const windowLate = await windowGate(chosen.some((g) => g.restart), body);
   const plan = await makePlan(m.files, chosen);
   const { ids, servers } = await readyFor(plan);
+  const closed = windowLate(); // the window may have closed during the checks above
+  if (closed) throw new Refusal(409, closed);
   // The critical path (Goal 8). With a people list, a critical fix needs two approvals by name: this one, then a manager's.
   // Nothing is sent to a server before the second one. Without a people list the page works as before, with one approval.
   const why = chosen.filter((g) => g.critical).map((g) => `${g.pkg}: ${g.critical}`);
@@ -423,8 +425,10 @@ async function secondApproval(body: { pendingId?: string; windowReason?: unknown
   if (!p) throw new Refusal(404, "This approval is not known any more. Drop the files again.");
   const problem = secondProblem((await loadPeople()).people, p.first, actor.getStore()?.person?.name ?? "");
   if (problem) throw new Refusal(403, problem);
-  await windowGate(p.chosen.some((g) => g.restart), body); // the window may have closed since the first approval
+  const windowLate = await windowGate(p.chosen.some((g) => g.restart), body); // the window may have closed since the first approval
   const { ids, servers } = await readyFor(p.plan);
+  const closed = windowLate();
+  if (closed) throw new Refusal(409, closed);
   if (!pending.delete(id)) throw new Refusal(409, "This fix was already decided.");
   const drop = ledger.readAll().find((e) => e.id === p.m.dropId);
   return begin(p.m, p.chosen, p.plan, ids, servers, { approver: p.firstWho, second: who(), why: p.why, receivedAt: drop?.at ?? p.plan.createdAt });
@@ -691,16 +695,28 @@ async function setFleet(body: { batchSize?: unknown; window?: unknown }) {
 /**
  * A fix that restarts a server starts only inside the restart window (Goal 33). Outside it the start is refused, unless a manager gives a reason: then it goes,
  * and a "window-override" line of the log says who, when and why. With a people list a person who is not a manager is refused. A fix with no restart never waits.
+ * A log that cannot be read is not "no window": the restart is refused (fail closed).
+ * It is asked twice. The first time (`windowGate`) is the fast refusal, before the awaited readiness checks, and it writes nothing. It returns the second
+ * question (`late`), to be asked right before the work starts, because the window may have closed during the waits. Only `late` writes the override line,
+ * so a run that readiness refuses leaves no override line. `late` throws a Refusal, or returns a text for a caller that wants a message.
  */
-async function windowGate(needsRestart: boolean, body: { windowReason?: unknown }): Promise<void> {
-  const w = fleetSettings(ledger.readAll(), "LAB").window;
-  const refusal = restartGate(w, needsRestart, new Date());
-  if (!refusal) return;
+async function windowGate(needsRestart: boolean, body: { windowReason?: unknown }): Promise<() => string | null> {
+  if (!needsRestart) return () => null;
   const reason = typeof body.windowReason === "string" ? body.windowReason.trim().slice(0, 200) : "";
-  if (!reason) throw new Refusal(409, refusal);
-  if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, `Only a manager can start a restart outside the window. ${refusal}`);
-  ledger.record({ kind: "window-override", mode: "LAB", who: who(), approval: APPROVAL, what: "Restart outside the window", outcome: `The window is ${windowText(w)}. Reason: ${reason}` });
-  log(`restart window closed; started anyway by ${who()}: ${reason}`);
+  // With a people list only a manager may override. Without one, as before Goal 8, the one person is enough.
+  const mayOverride = !(await loadPeople()).file || actor.getStore()?.person?.role === "manager";
+  const ask = (write: boolean): { text: string; status: number } | null => {
+    const d = windowDecision(() => ledger.readStrict(), true, new Date(), reason, mayOverride);
+    if (d.kind === "refuse") return d;
+    if (d.kind === "override" && write) {
+      ledger.record({ kind: "window-override", mode: "LAB", who: who(), approval: APPROVAL, what: "Restart outside the window", outcome: `The window is ${windowText(d.window)}. Reason: ${reason}` });
+      log(`restart window closed; started anyway by ${who()}: ${reason}`);
+    }
+    return null;
+  };
+  const first = ask(false);
+  if (first) throw new Refusal(first.status, first.text);
+  return () => ask(true)?.text ?? null;
 }
 
 /** The record of each fix type, and what the page needs to show the card. Reads the log only. */
@@ -1201,7 +1217,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/memory/import") return importMemory(body);
     if (path === "/api/rollbacks") return startRollback(body);
     if (path === "/api/patching/scan") return startScan(who(), APPROVAL, beforePatching);
-    if (path === "/api/patching/install") { await windowGate(body.restart === true, body); return startInstall(body, who(), APPROVAL, beforePatching); }
+    if (path === "/api/patching/install") { const windowLate = await windowGate(body.restart === true, body); return startInstall(body, who(), APPROVAL, beforePatching, undefined, windowLate); }
     if (path === "/api/containers/check") return startContainerCheck(who(), APPROVAL);
     if (path === "/api/containers/rebuild") return startContainerRebuild(body, who(), APPROVAL);
     if (path === "/api/functions/check") return startFunctionCheck(who(), APPROVAL);

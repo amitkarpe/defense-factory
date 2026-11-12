@@ -64,3 +64,22 @@ export function restartGate(w: RestartWindow | null, needsRestart: boolean, now:
   if (!needsRestart || windowOpen(w, now)) return "";
   return `${WINDOW_CLOSED} The window is ${windowText(w)}; it opens at ${hh(w!.start)}. A manager can start it now with a reason.`;
 }
+
+/** What the restart window says about one start. `ok`: go on; `override`: go on, and this start is outside the window (a line of the log must say who and why); otherwise refused with a status and a text. */
+export type WindowDecision = { kind: "ok" } | { kind: "override"; window: RestartWindow | null } | { kind: "refuse"; status: number; text: string };
+
+/**
+ * The one decision of the window, asked twice by the bridge (first as a fast refusal, then right before the start). `read` gives the log lines and
+ * throws when the log cannot be read: that is a refusal (fail closed), never "no window". Pure: the caller writes the override line.
+ */
+export function windowDecision(read: () => LedgerEntry[], needsRestart: boolean, now: Date, reason: string, mayOverride: boolean): WindowDecision {
+  if (!needsRestart) return { kind: "ok" };
+  let entries: LedgerEntry[];
+  try { entries = read(); } catch { return { kind: "refuse", status: 409, text: "This fix restarts a server, and the restart window cannot be read now (the log is not readable). Nothing was started." }; }
+  const w = fleetSettings(entries, "LAB").window;
+  const refusal = restartGate(w, true, now);
+  if (!refusal) return { kind: "ok" };
+  if (!reason) return { kind: "refuse", status: 409, text: refusal };
+  if (!mayOverride) return { kind: "refuse", status: 403, text: `Only a manager can start a restart outside the window. ${refusal}` };
+  return { kind: "override", window: w };
+}

@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BATCH_SIZE, batchesOf, batchPlanText } from "./batches.ts";
-import { batchSizeProblem, batchSizeText, DEFAULT_FLEET, fleetSettings, restartGate, sgtHour, WINDOW_CLOSED, windowOpen, windowProblem, windowText } from "./fleet.ts";
+import { batchSizeProblem, batchSizeText, DEFAULT_FLEET, fleetSettings, restartGate, sgtHour, WINDOW_CLOSED, windowDecision, windowOpen, windowProblem, windowText } from "./fleet.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
 const line = (id: string, batchSize: number, extra: Partial<LedgerEntry> = {}): LedgerEntry =>
@@ -84,4 +84,31 @@ test("Goal 33 M3: a window is two different hours 0 to 23, or null", () => {
   assert.equal(windowProblem(null), "");
   assert.equal(windowProblem({ start: 22, end: 4 }), "");
   for (const bad of [{ start: 3, end: 3 }, { start: -1, end: 4 }, { start: 24, end: 4 }, { start: 1.5, end: 4 }, { start: "2", end: 4 }, { start: 2 }, "2-5", 5, []]) assert.notEqual(windowProblem(bad), "", JSON.stringify(bad));
+});
+
+const windowLine = (w: { start: number; end: number }): LedgerEntry => line("w1", 0, { what: "Restart window", fleet: { window: w } });
+
+test("Goal 33 M3 (Codex on PR 197): a log that cannot be read refuses a restart, and a fix with no restart still goes", () => {
+  const broken = () => { throw new Error("EACCES"); };
+  const now = new Date("2026-11-12T03:00:00Z");
+  const d = windowDecision(broken, true, now, "urgent", true);
+  assert.equal(d.kind, "refuse"); // even with a reason and the right to override: nothing says what the window is
+  assert.match((d as { text: string }).text, /cannot be read/);
+  assert.equal(windowDecision(broken, false, now, "", false).kind, "ok");
+  assert.equal(windowDecision(() => [], true, now, "", false).kind, "ok"); // an empty log is "no window", as before
+});
+
+test("Goal 33 M3 (Codex on PR 197): the window is read again at the start; one that closed during the waits refuses, and an override is named", () => {
+  const entries = [windowLine({ start: 2, end: 5 })];
+  const read = () => entries;
+  const open = new Date("2026-11-12T19:00:00Z"); // 03:00 SGT
+  const closed = new Date("2026-11-12T21:00:00Z"); // 05:00 SGT: the end hour is outside
+  assert.equal(windowDecision(read, true, open, "", false).kind, "ok"); // first question
+  assert.equal(windowDecision(read, true, closed, "", false).kind, "refuse"); // second question, later: refused
+  const late = windowDecision(read, true, closed, "disk full", false);
+  assert.equal(late.kind, "refuse");
+  assert.equal((late as { status: number }).status, 403); // not a manager
+  const mgr = windowDecision(read, true, closed, "disk full", true);
+  assert.equal(mgr.kind, "override");
+  assert.deepEqual((mgr as { window: unknown }).window, { start: 2, end: 5 });
 });

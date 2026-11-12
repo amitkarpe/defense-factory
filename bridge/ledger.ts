@@ -46,10 +46,18 @@ export function patch(id: string, change: Partial<LedgerEntry>): void {
   write({ type: "patch", id, patch: "trail" in change ? change : { ...change, ended: new Date().toISOString() } });
 }
 
-/** All entries, newest first. A damaged line is skipped, not fatal. */
+/** All entries, newest first. A damaged line is skipped, not fatal. A file that cannot be read gives an empty list. */
 export function readAll(): LedgerEntry[] {
+  try { return readStrict(); } catch { return []; }
+}
+
+/**
+ * The same, but a file that exists and cannot be read throws. A log that is not there yet is empty. A caller that must not
+ * mistake "could not read" for "nothing set" (the restart window, Goal 33) uses this one.
+ */
+export function readStrict(): LedgerEntry[] {
   let text = "";
-  try { text = readFileSync(LEDGER_FILE, "utf8"); } catch { return []; }
+  try { text = readFileSync(LEDGER_FILE, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
   const byId = new Map<string, LedgerEntry>();
   for (const raw of text.split("\n")) {
     if (!raw.trim()) continue;
