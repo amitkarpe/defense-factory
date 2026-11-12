@@ -207,6 +207,33 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab, CIS, patching and Prowler stay real AWS). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Its port is open to 127.0.0.1 only. Use no lab, no ports 4400/4401. Details, the pinned digest and the works / differs / 501 table: `docs/discovery/aws-emulator.md`.
 
+## Team memory: one shared table (Goal 31, Issue #168)
+
+The "already handled" memory is the log. With team memory on, the memory lines are also kept in **one DynamoDB table in the lab account**, so a second lab (a second worker) is told what the first one handled or confirmed.
+
+| Step | Command |
+|---|---|
+| Make the table (once; pay per request; no IAM) | `lab/team-memory.sh up` |
+| Use it | start the bridge with `DF_TEAM_MEMORY=1` (off by default; with it off, nothing here runs) |
+| How many lines | `lab/team-memory.sh status` |
+| Prove it with two labs | start two bridges with `DF_TEAM_MEMORY=1` and different lab names, then `python3 lab/tools/team-memory.py <port A> <port B>` |
+| Remove it (the memory in it is gone) | `lab/team-memory.sh down` |
+
+What goes in: lab lines of four kinds only (`drop`, `approved`, `hosted`, `not-ours`) that were made on this Mac, as the log has them. Not sample lines, not imported lines, not promotions. A line is sent a moment after it is written, and again when a patch changed it. A bridge reads the table at start and before each notice, and takes new lines in **as imported lines** (the same checks as a memory file; an imported line never counts for earned automation or hides a live finding). A fix still counts as handled only on the same servers, so another lab's fix does not close a server that it never touched. If the table cannot be reached, the notice is answered from the local log and the bridge log says so.
+
+Limits: the table holds what a lab wrote, in clear text, to anyone who can use the lab account (the log holds names only, no account numbers). A line longer than 60,000 characters stays on this Mac. A read takes the whole table (a few hundred lines: milliseconds).
+
+**Why DynamoDB (compared on 12 Nov 2026, Singapore prices from the AWS price list):**
+
+| | DynamoDB table (chosen) | AgentCore Memory | Knowledge base (spike, Goal 5) |
+|---|---|---|---|
+| Fit | Exact: a line is kept and read back as it is | Events by actor and session, and long-term records that an AI model writes. No exact look-up by CVE number or outcome | Finds meaning, not facts. Measured on 11 Nov: 7 of 7 repeats found, **0 of 3 look-alikes kept apart** |
+| A wrong answer | Never: a line is what was written | A summary can differ from what was confirmed | A look-alike notice could be called "handled" |
+| Cost per month for this use (about 300 lines, 100 notices) | **under USD 0.01** (a write unit is USD 0.00000071, a read unit USD 0.0000001425; the first 25 GB of storage is free) | About USD 0.25 and more: long-term records are USD 0.75 per 1,000 a month, plus short-term events and model use (not tried) | Vector index, embedding model and queries (the spike needed an extra Marketplace agreement) |
+| Needs | One table, no IAM (the bridge role already has it) | A memory, strategies, a model | A bucket, a vector index, one IAM role, a model |
+
+The memory must give the same answer from the same lines every time. Only the table does that, and it is the cheapest. Ten times the use is still about USD 0.05.
+
 ## Safety
 
 - The script stops unless the AWS account matches the number in `~/.config/defense-factory/lab-account`. That file is on the owner's Mac, never in Git.

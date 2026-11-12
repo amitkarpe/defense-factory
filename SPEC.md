@@ -37,7 +37,7 @@ In the lab (Goals 2 and 3):
 - Safe failure: fixes run in batches: the first server alone, then two at a time (Goal 17; with two servers this is one server at a time). A fix that is not confirmed stops the run; the next fix and the next batch are not started. After a restart fix the server must be back and on the new version before the next batch starts.
 - After a run that stopped half-way, the page shows what really changed on each server and offers a roll-back of the confirmed changes on the server that failed. A person asks for it; it runs once, is read back, and is recorded. A restart fix is never rolled back automatically.
 - A fix already installed is not offered again, even while the scanner still lists it.
-- Memory: an advisory item that an earlier approved fix closed on the same servers is shown as handled, with the date and the proof, and starts no new task. The memory is the log of approved fixes; there is no second store. A live finding always wins over the memory, and a new server with an old name was never fixed.
+- Memory: an advisory item that an earlier approved fix closed on the same servers is shown as handled, with the date and the proof, and starts no new task. The memory is the log of approved fixes. With team memory on (Goal 31, Issue #168: `DF_TEAM_MEMORY=1` and the table of `lab/team-memory.sh`), the memory lines of every lab are also kept in one shared table in the lab account, and another lab takes them in as imported lines; otherwise there is no second store. A live finding always wins over the memory, and a new server with an old name was never fixed.
 - No false "all clear": when the scanner is silent about a package but the server has an older version than the advisory's, the page says the scanner may not be finished and a person decides.
 - The AI agent is offered no tool. Amazon Bedrock AgentCore gives every agent a shell tool and a file tool by default; the list of allowed tools on our agent, and in every call from the bridge, matches no tool. A call in which a tool request still shows up is stopped. Its rows pass the same checks as any file; a CVE number that is not in the text is dropped. What it used is recorded.
 - Real-world intake: a notice can be dropped as a text file or a PDF, or pasted. The page reads the text of a PDF itself (bounded size and pages; nothing in the PDF runs). The CVE numbers and packages the agent found are shown before the one Approve; then the same loop runs.
@@ -187,7 +187,7 @@ In the lab (Goal 18, more ways in: mail files, scanned PDFs, other product kinds
 
 - Containers, Docker images, S3 buckets and Lambda functions.
 - Mailbox intake, old Excel files (`.xls`), Excel files with macros (`.xlsm`), and PDFs that are scans (no text). (A notice as plain text, pasted text or a text PDF is read by the AI agent; an `.xlsx` file is read as a table.)
-- A paid knowledge base for the memory. (The "already handled" memory reads the local log since Goal 3.)
+- A knowledge base or AgentCore Memory for the memory. (The memory is the log, shared through one DynamoDB table since Goal 31; the knowledge base found no look-alike apart.)
 - A live agent sidebar; the 72-hour and 7-day clock.
 - Runs with no Approve.
 

@@ -1,0 +1,58 @@
+// Team memory (Goal 31, Issue #168): the memory lines that answer "was this handled before?" are kept in one shared table
+// in the lab account, so every lab (every worker) sees what another one handled. Pure: no network, no file system.
+// The table only carries lines. What a line means is still decided by memory.ts, and a live finding still wins.
+
+import type { LedgerEntry } from "./ledger.ts";
+import { EXPORT_FORMAT, type MemoryFile } from "./transfer.ts";
+
+/** The lines that change an answer of the memory: notices (and what they answered), fixes, and "hosted" / "not ours" confirmations. */
+export const TEAM_KINDS: ReadonlySet<string> = new Set(["drop", "approved", "hosted", "not-ours"]);
+/** One table item holds at most 400 KB, and the CLI takes the item as an argument: a longer line stays on this Mac and is counted. */
+export const MAX_LINE_CHARS = 60_000;
+
+/** One item of the table: the line as text, with the lab that wrote it. */
+export interface TeamItem { id: string; at: string; lab: string; line: string }
+
+/**
+ * The lines to put in the table now: lab lines made on this Mac (not imported ones), of the kinds above, that the table does not hold in this form yet.
+ * `sent` maps a line's id to the text last sent: a line that a patch changed is sent again.
+ */
+export function toSend(entries: LedgerEntry[], lab: string, sent: ReadonlyMap<string, string>): { items: TeamItem[]; tooBig: number } {
+  const items: TeamItem[] = [];
+  let tooBig = 0;
+  for (const e of entries) {
+    if (e.mode !== "LAB" || e.imported || !TEAM_KINDS.has(e.kind)) continue;
+    const line = JSON.stringify(e);
+    if (sent.get(e.id) === line) continue;
+    if (line.length > MAX_LINE_CHARS) { tooBig += 1; continue; }
+    items.push({ id: e.id, at: e.at, lab, line });
+  }
+  return { items, tooBig };
+}
+
+/** The items of the table as a memory file, for the same checks as any import. An item that is not JSON, or is not a memory kind, is left out and counted. */
+export function toFile(items: TeamItem[], now = new Date()): { file: MemoryFile; unreadable: number } {
+  const entries: LedgerEntry[] = [];
+  let unreadable = 0;
+  for (const it of items) {
+    try {
+      const e = JSON.parse(it.line) as LedgerEntry;
+      if (TEAM_KINDS.has(e?.kind)) entries.push(e); else unreadable += 1; // the table is shared: a line of another kind (a promotion, say) is never taken in
+    } catch { unreadable += 1; }
+  }
+  return { file: { format: EXPORT_FORMAT, version: 1, exportedAt: now.toISOString(), entries }, unreadable };
+}
+
+/** The items from `dynamodb scan` output (`{Items: [{id: {S}, ...}]}`). An item that lacks a field is left out. */
+export function readScan(out: unknown): TeamItem[] {
+  const list = (out && typeof out === "object" && Array.isArray((out as { Items?: unknown }).Items)) ? (out as { Items: Record<string, { S?: string }>[] }).Items : [];
+  const items: TeamItem[] = [];
+  for (const raw of list) {
+    const [id, at, lab, line] = [raw?.id?.S, raw?.at?.S, raw?.lab?.S, raw?.line?.S];
+    if (typeof id === "string" && typeof at === "string" && typeof lab === "string" && typeof line === "string") items.push({ id, at, lab, line });
+  }
+  return items;
+}
+
+/** The item in the form `dynamodb put-item --item` takes. */
+export const toDynamo = (it: TeamItem) => ({ id: { S: it.id }, at: { S: it.at }, lab: { S: it.lab }, line: { S: it.line } });
