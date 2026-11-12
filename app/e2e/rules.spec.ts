@@ -38,7 +38,9 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
   await expect(inbound.getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
   await expect(stack.getByRole("checkbox")).toHaveAttribute("aria-checked", "true");
   await expect(monitor.getByRole("checkbox")).toHaveAttribute("aria-checked", "false");
-  await expect(card.getByTestId("rule-approve")).toContainText("Approve: 2 fixes");
+  // One count: the changes on the named resources (a fix on 2 servers is 2 fixes), the same on the button, the Audit line and the proof.
+  const changes = Number(await inbound.getAttribute("data-targets")) + Number(await stack.getAttribute("data-targets"));
+  await expect(card.getByTestId("rule-approve")).toContainText(`Approve: ${changes} fix`);
   // The rest of the account is report only: rule names and counts, and no button.
   await card.getByTestId("rule-rest-toggle").click();
   expect(await card.getByTestId("rule-rest").locator("li").count()).toBeGreaterThan(10);
@@ -48,13 +50,13 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
 
   // 3. Tick the third fix too, then Approve. One change at a time; then Prowler checks again.
   await monitor.getByRole("checkbox").click();
-  await expect(card.getByTestId("rule-approve")).toContainText("Approve: 3 fixes");
+  await expect(card.getByTestId("rule-approve")).toContainText(`Approve: ${changes + 2} fixes`);
   const stacks = Number(await stack.getAttribute("data-targets"));
   await card.getByTestId("rule-approve").click();
   await expect(card.getByTestId("rule-running")).toHaveAttribute("data-kind", "fix");
   await expect(card.getByTestId("rule-done")).toHaveAttribute("data-kind", "fix", { timeout: 10 * 60_000 });
   await expect(card.getByTestId("rule-done")).toHaveAttribute("data-ok", "true");
-  await expect(card.getByTestId("rule-done")).toContainText(`${3 + stacks} changes made. Prowler checked again:`);
+  await expect(card.getByTestId("rule-done")).toContainText(`${3 + stacks} fixes on. Prowler checked again:`);
   for (const fix of ["close-inbound", "protect-stack", "monitor-server"]) {
     for (const row of await card.getByTestId(`rule-result-${fix}`).all()) await expect(row).toHaveAttribute("data-status", "fixed");
   }
@@ -68,7 +70,7 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
   // 4. The proof: each change, and what Prowler said before and after.
   await card.getByTestId("rule-proof-open").click();
   const proof = page.getByTestId("rule-proof");
-  await expect(proof.getByTestId("rule-proof-outcome")).toContainText(`${3 + stacks} changes made`);
+  await expect(proof.getByTestId("rule-proof-outcome")).toContainText(`${3 + stacks} fixes on`);
   await expect(proof.getByTestId("rule-proof-approver")).toHaveText("TEST approval by agent");
   await expect(proof).toContainText("Not a human approval");
   const picked = proof.locator('[data-testid="rule-proof-row"][data-picked="true"]');
@@ -86,7 +88,7 @@ test("lab: rule checks. Prowler reads the account; three fixed fixes on our own 
   await expect(page.getByText("🔧 Rule fixes approved").first()).toBeVisible();
   await page.screenshot({ path: `${shots}/r5-audit.png`, fullPage: true });
   await page.getByTestId("rule-proof-from-audit").first().click();
-  await expect(page.getByTestId("rule-proof-outcome")).toContainText(`${3 + stacks} changes made`);
+  await expect(page.getByTestId("rule-proof-outcome")).toContainText(`${3 + stacks} fixes on`);
   await page.getByRole("button", { name: "← Back" }).click();
   await page.getByRole("tab", { name: "Operations" }).click();
   await expect(card.getByTestId("rule-due")).toHaveAttribute("data-overdue", "false", { timeout: 60_000 }); // the next check is due in 7 days

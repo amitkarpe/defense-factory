@@ -29,7 +29,7 @@ test("#77: a sample proof says (sample), and never that AWS or Prowler read it b
 
 test("#77: a lab proof reads as before", () => {
   assert.equal(tidyOutcome(tidy(LAB)), "2 leftovers deleted. AWS read back: all of them are gone. Saves up to USD 1.60 a month.");
-  assert.match(ruleOutcome(rules(LAB)), /^1 change made\. Prowler checked again: 1 of 1 approved finding passes now\./);
+  assert.match(ruleOutcome(rules(LAB)), /^1 fix on 1 resource made\. Prowler checked again: 1 of 1 approved finding passes now\./);
   assert.equal(patchOutcome(patch(LAB)), "Installed and read back on 1 server.");
   assert.equal(imageOutcome(image(LAB)), "Replaced and checked 1 server, one at a time.");
   // A proof with no doer (an older stored proof, or a caller that passes only the rows) is not called sample.

@@ -3,10 +3,11 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode } from "../backend.ts";
-import { FIX, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
+import { FIX, fixCountText, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
 import { plural } from "../core/plural.ts";
+import { isSampleProof } from "../core/sample.ts";
 
 const STATUS: Record<RuleFixResult["status"], string> = {
   waiting: "⏳ Waiting", fixing: "⚙️ Working", fixed: "✅ Done", failed: "⚠️ Did not complete", unknown: "🙋 Unknown. A person checks", "not-started": "⏸️ Not started",
@@ -69,7 +70,7 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
           <span className="text-4xl leading-none" aria-hidden="true">📏</span>
           <div>
             <b className="text-2xl">Rule checks</b>
-            <p className="text-muted">Open ports, encryption, logging. Prowler reads the lab account and changes nothing.</p>
+            <p className="text-muted">Open ports, encryption, logging. {opsMode() === "MOCK" ? "This is a sample: the findings are invented and nothing is changed." : "Prowler reads the lab account and changes nothing."}</p>
           </div>
         </div>
         <OriginPill mode={opsMode()} />
@@ -133,7 +134,7 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
                 <li className="font-bold">🙋 A person looks: no fix here</li>
                 {now.person!.map((g) => (
                   <li key={g.rule} data-testid="rule-person-item" data-rule={g.rule} className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span>Rule not met: {g.title}</span><span className="text-muted">{g.severity} · {g.resources.join(", ")}</span>
+                    <span>Rule not met: {g.title}</span><span className="text-muted">{g.severity} · {g.resources.join(", ")}{g.unseen ? " · not seen in the re-check" : ""}</span>
                   </li>
                 ))}
               </ul>
@@ -164,14 +165,14 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
           <div className="flex flex-wrap items-center gap-3">
             {now.checked && chosen.length > 0 && now.fresh && (
               <Button variant="go" size="lg" data-testid="rule-approve" onClick={() => void start("fix")}>
-                ✅ Approve: {plural(chosen.length, "fix")} on {plural(chosen.reduce((n, o) => n + o.targets.length, 0), "resource")}
+                ✅ Approve: {fixCountText(chosen.reduce((n, o) => n + o.targets.length, 0), chosen.flatMap((o) => o.targets))}
               </Button>
             )}
             <Button data-testid="rule-check" disabled={!now.installed} onClick={() => void start("check")}>🔍 Check now</Button>
             {now.lastProof && !job?.proof && <Button variant="quiet" data-testid="rule-last-proof" onClick={() => onOpenProof(now.lastProof!)}>Open the last proof</Button>}
           </div>
           {now.checked && offers.length > 0 && !now.fresh && <p data-testid="rule-stale" className="text-sm text-muted">The last check is more than an hour old. Check again, then approve.</p>}
-          {now.checked && chosen.length > 0 && now.fresh && <p className="text-sm text-muted">Approve covers the ticked fixes on the named resources. Each one is a fixed AWS call. One at a time. It stops at the first problem. Then Prowler checks again.</p>}
+          {now.checked && chosen.length > 0 && now.fresh && <p className="text-sm text-muted">Approve covers the ticked fixes on the named resources. Each one is a fixed AWS call. One at a time. A fix that is refused is skipped; if AWS gives no clear answer, it stops. Then {opsMode() === "MOCK" ? "the sample is checked again" : "Prowler checks again"}.</p>}
         </div>
       )}
       {problem && <p data-testid="rule-problem" className="text-crit">⚠️ {problem}</p>}
@@ -214,13 +215,13 @@ export function RuleProofPage({ proof, onBack }: { proof: RuleProof; onBack: () 
           </tbody>
         </table>
         <table className={`w-full text-left ${PHONE.table}`}>
-          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">Rule (Prowler)</th><th>Resource</th><th>Before</th><th>After</th></tr></thead>
+          <thead className={PHONE.head}><tr className="text-sm text-muted"><th className="py-1">{isSampleProof(proof) ? "Rule" : "Rule (Prowler)"}</th><th>Resource</th><th>Before</th><th>After</th></tr></thead>
           <tbody className={PHONE.body}>
             {proof.rows.map((r) => (
               <tr key={`${r.rule}|${r.resource}`} data-testid="rule-proof-row" data-rule={r.rule} data-resource={r.resource} data-after={r.after} data-picked={String(r.picked)} className={`border-t border-line align-top ${PHONE.row}`}>
                 <td className={`py-2 ${PHONE.cell}`}>{r.title} <span className="text-sm text-muted">· {r.severity}{r.picked ? "" : " · not in this approval"}</span></td>
                 <td data-label="Resource" className={PHONE.cell}>{r.resource}</td><td data-label="Before" className={`text-crit ${PHONE.cell}`}>Fail</td>
-                <td data-label="After" className={`${r.after === "FAIL" ? "text-crit" : "text-ok"} ${PHONE.cell}`}>{r.after === "PASS" ? "Pass" : r.after === "FAIL" ? "Fail" : "Not listed any more"}</td>
+                <td data-label="After" className={`${r.after === "FAIL" ? "text-crit" : "text-ok"} ${PHONE.cell}`}>{r.after === "PASS" ? "Pass" : r.after === "FAIL" ? "Fail" : r.after === "manual" ? "A person looks. Not proven" : "Not seen in the new check. Not proven"}</td>
               </tr>
             ))}
           </tbody>

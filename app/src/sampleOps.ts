@@ -7,7 +7,7 @@ import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, new
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
-import { countRules, fixOffers, fixSetText, fixTargets, groupFails, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, type FixId, type RuleFinding, type RuleProof, type RuleSeverity } from "./core/rules.ts";
+import { countRules, fixOffers, fixSetText, fixTargets, groupFails, personGroups, ruleFixWhat, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, type FixId, type RuleFinding, type RuleProof, type RuleSeverity } from "./core/rules.ts";
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
@@ -254,15 +254,15 @@ function rules(): Rules {
   const f = S.findings;
   if (!f || !S.ruleAt) return { ...base, checked: false };
   const counts = countRules(f), rest = groupFails(f.filter((x) => !x.ours));
-  return { ...base, checked: true, at: S.ruleAt, seconds: 300, counts, summary: ruleSummary(counts), offers: fixOffers(f), set: fixSetText(fixTargets(f)),
-    person: groupFails(f.filter((x) => x.ours && !x.fix)), rest: rest.slice(0, 8).map(({ rule, title, severity, service, count }) => ({ rule, title, severity, service, count })), restRules: rest.length,
+  return { ...base, checked: true, at: S.ruleAt, seconds: 300, counts, summary: ruleSummary(counts, true), offers: fixOffers(f), set: fixSetText(fixTargets(f)),
+    person: personGroups(f), rest: rest.slice(0, 8).map(({ rule, title, severity, service, count }) => ({ rule, title, severity, service, count })), restRules: rest.length,
     fresh: Date.now() - Date.parse(S.ruleAt) < 3_600_000 };
 }
 
 function ruleCheck(): { jobId: string } {
   const r = start("rule", () => ({ kind: "check", state: "running", note: "Sample data: Prowler does not run. The answer comes in a moment.", results: [], entryId: "" } satisfies RuleJob), () => {
     S.findings = S.findings ?? baseFindings(); S.ruleAt = new Date().toISOString();
-    const summary = ruleSummary(countRules(S.findings));
+    const summary = ruleSummary(countRules(S.findings), true);
     const entry = log({ kind: "rule-check", what: "Rule check of the sample account (invented findings)", outcome: summary });
     return { kind: "check", state: "done", note: "", results: [], outcome: summary, ok: true, entryId: entry.id } satisfies RuleJob;
   });
@@ -285,7 +285,7 @@ function ruleFix(set: string, fixes: FixId[]): { jobId: string } {
     const proof: RuleProof = { results, rows: ruleRows(f, after, targets), startedAt, finishedAt: new Date().toISOString(), approver: OPERATOR, approval: "HUMAN", doer: DOER, reviewer: REVIEWER };
     S.findings = after; S.lastRuleProof = proof;
     const outcome = ruleOutcome(proof);
-    const entry = log({ kind: "rule-fix", what: `${plural(targets.length, "rule fix")} on ${plural(new Set(targets.map((t) => t.resource)).size, "resource")}: ${[...new Set(targets.map((t) => t.fix))].join(", ")}`, outcome, rules: proof });
+    const entry = log({ kind: "rule-fix", what: ruleFixWhat(targets), outcome, rules: proof });
     return { kind: "fix", state: "done", note: "", results, proof, outcome, ok: ruleProofOk(proof), entryId: entry.id } satisfies RuleJob;
   });
   kindOf.set(r.jobId, "fix");

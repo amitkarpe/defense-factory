@@ -8,11 +8,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { FIX, countRules, fixOffers, fixSetText, fixTargets, groupFails, mergeCheck, readProwler, ruleOutcome, ruleProofOk, ruleRows, ruleSummary,
+import { FIX, countRules, fixOffers, fixSetText, fixTargets, groupFails, madeText, mergeCheck, personGroups, readProwler, ruleFixWhat, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, withoutFix,
   type FixId, type FixTarget, type RuleFinding, type RuleFixResult, type RuleProof } from "../app/src/core/rules.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
-import { PROFILE, REGION, blockPublic, bucketTls, bucketVersioning, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
+import { PROFILE, REGION, blockPublic, bucketHasPolicy, bucketTls, bucketVersioning, checkAccount, clean, closeInbound, monitorServer, protectStack } from "./aws.ts";
 import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
@@ -57,7 +57,20 @@ function keep(check: Check): void {
  * Runs Prowler: the fixed program, the lab profile, this one Region, JSON output into our own folder.
  * `rules`: only these rules (the names come from an earlier check and are letters, digits and underscores). Prowler only reads.
  */
-function prowler(name: string, rules: string[], waitMs: number): Promise<RuleFinding[]> {
+const prowler = async (name: string, rules: string[], waitMs: number): Promise<RuleFinding[]> => noTlsFixOnPolicy(await runProwler(name, rules, waitMs));
+
+/**
+ * A bucket that already has a policy gets no HTTPS-only fix: the fix would replace that policy, and S3 cannot put "only if there is none".
+ * Such a bucket is listed under "A person looks". A policy that cannot be read counts as a policy (cycle 8, F5).
+ */
+async function noTlsFixOnPolicy(findings: RuleFinding[]): Promise<RuleFinding[]> {
+  const refs = [...new Set(findings.filter((f) => f.fix === "bucket-tls" && f.status === "FAIL").map((f) => f.ref))];
+  const taken = new Set<string>();
+  for (const ref of refs) { try { if (await bucketHasPolicy(ref)) taken.add(ref); } catch { taken.add(ref); } }
+  return taken.size ? withoutFix(findings, "bucket-tls", taken) : findings;
+}
+
+function runProwler(name: string, rules: string[], waitMs: number): Promise<RuleFinding[]> {
   const out = join(DIR, name);
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
@@ -93,7 +106,7 @@ export async function rulesNow() {
     /** Fixes on offer, for this project's resources. */
     offers: fixOffers(check.findings), set: digest(fixTargets(check.findings)),
     /** Failed rules on this project's resources that have no fix here: a person looks. */
-    person: groupFails(mine.filter((f) => !f.fix)),
+    person: personGroups(mine),
     /** The rest of the account: report only. Rule names and counts, no resource names. */
     rest: rest.slice(0, SHOWN).map(({ rule, title, severity, service, count }) => ({ rule, title, severity, service, count })), restRules: rest.length,
     fresh: Date.now() - Date.parse(check.at) < FRESH_MS,
@@ -149,7 +162,7 @@ const DONE: Record<FixId, (r: { removed?: number }) => string> = {
 
 /**
  * Approve: run the chosen fixes. `set` names the exact fixes the page showed; if the last check offers another set, nothing runs.
- * One fix at a time, stop at the first problem. Then Prowler checks again every rule that failed on this project's resources.
+ * One fix at a time. A fix that is refused before anything is sent is skipped; a fix with no clear answer stops the run. Then Prowler checks again every rule that failed on this project's resources.
  */
 export async function startFix(body: { set?: unknown; fixes?: unknown }, who: string, approval: Approval, otherWork: () => string | null) {
   await ready(otherWork);
@@ -161,8 +174,7 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
   const fixes = Array.isArray(body.fixes) ? body.fixes.filter((f): f is FixId => typeof f === "string" && f in FIX) : [];
   const targets = all.filter((t) => fixes.includes(t.fix));
   if (!targets.length) throw new RuleRefusal(400, "No fix was chosen.");
-  const what = `Rule fixes on this project's resources: ${fixes.filter((f) => targets.some((t) => t.fix === f))
-    .map((f) => `${FIX[f].label.toLowerCase()} (${targets.filter((t) => t.fix === f).map((t) => t.resource).join(", ")})`).join("; ")}`;
+  const what = ruleFixWhat(targets);
   // The decision is on disk before anything is sent to AWS.
   const entry = ledger.record({ kind: "rule-fix", mode: "LAB", who, approval, what, outcome: "Started" });
   const id = randomUUID();
@@ -174,13 +186,14 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
     let stopped = false;
     for (const [n, t] of targets.entries()) {
       const set = (status: RuleFixResult["status"], note: string) => { job.results[n] = { ...job.results[n], status, note }; };
-      if (stopped) { set("not-started", "Not started, because the fix before it did not complete."); continue; }
+      if (stopped) { set("not-started", "Not started, because an earlier fix gave no clear answer."); continue; }
       set("fixing", "");
       let r: { status: string; error?: string; removed?: number };
       try { r = await RUN[t.fix](t.ref); } catch (e) { r = { status: "Unknown", error: (e as Error).message }; }
       log(`rule fix ${id} ${t.fix} ${t.resource}: ${r.status}${r.error ? ` (${r.error})` : ""}`);
       if (r.status === "Success") set("fixed", DONE[t.fix](r));
-      else { stopped = true; set(r.status === "NotSent" ? "failed" : "unknown", r.status === "NotSent" ? `Nothing was changed. ${clean(r.error ?? "")}`.trim() : "We do not know if the change was made. It was not tried again."); }
+      // A fix that was refused before anything was sent ("NotSent") does not stop the others: nothing changed there. A fix with no clear answer stops the run.
+      else { if (r.status !== "NotSent") stopped = true; set(r.status === "NotSent" ? "failed" : "unknown", r.status === "NotSent" ? `Nothing was changed. ${clean(r.error ?? "")}`.trim() : "We do not know if the change was made. It was not tried again."); }
     }
     // The second look: Prowler checks again every rule that failed on this project's resources. A fix on a security group also answers the findings on its servers.
     job.note = "Prowler checks the same rules again.";
@@ -195,7 +208,7 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
       reviewer: problem ? `Prowler did not check again: ${problem}` : `Prowler, read-only, checked ${plural(rules.length, "rule")} again` };
     job.proof = proof;
     job.ok = !problem && ruleProofOk(proof);
-    job.outcome = problem ? `${proof.results.filter((r) => r.status === "fixed").length} of ${plural(proof.results.length, "change")} made. The second check did not run: check again.` : ruleOutcome(proof);
+    job.outcome = problem ? `${madeText(proof.results)}. The second check did not run: check again.` : ruleOutcome(proof);
     ledger.patch(entry.id, { outcome: job.outcome, rules: proof });
     log(`rule fix ${id} finished: ${job.outcome}`);
     job.state = "done";

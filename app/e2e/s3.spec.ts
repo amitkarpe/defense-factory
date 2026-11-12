@@ -43,7 +43,7 @@ test("lab: S3 buckets. Prowler finds the two sample buckets; three fixes after o
   // 4. The proof: each change with AWS's own read-back, and what Prowler said before and after.
   await card.getByTestId("rule-proof-open").click();
   const proof = page.getByTestId("rule-proof");
-  await expect(proof.getByTestId("rule-proof-outcome")).toContainText("4 changes made");
+  await expect(proof.getByTestId("rule-proof-outcome")).toContainText("4 fixes on 2 resources made");
   await expect(proof.getByTestId("rule-proof-approver")).toHaveText("TEST approval by agent");
   for (const fix of FIXES) for (const row of await proof.getByTestId(`rule-proof-fix-${fix}`).all()) await expect(row).toContainText("AWS shows it");
   for (const rule of ["s3_bucket_level_public_access_block", "s3_bucket_secure_transport_policy", "s3_bucket_object_versioning"]) {
@@ -60,5 +60,5 @@ test("lab: S3 buckets. Prowler finds the two sample buckets; three fixes after o
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByText("🔧 Rule fixes approved").first()).toBeVisible();
   await page.getByTestId("rule-proof-from-audit").first().click();
-  await expect(page.getByTestId("rule-proof-outcome")).toContainText("4 changes made");
+  await expect(page.getByTestId("rule-proof-outcome")).toContainText("4 fixes on 2 resources made");
 });
