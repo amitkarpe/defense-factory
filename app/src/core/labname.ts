@@ -80,14 +80,37 @@ export function labSession(session: string, lab: Pick<Lab, "name">): string {
 /** The name of one fixed command of this lab's stack: defense-factory-lab-worker1-update-packages. */
 export const documentName = (lab: Pick<Lab, "stack">, kind: DocumentKind): string => `${lab.stack}-${kind}`;
 
-/** A server of this lab is named after its stack: defense-factory-lab-worker1-a … -d. */
-export const serverName = (lab: Pick<Lab, "stack">, letter: "a" | "b" | "c" | "d"): string => `${lab.stack}-${letter}`;
+/** The servers of one lab stack, in order: a to h (Goal 33). The first one, a, is the builder of the monthly image. */
+export const FLEET_LETTERS = ["a", "b", "c", "d", "e", "f", "g", "h"] as const;
+export type ServerLetter = (typeof FLEET_LETTERS)[number];
+/** The fleet sizes a stack can have: two at first, then two more at a time (`lab.sh servers 4|6|8`). */
+export const FLEET_SIZES = [2, 4, 6, 8] as const;
+/** Both server types of the lab (t3.micro, t3.small) have 2 vCPUs: the account's vCPU quota is what limits a fleet. */
+export const VCPUS_PER_SERVER = 2;
+
+/** A server of this lab is named after its stack: defense-factory-lab-worker1-a … -h. */
+export const serverName = (lab: Pick<Lab, "stack">, letter: ServerLetter): string => `${lab.stack}-${letter}`;
 
 /** The letter of a server of this lab, or null for any other name (another lab's server, or something else). */
-export function serverLetter(lab: Pick<Lab, "stack">, server: string): "a" | "b" | "c" | "d" | null {
+export function serverLetter(lab: Pick<Lab, "stack">, server: string): ServerLetter | null {
   if (!server.startsWith(`${lab.stack}-`)) return null;
   const rest = server.slice(lab.stack.length + 1);
-  return rest === "a" || rest === "b" || rest === "c" || rest === "d" ? rest : null;
+  return (FLEET_LETTERS as readonly string[]).includes(rest) ? rest as ServerLetter : null;
+}
+
+/** The letters of a fleet of this size: 4 gives a, b, c, d. */
+export const lettersOf = (size: number): ServerLetter[] => FLEET_LETTERS.slice(0, size);
+
+/**
+ * May a fleet of `want` servers run now? The account has a vCPU quota that all labs share. `running` is every vCPU in use in the account
+ * (this lab's servers too), `mine` is how many servers of this lab run now. Only the servers that are added need room.
+ */
+export function fleetRoom(quota: number, running: number, mine: number, want: number): { ok: boolean; why: string } {
+  if (!(FLEET_SIZES as readonly number[]).includes(want)) return { ok: false, why: `A fleet has ${FLEET_SIZES.join(", ")} servers, not ${want}.` };
+  const need = Math.max(0, want - mine) * VCPUS_PER_SERVER;
+  if (running + need <= quota) return { ok: true, why: "" };
+  const room = Math.max(0, Math.floor((quota - running) / VCPUS_PER_SERVER));
+  return { ok: false, why: `The account's vCPU quota is ${quota}; ${running} are in use. ${want - mine} more servers need ${need}, so only ${room} more fit. Ask another lab to run "down", or choose a smaller fleet.` };
 }
 
 /** The AWS filter that keeps a query to this lab's own servers: the stack tag that CloudFormation puts on them. */

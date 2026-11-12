@@ -5,7 +5,7 @@
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
 #   lab/lab.sh update   Applies a changed template to the running stack. Servers are not replaced.
-#   lab/lab.sh servers 4   For a fix in batches: adds two more servers (c and d). "servers 2" deletes them again.
+#   lab/lab.sh servers 4|6|8   For a fix in batches: adds servers (c and d, then e and f, then g and h). "servers 2" deletes them again. More servers are checked against the account's vCPU quota first.
 #   lab/lab.sh status   Read-only. Shows the stack and its servers.
 #   lab/lab.sh down     Deletes the stack and everything in it, and the monthly images that this project made.
 #   lab/lab.sh images   Read-only. Counts the monthly images and snapshots that this project made.
@@ -38,7 +38,7 @@
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
-# defense-factory-lab-<name>, its servers <stack>-a … -d, and every query and delete here keeps to that stack and the tag Lab=<name>.
+# defense-factory-lab-<name>, its servers <stack>-a … -h (two to eight), and every query and delete here keeps to that stack and the tag Lab=<name>.
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
@@ -129,7 +129,7 @@ cmd_show() {
   check_account; resolve
   cat <<TXT
 Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LAB, owner $OWNER, TTL $TTL_HOURS hours):
-  2 servers   $SERVER_TYPE, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4" adds two more, for a fix in batches)
+  2 servers   $SERVER_TYPE, 8 GiB disk, image $IMAGE_NAME ("lab/lab.sh servers 4|6|8" adds more, for a fix in batches)
               no inbound access, no SSH key, Systems Manager only
               each deletes itself after $IDLE_MINUTES idle minutes or at $MAX_MINUTES minutes old
   1 security group with no inbound rules
@@ -197,6 +197,23 @@ cmd_update() {
   aws cloudformation wait stack-update-complete --stack-name "$STACK"
   record "update complete: stack $STACK"
   cmd_status
+}
+
+# Goal 33: a fleet of 4, 6 or 8 servers. All labs share the account's vCPU quota (every server has 2 vCPUs), so the quota and the vCPUs in use are read first.
+# Making the fleet smaller is always allowed.
+cmd_servers() {
+  local want="$1" mine quota cpus room
+  check_account
+  [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
+  mine="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" Name=instance-state-name,Values=pending,running \
+    --query 'length(Reservations[].Instances[])' --output text)" || die "Could not count the servers of $STACK. Nothing was changed."
+  if [ "$want" -gt "$mine" ]; then
+    quota="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text)" || die "Could not read the vCPU quota. Nothing was changed."
+    quota="${quota%.*}"
+    cpus="$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].CpuOptions.[CoreCount,ThreadsPerCore]' --output json)" || die "Could not read the vCPUs in use. Nothing was changed."
+    room="$(node "$HERE/tools/lab-name.ts" fleet-room "$want" "$mine" "$quota" <<< "$cpus")" || die "$room"
+  fi
+  SERVERS="$want" cmd_update
 }
 
 cmd_status() {
@@ -284,7 +301,7 @@ cmd_fault() {
   check_account
   local server="$1" pkg="$2" name="${3:-}" id cmd params
   local unit=/etc/systemd/system/df-planted-fault
-  case "$server" in a|b|c|d) ;; *) die "Usage: lab/lab.sh fault <a|b|c|d> <package pattern|unhealthy|gone <package>|clear>" ;; esac
+  case "$server" in a|b|c|d|e|f|g|h) ;; *) die "Usage: lab/lab.sh fault <a-h> <package pattern|unhealthy|gone <package>|clear>" ;; esac
   [[ "$pkg" =~ ^[A-Za-z0-9][A-Za-z0-9._+*-]{0,80}$ ]] || die "Not a package pattern."
   id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-$server" \
     Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
@@ -861,7 +878,7 @@ case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
   update) cmd_update ;;
-  servers) case "${2:-}" in 2|4) SERVERS="$2" cmd_update ;; *) die "Usage: lab/lab.sh servers <2|4>" ;; esac ;;
+  servers) case "${2:-}" in 2|4|6|8) cmd_servers "$2" ;; *) die "Usage: lab/lab.sh servers <2|4|6|8>" ;; esac ;;
   status) cmd_status ;;
   down) cmd_down ;;
   images) cmd_images ;;
