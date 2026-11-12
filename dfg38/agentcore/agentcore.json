@@ -26,7 +26,26 @@
       }
     }
   ],
-  "memories": [],
+  "memories": [
+    {
+      "name": "df_memory",
+      "eventExpiryDuration": 7,
+      "strategies": [
+        {
+          "type": "SEMANTIC",
+          "namespaceTemplates": [
+            "/users/{actorId}/facts"
+          ]
+        },
+        {
+          "type": "SUMMARIZATION",
+          "namespaceTemplates": [
+            "/summaries/{actorId}/{sessionId}"
+          ]
+        }
+      ]
+    }
+  ],
   "knowledgeBases": [],
   "credentials": [],
   "evaluators": [],
@@ -82,6 +101,19 @@
               ]
             }
           }
+        },
+        {
+          "name": "docs",
+          "targetType": "connector",
+          "connectorId": "bedrock-knowledge-bases",
+          "configurations": [
+            {
+              "name": "Retrieve",
+              "parameterValues": {
+                "knowledgeBaseId": "0000000000"
+              }
+            }
+          ]
         }
       ],
       "authorizerType": "AWS_IAM",
@@ -104,6 +136,10 @@
     {
       "name": "reader",
       "path": "app/reader"
+    },
+    {
+      "name": "advisor",
+      "path": "app/advisor"
     }
   ]
 }

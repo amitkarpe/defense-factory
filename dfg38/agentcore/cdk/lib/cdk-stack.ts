@@ -1,5 +1,5 @@
 import { AgentCoreApplication, type AgentCoreApplicationProps } from '@aws/agentcore-cdk';
-import { CfnResource, Stack, aws_iam as iam, aws_bedrockagentcore as bac, type StackProps } from 'aws-cdk-lib';
+import { CfnResource, Stack, Tags, aws_iam as iam, aws_bedrock as bedrock, aws_bedrockagentcore as bac, type StackProps } from 'aws-cdk-lib';
 import { Construct } from 'constructs';
 
 export interface AgentCoreStackProps extends StackProps {
@@ -21,11 +21,13 @@ export class AgentCoreStack extends Stack {
 
     // Goal 38 M1: the Runtime adapter may invoke ONE thing, the Harness "reader", and gets its ARN from here (never from the caller).
     const reader = this.application.harness('reader');
+    const advisor = this.application.harness('advisor'); // M3: the one Harness with memory
     const adapter = this.application.runtime('reader_api');
     // Two actions on one resource: the adapter may invoke this Harness and nothing else.
     // Both are needed: InvokeHarness is also checked as InvokeAgentRuntime on the Harness ARN (without it the call fails AccessDenied; tested live 12 Nov).
-    adapter.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock-agentcore:InvokeHarness', 'bedrock-agentcore:InvokeAgentRuntime'], resources: [reader.harnessArn] }));
+    adapter.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock-agentcore:InvokeHarness', 'bedrock-agentcore:InvokeAgentRuntime'], resources: [reader.harnessArn, advisor.harnessArn] }));
     adapter.addEnvironmentVariable('HARNESS_ARN', reader.harnessArn);
+    adapter.addEnvironmentVariable('ADVISOR_ARN', advisor.harnessArn);
 
     // Goal 38 M2: the Harness reaches the read Gateway; the Gateway's Policy engine allows ONE call from ONE caller. Everything else is denied.
     const gateway = this.application.gateway('df-reads');
@@ -51,6 +53,38 @@ export class AgentCoreStack extends Stack {
       ].join('\n') } },
     });
     allow.node.addDependency(gateway);
+    // M3: the one knowledge base search, same caller, same Gateway. Only plain Retrieve (one search, no extra model calls); AgenticRetrieveStream is not in the project, so it stays denied.
+    const allowDocs = new bac.CfnPolicy(this, 'AllowDocsRetrieve', {
+      name: 'allow_docs_retrieve',
+      policyEngineId: engine.policyEngineId,
+      description: 'The Harness may search the knowledge base with Retrieve and nothing else there.',
+      validationMode: 'FAIL_ON_ANY_FINDINGS',
+      definition: { cedar: { statement: [
+        'permit(',
+        `  principal == AgentCore::IamEntity::"arn:aws:sts::${this.account}:assumed-role/${reader.role.roleName}",`,
+        '  action == AgentCore::Action::"docs___Retrieve",',
+        `  resource == AgentCore::Gateway::"${gateway.gatewayArn}"`,
+        ');',
+      ].join('\n') } },
+    });
+    allowDocs.node.addDependency(gateway);
+    allowDocs.node.addDependency(allow); // policies in one engine are created one after the other
+
+    // Goal 38 M3: one Bedrock Guardrail on every model call. The adapter (not the caller) sets it per call: agentcore-cli v1.0.2 has no YAML field for it.
+    // Prompt-attack filter on input only (security text that describes an exploit must still pass), and a block on secrets typed or pasted into a notice.
+    const guardrail = new bedrock.CfnGuardrail(this, 'Guardrail', {
+      name: 'defense-factory-g38',
+      description: 'Defense Factory Goal 38: block prompt attacks and secrets in the reader input.',
+      blockedInputMessaging: 'Blocked by the Defense Factory guardrail.',
+      blockedOutputsMessaging: 'Blocked by the Defense Factory guardrail.',
+      contentPolicyConfig: { filtersConfig: [{ type: 'PROMPT_ATTACK', inputStrength: 'HIGH', outputStrength: 'NONE' }] },
+      sensitiveInformationPolicyConfig: { piiEntitiesConfig: ['AWS_ACCESS_KEY', 'AWS_SECRET_KEY', 'PASSWORD'].map((type) => ({ type, action: 'BLOCK' })) },
+    });
+    const guardrailVersion = new bedrock.CfnGuardrailVersion(this, 'GuardrailVersion', { guardrailIdentifier: guardrail.attrGuardrailId, description: 'defense-factory-g38' });
+    for (const harness of [reader, advisor]) harness.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock:ApplyGuardrail'], resources: [guardrail.attrGuardrailArn] }));
+    adapter.addEnvironmentVariable('GUARDRAIL_ARN', guardrail.attrGuardrailArn);
+    adapter.addEnvironmentVariable('GUARDRAIL_VERSION', guardrailVersion.attrVersion);
+    Tags.of(guardrail).add('project', 'defense-factory-g38');
 
     // Example: give a runtime a DynamoDB table.
     //
