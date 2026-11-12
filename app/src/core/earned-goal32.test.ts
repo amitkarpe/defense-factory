@@ -2,7 +2,7 @@
 // Every name and time is invented. No network, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoWhy, earnedRecord, openAutoRuns, promoteProblem, recordText, FIX_TYPES, type FixType } from "./earned.ts";
+import { autoWhy, cleanInstall, earnedRecord, openAutoRuns, promoteProblem, recordText, FIX_TYPES, type FixType } from "./earned.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
 const base = { mode: "LAB", who: "Sample Ops One (Ops engineer)", what: "", outcome: "" } as const;
@@ -116,4 +116,27 @@ test("autoWhy: over the limit or a critical rule waits for Approve, with the rea
   assert.match(autoWhy("rule-fix", { count: 4 }, 2), /4 fixes/);
   assert.match(autoWhy("monthly-image", { count: 2 }, 1), /2 images/);
   assert.match(autoWhy("package-restart", { count: 1 }, 5), /never runs by itself/);
+});
+
+test("Codex P1 on PR 179: only an install with no problem on every server starts the next step", () => {
+  assert.equal(cleanInstall([{ status: "installed" }, { status: "installed" }]), true);
+  assert.equal(cleanInstall([{ status: "installed" }, { status: "failed" }]), false);
+  assert.equal(cleanInstall([{ status: "installed" }, { status: "unknown" }]), false);
+  assert.equal(cleanInstall([{ status: "installed" }, { status: "not-started" }]), false);
+  assert.equal(cleanInstall([]), false);
+});
+
+test("Codex P1 on PR 179: a rule fix whose recheck does not list the rule is not proven: its run stays open to the 3-hour limit, then it is a break", () => {
+  const auto = { type: "rule-fix" as const, promotionId: "promoted-rule-fix-2026-11-09T02:00:00Z", promotedBy: "M", promotedAt: "2026-11-09T02:00:00Z" };
+  const waiting = { ...ruled("2026-11-16T01:00:00Z", ["r1"], "gone"), auto } as LedgerEntry;
+  const young = new Date("2026-11-16T02:00:00Z"), old = new Date("2026-11-16T05:00:00Z");
+  assert.equal(openAutoRuns([waiting], young).length, 1, "unproven: still open");
+  const log = [line("promoted", "rule-fix", "2026-11-09T02:00:00Z"), waiting];
+  assert.ok(earnedRecord(log, young).find((t) => t.id === "rule-fix")!.promoted, "the promotion stays while it is open");
+  const late = earnedRecord(log, old).find((t) => t.id === "rule-fix")!;
+  assert.equal(late.promoted, undefined);
+  assert.match(late.demoted!.why, /did not finish/);
+  // A proven pass, and a clear failure, are finished at once.
+  assert.equal(openAutoRuns([{ ...ruled("2026-11-16T01:00:00Z", ["r1"], "PASS"), auto } as LedgerEntry], young).length, 0);
+  assert.equal(openAutoRuns([{ ...ruled("2026-11-16T01:00:00Z", ["r1"], "FAIL"), auto } as LedgerEntry], young).length, 0);
 });

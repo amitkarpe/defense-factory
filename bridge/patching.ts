@@ -9,7 +9,7 @@ import type { Approval } from "../app/src/core/ledger.ts";
 import { checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
-import type { AutoRun } from "../app/src/core/earned.ts";
+import { cleanInstall, type AutoRun } from "../app/src/core/earned.ts";
 import { hooks } from "./autohooks.ts";
 
 const SCAN_WAIT_MS = Number(process.env.DF_PATCH_SCAN_WAIT_MS ?? 10 * 60_000);
@@ -125,7 +125,7 @@ export async function startScan(who: string, approval: Approval, otherWork: () =
  * Approve: install the shown set. `set` names the exact list the page showed; if the lab has another list now, nothing runs.
  * One server at a time. The next server starts only when the one before is done. Stop at the first problem.
  */
-export async function startInstall(body: { set?: unknown; restart?: unknown }, who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun) {
+export async function startInstall(body: { set?: unknown; restart?: unknown }, who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun, still?: () => string | null) {
   const list = await ready(otherWork);
   const { servers: before, missing } = await read(list);
   if (before.some((s) => !s.operation)) throw new PatchRefusal(409, "A server was not scanned yet. Scan first.");
@@ -137,6 +137,9 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
   const snapshot = lastScan.snapshot;
   const targets = list.filter((i) => before.some((s) => s.server === i.name && (s.missing > 0 || s.failed > 0)));
 
+  // A start by itself asks once more, with no wait before the line is written: Stop, or another automatic run, may have come during the waits above.
+  const stop = still?.();
+  if (stop) throw new PatchRefusal(409, stop);
   // The decision is on disk before anything is sent to a server.
   const entry = ledger.record({ kind: "patched", mode: "LAB", who, approval,
     what: `Weekly patching: ${plural(missing.length, "patch")} on ${plural(targets.length, "server")} (${targets.map((i) => i.name).join(", ")}), ${restart ? "with a restart" : "no restart"}`, outcome: "Started", ...(auto ? { auto } : {}) });
@@ -174,7 +177,8 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
     log(`patch install ${id} finished: ${patchOutcome(proof)}`);
     job.state = "done";
     hooks.proved?.("weekly-patch");
-    void hooks.installed?.(); // Goal 32: a promoted monthly image may start now
+    // Goal 32: a promoted monthly image may start now, but only after an install with no problem on every server (a partial or unknown run starts nothing).
+    if (cleanInstall(proof.results)) void hooks.installed?.();
   })();
   return { jobId: id };
 }

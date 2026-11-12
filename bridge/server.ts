@@ -743,7 +743,10 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
  * Anything over the limits, or any doubt, means nothing starts and the run waits for Approve, as before. Stop works at once: it is read again just before the start.
  */
 const BY_ITSELF = "Defense Factory, by itself";
-async function autoRun(type: FixType, prep: () => Promise<{ count: number; critical?: boolean; start: (auto: AutoRun) => Promise<unknown> } | null>): Promise<void> {
+let autoStarting = false; // one automatic start at a time, from the first read to the line in the log (two steps that end together must not both start)
+async function autoRun(type: FixType, prep: () => Promise<{ count: number; critical?: boolean; start: (auto: AutoRun, still: () => string | null) => Promise<unknown> } | null>): Promise<void> {
+  if (autoStarting) { log(`earned: "${typeName(type)}" not started by itself: another automatic start is in progress`); return; }
+  autoStarting = true;
   const same = (entries: ReturnType<typeof ledger.readAll>, id: string) => earnedRecord(entries).find((t) => t.id === type)?.promoted?.entryId === id;
   try {
     const line = promotedLine(type);
@@ -758,8 +761,11 @@ async function autoRun(type: FixType, prep: () => Promise<{ count: number; criti
     const after = ledger.readAll();
     if (!same(after, promoted.entryId) || openAutoRuns(after).length) { log(`earned: "${typeName(type)}" not started by itself: stopped, or another automatic run is open`); return; }
     log(`earned: "${typeName(type)}" starts by itself (promoted by ${promoted.who})`);
-    await p.start({ type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at });
+    // The start itself reads the promotion and the open runs again right before its line is written: its own waits (AWS) come after the check above.
+    const still = () => { const now = ledger.readAll(); return same(now, promoted.entryId) && !openAutoRuns(now).length ? null : "Not started by itself: stopped, or another automatic run is open."; };
+    await p.start({ type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at }, still);
   } catch (e) { log(`earned: "${typeName(type)}" not started by itself: ${(e as Error).message}`); }
+  finally { autoStarting = false; }
 }
 const byItself = (promotedBy: string) => `${BY_ITSELF}, promoted by ${promotedBy}`;
 
@@ -769,7 +775,7 @@ async function autoPatch(): Promise<void> {
     const now = await patchingNow();
     if (!now.patches || now.servers.some((s) => !s.operation)) return null;
     const count = now.servers.filter((s) => s.missing > 0 || s.failed > 0).length;
-    return { count, start: (auto) => startInstall({ set: now.set, restart: false }, byItself(auto.promotedBy), APPROVAL, beforePatching, auto) };
+    return { count, start: (auto, still) => startInstall({ set: now.set, restart: false }, byItself(auto.promotedBy), APPROVAL, beforePatching, auto, still) };
   });
 }
 
@@ -780,7 +786,7 @@ async function autoRules(): Promise<void> {
     if (!now.checked || !now.offers.length) return null;
     const count = now.offers.reduce((n, o) => n + o.targets.length, 0);
     return { count, critical: now.offers.some((o) => o.severity === "critical"),
-      start: (auto) => startFix({ set: now.set, fixes: now.offers.map((o) => o.fix) }, byItself(auto.promotedBy), APPROVAL, beforeRules, auto) };
+      start: (auto, still) => startFix({ set: now.set, fixes: now.offers.map((o) => o.fix) }, byItself(auto.promotedBy), APPROVAL, beforeRules, auto, still) };
   });
 }
 
@@ -789,7 +795,7 @@ async function autoImage(): Promise<void> {
   await autoRun("monthly-image", async () => {
     const now = await imagesNow();
     if (now.cannotMake || !now.due.overdue) return null;
-    return { count: 1, start: (auto) => startMake(byItself(auto.promotedBy), APPROVAL, beforeImages, auto) };
+    return { count: 1, start: (auto, still) => startMake(byItself(auto.promotedBy), APPROVAL, beforeImages, auto, still) };
   });
 }
 

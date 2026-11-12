@@ -91,8 +91,15 @@ interface Step { at: string; apply: (r: TypeRecord) => void }
 /** An automatic run with no proof after this long did not finish (the bridge stopped): its outcome is unknown. */
 export const AUTO_RUN_LIMIT_MS = 3 * 3600_000;
 
+/** A rule fix that fixed something, but whose recheck neither shows a pass nor a failed rule (the rule is gone from the recheck): not proven yet, so the run stays open (to the 3-hour limit). */
+const ruleWaiting = (p: NonNullable<LedgerEntry["rules"]>): boolean =>
+  p.results.some((r) => r.status === "fixed") && !p.results.some((r) => r.status !== "fixed") && !p.rows.some((r) => r.picked && r.after === "FAIL") && !ruleProofOk(p);
+
+/** A weekly install that went well on every server: only then may the next step (the monthly image) start by itself. A partial, failed or unknown run starts nothing. */
+export const cleanInstall = (results: { status: string }[]): boolean => results.length > 0 && results.every((r) => r.status === "installed");
+
 /** The proof that an entry of a fix type is finished: its own result. An automatic run without one is still open, or never finished. */
-const hasResult = (e: LedgerEntry): boolean => e.kind === "approved" ? !!e.proof : e.kind === "patched" ? !!e.patch : e.kind === "image-made" ? !!e.made : e.kind === "rule-fix" ? !!e.rules : true;
+const hasResult = (e: LedgerEntry): boolean => e.kind === "approved" ? !!e.proof : e.kind === "patched" ? !!e.patch : e.kind === "image-made" ? !!e.made : e.kind === "rule-fix" ? !!e.rules && !ruleWaiting(e.rules) : true;
 const RUNS: LedgerEntry["kind"][] = ["approved", "patched", "image-made", "rule-fix"];
 
 /** Automatic runs that have no proof yet. While one is open, no other run starts by itself. */

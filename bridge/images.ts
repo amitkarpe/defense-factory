@@ -100,7 +100,7 @@ function begin(kind: Kind, note: string, entryId: string, results: ReplaceResult
 }
 
 /** One click: copy the patched builder to an image. The builder restarts once. Nothing else changes. */
-export async function startMake(who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun) {
+export async function startMake(who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun, still?: () => string | null) {
   const now = await ready(otherWork);
   const builder = now.list.find((i) => i.name === builderOf(now.list.map((x) => x.name)));
   const state = builder ? now.states.get(builder.name) : undefined;
@@ -109,6 +109,9 @@ export async function startMake(who: string, approval: Approval, otherWork: () =
   const name = imageName();
   // Patches that wait for a restart count as installed: the image copy restarts the builder.
   const patched = state.installed + state.restartPending;
+  // A start by itself asks once more, with no wait before the line is written (Stop, or another automatic run, may have come during the waits above).
+  const stop = still?.();
+  if (stop) throw new ImageRefusal(409, stop);
   // The decision is on disk before anything is sent to AWS.
   const entry = ledger.record({ kind: "image-made", mode: "LAB", who, approval,
     what: `Monthly image ${name}, a copy of ${builder.name}: ${plural(patched, "approved patch")} installed, none missing. The server restarts once.`, outcome: "Started", ...(auto ? { auto } : {}) });
