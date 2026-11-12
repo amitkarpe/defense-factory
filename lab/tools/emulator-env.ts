@@ -23,7 +23,7 @@ mkdirSync(shimDir);
 writeFileSync(join(shimDir, "aws"), `#!/bin/sh\nexec "${join(TOOLS, "emulator-aws-shim.sh")}" "$@"\n`);
 chmodSync(join(shimDir, "aws"), 0o755);
 writeFileSync(join(work, "account"), "000000000000\n");
-for (const k of ["AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) delete process.env[k];
+for (const k of ["BASH_ENV", "ENV", "AWS_PROFILE", "AWS_DEFAULT_PROFILE", "AWS_REGION", "AWS_DEFAULT_REGION", "AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN"]) delete process.env[k];
 process.env.DF_REAL_AWS = real;
 process.env.DF_LAB_ACCOUNT_FILE = join(work, "account");
 process.env.DF_BRIDGE_ROLE = "off";
@@ -36,3 +36,12 @@ export const { sampleBucketPrefix, PROJECT } = await import("../../app/src/core/
 
 /** Direct calls through the shim, as the test's own eyes: they do not go through the bridge's code. */
 export const cli = (args: string[]): string => execFileSync("aws", [...args, "--output", "json", "--no-cli-pager"], { encoding: "utf8", env: process.env, stdio: "pipe" });
+
+// The caller must be the emulator's fake account. Anything else stops the whole run before a test sends one call.
+try {
+  const who = JSON.parse(cli(["sts", "get-caller-identity"])).Account;
+  if (who !== "000000000000") throw new Error(`the caller account is not the emulator's (${who})`);
+} catch (e) {
+  console.error(`STOP: ${(e as Error).message}. The emulator tests did not run.`);
+  process.exit(1);
+}

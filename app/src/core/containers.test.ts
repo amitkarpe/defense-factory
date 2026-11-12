@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { baseOs, containerOutcome, containerProofOk, holding, containerSummary, newTagOf, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof, type TrivyReport } from "./containers.ts";
+import { dbProblem, withDbCheck, reaches, baseOs, containerOutcome, containerProofOk, holding, containerSummary, newTagOf, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof, type TrivyReport } from "./containers.ts";
 
 const report = (vulns: { id: string; pkg: string; v: string; fix?: string; sev: string }[]): TrivyReport => ({
   Metadata: { OS: { Family: "amazon", Name: "2023 (Amazon Linux)" } },
@@ -139,4 +139,55 @@ test("the proof holds only when every library is fixed on the newest base; the o
   assert.equal(containerProofOk(proof([image()], "failed")), false);
   assert.equal(containerProofOk({ results: [], images: [] }), false);
   assert.match(containerOutcome(proof([image(undefined, { after: 3 })])), /3 other known vulnerabilities left in the new image\./);
+});
+
+// ---------- cycle 9 safety rules (Issue #136) ----------
+test("F2: a version with no release, or one that cannot be read, is never fixed; the epoch counts", () => {
+  const feed = alasOf({ "openssl-libs|CVE-2026-0001": "3.0.8-1.amzn2023.0.9", "zlib|CVE-2026-0002": "1.2.13-2" });
+  const noRelease = fresh([], [["openssl-libs", "3.0.8", ""], ["zlib", "1.2.13", "3.amzn2023"]]);                  // the new scan lists openssl with no release
+  assert.equal(packageRows(old, noRelease, feed).find((r) => r.name === "openssl-libs")?.state, "unclear");
+  const odd = fresh([], [["openssl-libs", "3.0.8 beta", "1.amzn2023.0.12"], ["zlib", "1.2.13", "3.amzn2023"]]);      // a space is not an rpm character
+  assert.equal(packageRows(old, odd, feed).find((r) => r.name === "openssl-libs")?.state, "unclear");
+  const noReleaseNeed = alasOf({ "openssl-libs|CVE-2026-0001": "3.0.8", "zlib|CVE-2026-0002": "1.2.13" });         // the fixed version itself has no release
+  const oldNoRel = readTrivy(report([vuln("openssl-libs", "3.0.1-1", "3.0.8")]), "a-old", "sha256:aa", "t");
+  assert.equal(packageRows(oldNoRel, fresh([], [["openssl-libs", "3.0.9", "1"]]), noReleaseNeed)[0].state, "unclear");
+  assert.equal(containerProofOk({ results: [{ tag: "a-old", newTag: "n", status: "rebuilt", note: "" }], images: [{ tag: "a-old", newTag: "n", base: BASE, oldDigest: "a", newDigest: "b", before: 1, after: 0, scanned: true, baseNow: baseOs(BASE), baseOk: true, rows: packageRows(old, noRelease, feed), feed: "" }] }), false);
+  assert.equal(reaches("1:3.0.8-1", "1:3.0.8-1", 1), true);
+  assert.equal(reaches("3.0.8-1", "1:3.0.8-1", 1), false);                    // no epoch means 0: below epoch 1
+  assert.equal(reaches("2:1.0-1", "1:3.0.8-1", 1), true);
+  assert.equal(reaches("3.0.8-1", "3.0.8-1"), true);
+});
+
+test("F3: a report with an OS but no Results is could not be scanned, never an image with no finding", () => {
+  const noResults = { Metadata: { OS: { Family: "amazon", Name: "2023 (Amazon Linux)" } } } as TrivyReport;
+  for (const r of [noResults, { ...noResults, Results: [] }, { ...noResults, Results: null }]) {
+    const s = readTrivy(r, "x", "sha256:aa", "t");
+    assert.equal(s.scanned, false);
+    assert.match(containerSummary([s], 0), /could not be scanned: x\. That is not an all-clear/);
+  }
+  assert.equal(readTrivy(report([]), "x", "sha256:aa", "t").scanned, true);          // a Results entry with no finding is a clean scan
+});
+
+test("F4: Trivy's fixed version is the highest by rpm order, not by text", () => {
+  const s = readTrivy(report([
+    { id: "CVE-1", pkg: "p", v: "1.0.1-1", fix: "1.0.9-1", sev: "HIGH" },
+    { id: "CVE-2", pkg: "p", v: "1.0.1-1", fix: "1.0.10-1", sev: "HIGH" },
+    { id: "CVE-3", pkg: "p", v: "1.0.1-1", fix: "1.0.9-1", sev: "LOW" },
+  ]), "x", "sha256:aa", "t");
+  assert.equal(s.packages[0].fixed, "1.0.10-1");
+});
+
+test("F5: a Trivy database that is stale, in the future or unreadable is no source: the scans are could not be scanned and nothing is offered", () => {
+  const now = new Date("2026-11-12T00:00:00Z");
+  assert.equal(dbProblem("2026-11-10T00:00:00Z", now).problem, undefined);
+  assert.match(dbProblem("2026-11-03T00:00:00Z", now).problem ?? "", /9 days old: it is no source/);
+  assert.match(dbProblem("2026-11-14T00:00:00Z", now).problem ?? "", /no readable date/);
+  assert.match(dbProblem(undefined, now).problem ?? "", /no readable date/);
+  const a = readTrivy(report([vuln("zlib", "1.2.11-1", "1.2.13-2")]), "a-old", "sha256:aaaaaaaaaaaa", "t");
+  const stale = withDbCheck(a, dbProblem("2026-11-03T00:00:00Z", now).problem);
+  assert.equal(stale.scanned, false);
+  assert.match(stale.error ?? "", /no source/);
+  assert.deepEqual(rebuildTargets([stale], BASE), []);
+  assert.match(containerSummary([stale], 0), /could not be scanned: a-old/);
+  assert.equal(withDbCheck(a, undefined), a);                                          // a fresh database changes nothing
 });

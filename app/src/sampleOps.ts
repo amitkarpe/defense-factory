@@ -4,7 +4,7 @@
 
 import type { Containers, ContainerJob, FunctionJob, Functions, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
-import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
+import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
@@ -311,7 +311,7 @@ function containers(): Containers {
   const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
   if (!c) return { ...base, checked: false };
   const offers = rebuildTargets(c.images, SAMPLE_BASE);
-  return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
+  return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2, provenImages(S.lastContainerProof)), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
     fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}) };
 }
 function containerCheck(): { jobId: string } {

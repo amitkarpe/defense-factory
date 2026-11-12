@@ -4,6 +4,8 @@
 # in a clean environment that holds only the emulator's endpoint and keys (from `emulator.sh env`). Real credentials cannot reach it.
 # It refuses to run when no emulator is up, so a missing setting can never mean "go to real AWS".
 set -euo pipefail
+# A shell start file (BASH_ENV, ENV) can put real AWS settings back into every bash: nothing started from here inherits it (and the real aws runs under `env -i` below).
+unset BASH_ENV ENV
 
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
 REAL="${DF_REAL_AWS:-}"

@@ -430,7 +430,7 @@ cmd_containers() {
       else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT containers" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
       ! repo_exists || die "Repo $(repo_name) already exists. Run 'containers clear' first (it deletes only a repo of this lab)."
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)"
-      aws ecr create-repository --repository-name "$(repo_name)" --image-scanning-configuration scanOnPush=false \
+      aws ecr create-repository --repository-name "$(repo_name)" --image-scanning-configuration scanOnPush=false --image-tag-mutability IMMUTABLE \
         --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=container-sample Key=cleanup,Value=delete \
         "Key=created,Value=$(date -u +%F)" "Key=Lab,Value=$LAB" "Key=Owner,Value=$OWNER" "Key=TTL,Value=$expires" > /dev/null
       record "sample repo planted: $(repo_name)"
