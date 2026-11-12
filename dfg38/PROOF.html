@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Goal 38: AgentCore backend, proof</title>
+<style>
+:root{--bg:#fff;--fg:#1b1f24;--muted:#5b6570;--line:#d6dbe1;--ok:#0a7d33;--card:#f5f7fa;--accent:#0b5cad}
+@media (prefers-color-scheme:dark){:root{--bg:#14181d;--fg:#e8ecf0;--muted:#9aa5b1;--line:#2c333b;--ok:#4cc77a;--card:#1c2229;--accent:#6db3f2}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:17px/1.5 system-ui,sans-serif}
+main{max-width:860px;margin:0 auto;padding:24px 16px 64px}
+h1{font-size:28px;margin:.2em 0}h2{font-size:21px;margin:1.6em 0 .4em}
+.sub{color:var(--muted)}table{border-collapse:collapse;width:100%;margin:.5em 0}
+th,td{border-bottom:1px solid var(--line);padding:8px 6px;text-align:left;vertical-align:top}
+th{font-size:14px;color:var(--muted)}.ok{color:var(--ok);font-weight:600;white-space:nowrap}
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin:.6em 0}
+code{font-family:ui-monospace,monospace;font-size:14px}svg{width:100%;height:auto}svg text{fill:var(--fg);font:14px system-ui}
+svg rect{fill:var(--card);stroke:var(--line)}svg path{stroke:var(--muted);fill:none}
+a{color:var(--accent)}
+</style>
+</head>
+<body><main>
+<h1>Goal 38: the AI reader on AgentCore</h1>
+<p class="sub">Defense Factory, personal lab account only, 12 November 2026 (SGT). Sample data; the reader reads and answers, it never changes anything. <a href="https://github.com/amitkarpe/defense-factory/issues/183">Issue #183</a>.</p>
+
+<h2>What runs</h2>
+<svg viewBox="0 0 820 250" role="img" aria-label="Bridge calls the Runtime adapter, which calls the reader or advisor Harness; the reader reaches a Gateway with a Cedar policy and two tools; the advisor uses Memory; a Guardrail checks every call.">
+<rect x="10" y="95" width="110" height="50" rx="8"/><text x="65" y="125" text-anchor="middle">Bridge</text>
+<rect x="170" y="95" width="150" height="50" rx="8"/><text x="245" y="118" text-anchor="middle">Runtime adapter</text><text x="245" y="136" text-anchor="middle">2 fields only</text>
+<rect x="380" y="30" width="130" height="50" rx="8"/><text x="445" y="60" text-anchor="middle">Harness: reader</text>
+<rect x="380" y="160" width="130" height="50" rx="8"/><text x="445" y="190" text-anchor="middle">Harness: advisor</text>
+<rect x="570" y="10" width="240" height="90" rx="8"/><text x="690" y="34" text-anchor="middle">Gateway + Cedar policy</text><text x="690" y="56" text-anchor="middle">facts: lab status (Lambda)</text><text x="690" y="76" text-anchor="middle">docs: knowledge base</text>
+<rect x="570" y="160" width="240" height="50" rx="8"/><text x="690" y="190" text-anchor="middle">Memory (short + long term)</text>
+<rect x="380" y="225" width="430" height="22" rx="6"/><text x="595" y="241" text-anchor="middle">Guardrail on every model call · one trace per decision</text>
+<path d="M120 120H170M320 110L380 55M320 130L380 185M510 55H570M510 185H570"/>
+</svg>
+
+<h2>The project, read back from <code>agentcore status --json</code></h2>
+<table>
+<tr><th>Resource</th><th>Name</th><th>State</th></tr>
+<tr><td>Runtime</td><td>reader_api</td><td class="ok">deployed</td></tr>
+<tr><td>Harness</td><td>reader (no memory)</td><td class="ok">deployed</td></tr>
+<tr><td>Harness</td><td>advisor (memory)</td><td class="ok">deployed</td></tr>
+<tr><td>Memory</td><td>df_memory</td><td class="ok">deployed</td></tr>
+<tr><td>Gateway</td><td>df-reads: targets facts, docs</td><td class="ok">deployed</td></tr>
+<tr><td>Policy engine</td><td>df_policy (default deny, two permits)</td><td class="ok">deployed</td></tr>
+</table>
+<p class="sub">Also in the lab: a managed knowledge base and its bucket (stack <code>dfg38-kb</code>), one Guardrail, and the shared CDK bootstrap stack. Everything carries the tag <code>project=defense-factory-g38</code>.</p>
+
+<h2>What was proven live</h2>
+<table>
+<tr><th>Milestone</th><th>Check</th><th>Result</th></tr>
+<tr><td>M1 <a href="https://github.com/amitkarpe/defense-factory/pull/196">#196</a></td><td>Reader through the Runtime adapter; any other field or task is refused; document tags cannot be closed early</td><td class="ok">merged</td></tr>
+<tr><td>M2 <a href="https://github.com/amitkarpe/defense-factory/pull/199">#199</a></td><td>One read tool through the Gateway: allowed lab answered; another lab denied by Cedar; an injected "delete" has no tool to use</td><td class="ok">merged</td></tr>
+<tr><td>M3 <a href="https://github.com/amitkarpe/defense-factory/pull/202">#202</a></td><td>Long-term memory recalled in a new session; knowledge base answer with a word-for-word quote, or "not found"; guardrail blocks a prompt attack and secret-like text, passes normal text</td><td class="ok">passed</td></tr>
+<tr><td>M4 <a href="https://github.com/amitkarpe/defense-factory/pull/204">#204</a></td><td>One trace id per reading, shown on the Audit line as a console link; the same id listed by <code>agentcore traces</code> with 15 spans</td><td class="ok">passed</td></tr>
+</table>
+
+<h2>See it yourself</h2>
+<div class="card"><b>Command line</b><br><code>agentcore status --json</code> · <code>agentcore logs runtime --name reader_api --since 10m</code> · <code>agentcore traces harness list --name reader --since 10m</code></div>
+<div class="card"><b>AWS console</b> (region Singapore, lab account): Amazon Bedrock AgentCore, then Runtime, Harness, Gateway, Policy, Memory; CloudWatch, then GenAI Observability or X-Ray, for the traces. The Audit tab of the page links each AI reading to its trace.</div>
+<div class="card"><b>The page</b>: sample mode still works with no AI at all. The AgentCore reader is used only when it is READY; otherwise the older reader runs.</div>
+
+<h2>Limits and cost</h2>
+<ul>
+<li>The Runtime is a plain Node adapter with no OpenTelemetry, so its own spans are not in the trace; the Harness spans are.</li>
+<li>The agent has read tools only. A real change still needs a person's Approve Once in the product.</li>
+<li>Cost: on-demand tokens (cents) plus the managed knowledge base and the stacks while they exist. Teardown: <code>kb/kb.sh down</code>, then delete the stack <code>AgentCore-dfg38-default</code> (see README).</li>
+</ul>
+</main></body>
+</html>
