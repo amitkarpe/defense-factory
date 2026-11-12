@@ -1,0 +1,37 @@
+{
+ "base": "http://127.0.0.1:4480",
+ "at": "2026-11-12T18:48:59.414Z",
+ "checks": {
+  "overview loads": "ok",
+  "tile opens the grid with its filter": "996 rows",
+  "grid: first row": "ok",
+  "grid: saved view changes the rows": "6889 -> 2750",
+  "grid: the filter is in the URL": "?status=open,requested&severity=critical,high&sort=severity&order=asc",
+  "grid: scroll to the last row, rows stay virtual": "max 12 row elements, height 268671px",
+  "grid: search": "6889 -> 624",
+  "detail: a waiting finding shows approve to another manager": "ok",
+  "detail: a viewer has no approve button": "ok",
+  "detail: reload keeps the screen": "ok",
+  "dark theme": "ok"
+ },
+ "numbers": {
+  "overviewMs": 377,
+  "tile-open": 6889,
+  "tile-critical": 996,
+  "tile-overdue": 2174,
+  "tile-due7": 1023,
+  "tile-fixed7": 757,
+  "modePill": "MOCK · sample data",
+  "overviewScrolls": false,
+  "firstRowMs": 283,
+  "allOpen": 6889,
+  "filterMs": 199,
+  "criticalHigh": 2750,
+  "maxRowElements": 12,
+  "scrollMs": 3928,
+  "scrollHeight": 268671,
+  "waiting": 17,
+  "detailUrl": "/findings/F-01148"
+ },
+ "errors": []
+}

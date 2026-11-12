@@ -1,0 +1,14 @@
+{
+  "checks": {
+    "saved view persists filters and columns; owner can delete it": "passed",
+    "header sort is a server sort and remains in the URL": "passed",
+    "comfortable density changes native table row height": "passed",
+    "all 12,000 findings scroll to the actual final row with <=80 DOM rows": "passed",
+    "a deadline earlier today is marked late, not due today": "passed",
+    "select-all-matching above 500 is refused clearly by the server": "passed",
+    "no-match, error and Retry are distinct, and Retry recovers": "passed",
+    "command palette switches person and theme; a viewer cannot save a view": "passed",
+    "390px overview has no horizontal overflow or external requests": "passed"
+  },
+  "external": []
+}

@@ -12,7 +12,10 @@ Three screens using Refine + Ant Design 5, Hono and SQLite; SPEC-C on proto/rese
 One draft PR, never merge. Own branch from origin/main and preview port 4480,
 as the current brief asks (overrides SPEC-C's proto/base and 4464 defaults).
 Reuses B's mock server contract and exact shared seed; no AWS, lab, token or secrets.
-Next: build, server tests, shared 14-check browser measure, screenshots, draft PR.
+Complete: 16 server tests, 14/14 shared checks and 9/9 extra browser checks.
+Port-4700 prototype CI passed 13 Nov 2026, 02:51 SGT. Three screenshots and
+the comparison report are in docs/foundation/PROTO-C.md. Preview: 127.0.0.1:4480.
+One draft PR; never merge. Stop after the R2 handoff; R3 remains the chief's decision.
 
 **Goal 39: Estate tab** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
 Separate worktree, five PRs; gatekeeper merges. M1 active: Hono + SQLite cache.

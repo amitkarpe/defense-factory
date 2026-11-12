@@ -1,5 +1,10 @@
 # Defense Factory
 
+> **Option C prototype · Goal 40 · never merge.** Mock-only entry on this branch:
+> [three screens, screenshots, measurements and repeat steps](docs/foundation/PROTO-C.md).
+> Run `DF_CI_PORT=4700 ./ci.sh`; preview is `http://127.0.0.1:4480/`.
+> The legacy application described below is inherited source, not this prototype's runtime.
+
 One calm page for cloud security work: drop a security advisory, see the affected servers, approve once, and get proof that the fix ran and was checked.
 
 ```

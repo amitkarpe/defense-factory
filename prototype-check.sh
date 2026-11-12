@@ -19,6 +19,8 @@ cleanup(){
   [ -z "$SERVER" ] || wait "$SERVER" 2>/dev/null || true
 }
 trap cleanup EXIT
+[ -d "$ROOT/server/node_modules" ] || npm --prefix "$ROOT/server" ci --ignore-scripts > "$OUT/npm-server.log" 2>&1
+[ -d "$ROOT/app/node_modules" ] || npm --prefix "$ROOT/app" ci --ignore-scripts > "$OUT/npm-app.log" 2>&1
 npm --prefix "$ROOT/server" run check > "$OUT/server-check.log" 2>&1
 npm --prefix "$ROOT/server" test > "$OUT/server-test.log" 2>&1
 npm --prefix "$ROOT/app" run build > "$OUT/build.log" 2>&1
