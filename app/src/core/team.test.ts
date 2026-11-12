@@ -233,3 +233,14 @@ test("PR 191 (Codex P2, gatekeeper): a secret with quotes inside, encoded as JSO
   assert.deepEqual(deep.n, { "Secret Key": "(secret)", "client secret": "(secret)" });
   assert.equal(deep["plain words"], "keep");
 });
+
+test("PR 191 (Codex round 2): an encoded secret that ends in a backslash goes whole, also before another field", () => {
+  const enc = (o: Record<string, string>) => JSON.stringify(JSON.stringify(o));
+  assert.doesNotMatch(scrub(enc({ password: "sensitive-tail\\" })), /sensitive/);
+  const before = scrub(enc({ password: "sensitive-tail\\", note: "fine" }));
+  assert.doesNotMatch(before, /sensitive/);
+  assert.match(before, /note.*fine/); // the comma and the quote before "note" are still there
+  // Backslashes in the middle, and a quote after a real backslash.
+  assert.doesNotMatch(scrub(enc({ password: 'a\\b "c\\" tail-x', ok: "fine" })), /tail-x|a\\|\bc\b/);
+  assert.match(scrub(enc({ password: 'a\\b "c\\" tail-x', ok: "fine" })), /fine/);
+});

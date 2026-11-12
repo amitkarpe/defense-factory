@@ -21,7 +21,7 @@ export function isSecretName(name: string): boolean {
  * (prose cannot be told from a value; quote a value with spaces). Issue #190.
  */
 const KEY = /(?<![\w-])([\w-]+(?: [\w-]+)?)(\\?["']?\s*[:=]\s*)/g;
-const VALUE = /Digest\s+[^\n]*|\\"(?:(?!(?<!\\)\\")[\s\S])*(?<!\\)\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Negotiate)\s+)?[^\s"',}]+/iy;
+const VALUE = /Digest\s+[^\n]*|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Negotiate)\s+)?[^\s"',}]+/iy;
 /** The end of a balanced `{…}` or `[…]` that starts at `from` (quoted strings skipped), or the end of the text when it is never closed. */
 function groupEnd(text: string, from: number): number {
   let depth = 0;
@@ -33,6 +33,21 @@ function groupEnd(text: string, from: number): number {
   }
   return text.length;
 }
+/**
+ * The end of a string inside a JSON string (it starts with a backslash and a quote) at `from`, or -1 when it is never closed. A quote closes the string when the
+ * backslashes before it number 1 more than a multiple of 4 (the second encoding turns each backslash of the first into two): 1 closes, 3 is a quote inside the
+ * value, 5 closes after a real trailing backslash.
+ */
+function encodedEnd(text: string, from: number): number {
+  for (let i = from + 2; i < text.length; i++) {
+    if (text[i] !== "\\") continue;
+    let j = i;
+    while (text[j] === "\\") j++;
+    if (text[j] === '"' && (j - i) % 4 === 1) return j + 1;
+    i = j - 1;
+  }
+  return -1;
+}
 function scrubKeyValues(text: string): string {
   let out = "", last = 0;
   KEY.lastIndex = 0;
@@ -41,9 +56,13 @@ function scrubKeyValues(text: string): string {
     let end: number;
     if (text[KEY.lastIndex] === "{" || text[KEY.lastIndex] === "[") end = groupEnd(text, KEY.lastIndex);
     else {
-      VALUE.lastIndex = KEY.lastIndex;
-      if (!VALUE.exec(text)) continue;
-      end = VALUE.lastIndex;
+      const enc = text.startsWith('\\"', KEY.lastIndex) ? encodedEnd(text, KEY.lastIndex) : -1;
+      if (enc >= 0) end = enc;
+      else {
+        VALUE.lastIndex = KEY.lastIndex;
+        if (!VALUE.exec(text)) continue;
+        end = VALUE.lastIndex;
+      }
     }
     out += text.slice(last, m.index) + m[1] + m[2] + "(secret)";
     last = KEY.lastIndex = end;
