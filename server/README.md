@@ -5,6 +5,9 @@ Loopback only: 127.0.0.1:4704. DF_ESTATE_PORT and DF_ESTATE_ORIGIN select the se
 Cache: ~/.config/defense-factory/estate.sqlite (mode 600, outside Git).
 DF_ESTATE_DB selects a separate cache; a path inside this checkout is refused.
 
+GET /estate/facets: the values each filter can take (account, type, finding) and the row count for the mode.
+Add a type or filter in `TYPES` / `FILTERS` in store.ts; see docs/ESTATE_PATTERN.md.
+
 GET /estate/resources: page (1-based), pageSize (1–100), account, type
 (S3/SG/IAM/EC2), finding, search, sort, order, mode. MOCK is default;
 LIVE stays locked until M5. Results include data and total. Stable identity
