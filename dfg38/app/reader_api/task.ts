@@ -12,3 +12,18 @@ export function answerOf(text: string): { answer: Record<string, unknown> } {
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) throw new Error("The reader gave no usable answer.");
   return { answer: parsed as Record<string, unknown> };
 }
+
+/** The document tag as the reader could take it: any case, spaces inside. The notice cannot bring its own tag (same rule as app/src/core/reader.ts). */
+const DOCUMENT_TAG = /<\s*\/?\s*document\s*>/gi;
+
+/** The message for the Harness, built here from the checked task and the raw notice: the task line, then the notice between one pair of tags. */
+export function envelope(task: string, text: string): string {
+  let body = text;
+  for (let i = 0; ; i++) { // one pass is not enough: "</docu</document>ment>" becomes "</document>" after one
+    const next = body.replace(DOCUMENT_TAG, "");
+    if (next === body) break;
+    body = next;
+    if (i >= 100) { body = ""; break; }
+  }
+  return `TASK: ${task}\n<document>\n${body}\n</document>`;
+}

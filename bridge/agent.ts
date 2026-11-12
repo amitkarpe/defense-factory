@@ -101,9 +101,9 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
 
 /** Goal 38: the same question through the Runtime adapter. The adapter takes only {task, text}, calls the Harness with fixed limits and no tool, and returns {answer, usage}. */
 async function askRuntime(task: AgentTask, document: string, use: AgentUse, runtimeArn: string, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
-  const text = wrapDocument(task, document);
+  // The adapter builds the task line and the document tags itself; the bridge sends the raw notice.
   const res = await client!.send(new InvokeRuntime!({ agentRuntimeArn: runtimeArn, runtimeSessionId: `df-${crypto.randomUUID()}`, contentType: "application/json", accept: "application/json",
-    payload: new TextEncoder().encode(JSON.stringify({ task, text })) })) as unknown as { response?: { transformToString: () => Promise<string> } };
+    payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> } };
   use.calls += 1;
   const body = await res.response?.transformToString();
   let parsed: { answer?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };

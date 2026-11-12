@@ -4,7 +4,7 @@
 import { BedrockAgentCoreApp } from "bedrock-agentcore/runtime";
 import { z } from "zod";
 import { askHarness } from "./harness.ts";
-import { TASKS, TEXT_LIMIT, answerOf } from "./task.ts";
+import { TASKS, TEXT_LIMIT, answerOf, envelope } from "./task.ts";
 
 // A caller can send ONLY these two fields. Anything else (a model, a tool, a role, a target) is refused.
 const request = z.object({ task: z.enum(TASKS), text: z.string().min(1).max(TEXT_LIMIT) }).strict();
@@ -16,7 +16,7 @@ const app = new BedrockAgentCoreApp({
       const harnessArn = process.env.HARNESS_ARN;
       if (!harnessArn) throw new Error("The reader is not set up (no HARNESS_ARN).");
       let reply: Awaited<ReturnType<typeof askHarness>>;
-      try { reply = await askHarness(harnessArn, payload.text); } catch (e) { console.error("harness call failed:", (e as Error).name, (e as Error).message); throw e; }
+      try { reply = await askHarness(harnessArn, envelope(payload.task, payload.text)); } catch (e) { console.error("harness call failed:", (e as Error).name, (e as Error).message); throw e; }
       const { text, usage } = reply;
       return JSON.stringify({ ...answerOf(text), usage }); // a string: the reply is then plain JSON text whatever the content type
     },

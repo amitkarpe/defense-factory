@@ -22,8 +22,8 @@ export class AgentCoreStack extends Stack {
     // Goal 38 M1: the Runtime adapter may invoke ONE thing, the Harness "reader", and gets its ARN from here (never from the caller).
     const reader = this.application.harness('reader');
     const adapter = this.application.runtime('reader_api');
-    // Two actions on one resource: the adapter may invoke this Harness and nothing else.
-    adapter.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock-agentcore:InvokeHarness', 'bedrock-agentcore:InvokeAgentRuntime'], resources: [reader.harnessArn] }));
+    // One action on one resource: the adapter may invoke this Harness and nothing else.
+    adapter.addToRolePolicy(new iam.PolicyStatement({ actions: ['bedrock-agentcore:InvokeHarness'], resources: [reader.harnessArn] }));
     adapter.addEnvironmentVariable('HARNESS_ARN', reader.harnessArn);
 
     // Example: give a runtime a DynamoDB table.

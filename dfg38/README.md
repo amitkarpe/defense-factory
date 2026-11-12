@@ -7,7 +7,7 @@ bridge → Runtime "reader_api" (adapter) → Harness "reader" (Bedrock, no tool
 ```
 
 - `app/reader/` the Harness: model, prompt (copy of `lab/agent-prompt.txt`), no tools, 1 iteration, 60 s.
-- `app/reader_api/` the Runtime adapter: accepts only `{task: EXTRACT|COMPARE|SUMMARIZE, text}`, fixed limits, returns one validated JSON object. Anything else is refused. It may call one Harness and nothing else (IAM: two actions, one resource, in `agentcore/cdk/lib/cdk-stack.ts`).
+- `app/reader_api/` the Runtime adapter: accepts only `{task: EXTRACT|COMPARE|SUMMARIZE, text}`, fixed limits, returns one validated JSON object. Anything else is refused. It may call one Harness and nothing else (IAM: one action, one resource, in `agentcore/cdk/lib/cdk-stack.ts`).
 - `bridge/agent.ts` uses the Runtime when it is READY (name `dfg38_default_reader_api`), else the older reader of `lab/agent.sh`. `DF_READER=harness` forces the older one.
 
 Commands (run from this folder; the lab profile and Singapore only, never the paid `amit` account):
