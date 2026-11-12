@@ -2,13 +2,13 @@
 // Pure: the facts come from the bridge or the pilot server, the words are made here. A source that is old or cannot be read is a PROBLEM line:
 // the rows that needed it go to a person, and the line says why.
 
-import { FEED_OLD_DAYS, staleDays, staleReason } from "./alas.ts";
+import { FEED_OLD_DAYS, feedStaleDays, staleDays, staleReason } from "./alas.ts";
 import { osvStaleReason } from "./osv.ts";
 
 /** What a server knows about a source. `null` means there is none (no cache file, nothing cached). */
 export interface FeedFacts {
   /** Amazon Linux advisories: the time the cache file was made. */
-  alas?: { fetchedAt: string | null };
+  alas?: { fetchedAt: string | null; newestUpdated?: string | null };
   /** OSV.dev: can it be reached now, and when was the newest record cached. */
   osv?: { reachable: boolean; cachedAt: string | null };
   /** Amazon Inspector's closed findings: did the last ask work (null: not asked yet). Lab only. */
@@ -29,7 +29,7 @@ const age = (iso: string, today: Date): string => {
 export function feedLines(facts: FeedFacts, today = new Date()): FeedLine[] {
   const out: FeedLine[] = [];
   if (facts.alas) {
-    const at = facts.alas.fetchedAt, old = at ? staleDays(at, today) : undefined;
+    const at = facts.alas.fetchedAt, old = at ? feedStaleDays({ fetchedAt: at, newestUpdated: facts.alas.newestUpdated }, today) : undefined;
     out.push(!at ? { id: "alas", problem: true, text: "Amazon Linux advisories (ALAS): no cache. Rows that need it go to a person. Run lab/tools/alas-refresh.sh." }
       : old !== undefined ? { id: "alas", problem: true, text: `Amazon Linux advisories (ALAS): cache from ${date(at)}. ${staleReason(old)} Not used until then.` }
       : { id: "alas", problem: false, text: `Amazon Linux advisories (ALAS): cache from ${date(at)} (${age(at, today)}).` });

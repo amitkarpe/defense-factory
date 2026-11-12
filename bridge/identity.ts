@@ -11,6 +11,8 @@ import { labSession } from "../app/src/core/labname.ts";
 import { LAB } from "./lab.ts";
 
 export const PROFILE = process.env.DF_LAB_PROFILE ?? "lab";
+/** The program every AWS call starts: `aws` by name, or DF_AWS_COMMAND (the emulator tests name their own wrapper here; no PATH change). Read at each call. */
+export const awsCommand = (): string => process.env.DF_AWS_COMMAND || "aws";
 export const REGION = "ap-southeast-1";
 export const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/defense-factory/lab-account`;
 export const ROLE = "defense-factory-bridge";
@@ -42,7 +44,7 @@ let lookedAt = 0;
 function assume(name: string): Promise<Keys> {
   return new Promise((resolve, reject) => {
     void readFile(ACCOUNT_FILE, "utf8").then((account) => {
-      execFile("aws", ["sts", "assume-role", "--role-arn", `arn:aws:iam::${account.trim()}:role/${ROLE}`, "--role-session-name", name, "--duration-seconds", "3600",
+      execFile(awsCommand(), ["sts", "assume-role", "--role-arn", `arn:aws:iam::${account.trim()}:role/${ROLE}`, "--role-session-name", name, "--duration-seconds", "3600",
         "--query", "Credentials.[AccessKeyId,SecretAccessKey,SessionToken,Expiration]", "--profile", PROFILE, "--region", REGION, "--output", "json", "--no-cli-pager"],
       { timeout: 30_000 }, (err, stdout) => {
         if (err) return reject(new Error("The role could not be taken."));

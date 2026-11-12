@@ -30,6 +30,7 @@
 #   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
 #   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
 #   lab/lab.sh base up|down|status   Issue #157: the role and instance profile that let Systems Manager reach the servers (lab/base.yaml). Made once; "down" removes it again.
+#   lab/lab.sh ssm-check   After "up": one real call to each package document with a full-size name list, to see that the SSM agent runs it (changes nothing).
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -740,6 +741,50 @@ cmd_project() {
   esac
 }
 
+# Issue #165 (FUTURE row 31): one real call to each package document, to server a of this lab, after "up".
+# A document pattern can pass the Systems Manager API and still be refused by the SSM agent on the server (its regex engine has a limit), and the bridge then hides it.
+# The calls change nothing: the names are 40 names of 81 characters (the largest list the bridge sends) that no package has, and change number 999999 does not exist,
+# so the update and the undo stop at "no match". The check only asks: did the agent RUN the script (an exit code of 0 or more)? An agent that refused the parameter gives -1.
+cmd_ssm_check() {
+  check_account
+  local id; id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-a" \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  [ "$id" != "None" ] && [ -n "$id" ] || die "Server $STACK-a is not running. Run 'up' first."
+  # A server that was just made takes a few minutes to show up in Systems Manager: wait up to 5 minutes for "Online".
+  local ping="" w
+  for w in $(seq 1 60); do
+    ping="$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$id" --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || true)"
+    [ "$ping" = "Online" ] && break
+    sleep 5
+  done
+  [ "$ping" = "Online" ] || die "Server $STACK-a is not Online in Systems Manager (${ping:-no answer}). Wait a minute, then run ssm-check again."
+  local pad names="" i; pad="$(printf 'x%.0s' $(seq 1 72))"
+  for i in $(seq -w 1 40); do names+="${names:+ }dfchk-$i-$pad"; done
+  local -a docs=("$DOC_CHECK_PACKAGES" "$DOC_UPDATE_PACKAGES" "$DOC_UNDO_UPDATE")
+  local -a params=("{\"Packages\":[\"$names\"]}" "{\"Packages\":[\"$names\"],\"Restart\":[\"no\"]}" '{"Transaction":["999999"]}')
+  local n failed=0 doc cid out status code tries err_file; err_file="$(mktemp)"
+  for n in 0 1 2; do
+    doc="${docs[$n]}"
+    if ! cid="$(aws ssm send-command --document-name "$doc" --instance-ids "$id" --parameters "${params[$n]}" --comment "lab ssm-check: changes nothing" \
+        --query Command.CommandId --output text 2>"$err_file")"; then
+      echo "FAIL $doc: Systems Manager refused the call: $(head -1 "$err_file" | cut -c1-200)"; failed=$((failed + 1)); continue
+    fi
+    status=""; code=""
+    for tries in $(seq 1 24); do
+      sleep 5
+      out="$(aws ssm get-command-invocation --command-id "$cid" --instance-id "$id" --query '[Status,ResponseCode]' --output text 2>/dev/null)" || continue
+      status="${out%%$'\t'*}"; code="${out##*$'\t'}"
+      case "$status" in Success|Failed|Cancelled|TimedOut) break ;; esac
+    done
+    if [[ "$code" =~ ^[0-9]+$ ]]; then echo "ok   $doc: the agent ran it (status $status, exit code $code)."
+    else echo "FAIL $doc: the agent did not run it (status ${status:-none}, exit code ${code:-none})."; failed=$((failed + 1)); fi
+  done
+  /bin/rm -f "$err_file"
+  record "ssm-check: $failed of 3 package documents failed"
+  [ "$failed" = 0 ] || die "$failed of 3 package documents were not run by the SSM agent."
+  echo "All 3 package documents ran on server $STACK-a, with a full-size name list. Nothing was changed on the server."
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -757,6 +802,7 @@ case "${1:-}" in
   janitor) cmd_janitor ;;
   base) cmd_base "${2:-}" ;;
   project) cmd_project "${2:-}" ;;
+  ssm-check) cmd_ssm_check ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,37p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

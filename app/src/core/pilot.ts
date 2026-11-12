@@ -2,7 +2,7 @@
 // The inventory is the one source for "what is installed" and for "what the register says". It is a table that a person brought,
 // so every answer names where it came from, and a row that nothing in the inventory can answer goes to a person.
 
-import { NO_ALAS_REASON, NO_OSV_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, staleDays, type AlasFeed } from "./alas.ts";
+import { NO_ALAS_REASON, NO_OSV_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, staleDays, feedStaleDays, type AlasFeed } from "./alas.ts";
 import type { AdvisoryItem } from "./advisory.ts";
 import type { Inventory } from "./inventory.ts";
 import { versionsOf, type Installed } from "./lab.ts";
@@ -44,7 +44,7 @@ export function pilotMatch(items: AdvisoryItem[], match: MatchResult, inv: Pick<
   // Without it nothing that the scanner would be silent about is called safe: a person checks.
   const al2023 = inv.servers.length > 0 && inv.servers.every((s) => /amazon\s+linux\s+2023|\bal2023\b/i.test(s.os));
   // A feed older than 7 days is no source: the cache may miss the advisory that finishes a fix. The rows say so.
-  const stale = feed && al2023 ? staleDays(feed.fetchedAt, today) : undefined;
+  const stale = feed && al2023 ? feedStaleDays(feed, today) : undefined;
   const alas = feed && al2023 && stale === undefined ? alasFixedOf(feed.index) : undefined;
   // OSV.dev is the other source for parts that are installed through npm, pip or maven (the inventory's `via`), and only for those: an operating-system
   // package is read from ALAS. A GitHub-advisory notice (it names an ecosystem or a GHSA id) and the GHSA record in OSV are one source, so that record is left out.

@@ -20,6 +20,7 @@ lab down -> delete the stack -> nothing left
 | `lab/lab.sh fault <server> ...` | For tests only: plants a fault on one lab server, or clears it (see the head of `lab.sh`) | Yes, on that server |
 | `lab/lab.sh down` | Deletes the stack and everything in it, then this lab's images and snapshots that are left, and frees this lab's lock | Yes. Removes only what this lab made |
 | `lab/lab.sh janitor` | Deletes the lab stacks of this project whose TTL is over (of any lab), and what each one left. Reads back | Yes. Only expired stacks named `defense-factory-lab-<name>` with this project's tag |
+| `lab/lab.sh ssm-check` | After `up`: one real call to each package document (check, update, undo) on server a, with a full-size name list. Passes when the SSM agent runs each script. Changes nothing (the names are no package; change 999999 does not exist) | Sends 3 read-only-in-effect commands to one lab server |
 | `lab/lab.sh unlock` | Frees this lab's lock after a run that stopped half-way (only when its stack is gone) | No |
 
 ## Parallel labs: one stack per worker (Goal 19)
