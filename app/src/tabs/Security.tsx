@@ -5,7 +5,7 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
-import { labExample, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
+import { labExample, labFleet, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
 import { useAlwaysWhy } from "../why.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
@@ -17,7 +17,7 @@ import type { Clock } from "../core/critical.ts";
 import { ClockChip } from "./Clock.tsx";
 import { sourceLines } from "../core/source.ts";
 import { typeName } from "../core/earned.ts";
-import { batchPlanText } from "../core/batches.ts";
+import { batchPlanText, BATCH_SIZE } from "../core/batches.ts";
 import { plural } from "../core/plural.ts";
 import { SAMPLE_TEAM_LEADER } from "../core/sample.ts";
 
@@ -116,6 +116,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
 
   const chosen = useMemo(() => match.groups.filter((g) => picked.has(g.id)), [match, picked]);
   const serverCount = countServers(chosen);
+  /** How many servers a fix touches at once: the fleet setting a manager chose (Goal 33). Read again whenever the ticked servers change. */
+  const [batchSize, setBatchSize] = useState(BATCH_SIZE);
+  useEffect(() => { let on = true; labFleet().then((f) => { if (on) setBatchSize(f.settings.batchSize); }, () => undefined); return () => { on = false; }; }, [serverCount]);
 
   /** Everything that needs no restart. Restart fixes start unticked: a person decides those. */
   const safeIds = (a: DropAnswer) => a.match.groups.filter((g) => !g.restart).map((g) => g.id);
@@ -644,7 +647,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
           <p data-testid="one-approval" className="rounded-2xl bg-warn-bg p-3 font-bold text-warn">☝️ One approval only. This Mac has no people list, so one click approves every fix, a critical one too.</p>
         )}
 
-        {!nothing && lab && serverCount > 1 && <p data-testid="batch-plan" className="text-muted">🧩 The plan for the ticked servers: {batchPlanText(serverCount)}.</p>}
+        {!nothing && lab && serverCount > 1 && <p data-testid="batch-plan" className="text-muted">🧩 The plan for the ticked servers: {batchPlanText(serverCount, batchSize)}.</p>}
         <div className="flex flex-wrap items-center gap-3 pt-2">
           {!nothing && (
             <Button variant="go" size="lg" disabled={serverCount === 0 || busy} onClick={() => void approve()}>
@@ -737,7 +740,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
       <div className="flex flex-col gap-5" aria-live="polite">
         <div>
           <h2 className="text-4xl font-bold leading-tight">Fixing…</h2>
-          <p className="text-muted">{lab ? `Real servers: ${batchPlanText(new Set(results.map((r) => r.server)).size)}. Each fix runs once, then the version is read back up to three times. If a fix does not complete, or a server is not healthy after it, the rest is not started.`
+          <p className="text-muted">{lab ? `Real servers: ${batchPlanText(new Set(results.map((r) => r.server)).size, batchSize)}. Each fix runs once, then the version is read back up to three times. If a fix does not complete, or a server is not healthy after it, the rest is not started.`
             : "Each server is fixed once, then checked again up to three times."}</p>
         </div>
         {autoBanner}

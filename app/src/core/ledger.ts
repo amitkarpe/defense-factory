@@ -11,6 +11,7 @@ import type { TidyProof } from "./costs.ts";
 import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
 import type { Batch } from "./batches.ts";
+import type { FleetNote } from "./fleet.ts";
 import type { ContainerProof } from "./containers.ts";
 import type { FunctionProof } from "./functions.ts";
 import { plural } from "./plural.ts";
@@ -29,10 +30,11 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "container-check": the images of this lab's own repo were scanned for known vulnerabilities (read-only).
  * "container-fix": approved rebuilds of old images of this lab's own repo on the newest base, as new tags, with the proof of two sources.
  * "function-check": the Lambda functions of this lab were read and their code scanned (read-only). "function-fix": approved fixes of this lab's own functions (runtime, library), with the proof of two sources.
+ * "fleet-setting": a manager changed how a fleet is fixed (the batch size). The newest line is the setting (Goal 33).
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted" | "fleet-setting";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -238,6 +240,8 @@ export interface LedgerEntry {
   auto?: AutoRun;
   /** On a "promoted" or "demoted" line: the fix type, and the limit or the reason. */
   earned?: EarnedNote;
+  /** On a "fleet-setting" line: the new value (Goal 33). */
+  fleet?: FleetNote;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */

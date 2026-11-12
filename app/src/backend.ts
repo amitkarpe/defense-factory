@@ -18,6 +18,7 @@ import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readL
 import { sampleHandled } from "./core/memory.ts";
 import { answersFor, type NoticeAnswer } from "./core/notice.ts";
 import { parseInventory, type Inventory } from "./core/inventory.ts";
+import type { FleetSettings } from "./core/fleet.ts";
 import { pilotMatch } from "./core/pilot.ts";
 import type { AlasFeed } from "./core/alas.ts";
 import { ecosystemsOf, type OsvFeed } from "./core/osv.ts";
@@ -384,6 +385,11 @@ export interface Earned { types: TypeRecord[]; /** Learned scanner timing per fi
 export const labEarned = ops(sampleOps.earned, () => call<Earned>("/api/earned"));
 export const labPromote = ops(sampleOps.promote, (type: FixType, limit: number) => call("/api/earned/promote", { type, limit }).then(() => undefined));
 export const labDemote = ops(sampleOps.demote, (type: FixType) => call("/api/earned/demote", { type }).then(() => undefined));
+
+/** Fleet settings (Operations tab, Goal 33): the batch size, and who may change it. */
+export interface Fleet { settings: FleetSettings; named: boolean; managers: string[] }
+export const labFleet = ops(sampleOps.fleet, () => call<Fleet>("/api/fleet"));
+export const labSetFleet = ops(sampleOps.setFleet, (batchSize: number) => call("/api/fleet", { batchSize }).then(() => undefined));
 
 const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 /** The log line of the fix that a proof belongs to. */

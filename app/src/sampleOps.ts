@@ -2,7 +2,7 @@
 // Everything here is invented: two made-up servers, made-up names, round dollar figures. Nothing real runs and nothing leaves the page.
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
-import type { Containers, ContainerJob, FunctionJob, Functions, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
+import type { Containers, ContainerJob, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
@@ -13,6 +13,7 @@ import { countRules, fixOffers, fixSetText, fixTargets, groupFails, personGroups
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
 import type { Timing } from "./core/timing.ts";
 import { plural } from "./core/plural.ts";
+import { batchSizeProblem, batchSizeText, fleetSettings } from "./core/fleet.ts";
 import { SAMPLE_DOER, SAMPLE_MANAGER, SAMPLE_PROMOTED_OUTCOME } from "./core/sample.ts";
 
 const store: Store = {
@@ -433,6 +434,18 @@ function demote(type: string): void {
   log({ kind: "demoted", what: rec.name, outcome, earned: { type: rec.id, why: "stopped" } });
 }
 
+// ---------- fleet settings (Goal 33) ----------
+/** The batch size of the sample log; the sample manager sets it. A reload keeps it, and "Clear the sample log" ends it with the log. */
+function fleet(): Fleet {
+  return { settings: fleetSettings(readLedger(store), "MOCK"), named: false, managers: [SAMPLE_MANAGER] };
+}
+
+function setFleet(batchSize: number): void {
+  const problem = batchSizeProblem(batchSize);
+  if (problem) throw new Error(problem);
+  log({ kind: "fleet-setting", who: SAMPLE_MANAGER, what: "Batch size", outcome: batchSizeText(batchSize, fleet().settings.batchSize), fleet: { batchSize } });
+}
+
 // ---------- Lambda functions ----------
 /** Two invented functions: one on an old runtime, one with an old library. */
 const sampleFunctions = (): FnScan[] => [
@@ -491,5 +504,5 @@ export const sampleOps = {
   containers: (): Containers => containers(), containerCheck, containerRebuild, containerJob: (id: string) => follow<ContainerJob>(id),
   functions: (): Functions => functions(), functionCheck, functionFix, functionJob: (id: string) => follow<FunctionJob>(id),
   costs: (): Costs => costs(), costCheck, tidy, costJob: (id: string) => follow<CostJob>(id),
-  earned: (): Earned => earned(), promote, demote,
+  earned: (): Earned => earned(), promote, demote, fleet, setFleet,
 };
