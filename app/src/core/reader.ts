@@ -2,10 +2,19 @@
 // The reader is not trusted. The notice is untrusted text, so it is wrapped so that it cannot end its own block, and the rows that
 // come back are cut to a safe shape, so a name or a version from a hostile notice cannot carry anything but a name or a version.
 
-/** Removes account numbers and resource identifiers from text. Keeps the text's shape (no cut, no space change), so it also fits a line of JSON. */
+/** The value after a key such as password, token, secret or api key (in JSON text, or key=value). Only the value goes; the key and its quotes stay. */
+const SECRET_VALUE = /(?<=\b(?:secret(?:[_-]?access[_-]?key)?|password|passwd|token|api[_-]?key|access[_-]?key)\\?["']?\s*[:=]\s*\\?["']?)[^\s"',}\\]+/gi;
+/** Key and token shapes: AWS access key ids, GitHub / Slack / OpenAI-style tokens, JWTs, bearer tokens and PEM private keys. */
+const SECRET_SHAPES = /\b(?:A[KS]IA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bxox[abprs]-[\w-]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|\bBearer\s+[A-Za-z0-9._~+\/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+
+/**
+ * Removes account numbers, resource identifiers and key or token text. Keeps the text's shape (no cut, no space change), so it also fits a line of JSON.
+ * A line that stops being valid JSON after this (a bare number value) is held back by the caller, never sent.
+ */
 export function scrub(text: string): string {
   return text.replace(/arn:aws[^\s"'\\]*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
-    .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)");
+    .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)")
+    .replace(SECRET_SHAPES, "(secret)").replace(SECRET_VALUE, "(secret)");
 }
 
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log. */

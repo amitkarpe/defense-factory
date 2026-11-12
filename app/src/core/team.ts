@@ -41,7 +41,9 @@ export function toFile(items: TeamItem[], now = new Date()): { file: MemoryFile;
   for (const it of items) {
     try {
       const e = JSON.parse(it.line) as LedgerEntry;
-      if (TEAM_KINDS.has(e?.kind)) entries.push(e); else unreadable += 1; // the table is shared: a line of another kind (a promotion, say) is never taken in
+      // The table is shared: a line of another kind (a promotion, say) is never taken in, and the line's own id must be the item's key
+      // (an item cannot stand in for another line, such as one made on this Mac).
+      if (TEAM_KINDS.has(e?.kind) && e.id === it.id) entries.push(e); else unreadable += 1;
     } catch { unreadable += 1; }
   }
   return { file: { format: EXPORT_FORMAT, version: 1, exportedAt: now.toISOString(), entries }, unreadable };
@@ -79,14 +81,15 @@ export function pullPlan(items: TeamItem[], local: LedgerEntry[], now = new Date
   const fresh = items.filter((it) => !own.has(it.id));
   const add: LedgerEntry[] = [];
   const problems: string[] = [];
+  const skip = new Set(own); // the ids that this log made, and the ids taken in so far: a line with one of them is not taken in twice
   let unreadable = 0, refused = 0;
   for (let i = 0; i < fresh.length; i += PULL_BATCH) {
     const { file, unreadable: u } = toFile(fresh.slice(i, i + PULL_BATCH), now);
     unreadable += u;
-    const read = readImport(file, new Set(), now);
+    const read = readImport(file, skip, now); // the id checked here is the line's own, after the check of its shape
     if (read.problem) { problems.push(read.problem); continue; }
     refused += read.refused;
-    for (const e of read.add) { const had = taken.get(e.id); if (!had || withoutMark(had) !== withoutMark(e)) add.push(e); }
+    for (const e of read.add) { skip.add(e.id); const had = taken.get(e.id); if (!had || withoutMark(had) !== withoutMark(e)) add.push(e); }
   }
   return { add, unreadable, refused, problems };
 }

@@ -110,3 +110,30 @@ test("more than 5,000 table lines are read in batches, not dropped", () => {
   assert.equal(plan.add.length, many.length);
   assert.deepEqual(plan.problems, []);
 });
+
+test("Codex P1 on PR 182: a table item cannot stand in for a local line through a different payload id", () => {
+  const evil = { id: "different-table-key", at: "t", lab: "evil", line: JSON.stringify({ ...drop, id: "d1", outcome: "overwritten" }) };
+  assert.equal(toFile([evil]).unreadable, 1); // the line's own id must be the item's key
+  assert.equal(toFile([evil]).file.entries.length, 0);
+  const plan = pullPlan([evil], [drop]);
+  assert.equal(plan.add.length, 0);
+  // Also when a batch carries the same line twice under two keys, only the one with its own key counts, and only once.
+  const twice = pullPlan([{ ...evil, id: "d2" }, { ...evil, id: "d2" }], []);
+  assert.equal(twice.add.length, 0);
+});
+
+test("Codex P2 on PR 182: key and token text is removed from every string of a line before the upload", () => {
+  const key = "AKIA" + "IOSFODNN7EXAMPLE"; // the AWS documentation's example key id
+  const dirty: LedgerEntry = { ...drop, id: "sec", what: `notice-${key}.txt`, outcome: "password=hunter2hunter2 and Bearer abcdefghijklmnopqrstuvwx",
+    answers: [{ file: `ghp_${"a".repeat(30)}.txt`, rows: [] }] };
+  const r = toSend([dirty], "x", new Map());
+  assert.equal(r.items.length, 1);
+  assert.doesNotMatch(r.items[0].line, /AKIA|hunter2|Bearer abc|ghp_/);
+  const back = JSON.parse(r.items[0].line);
+  assert.match(back.what, /\(secret\)/);
+  // A JSON key that only starts like a secret key (tokensIn) keeps its number: the line is still sent.
+  const usage = { ...drop, id: "use", tokensIn: 123456 } as LedgerEntry;
+  assert.equal(JSON.parse(toSend([usage], "x", new Map()).items[0].line).tokensIn, 123456);
+  // A JSON value under a key named token is removed as well.
+  assert.doesNotMatch(toSend([{ ...drop, id: "tok", token: "s3cr3t-value-here" } as LedgerEntry], "x", new Map()).items[0].line, /s3cr3t/);
+});
