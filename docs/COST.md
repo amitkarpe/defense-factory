@@ -42,6 +42,6 @@ Tag data can take up to 24 hours to appear after setup; until then everything sh
 - Old resources of other projects are listed by Issue #152, read-only; nothing is deleted without Amit's word. That inventory is of the paid `amit` account; the lab account holds other projects' items too (an EKS network, several stacks and one old server), which carry no `project=defense-factory` tag.
 - A resource group is slow to forget: servers deleted a minute ago can stay on `project list` for a short time. Check the real state with `lab/lab.sh status` and the read-backs of `down`.
 
-## Left in the paid `amit` account (Issue #150 made them before the move; Amit decides later)
+## Removed from the paid `amit` account (12 Nov 2026)
 
-The cost allocation tag `project` (active), the resource group `defense-factory` (two stacks of the early lab) and the budget `defense-factory` (USD 15, tracks only). They cost nothing. Nothing was deleted or changed there by the move.
+Amit's word ("Turn it off", 12 Nov 2026, relayed by the manager, recorded on [#150](https://github.com/amitkarpe/defense-factory/issues/150)): the cost allocation tag `project` is inactive again, and the resource group `defense-factory` and the USD 15 budget `defense-factory` that the first version of #150 made there are deleted. Nothing else in `amit` was touched.

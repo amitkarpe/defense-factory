@@ -81,8 +81,11 @@ resolve() {
     VPC_ID="$(aws ec2 describe-vpcs --filters "Name=is-default,Values=true" --query 'Vpcs[0].VpcId' --output text)"
     [ "$VPC_ID" != "None" ] || die "This account has no default network."
     # The first subnet (by Availability Zone) that gives servers an address on start.
-    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=map-public-ip-on-launch,Values=true" --query 'sort_by(Subnets,&AvailabilityZone)[0].SubnetId' --output text)"
-    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet."
+    # Only an Availability Zone that offers the server type (t3.small, what servers.yaml uses by default) counts.
+    local azs; azs="$(aws ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=t3.small" --query 'InstanceTypeOfferings[].Location' --output text | tr '\t' ',')"
+    [ -n "$azs" ] || die "No Availability Zone offers t3.small here."
+    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=map-public-ip-on-launch,Values=true" "Name=availability-zone,Values=$azs" --query 'sort_by(Subnets,&AvailabilityZone)[0].SubnetId' --output text)"
+    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet in an Availability Zone that offers t3.small."
   else
     VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
     [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
@@ -592,27 +595,66 @@ cmd_janitor() {
 
 # The one shared thing (Issue #157): the role and instance profile that let Systems Manager reach the servers, in lab/base.yaml.
 # It is a stack of its own, so "base down" removes it and a read-back shows nothing is left.
+# Every stack of the account, as the lab-name tool reads them. A failed read stops the script: an empty answer must never count as "no stacks".
+inventory() {
+  local out
+  out="$(aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}' --output json 2>&1)" \
+    || die "Could not read the stacks of the account ($out). Nothing was changed."
+  printf '%s' "$out"
+}
+# The status of the base stack. "NONE" only when AWS says the stack does not exist; any other error (access, network) stops the script.
+base_state() {
+  local out
+  if out="$(aws cloudformation describe-stacks --stack-name "$BASE_STACK" --query 'Stacks[0].StackStatus' --output text 2>&1)"; then echo "$out"
+  elif [[ "$out" == *"does not exist"* ]]; then echo NONE
+  else die "Could not read the base stack ($out). Nothing was changed."; fi
+}
+# Is the instance profile gone? Yes only when AWS answers NoSuchEntity; any other error stops the script.
+profile_gone() {
+  local out
+  if out="$(aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text 2>&1)"; then return 1
+  elif [[ "$out" == *NoSuchEntity* ]]; then return 0
+  else die "Could not read the instance profile ($out)."; fi
+}
 cmd_base() {
   case "${1:-}" in up|down|status) ;; *) die "Usage: lab/lab.sh base <up|down|status>" ;; esac
   check_account
-  local st; st="$(aws cloudformation describe-stacks --stack-name "$BASE_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)"
+  local st; st="$(base_state)"
   case "$1" in
     status) echo "Base stack $BASE_STACK: $st" ;;
     up)
-      [ "$st" = "NONE" ] || { echo "Base stack $BASE_STACK: $st (nothing to do)."; return 0; }
-      aws cloudformation create-stack --stack-name "$BASE_STACK" --template-body "file://$HERE/base.yaml" --capabilities CAPABILITY_NAMED_IAM \
+      case "$st" in
+        CREATE_COMPLETE|UPDATE_COMPLETE)
+          ! profile_gone || die "Base stack $BASE_STACK is $st but instance profile '$INSTANCE_PROFILE' is missing. Look at it in CloudFormation."
+          echo "Base stack $BASE_STACK: $st, instance profile read back (nothing to do)."; return 0 ;;
+        NONE) ;;
+        *) die "Base stack $BASE_STACK is $st: not usable. Look at it in CloudFormation. Nothing was changed." ;;
+      esac
+      local out
+      if ! out="$(aws cloudformation create-stack --stack-name "$BASE_STACK" --template-body "file://$HERE/base.yaml" --capabilities CAPABILITY_NAMED_IAM \
         --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=server-ssm-role \
-        --on-failure DELETE --query StackId --output text >/dev/null || die "The base stack was not created."
+        --on-failure DELETE --query StackId --output text 2>&1)"; then
+        # Another run may have made it a moment ago: then wait for that one. Any other error stops here.
+        [[ "$out" == *AlreadyExists* ]] || die "The base stack was not created ($out)."
+        echo "Base stack $BASE_STACK was made at the same moment by another run: waiting for it."
+      fi
       aws cloudformation wait stack-create-complete --stack-name "$BASE_STACK" || die "The base stack did not complete."
-      aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text >/dev/null \
-        || die "Read-back: instance profile '$INSTANCE_PROFILE' not found."
-      record "base up: $BASE_STACK"; echo "Base stack $BASE_STACK: made. Instance profile $INSTANCE_PROFILE: read back." ;;
+      st="$(base_state)"
+      [ "$st" = "CREATE_COMPLETE" ] || [ "$st" = "UPDATE_COMPLETE" ] || die "Base stack $BASE_STACK ended as $st."
+      ! profile_gone || die "Read-back: instance profile '$INSTANCE_PROFILE' not found."
+      record "base up: $BASE_STACK"; echo "Base stack $BASE_STACK: $st. Instance profile $INSTANCE_PROFILE: read back." ;;
     down)
-      [ "$st" != "NONE" ] || { echo "Base stack $BASE_STACK: not there."; return 0; }
-      [ "$(all_stacks | node "$HERE/tools/lab-name.ts" count)" = "0" ] || die "A lab stack still exists. Run 'down' for it first."
-      aws cloudformation delete-stack --stack-name "$BASE_STACK"
+      # The base is shared by every lab stack: read the inventory first and delete only when it is read and holds no lab stack.
+      local inv count; inv="$(inventory)"
+      count="$(printf '%s' "$inv" | node "$HERE/tools/lab-name.ts" count)" || die "Could not count the lab stacks. Nothing was changed."
+      [ "$count" = "0" ] || die "$count lab stack(s) still exist. Run 'down' for them first. Nothing was changed."
+      if [ "$st" = "NONE" ]; then
+        profile_gone || die "No base stack, but instance profile '$INSTANCE_PROFILE' exists: it is not ours to delete."
+        echo "Base stack $BASE_STACK: not there; instance profile gone."; return 0
+      fi
+      aws cloudformation delete-stack --stack-name "$BASE_STACK" || die "The base stack was not deleted."
       aws cloudformation wait stack-delete-complete --stack-name "$BASE_STACK" || die "The base stack did not delete."
-      if aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" >/dev/null 2>&1; then die "Read-back: instance profile '$INSTANCE_PROFILE' is still there."; fi
+      profile_gone || die "Read-back: instance profile '$INSTANCE_PROFILE' is still there."
       record "base down: $BASE_STACK"; echo "Base stack $BASE_STACK: deleted. Read back: instance profile gone." ;;
   esac
 }
@@ -625,8 +667,8 @@ PROJECT_BUDGET_USD="${DF_PROJECT_BUDGET_USD:-15}"
 cmd_project() {
   case "${1:-}" in setup|show|list) ;; *) die "Usage: lab/lab.sh project <setup|show|list>" ;; esac
   check_account
-  # check_account proved the caller is the expected lab account, so that file is the account id. The organization has other accounts:
-  # every cost view and the budget below is filtered to this one account, so no other account's cost lands in the numbers.
+  # check_account proved the caller is the expected lab account, so that file is the account id. An account may sit in an Organization with other accounts (the paid one did; the free lab account
+  # does not). Either way every cost view and the budget below is filtered to this one account, so no other account's cost lands in the numbers.
   local account; account="$(tr -d '[:space:]' < "$ACCOUNT_FILE")"
   local budget_json; budget_json="{\"BudgetName\":\"$PROJECT_VALUE\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$PROJECT_BUDGET_USD\",\"Unit\":\"USD\"},\"CostFilters\":{\"LinkedAccount\":[\"$account\"],\"TagKeyValue\":[\"user:$PROJECT_TAG\$$PROJECT_VALUE\"]}}"
   case "$1" in
@@ -663,14 +705,17 @@ cmd_project() {
       aws ce get-cost-and-usage --region us-east-1 --time-period "Start=$month_start,End=$tomorrow" --granularity MONTHLY --metrics UnblendedCost \
         --filter "{\"Dimensions\":{\"Key\":\"LINKED_ACCOUNT\",\"Values\":[\"$account\"]}}" \
         --group-by "Type=TAG,Key=$PROJECT_TAG" --output json | node -e '
-          const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const g=(d.ResultsByTime[0]||{Groups:[]}).Groups;
-          if(!g.length){console.log("  (no tag data yet: it can take up to 24 hours after setup)");}
-          for(const x of g.sort((a,b)=>b.Metrics.UnblendedCost.Amount-a.Metrics.UnblendedCost.Amount)){
-            const v=x.Keys[0].replace(/^[^$]*\$/,"")||"(no project tag)"; console.log("  "+Number(x.Metrics.UnblendedCost.Amount).toFixed(2).padStart(8)+"  "+v);}'
+          const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const sum={};
+          for(const r of d.ResultsByTime||[]) for(const x of r.Groups||[]){const v=x.Keys[0].replace(/^[^$]*\$/,"")||"(no project tag)"; sum[v]=(sum[v]||0)+Number(x.Metrics.UnblendedCost.Amount);}
+          const rows=Object.entries(sum).sort((a,b)=>b[1]-a[1]);
+          if(!rows.length){console.log("  (no tag data yet: it can take up to 24 hours after setup)");}
+          for(const [v,n] of rows) console.log("  "+(Math.abs(n)<0.005?0:n).toFixed(2).padStart(8)+"  "+v);'
       echo "Budget:"
-      aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
-        --query 'Budget.[BudgetName,BudgetLimit.Amount,CalculatedSpend.ActualSpend.Amount]' --output text 2>/dev/null \
-        | awk '{printf "  %s: limit USD %s, spent so far USD %s\n",$1,$2,($3=="None"?"0 (no tag data yet)":$3)}' || echo "  none yet: run 'project setup'"
+      local bud
+      if bud="$(aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
+        --query 'Budget.[BudgetName,BudgetLimit.Amount,CalculatedSpend.ActualSpend.Amount]' --output text 2>&1)"; then
+        printf '%s\n' "$bud" | awk '{printf "  %s: limit USD %s, spent so far USD %s\n",$1,$2,($3=="None"?"0 (no tag data yet)":$3)}'
+      else echo "  not readable (run 'project setup' if it is not made): $(printf '%s' "$bud" | head -1)"; fi
       echo "Resource group $PROJECT_VALUE: $(aws resource-groups list-group-resources --group "$PROJECT_VALUE" --query 'length(ResourceIdentifiers[?ResourceType!=`AWS::ResourceGroups::Group`])' --output text 2>/dev/null || echo 'not made') tagged resources in $AWS_REGION. 'project list' shows them." ;;
     list)
       local out

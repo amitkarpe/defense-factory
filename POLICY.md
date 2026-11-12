@@ -23,7 +23,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Action | Limit |
 |---|---|
 | Read code, Issues and pull requests | This repository; `awsops` and `agentcore2` as read-only references |
-| All lab work, with no routine asking (Amit, 10 Nov 2026). This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) | The personal lab account only: profile `amit`, Region `ap-southeast-1`. Create, change and delete this project's own resources; IAM and network when the work needs it; Systems Manager; AgentCore and model calls. New names and tags start with `defense-factory` |
+| All lab work, with no routine asking (Amit, 10 Nov 2026). This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) | The lab account only: profile `lab` (the free lab account; `amit` until 12 Nov 2026), Region `ap-southeast-1`. Create, change and delete this project's own resources; IAM and network when the work needs it; Systems Manager; AgentCore and model calls. New names and tags start with `defense-factory` |
 | **Wide IAM roles in the lab: do not follow least privilege** (Amit, 11 Nov 2026: "Do not follow least privileges … It is a waste of time. It is a waste of token"). New services (Bedrock, AgentCore, Harness) are poorly documented, so start with a broad role and do not spend time narrowing it | The personal lab account only. The role trusts only this account or an AWS service. No IAM users, no access keys. Names start with `defense-factory` |
 | Press Approve in lab tests (Amit, 10 Nov 2026) | Recorded as "TEST approval by agent". Never counted as a human approval |
 | Read-only AWS calls | The same account and Region. No secret values |

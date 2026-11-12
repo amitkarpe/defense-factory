@@ -19,14 +19,28 @@ echo "aws $*" >> "$DF_FAKE/calls.log"
 [ "$*" != "cloudformation wait stack-delete-complete --stack-name ${DF_FAKE_FAIL_DELETE:-none}" ] || exit 255
 [ -z "${DF_FAKE_LEGACY:-}" ] || [ "$*" != "cloudformation describe-stacks --stack-name defense-factory-lab --query Stacks[0].StackStatus --output text" ] || { echo CREATE_COMPLETE; exit 0; }
 [ -z "${DF_FAKE_FAIL_CREATE:-}" ] || [ "${*:1:3}" != "cloudformation wait stack-create-complete" ] || exit 255
+# Switches of the base stack checks: the account cannot be read (inventory, or the base stack), the second create of the base finds it made already.
+[ -z "${DF_FAKE_FAIL_INVENTORY:-}" ] || [ "${*:1:2}" != "cloudformation describe-stacks" ] || [ "${3:-}" = "--stack-name" ] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
+[ -z "${DF_FAKE_BASE_ERR:-}" ] || [[ "$*" != "cloudformation describe-stacks --stack-name defense-factory-base "* ]] || { echo "An error occurred (AccessDenied) when calling the DescribeStacks operation" >&2; exit 255; }
 case "$*" in
   "sts get-caller-identity"*) echo 111122223333 ;;
   "cloudformation describe-stacks --query Stacks[].{name:StackName,status:StackStatus,tags:Tags} --output json") cat "$DF_FAKE/stacks.json" ;;
+  # The base stack keeps its state in a file: create writes it, delete removes it; the instance profile follows it.
+  "cloudformation create-stack --stack-name defense-factory-base "*)
+    echo "${DF_FAKE_BASE_STATE:-CREATE_COMPLETE}" > "$DF_FAKE/base"; /bin/rm -f "$DF_FAKE/noprofile"
+    if [ -n "${DF_FAKE_CREATE_EXISTS:-}" ]; then echo "An error occurred (AlreadyExistsException) when calling the CreateStack operation: Stack already exists" >&2; exit 255; fi
+    echo arn:aws:cloudformation:fake:stack/defense-factory-base/1 ;;
+  "cloudformation delete-stack --stack-name defense-factory-base"*) /bin/rm -f "$DF_FAKE/base"; touch "$DF_FAKE/noprofile" ;;
+  "cloudformation describe-stacks --stack-name defense-factory-base "*)
+    if [ -f "$DF_FAKE/base" ]; then cat "$DF_FAKE/base"; else echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id defense-factory-base does not exist" >&2; exit 255; fi ;;
+  "iam get-instance-profile"*)
+    if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
+    echo profile ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
+  "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
-  "iam get-instance-profile"*) echo profile ;;
   "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-b-111111"*) echo 1 ;;
@@ -158,5 +172,49 @@ grep -q "is locked" "$T/plant.out" || fail "containers plant did not say that th
 ! grep -q "ecr create-repository" "$T/calls.log" || fail "containers plant made a repo under another run's lock"
 command rm -f "$T/locks/fixer.lock" "$T/bin/docker" "$T/bin/curl"
 ok "containers clear deletes only a repo with both tags and down clears it; plant stops under another run's lock"
+
+# 11. The shared base stack (Issue #157). Only AWS's own "does not exist" / NoSuchEntity answers count as absent; an unread inventory never reaches delete-stack.
+base() { run main base "$@"; }
+count() { grep -c "$1" "$T/calls.log" || true; }
+command rm -f "$T/base" "$T/noprofile"; stacks "[]"
+base up > /dev/null 2>&1 || fail "base up did not run"
+[ "$(count 'create-stack --stack-name defense-factory-base ')" = "1" ] || fail "base up did not create the base stack once"
+: > "$T/calls.log"; base up > "$T/base.out" 2>&1 || fail "second base up failed"
+[ "$(count 'create-stack')" = "0" ] && grep -q "nothing to do" "$T/base.out" || fail "a second base up created again: $(cat "$T/base.out")"
+ok "base up creates the base once and reads the profile back; a second up does nothing"
+
+command rm -f "$T/base" "$T/noprofile"; : > "$T/calls.log"; echo ROLLBACK_COMPLETE > "$T/base"
+if base up > "$T/base.out" 2>&1; then fail "base up accepted a ROLLBACK_COMPLETE base stack"; fi
+[ "$(count 'create-stack')" = "0" ] && [ "$(count 'delete-stack')" = "0" ] || fail "base up changed a base stack in ROLLBACK_COMPLETE"
+command rm -f "$T/base"; : > "$T/calls.log"
+if FAKE_ENV="DF_FAKE_BASE_STATE=CREATE_IN_PROGRESS" base up > "$T/base.out" 2>&1; then fail "base up reported success while the base stack was still CREATE_IN_PROGRESS"; fi
+command rm -f "$T/base"; : > "$T/calls.log"
+FAKE_ENV="DF_FAKE_CREATE_EXISTS=1" base up > "$T/base.out" 2>&1 || fail "base up did not wait for a base stack made by another run at the same moment: $(cat "$T/base.out")"
+grep -q "same moment" "$T/base.out" || fail "the concurrent create was not named: $(cat "$T/base.out")"
+ok "base up succeeds only for a complete base stack (not ROLLBACK_COMPLETE or CREATE_IN_PROGRESS) and waits for a base stack another run created"
+
+command rm -f "$T/base" "$T/noprofile"; : > "$T/calls.log"
+if FAKE_ENV="DF_FAKE_BASE_ERR=1" base status > "$T/base.out" 2>&1; then fail "base status took an unreadable base stack for 'not there'"; fi
+grep -q "Could not read the base stack" "$T/base.out" || fail "the unreadable base stack was not named: $(cat "$T/base.out")"
+ok "a base stack that cannot be read is an error, not 'NONE'"
+
+# base down: an inventory that cannot be read, or lab stacks still there, never reach delete-stack.
+echo CREATE_COMPLETE > "$T/base"; rm -f "$T/noprofile"; stacks "[]"
+if FAKE_ENV="DF_FAKE_FAIL_INVENTORY=1" base down > "$T/base.out" 2>&1; then fail "base down went on after the inventory failed"; fi
+[ "$(count 'delete-stack')" = "0" ] || fail "base down reached delete-stack after the inventory failed: $(cat "$T/calls.log")"
+grep -q "Could not read the stacks" "$T/base.out" || fail "the failed inventory was not named: $(cat "$T/base.out")"
+stacks "[$(st defense-factory-lab-worker1 $FUTURE)]"
+if base down > "$T/base.out" 2>&1; then fail "base down went on while a lab stack exists"; fi
+[ "$(count 'delete-stack')" = "0" ] || fail "base down deleted the base under a lab stack"
+ok "base down never reaches delete-stack when the inventory cannot be read or a lab stack still exists"
+
+# base down: no base stack but a profile that exists is not ours to delete; the normal down reads back NoSuchEntity.
+command rm -f "$T/base" "$T/noprofile"; stacks "[]"
+if base down > "$T/base.out" 2>&1; then fail "base down passed with a profile that is there and no base stack"; fi
+[ "$(count 'delete-stack')" = "0" ] || fail "base down deleted something with no base stack"
+echo CREATE_COMPLETE > "$T/base"
+base down > "$T/base.out" 2>&1 || fail "base down did not run: $(cat "$T/base.out")"
+[ "$(count 'delete-stack --stack-name defense-factory-base')" = "1" ] && grep -q "instance profile gone" "$T/base.out" || fail "base down did not delete once and read the profile back: $(cat "$T/base.out")"
+ok "base down deletes the base only with an inventory of 0 lab stacks, and only NoSuchEntity proves the profile gone"
 
 echo "lab.sh with a fake aws: all checks passed"
