@@ -2,6 +2,8 @@ import {mkdirSync,lstatSync,realpathSync,existsSync,readFileSync,writeFileSync} 
 import {resolve,dirname,join} from 'node:path';
 import {homedir} from 'node:os';
 import {timingSafeEqual,randomBytes} from 'node:crypto';
+import {LAB} from '../bridge/lab.ts';
+export const estateDatabasePath=()=>process.env.DF_ESTATE_DB??`${homedir()}/.config/defense-factory/estate-${LAB.name}.sqlite`;
 export function privatePath(input:string) {
   const path=resolve(input);mkdirSync(dirname(path),{recursive:true,mode:0o700});
   try{if(lstatSync(path).isSymbolicLink())throw new Error('Private file cannot be a symlink');}

@@ -2,7 +2,9 @@
 
 Node 24+; Hono and built-in node:sqlite. Run `npm ci` then `npm start` here.
 Loopback only: 127.0.0.1:4704. DF_ESTATE_PORT and DF_ESTATE_ORIGIN select the server port and allowed local page origin.
-Cache: ~/.config/defense-factory/estate.sqlite (mode 600, outside Git).
+Cache: ~/.config/defense-factory/estate-<lab>.sqlite (mode 600, outside Git).
+DF_LAB_NAME selects the lab; separate defaults keep inventory, plans and audit isolated.
+The earlier global estate.sqlite is kept unchanged; it is not automatically adopted.
 DF_ESTATE_DB selects a separate cache; a path inside this checkout is refused, symlinks followed.
 
 GET /estate/facets: the values each filter can take (account, type, finding) and the row count for the mode.
@@ -29,6 +31,8 @@ Estate's live unlock field. DF_ESTATE_TOKEN_FILE selects another private file.
 The token stays only in memory on the page; reload returns to MOCK. Token,
 database and sidecars must stay outside Git. Symlink token/cache files are refused.
 
+The default allowed page origins use the selected lab's page port, with both
+127.0.0.1 and localhost accepted. An explicit DF_ESTATE_ORIGIN restricts it to that origin.
 Start the existing sign-in bridge too. Estate validates its Cognito/passkey
 session on every live proposal/approval. A requester (ops) proposes and another
 person (manager) approves. Sample identities cannot authorize live work.

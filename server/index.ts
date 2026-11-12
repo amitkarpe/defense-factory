@@ -1,16 +1,15 @@
 import { serve } from '@hono/node-server';
 import { mkdirSync, chmodSync, existsSync, lstatSync } from 'node:fs';
-import { homedir } from 'node:os';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.ts';
 import { createApi } from './api.ts';
-import {privatePath} from './private.ts';
+import {privatePath,estateDatabasePath} from './private.ts';
 import {cachePathOutside} from './path.ts';
 // SQLite creates WAL/SHM before seeding; secure new and surviving sidecars first.
 process.umask(0o077);
 const repo = resolve(dirname(fileURLToPath(import.meta.url)),'..');
-const path = cachePathOutside(privatePath(process.env.DF_ESTATE_DB ?? `${homedir()}/.config/defense-factory/estate.sqlite`),repo);
+const path = cachePathOutside(privatePath(estateDatabasePath()),repo);
 mkdirSync(dirname(path),{recursive:true,mode:0o700});
 for(const file of [path,path+'-wal',path+'-shm']){privatePath(file);if(existsSync(file)){if(!lstatSync(file).isFile())throw new Error('Cache files must be regular files');chmodSync(file,0o600);}}
 const db = openStore(path);

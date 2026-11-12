@@ -9,18 +9,20 @@ import {liveSchema,refreshLive,proposeLive,approveLive,asApprover} from './live.
 import type { MiddlewareHandler } from 'hono';
 import { list, facets } from './store.ts';
 import type { DatabaseSync } from 'node:sqlite';
+import {LAB} from '../bridge/lab.ts';
 const lockLive: MiddlewareHandler = async (c,next) => c.req.query('mode') === 'LIVE'&&!authorized(c.req.header('Authorization')) ? c.json({error:'Live mode locked'},403) : next();
-export function createApi(db: DatabaseSync, pageOrigin = 'http://127.0.0.1:4400') {
+export function createApi(db: DatabaseSync, pageOrigin?:string) {
   const app = new Hono();
+  const origins=pageOrigin?[pageOrigin]:[`http://127.0.0.1:${LAB.page}`,`http://localhost:${LAB.page}`];
   approvalSchema(db);
   liveSchema(db);
   let liveBusy=false;
   async function liveWork<T>(work:()=>Promise<T>|T):Promise<T>{if(liveBusy)throw new Error('Live operation in progress');liveBusy=true;try{return await work();}finally{liveBusy=false;}}
-  app.use('*',cors({origin:pageOrigin,allowMethods:['GET','POST'],allowHeaders:['Content-Type','Authorization','x-estate-person','x-df-session']}));
+  app.use('*',cors({origin:origins,allowMethods:['GET','POST'],allowHeaders:['Content-Type','Authorization','x-estate-person','x-df-session']}));
   app.use('*',async (c,next) => {
     if (!['127.0.0.1','localhost'].includes(new URL(c.req.url).hostname)) return c.json({error:'Local access only'},403);
     const origin = c.req.header('Origin');
-    if (origin && origin !== pageOrigin) return c.json({error:'Origin refused'},403);
+    if (origin && !origins.includes(origin)) return c.json({error:'Origin refused'},403);
     await next();
   });
   app.get('/estate/health',c => c.json({ok:true,mode:'MOCK'}));

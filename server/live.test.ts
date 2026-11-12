@@ -9,6 +9,8 @@ import {createApi} from './api.ts';
 import {liveSchema,findLiveRef,asApprover} from './live.ts';
 import {sessionNow,sessionName} from '../bridge/identity.ts';
 import {retirePlan} from './approval.ts';
+import {spawnSync} from 'node:child_process';
+import {basename} from 'node:path';
 test('token file states and every live route fail closed without cloud access',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'df-live-gates-')),path=join(dir,'token');
   process.env.DF_ESTATE_TOKEN_FILE=path;
@@ -59,4 +61,13 @@ test('retiring a live selection is terminal, mode-bound and cannot retire a cons
     assert.throws(()=>retirePlan(db,'LIVE',actor,'stale-live'));
     assert.equal(db.prepare("SELECT actor FROM events WHERE action='stale-plan'").get()!.actor,actor.name);
   }finally{db.close();}
+});
+test('default live cache paths are distinct for every lab without touching another lab file',()=>{
+  const config=JSON.parse(readFileSync(new URL('../lab/labs.json',import.meta.url),'utf8')) as {labs:Record<string,unknown>};
+  const paths=[];
+  for(const lab of Object.keys(config.labs)){
+    const result=spawnSync(process.execPath,['--input-type=module','-e',"const {estateDatabasePath}=await import('./private.ts');process.stdout.write(estateDatabasePath());"],{cwd:import.meta.dirname,env:{...process.env,DF_LAB_NAME:lab,DF_ESTATE_DB:undefined},encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);assert.equal(basename(result.stdout),`estate-${lab}.sqlite`);paths.push(result.stdout);
+  }
+  assert.equal(new Set(paths).size,Object.keys(config.labs).length);
 });
