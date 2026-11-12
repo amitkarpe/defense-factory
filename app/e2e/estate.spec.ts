@@ -40,4 +40,13 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await expect(estate.getByTestId('estate-plan').first()).toContainText('25 fixed and re-read');
   await estate.getByText('Estate audit trail',{exact:false}).click();
   await expect(estate.getByText('rechecked · Sample approver',{exact:false})).toBeVisible();
+  const many='Bucket name,Account name,Resource type\n'+Array.from({length:101},(_,i)=>`mock-2-s3-${String(1+i*3).padStart(4,'0')},Account 02,S3`).join('\n');
+  await estate.getByLabel('CSV file').setInputFiles({name:'large-estate.csv',mimeType:'text/csv',buffer:Buffer.from(many)});
+  await estate.getByRole('button',{name:'Confirm mapping'}).click();
+  await expect(estate.getByText('101 fixes proposed',{exact:false})).toBeVisible();
+  await estate.getByRole('button',{name:'Select first 100 proposed fixes'}).click();
+  await expect(estate.getByText('100 selected',{exact:false})).toBeVisible();
+  await estate.getByLabel('Estate acting person').selectOption('requester');
+  await expect(estate.getByRole('button',{name:'Propose selected fixes'})).toBeEnabled();
+  await expect(estate.getByRole('button',{name:'Compare again'})).toBeVisible();
 });
