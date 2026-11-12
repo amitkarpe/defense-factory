@@ -260,7 +260,7 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0
       for (const [n, v] of Object.entries(readInstalled(s.report)).slice(0, 40)) answers[n] = await osv(n, v);
       after = readFunction({ name: t.name, runtime: c.Runtime ?? "", codeSha: c.CodeSha256 ?? "", lastModified: c.LastModified ?? "" }, s.report, answers);
     } catch { /* the proof says the new code could not be scanned */ }
-    const proof: FnProof = { name: t.name, oldSha: before.codeSha, newSha: after.codeSha, scanned: after.scanned, invoked: !!inside,
+    const proof: FnProof = { name: t.name, oldSha: before.codeSha, newSha: after.codeSha, scanned: after.scanned, invoked: !!inside, osvOk: after.osvOk,
       ...(t.toRuntime ? { runtime: runtimeRow(t.runtime, t.toRuntime, c.Runtime ?? "", inside?.python ?? "") } : {}),
       libs: libRows(before, after, inside?.libs), left: after.libs.reduce((n, l) => n + l.count, 0),
       feed: `Trivy database updated ${db || "(date not read)"}. OSV asked now` };

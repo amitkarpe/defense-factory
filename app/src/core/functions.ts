@@ -249,15 +249,23 @@ export function runtimeRow(was: string, to: string, now: string, inside: string)
 }
 
 /** What was proven for one function. */
-export interface FnProof { name: string; oldSha: string; newSha: string; scanned: boolean; invoked: boolean; runtime?: RuntimeRow; libs: LibRow[]; left: number; feed: string }
+export interface FnProof { name: string; oldSha: string; newSha: string; scanned: boolean; invoked: boolean;
+  /** True when OSV answered for every library of the new code. Without it a runtime-only fix has no library coverage: "runtime proven, libraries not judged" (Codex, Issue #144). */
+  osvOk: boolean; runtime?: RuntimeRow; libs: LibRow[]; left: number; feed: string }
 export interface FunctionProof { results: FixResult[]; functions: FnProof[]; startedAt: string; finishedAt: string; approver: string; approval: "HUMAN" | "TEST"; doer: string; reviewer: string }
 
 /** One function is PROVEN fixed only when the new code was scanned and run, the runtime and every library are fixed, and no known vulnerability is still listed (left is 0). A write that went through is not a proof. */
 export const fnProven = (f: FnProof): boolean =>
-  f.scanned && f.invoked && f.left === 0 && (!f.runtime || f.runtime.state === "fixed") && f.libs.every((r) => r.state === "fixed") && (f.runtime !== undefined || f.libs.length > 0);
+  f.scanned && f.invoked && f.osvOk && f.left === 0 && (!f.runtime || f.runtime.state === "fixed") && f.libs.every((r) => r.state === "fixed") && (f.runtime !== undefined || f.libs.length > 0);
 
 export const functionProofOk = (p: Pick<FunctionProof, "results" | "functions">): boolean =>
   p.results.length > 0 && p.results.every((r) => r.status === "done") && p.functions.length === p.results.length && p.functions.every(fnProven);
+
+/** The word for one function's write on the card: "fixed" only when that function's proof passes; a write that went through but is not proven is "changed" (Codex, Issue #144). */
+export function resultWord(r: FixResult, proof: FnProof | undefined): string {
+  if (r.status !== "done") return ({ waiting: "waiting", working: "working", failed: "not fixed", unknown: "unclear", "not-started": "not started" } as Record<string, string>)[r.status];
+  return proof && fnProven(proof) ? "fixed" : proof ? "changed, not proven" : "changed";
+}
 
 const libs = (n: number): string => `${n} ${n === 1 ? "library" : "libraries"}`;
 const STATE_TEXT: Record<LibRow["state"], string> = { fixed: "fixed", gone: "not in the new code any more (not proof: it may be renamed)", "one-source": "only one source names a fixed version (not proof)", "not-fixed": "not fixed", unread: "not read" };
@@ -269,6 +277,7 @@ export function functionOutcome(p: Pick<FunctionProof, "results" | "functions">)
     if (!f.scanned) return `${f.name}: the new code could not be scanned. Not proven: check again.`;
     if (!f.invoked) return `${f.name}: the function could not be run to read its own version. Not proven.`;
     const bad: string[] = [];
+    if (!f.osvOk) bad.push(`OSV did not answer for every library of the new code, so the libraries are not judged${f.runtime?.state === "fixed" ? " (the runtime is proven)" : ""}`);
     if (f.runtime && f.runtime.state !== "fixed") bad.push(`runtime ${f.runtime.now || "not read"} (it runs ${f.runtime.inside || "not read"}), not proven`);
     const open = f.libs.filter((r) => r.state !== "fixed");
     if (open.length) bad.push(`${open.length} of ${libs(f.libs.length)} not proven (${[...new Set(open.map((r) => STATE_TEXT[r.state]))].join("; ")})`);

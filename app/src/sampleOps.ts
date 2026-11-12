@@ -470,10 +470,10 @@ function functionFix(set: string): { jobId: string } {
       const after = { scanned: true, libs: [], osvOk: true, installed: Object.fromEntries(before.libs.map((l) => [l.name, l.trivyFixed])) };
       const to = t.toRuntime ?? t.runtime;
       proofs.push({ name: t.name, oldSha: before.codeSha, newSha: `${before.codeSha.slice(0, 6)}${"f".repeat(6)}`, scanned: true, invoked: true, ...(t.toRuntime ? { runtime: runtimeRow(t.runtime, t.toRuntime, to, to.replace("python", "")) } : {}),
-        libs: libRows(before, after, after.installed), left: 0, feed: "Sample advisory data. Nothing real ran." });
+        libs: libRows(before, after, after.installed), left: 0, osvOk: true, feed: "Sample advisory data. Nothing real ran." });
       fixed.push({ ...before, runtime: to, status: "supported", since: undefined, libs: [], installed: after.installed, codeSha: `${before.codeSha.slice(0, 6)}${"f".repeat(6)}` });
     }
-    const results = targets.map((t) => ({ name: t.name, status: "done" as const, note: "Fixed and read back." }));
+    const results = targets.map((t) => ({ name: t.name, status: "done" as const, note: "Changed and read back. See the proof for what was proven." }));
     const proof: FunctionProof = { results, functions: proofs, startedAt, finishedAt: new Date().toISOString(), approver: OPERATOR, approval: "HUMAN", doer: DOER, reviewer: "Sample data. Nothing real ran." };
     c.functions = fixed;
     S.lastFunctionProof = proof;

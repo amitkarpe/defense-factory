@@ -1,7 +1,7 @@
 // Validation cycle 10 (Issue #144): the Functions card. One test per rule. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { comparePlain, fixTargets, fixWhat, fnProven, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, staleAfterRuntimeMove, type FnProof, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
+import { resultWord, comparePlain, fixTargets, fixWhat, fnProven, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, staleAfterRuntimeMove, type FnProof, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
 
 const base = { name: "defense-factory-main-fn-a", runtime: "python3.13", codeSha: "abc=", lastModified: "2026-11-12T00:00:00Z" };
 /** Trivy lists the library as installed and has no finding for it. */
@@ -104,7 +104,7 @@ test("F7: a name that starts with a dash is refused, and pip gets -- before the 
 
 // ---- F8: wording ----
 test("F8: one library reads 'the 1 library that had a finding is', not 'all 1 library ... are'", () => {
-  const proof = (n: number) => ({ results: [{ name: "f", status: "done" as const, note: "" }], functions: [{ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, left: 0, feed: "",
+  const proof = (n: number) => ({ results: [{ name: "f", status: "done" as const, note: "" }], functions: [{ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, osvOk: true, left: 0, feed: "",
     libs: Array.from({ length: n }, (_, i) => ({ name: `l${i}`, was: "1", now: "2", inside: "2", trivy: "2", osv: "2", ids: [], state: "fixed" as const })) }] });
   assert.match(functionOutcome(proof(1)), /the 1 library that had a finding is at or above/);
   assert.match(functionOutcome(proof(2)), /all 2 libraries that had a finding are at or above/);
@@ -146,7 +146,7 @@ test("Codex P2: after our runtime move, another writer's configuration-only chan
   assert.match(staleAfterRuntimeMove(expect, { ...ok, codeSha: "zzzzzz999999" })!, /code changed/);
   assert.equal(staleAfterRuntimeMove({ ...expect, architectures: undefined }, { ...ok, architectures: ["x86_64"] }), undefined); // a missing field is x86_64
 });
-const proofFn = (over: Partial<FnProof> = {}): FnProof => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, left: 0, feed: "",
+const proofFn = (over: Partial<FnProof> = {}): FnProof => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, osvOk: true, left: 0, feed: "",
   runtime: { was: "python3.8", now: "python3.13", inside: "3.13", to: "python3.13", state: "fixed" }, libs: [], ...over });
 const done = [{ name: "f", status: "done" as const, note: "" }];
 test("Codex P2: a write that went through is not a proven fix: left > 0 or scanned=false is never proofOk and never counted as fixed", () => {
@@ -161,4 +161,26 @@ test("Codex P2: a write that went through is not a proven fix: left > 0 or scann
   const unscanned = { results: done, functions: [proofFn({ scanned: false })] };
   assert.equal(functionProofOk(unscanned), false);
   assert.match(functionOutcome(unscanned), /^0 of 1 function proven fixed \(1 changed, 1 not proven\)\./);
+});
+
+test("Codex round 2: the row of a written function says 'fixed' only when its proof passes", () => {
+  const r = { name: "f", status: "done" as const, note: "" };
+  assert.equal(resultWord(r, proofFn()), "fixed");
+  assert.equal(resultWord(r, proofFn({ left: 2 })), "changed, not proven");
+  assert.equal(resultWord(r, proofFn({ scanned: false })), "changed, not proven");
+  assert.equal(resultWord(r, proofFn({ osvOk: false })), "changed, not proven");
+  assert.equal(resultWord(r, undefined), "changed");        // no proof yet (still running): never "fixed"
+  assert.equal(resultWord({ ...r, status: "failed" }, undefined), "not fixed");
+});
+test("Codex round 2: a runtime-only fix whose OSV did not answer is not a whole-function success", () => {
+  // Trivy found no library, OSV gave null for one: readFunction says osvOk false and there are no library rows to carry that.
+  const after = readFunction(base, silent("1.26.4"), { urllib3: null });
+  assert.equal(after.osvOk, false);
+  const p = proofFn({ osvOk: after.osvOk, libs: [] });
+  assert.equal(fnProven(p), false);
+  const proof = { results: done, functions: [p] };
+  assert.equal(functionProofOk(proof), false);
+  assert.match(functionOutcome(proof), /^0 of 1 function proven fixed \(1 changed, 1 not proven\)\./);
+  assert.match(functionOutcome(proof), /libraries are not judged \(the runtime is proven\)/);
+  assert.equal(functionProofOk({ results: done, functions: [proofFn({ osvOk: true })] }), true);
 });

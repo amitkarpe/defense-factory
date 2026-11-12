@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { labFunctionCheck, labFunctionFix, labFunctionJob, labFunctions, opsMode, type FunctionJob, type Functions } from "../backend.ts";
-import type { FixResult, FnScan, FunctionProof, LibRow } from "../core/functions.ts";
+import { resultWord, type FixResult, type FnScan, type FunctionProof, type LibRow } from "../core/functions.ts";
 import { plural } from "../core/plural.ts";
 import { Button, Card, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -29,7 +29,7 @@ function Row({ f }: { f: FnScan }) {
   );
 }
 
-const STATUS: Record<FixResult["status"], string> = { waiting: "waiting", working: "working", done: "fixed", failed: "not fixed", unknown: "unclear", "not-started": "not started" };
+const STATUS: Record<FixResult["status"], string> = { waiting: "waiting", working: "working", done: "changed", failed: "not fixed", unknown: "unclear", "not-started": "not started" };
 const STATE: Record<LibRow["state"], string> = { fixed: "Fixed", gone: "Not in the new code (not proof)", "one-source": "Only one source (not proof)", "not-fixed": "Not fixed", unread: "Not read" };
 
 function Proof({ proof, outcome }: { proof: FunctionProof; outcome?: string }) {
@@ -155,13 +155,13 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
       {checking && job?.kind === "fix" && (
         <div data-testid="function-running" className="flex flex-col gap-2 rounded-2xl bg-brand-soft p-4">
           <b>⚙️ Fixing. One function at a time. Then AWS is read back, the function is run, and the new code is scanned and checked with OSV.</b>
-          {job.results?.map((r) => <span key={r.name} data-testid="function-result" data-name={r.name} data-status={r.status}>{r.name}: {STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
+          {job.results?.map((r) => <span key={r.name} data-testid="function-result" data-name={r.name} data-status={r.status}>{r.name}: {r.status === "done" ? resultWord(r, job.proof?.functions.find((x) => x.name === r.name)) : STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
         </div>
       )}
       {!checking && job?.kind === "fix" && job.outcome && (
         <div data-testid="function-done" data-ok={String(!!job.ok)} className={`flex flex-col gap-2 rounded-2xl p-4 ${job.ok ? "bg-ok-bg" : "bg-warn-bg"}`}>
           <b className={job.ok ? "text-ok" : "text-warn"}>{job.outcome}</b>
-          {job.results?.map((r) => <span key={r.name} data-testid="function-result" data-name={r.name} data-status={r.status}>{r.name}: {STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
+          {job.results?.map((r) => <span key={r.name} data-testid="function-result" data-name={r.name} data-status={r.status}>{r.name}: {r.status === "done" ? resultWord(r, job.proof?.functions.find((x) => x.name === r.name)) : STATUS[r.status]}{r.note ? `. ${r.note}` : ""}</span>)}
         </div>
       )}
 
