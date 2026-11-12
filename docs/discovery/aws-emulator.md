@@ -48,7 +48,7 @@ The release build was killed on his instruction. Cleaned up (12 Nov 2026, manage
 | Start time | about **3 s** to a healthy emulator (`emulator.sh up`) |
 | Native build (for the record) | `Cargo.lock` sha256 `0407a75577a3bab0979c3bb15d63b76cb190f9d6bea6781314dd8fb47d9deecb` (the build did not change it; `--locked`); debug binary sha256 `a10b908937df810888082e64c909fe63a919fd88eec1eeb9d2e630c6ecc4d112`, 4,003,297,792 bytes |
 
-`emulator.sh build` downloads the package into its own empty folder, prints its sha256 and size, and only then `docker build`s. `build` **refuses** any package whose hash is not the pinned one above (`PINNED_RPM_SHA256_AARCH64` in `emulator.sh`; none is pinned for x86_64 yet), so a newer package is never taken silently. After a review, `DF_EMULATOR_ACCEPT_PACKAGE=<sha256> emulator.sh build` builds it; then update the pin and this table.
+`emulator.sh build` downloads the package into its own empty folder, prints its sha256 and size, and only then `docker build`s. `build` **refuses** any package whose hash is not the pinned one above (`PINNED_RPM_SHA256_AARCH64` in `emulator.sh`; none is pinned for x86_64 yet), so a newer package is never taken silently. There is no override: a new package needs a reviewed PR that changes the pin and this table.
 The download host `downloads.aws.com` is the one in the AWS docs' Dockerfile; it is outside the sources named in the issue, and the manager accepted this fallback.
 
 ## Telemetry is off (how this was checked)
@@ -126,13 +126,13 @@ Not tested: image calls (501), Systems Manager, IAM, and the real timing of AWS.
 ```bash
 lab/tools/emulator.sh build            # once: the package, its sha256 checked against the pin, docker build (about 30 s)
 lab/tools/emulator.sh up               # a free port; prints only the AWS_* lines for this run
-lab/tools/emulator.sh status | check   # check exits 3 with one SKIP line when there is no image/binary or no aws CLI
+lab/tools/emulator.sh status | check   # check exits 3 with one SKIP line when there is no image or no aws CLI
 lab/tools/emulator.sh down
 lab/tools/emulator-probe.sh            # the fidelity probe above, one line per call
 ./ci.sh                                # step 6 starts and stops its own emulator; skips with one line when there is none
 ```
 
-A native binary can stand in for the image with `DF_EMULATOR_BIN=/path/to/aws-emulator` (used only when the image is not there).
+Docker is the only path (no native binary mode).
 
 ## Follow-up (in `docs/FUTURE.md`)
 
