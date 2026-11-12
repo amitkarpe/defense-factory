@@ -1,0 +1,35 @@
+diff --git a/app/proto/findings.tsx b/app/proto/findings.tsx
+index 942da4d..528252b 100644
+--- a/app/proto/findings.tsx
++++ b/app/proto/findings.tsx
+@@ -40,13 +40,14 @@ export const statusColor: Record<string, string> = {
+   fixed: "green",
+   accepted: "default",
+ };
+-const FILTERS = ["module", "severity", "status", "account", "type", "due"];
++const FILTERS = ["module", "severity", "status", "account", "type", "region", "due"];
+ const COLUMN_NAMES: Record<string, string> = {
+   severity: "Severity",
+   title: "Finding",
+   resource: "Resource",
+   type: "Type",
+   account: "Account",
++  region: "Region",
+   module: "Module",
+   status: "Status",
+   due: "Due",
+diff --git a/server/modules/estate/module.ts b/server/modules/estate/module.ts
+index 3f37d60..c2937c1 100644
+--- a/server/modules/estate/module.ts
++++ b/server/modules/estate/module.ts
+@@ -35,8 +35,8 @@ CREATE VIEW finding_rows AS SELECT f.id, f.module, f.rule, f.title, f.severity,
+ 
+ export const FINDINGS: ListSpec = {
+   from: 'finding_rows', tie: 'id ASC', defaultSort: ['due', 'asc'],
+-  sort: { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id' },
+-  filters: { module: 'module', severity: 'severity', status: 'status', account: 'account', type: 'type', owner: 'owner', rule: 'rule' },
++  sort: { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id', region: 'region' },
++  filters: { module: 'module', severity: 'severity', status: 'status', account: 'account', type: 'type', owner: 'owner', rule: 'rule', region: 'region' },
+   search: ['title', 'resource', 'id'],
+   special: {
+     request: value => /^REQ-\d{4,}$/.test(value) ? {sql:'id IN (SELECT finding_id FROM request_items WHERE request_id = ?)',args:[value]} : null,

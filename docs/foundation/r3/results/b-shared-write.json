@@ -1,0 +1,40 @@
+{
+ "base": "http://127.0.0.1:4466",
+ "at": "2026-11-12T19:41:01.954Z",
+ "checks": {
+  "overview loads": "ok",
+  "tile opens the grid with its filter": "996 rows",
+  "grid: first row": "ok",
+  "grid: saved view changes the rows": "6889 -> 2750",
+  "grid: the filter is in the URL": "?status=open,requested&severity=critical,high&sort=severity&order=asc&view=critical-high",
+  "grid: scroll to the last row, rows stay virtual": "max 35 row elements, height 248040px",
+  "grid: search": "6889 -> 624",
+  "detail: a waiting finding shows approve to another manager": "ok",
+  "detail: a viewer has no approve button": "ok",
+  "detail: reload keeps the screen": "ok",
+  "dark theme": "ok",
+  "write: a viewer cannot request a fix": "ok",
+  "write: ops asks for 3 fixes": "waiting 17 -> 20",
+  "write: ops cannot approve; another manager can; the timeline shows it": "ok"
+ },
+ "numbers": {
+  "overviewMs": 220,
+  "tile-open": 6889,
+  "tile-critical": 996,
+  "tile-overdue": 2174,
+  "tile-due7": 1023,
+  "tile-fixed7": 757,
+  "modePill": "MOCK · sample data",
+  "overviewScrolls": false,
+  "firstRowMs": 107,
+  "allOpen": 6889,
+  "filterMs": 67,
+  "criticalHigh": 2750,
+  "maxRowElements": 35,
+  "scrollMs": 3924,
+  "scrollHeight": 248040,
+  "waiting": 17,
+  "detailUrl": "/findings/F-01148"
+ },
+ "errors": []
+}

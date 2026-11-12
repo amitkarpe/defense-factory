@@ -1,0 +1,53 @@
+diff --git a/app/src/modules/findings/FindingsPage.tsx b/app/src/modules/findings/FindingsPage.tsx
+index e6049a8..5b6925e 100644
+--- a/app/src/modules/findings/FindingsPage.tsx
++++ b/app/src/modules/findings/FindingsPage.tsx
+@@ -22,7 +22,7 @@ import { findingColumns, HIDEABLE } from './columns.tsx';
+ import { RequestDialog } from './RequestDialog.tsx';
+ import { SEVERITIES, STATUSES, STATUS_LABEL, type FindingRow } from './parts.tsx';
+ 
+-type Facets = Record<'module' | 'severity' | 'status' | 'account' | 'type' | 'owner' | 'rule', { value: string; count: number }[]>;
++type Facets = Record<'module' | 'severity' | 'status' | 'account' | 'type' | 'owner' | 'rule' | 'region', { value: string; count: number }[]>;
+ interface View { id: string; name: string; owner: string | null; builtin: number; state: string }
+ const DEFAULT_SORT = { field: 'due', order: 'asc' as const };
+ const DUE: FacetOption[] = [{ value: 'overdue', label: 'Overdue' }, { value: '7d', label: 'Due in 7 days' }];
+@@ -88,6 +88,7 @@ export function FindingsPage() {
+         <FacetFilter label="Status" testid="filter-status" options={counted('status', STATUSES, v => STATUS_LABEL[v as keyof typeof STATUS_LABEL])} selected={values('status')} onChange={change('status')} />
+         <FacetFilter label="Module" testid="filter-module" options={counted('module', meta.modules.map(m => m.id), cap)} selected={values('module')} onChange={change('module')} />
+         <FacetFilter label="Account" testid="filter-account" search options={counted('account')} selected={values('account')} onChange={change('account')} />
++        <FacetFilter label="Region" testid="filter-region" options={counted('region')} selected={values('region')} onChange={change('region')} />
+         <FacetFilter label="Type" testid="filter-type" options={counted('type')} selected={values('type')} onChange={change('type')} />
+         <FacetFilter label="Due" testid="filter-due" single options={DUE} selected={values('due')} onChange={change('due')} />
+         {hasFilters && <Button variant="ghost" size="sm" className="h-8" onClick={grid.clear}><X />Clear all</Button>}
+diff --git a/app/src/modules/findings/columns.tsx b/app/src/modules/findings/columns.tsx
+index 10c4d2b..1a42672 100644
+--- a/app/src/modules/findings/columns.tsx
++++ b/app/src/modules/findings/columns.tsx
+@@ -9,10 +9,11 @@ export const findingColumns = (now: string): Column<FindingRow>[] => [
+   { id: 'resource', header: 'Resource', width: 'minmax(11rem, 1.4fr)', sort: 'resource', cell: r => <span className="font-mono text-[0.8rem]" title={r.resource}>{r.resource}</span> },
+   { id: 'type', header: 'Type', width: '4.25rem', sort: 'type', cell: r => r.type },
+   { id: 'account', header: 'Account', width: 'minmax(7.5rem, 0.9fr)', sort: 'account', cell: r => r.account },
++  { id: 'region', header: 'Region', width: '7.5rem', sort: 'region', cell: r => r.region },
+   { id: 'module', header: 'Module', width: '6.25rem', sort: 'module', cell: r => cap(r.module) },
+   { id: 'status', header: 'Status', width: '6.5rem', sort: 'status', cell: r => <StatusBadge status={r.status} short /> },
+   { id: 'due', header: 'Due', width: '7rem', sort: 'due', cell: r => <DueText row={r} now={now} /> },
+   { id: 'first_seen', header: 'First seen', width: '5.25rem', sort: 'first_seen', cell: r => <span className="text-muted-foreground">{day(r.first_seen).replace(/ \d{4}$/, '')}</span> },
+ ];
+ /** Columns a person may hide. The finding itself always stays. */
+-export const HIDEABLE = ['severity', 'resource', 'type', 'account', 'module', 'status', 'due', 'first_seen'];
++export const HIDEABLE = ['severity', 'resource', 'type', 'account', 'region', 'module', 'status', 'due', 'first_seen'];
+diff --git a/server/modules/estate/module.ts b/server/modules/estate/module.ts
+index 2123742..f7b65c5 100644
+--- a/server/modules/estate/module.ts
++++ b/server/modules/estate/module.ts
+@@ -35,8 +35,8 @@ CREATE VIEW finding_rows AS SELECT f.id, f.module, f.rule, f.title, f.severity,
+ 
+ export const FINDINGS: ListSpec = {
+   from: 'finding_rows', tie: 'id ASC', defaultSort: ['due', 'asc'],
+-  sort: { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id' },
+-  filters: { module: 'module', severity: 'severity', status: 'status', account: 'account', type: 'type', owner: 'owner', rule: 'rule' },
++  sort: { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id', region: 'region' },
++  filters: { module: 'module', severity: 'severity', status: 'status', account: 'account', type: 'type', owner: 'owner', rule: 'rule', region: 'region' },
+   search: ['title', 'resource', 'id'],
+   special: {
+     due: value => value === 'overdue' ? { sql: "status IN ('open','requested') AND due_at < ?", args: [iso(now())] }

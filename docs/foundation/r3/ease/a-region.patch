@@ -1,0 +1,51 @@
+diff --git a/app/src/console/Findings.tsx b/app/src/console/Findings.tsx
+index 6ded0d0..9f3bb02 100644
+--- a/app/src/console/Findings.tsx
++++ b/app/src/console/Findings.tsx
+@@ -8,7 +8,7 @@ import { PAGE, VirtualGrid, count, none, toggle, type Column, type Selection } f
+ import { DueText, FacetMenu, Field, Menu, MenuItem, Modal, SEVERITIES, STATUSES, STATUS_LABEL, SeverityBadge, StatusText, type FacetOption } from './parts.tsx';
+ import { go, useRoute } from './route.ts';
+ 
+-type Facets = Record<'module' | 'severity' | 'status' | 'account' | 'type', { value: string; count: number }[]>;
++type Facets = Record<'module' | 'severity' | 'status' | 'account' | 'type' | 'region', { value: string; count: number }[]>;
+ interface View { id: string; name: string; owner: string | null; builtin: number; state: string }
+ const DUE: FacetOption[] = [{ value: 'overdue', label: 'Overdue' }, { value: '7d', label: 'Due in 7 days' }];
+ const PAGE_KEYS = new Set(['view', 'hide', 'sort', 'order', 'tab']); // about the page, not the data
+@@ -21,12 +21,13 @@ const COLUMNS = (now: string): Column<Finding>[] => [
+   { id: 'resource', header: 'Resource', width: 'minmax(9rem, 1.4fr)', sort: 'resource', cell: r => <span className="font-mono text-xs" title={r.resource}>{r.resource}</span> },
+   { id: 'type', header: 'Type', width: '4.25rem', sort: 'type', cell: r => r.type },
+   { id: 'account', header: 'Account', width: 'minmax(7rem, 0.9fr)', sort: 'account', cell: r => r.account },
++  { id: 'region', header: 'Region', width: '8rem', sort: 'region', cell: r => r.region },
+   { id: 'module', header: 'Module', width: '6.5rem', sort: 'module', cell: r => cap(r.module) },
+   { id: 'status', header: 'Status', width: '6.5rem', sort: 'status', cell: r => <StatusText status={r.status} /> },
+   { id: 'due', header: 'Due', width: '7rem', sort: 'due', cell: r => <DueText row={r} now={now} /> },
+   { id: 'first_seen', header: 'First seen', width: '5.5rem', sort: 'first_seen', cell: r => <span className="text-muted">{day(r.first_seen)}</span> },
+ ];
+-const HIDEABLE = ['severity', 'resource', 'type', 'account', 'module', 'status', 'due', 'first_seen'];
++const HIDEABLE = ['severity', 'resource', 'type', 'account', 'region', 'module', 'status', 'due', 'first_seen'];
+ 
+ export function Findings() {
+   const { meta, can, say, refresh } = useConsole();
+@@ -86,6 +87,7 @@ export function Findings() {
+         <FacetMenu label="Module" testid="filter-module" options={counted('module', meta!.modules.map(m => m.id), cap)} selected={values('module')} onChange={change('module')} />
+         <FacetMenu label="Account" testid="filter-account" options={counted('account')} selected={values('account')} onChange={change('account')} />
+         <FacetMenu label="Type" testid="filter-type" options={counted('type')} selected={values('type')} onChange={change('type')} />
++        <FacetMenu label="Region" testid="filter-region" options={counted('region')} selected={values('region')} onChange={change('region')} />
+         <FacetMenu label="Due" testid="filter-due" single options={DUE} selected={values('due')} onChange={change('due')} />
+         {hasFilters && <Button variant="quiet" size="sm" onClick={clear}>✕ Clear all</Button>}
+       </div>
+diff --git a/server/console.ts b/server/console.ts
+index 7c24657..41e191f 100644
+--- a/server/console.ts
++++ b/server/console.ts
+@@ -64,8 +64,8 @@ function record(db: DatabaseSync, actor: Actor, action: string, target: string,
+ }
+ 
+ // --- the grid: filter, sort and count on the server; no query text ever comes from the page ---
+-const SORT: Record<string, string> = { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id' };
+-const FILTERS = ['module', 'severity', 'status', 'account', 'type'] as const;
++const SORT: Record<string, string> = { severity: 'severity_rank', title: 'title', resource: 'resource', type: 'type', account: 'account', module: 'module', status: 'status', due: 'due_at', first_seen: 'first_seen', id: 'id', region: 'region' };
++const FILTERS = ['module', 'severity', 'status', 'account', 'type', 'region'] as const;
+ const PAGING = new Set(['offset', 'limit', 'sort', 'order', 'q']);
+ function where(query: Query, skip?: string) {
+   const parts: string[] = [], args: Arg[] = [];
