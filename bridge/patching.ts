@@ -43,7 +43,7 @@ async function readAfter(list: Instance[], names: string[], operation: "Scan" | 
     // The list of patches arrives a little after the counts. Both must be there, and they must agree.
     const listed = (name: string) => last?.missing.filter((p) => p.servers.includes(name)).length ?? -1;
     const fresh = (name: string) => { const s = last?.servers.find((x) => x.server === name);
-      return !!s && s.operation === operation && !!s.at && Date.parse(s.at) >= since - 60_000 && listed(name) === s.missing + s.failed; };
+      return !!s && s.operation === operation && !!s.at && Date.parse(s.at) >= since - (operation === "Install" ? 0 : 60_000) && listed(name) === s.missing + s.failed; };
     if (last && names.every(fresh)) return last;
     await new Promise((r) => setTimeout(r, 5000));
   }
