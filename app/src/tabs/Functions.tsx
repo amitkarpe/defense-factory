@@ -76,6 +76,9 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<FunctionJob | null>(null);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(() => labFunctions().then((c) => { setNow(c); return c; }, (e: Error) => { setProblem(e.message); return null; }), []);
 
@@ -86,8 +89,10 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
     let misses = 0, error = "";
     for (;;) {
       await new Promise((r) => setTimeout(r, pollWait(misses)));
+      if (!alive.current) return;
       try {
         const j = await labFunctionJob(id);
+        if (!alive.current) return;
         misses = 0;
         setJob(j);
         if (j.state === "done") { error = j.error ?? ""; break; }

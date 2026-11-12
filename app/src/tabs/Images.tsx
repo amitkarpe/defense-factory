@@ -30,6 +30,9 @@ export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () =
   const [problem, setProblem] = useState("");
   const [job, setJob] = useState<ImageJob | null>(null);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(() => labImages().then((i) => { setNow(i); return i; }, (e: Error) => { setProblem(e.message); return null; }), []);
 
@@ -40,8 +43,10 @@ export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () =
     let misses = 0;
     for (;;) {
       await new Promise((r) => setTimeout(r, pollWait(misses, 3000)));
+      if (!alive.current) return;
       try {
         const j = await labImageJob(id);
+        if (!alive.current) return;
         misses = 0;
         setJob(j);
         if (j.state === "done") break;

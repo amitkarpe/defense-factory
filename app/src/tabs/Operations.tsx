@@ -52,6 +52,9 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
   const [reason, setReason] = useState("");
   const [showList, setShowList] = useState(false);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(() => labPatching().then((p) => { setNow(p); return p; }, (e: Error) => { setProblem(e.message); return null; }), []);
 
@@ -62,8 +65,10 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
     let misses = 0;
     for (;;) {
       await new Promise((r) => setTimeout(r, pollWait(misses, 2500)));
+      if (!alive.current) return;
       try {
         const j = await labPatchJob(id);
+        if (!alive.current) return;
         misses = 0;
         setJob(j);
         if (j.state === "done") break;

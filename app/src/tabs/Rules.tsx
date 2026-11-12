@@ -22,6 +22,9 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
   const [ticked, setTicked] = useState<Partial<Record<FixId, boolean>>>({});
   const [showRest, setShowRest] = useState(false);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
   const load = useCallback(() => labRules().then((r) => { setNow(r); return r; }, (e: Error) => { setProblem(e.message); return null; }), []);
 
@@ -32,8 +35,10 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
     let misses = 0;
     for (;;) {
       await new Promise((r) => setTimeout(r, pollWait(misses, 3000)));
+      if (!alive.current) return;
       try {
         const j = await labRuleJob(id);
+        if (!alive.current) return;
         misses = 0;
         setJob(j);
         if (j.state === "done") break;
