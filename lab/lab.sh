@@ -202,12 +202,16 @@ cmd_update() {
 # Goal 33: a fleet of 4, 6 or 8 servers. All labs share the account's vCPU quota (every server has 2 vCPUs), so the quota and the vCPUs in use are read first.
 # Making the fleet smaller is always allowed.
 cmd_servers() {
-  local want="$1" mine quota cpus room
+  local want="$1" cur mine quota cpus room
   check_account
   [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
-  mine="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" Name=instance-state-name,Values=pending,running \
-    --query 'length(Reservations[].Instances[])' --output text)" || die "Could not count the servers of $STACK. Nothing was changed."
-  if [ "$want" -gt "$mine" ]; then
+  # Bigger or smaller is decided by the size the stack is set to, not by how many servers run now (a server deletes itself when idle).
+  cur="$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Parameters[?ParameterKey=='Servers']|[0].ParameterValue" --output text)" || die "Could not read the fleet size of $STACK. Nothing was changed."
+  [[ "$cur" =~ ^[0-9]+$ ]] || die "The fleet size of $STACK is not a number ('$cur'). Nothing was changed."
+  if [ "$want" -gt "$cur" ]; then
+    mine="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" Name=instance-state-name,Values=pending,running \
+      --query 'length(Reservations[].Instances[])' --output text)" || die "Could not count the servers of $STACK. Nothing was changed."
+    [[ "$mine" =~ ^[0-9]+$ ]] || die "The number of servers of $STACK is not a number ('$mine'). Nothing was changed."
     quota="$(aws service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query Quota.Value --output text)" || die "Could not read the vCPU quota. Nothing was changed."
     quota="${quota%.*}"
     cpus="$(aws ec2 describe-instances --filters Name=instance-state-name,Values=pending,running --query 'Reservations[].Instances[].CpuOptions.[CoreCount,ThreadsPerCore]' --output json)" || die "Could not read the vCPUs in use. Nothing was changed."

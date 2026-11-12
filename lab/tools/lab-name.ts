@@ -38,9 +38,11 @@ try {
     for (const r of noTtl) console.error(`Not deleted: ${r.name} has no TTL tag. A person decides.`);
   } else if (cmd === "fleet-room") {
     // cpus.json: the answer of `describe-instances --query 'Reservations[].Instances[].CpuOptions.[CoreCount,ThreadsPerCore]'`, one [cores, threads] per running server.
-    const raw = JSON.parse(readFileSync(0, "utf8") || "[]") as unknown;
-    const rows = Array.isArray(raw) ? raw : [];
-    const running = rows.reduce((n: number, r) => n + (Array.isArray(r) ? Number(r[0]) * Number(r[1]) : NaN), 0);
+    const raw = JSON.parse(readFileSync(0, "utf8") || "null") as unknown;
+    // A list of [cores, threads] pairs of positive whole numbers (an empty list: no server runs). Anything else is unreadable and stops the change: it is never counted as 0.
+    const pair = (r: unknown): r is [number, number] => Array.isArray(r) && r.length === 2 && r.every((n) => Number.isInteger(n) && n > 0);
+    if (!Array.isArray(raw) || !raw.every(pair)) throw new Error("The vCPUs in use could not be read (not a list of [cores, threads] pairs). Nothing was changed.");
+    const running = raw.reduce((n: number, r: [number, number]) => n + r[0] * r[1], 0);
     const [want, mine, quota] = process.argv.slice(3).map(Number);
     if (![want, mine, quota, running].every(Number.isFinite)) throw new Error("fleet-room needs the number of servers, how many this lab runs, the quota, and a readable list of vCPUs.");
     const r = fleetRoom(quota, running, mine, want);
