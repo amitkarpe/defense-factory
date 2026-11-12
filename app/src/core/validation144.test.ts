@@ -1,7 +1,7 @@
 // Validation cycle 10 (Issue #144): the Functions card. One test per rule. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { resultWord, comparePlain, fixTargets, fixWhat, fnProven, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, staleAfterRuntimeMove, type FnProof, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
+import { resultWord, comparePlain, fixTargets, fixWhat, fnProven, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, LIB_NAME, LIMIT, osvFixedFor, pipArgs, pipTarget, readFunction, revisionRefusal, type FnProof, type FnScan, type OsvAnswer, type TrivyFs } from "./functions.ts";
 
 const base = { name: "defense-factory-main-fn-a", runtime: "python3.13", codeSha: "abc=", lastModified: "2026-11-12T00:00:00Z" };
 /** Trivy lists the library as installed and has no finding for it. */
@@ -35,12 +35,12 @@ test("F2 (Codex P1): installed 2.0.0rc1, Trivy silent, OSV introduced 0 fixed 2.
   const f = scan("2.0.0rc1", answer([{ introduced: "0" }, { fixed: "2.0.0" }]));
   assert.equal(f.libs.length, 1);
   assert.equal(f.libs[0].installed, "2.0.0rc1");
-  assert.equal(f.libs[0].osvFixed, ""); // no fixed version is claimed: the order of a pre-release is not guessed
+  assert.equal(f.libs[0].osvFixed, "2.0.0"); // 2.0.0rc1 is below 2.0.0 in PEP 440 (Issue #146): a finding with the fixed version named
   assert.doesNotMatch(functionSummary([f], 0), ALL_CLEAR);
 });
-test("F2: pre-, dev, a-, post- and local versions all stay findings; a plain release outside the range does not", () => {
+test("F2: pre-, dev, a- and local versions all stay findings (a post-release is above the fix, see validation146); a plain release outside the range does not", () => {
   const a = answer([{ introduced: "0" }, { fixed: "1.0" }]);
-  for (const v of ["1.0rc1", "1.0.dev1", "1.0a1", "1.0b2", "1.0.post1", "1.0+local"]) assert.equal(osvFixedFor(a, "urllib3", v).ids.length, 1, v);
+  for (const v of ["1.0rc1", "1.0.dev1", "1.0a1", "1.0b2", "1.0+local"]) assert.equal(osvFixedFor(a, "urllib3", v).ids.length, 1, v);
   assert.equal(osvFixedFor(a, "urllib3", "1.0").ids.length, 0);
   assert.equal(osvFixedFor(a, "urllib3", "0.9").fixed, "1.0");
 });
@@ -133,18 +133,6 @@ test("Codex P1: 1.0 and 1.0.0 are the same release: a versions list and a range 
   assert.equal(scan("1.0.0", answer([], { versions: ["1.0"] })).libs.length, 1);   // the other way round
   assert.equal(scan("1.0", answer([{ introduced: "0" }, { fixed: "1.0.0" }])).libs.length, 0); // at the fixed version (padded): proven outside
   assert.equal(scan("1.0", answer([], { versions: ["1.0rc1", "1.1"] })).libs.length, 0);       // other versions, not this one
-});
-test("Codex P2: after our runtime move, another writer's configuration-only change stops the fix before the build", () => {
-  const expect = { revision: "rev-ours", runtime: "python3.13", codeSha: "abcdef123456", architectures: ["arm64"] };
-  const ok = { revision: "rev-ours", runtime: "python3.13", codeSha: "abcdef123456==", architectures: ["arm64"] };
-  assert.equal(staleAfterRuntimeMove(expect, ok), undefined);
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: "rev-stranger", runtime: "python3.12" })!, /changed by someone else/); // runtime changed back by a stranger: the code hash still matches
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: "rev-stranger" })!, /changed by someone else/);                          // any other revision
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, revision: undefined })!, /changed by someone else/);
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, runtime: "python3.12" })!, /runtime or the CPU/);
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, architectures: ["x86_64"] })!, /runtime or the CPU/);
-  assert.match(staleAfterRuntimeMove(expect, { ...ok, codeSha: "zzzzzz999999" })!, /code changed/);
-  assert.equal(staleAfterRuntimeMove({ ...expect, architectures: undefined }, { ...ok, architectures: ["x86_64"] }), undefined); // a missing field is x86_64
 });
 const proofFn = (over: Partial<FnProof> = {}): FnProof => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, osvOk: true, left: 0, feed: "",
   runtime: { was: "python3.8", now: "python3.13", inside: "3.13", to: "python3.13", state: "fixed" }, libs: [], ...over });

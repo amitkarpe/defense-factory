@@ -4,6 +4,7 @@
 // A scan that failed is never a clean function. "Not listed any more" is never proof.
 
 import { plural } from "./plural.ts";
+import { comparePep440, parsePep440 } from "./pep440.ts";
 import { compareVersionRelease, parseEvr, stricter } from "./rpm.ts";
 
 export type Sev = "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
@@ -66,31 +67,31 @@ export interface FnScan {
 const norm = (n: string): string => n.toLowerCase().replace(/[-_.]+/g, "-");
 
 /** The version of a library that fixes what OSV lists for the installed version. OSV already answered for this name and version, so a vulnerability it lists is a finding
- * unless it is PROVEN not to hold: every affected entry of the package is read with plain releases and the installed version is outside all of its ranges and its versions list.
- * A vulnerability with no fixed version (only "introduced", only "last_affected", or only a versions list), a range that cannot be read, or a version that is not a plain release
- * (2.0.0rc1) stays a finding, with no fixed version named. Never an all-clear by guessing (Issue #144, F1 and F2). `fixed` is the highest fixed version of the ranges that hold the installed version. */
+ * unless it is PROVEN not to hold: every affected entry of the package is read as PEP 440 versions and the installed version is outside all of its ranges and its versions list.
+ * A vulnerability with no fixed version (only "introduced", only "last_affected", or only a versions list), a range that cannot be read, or an installed version that is not a PEP 440 version
+ * stays a finding, with no fixed version named. A pre-release (1.0rc1) is below its release, a post-release (1.0.post1) is above it (Issue #146, G3). Never an all-clear by guessing (Issue #144, F1 and F2). `fixed` is the highest fixed version of the ranges that hold the installed version. */
 export function osvFixedFor(a: OsvAnswer | null | undefined, name: string, installed: string): { ids: string[]; fixed: string } {
   const ids: string[] = []; let fixed = "";
-  const plain = isPlainRelease(installed);
-  const cmp = comparePlain;
+  const readable = (v: string): boolean => { const p = parsePep440(v); return !!p && !p.local; }; // a local version (1.0+x) is built by someone else: its place is not guessed. The rest is judged with the full PEP 440 order; judged with the full PEP 440 order (1.0.post1 is above 1.0; 1.0rc1 is below it), Issue #146 G3
+  const cmp = (x: string, y: string): number => comparePep440(x, y)!;
   for (const v of a?.vulns ?? []) {
     const mine = (v.affected ?? []).filter((af) => af.package?.ecosystem === "PyPI" && norm(af.package.name ?? "") === norm(name));
     let hit = mine.length === 0; // OSV listed it for this package; if its record does not say how, it is not proven away
     for (const af of mine) {
       const ranges = (af.ranges ?? []).filter((r) => r.type === "ECOSYSTEM" || r.type === "SEMVER");
       // Anything that cannot be judged (no ranges and no versions list, another range type, an unreadable version) counts as affected.
-      if ((af.ranges ?? []).length > ranges.length || (!(af.ranges ?? []).length && !(af.versions ?? []).length) || !plain) { hit = true; continue; }
-      // A versions list is read with the same zero padding as a range: 1.0 is 1.0.0 (Codex, Issue #144). The installed version is plain here, and a listed pre-release is a different version, so it is skipped.
-      for (const lv of af.versions ?? []) if (isPlainRelease(lv) && comparePlain(lv, installed) === 0) hit = true;
+      if ((af.ranges ?? []).length > ranges.length || (!(af.ranges ?? []).length && !(af.versions ?? []).length) || !readable(installed)) { hit = true; continue; }
+      // A versions list is read with the same zero padding as a range: 1.0 is 1.0.0 (Codex, Issue #144). A listed version that is not the installed one (a pre-release, a post-release) is a different version.
+      for (const lv of af.versions ?? []) if (lv === installed || comparePep440(lv, installed) === 0) hit = true;
       for (const r of ranges) {
         let from = "";
         for (const e of r.events ?? []) {
           const edge = e.introduced ?? e.fixed ?? e.last_affected;
-          if (edge !== undefined && !isPlainRelease(edge)) { hit = true; from = ""; continue; }
+          if (edge !== undefined && !readable(edge)) { hit = true; from = ""; continue; }
           if (e.introduced !== undefined) from = e.introduced;
           else if (e.fixed || e.last_affected) {
             const inside = from !== "" && cmp(installed, from) >= 0 && (e.fixed ? cmp(installed, e.fixed) < 0 : cmp(installed, e.last_affected!) <= 0);
-            if (inside) { hit = true; if (e.fixed) fixed = fixed ? stricter(fixed, e.fixed) : e.fixed; }
+            if (inside) { hit = true; if (e.fixed) fixed = fixed && cmp(fixed, e.fixed) >= 0 ? fixed : e.fixed; }
             from = "";
           }
         }
@@ -183,15 +184,26 @@ export function revisionRefusal(message: string, wrote: boolean): { message: str
   return { message: `The function was changed by someone else during the fix, so AWS refused our write and nothing of theirs was overwritten.${wrote ? " The runtime had already been moved." : ""}`, changeStarted: wrote };
 }
 
-/** What the function must still be after our own runtime move, before the build: our own revision (the one our update returned), the runtime we moved to, the approved code and the CPU
- * that pip was told. Any other revision is somebody else's change, even one that touched only the configuration: nothing more is written (Codex, Issue #144). Undefined means: go on. */
-export function staleAfterRuntimeMove(expect: { revision: string; runtime: string; codeSha: string; architectures: string[] | undefined },
-  now: { revision?: string; runtime?: string; codeSha?: string; architectures?: string[] }): string | undefined {
+/** The layers of a function as a comparable text: the layer ARNs, in order. */
+export const layerKey = (layers: { Arn?: string }[] | undefined): string => (layers ?? []).map((l) => l?.Arn ?? "?").join(",");
+
+/** The result of the check after our own runtime move. `revision` is the one the code write may use. `changedByOther` is false when the only thing that differs is AWS's own bookkeeping. */
+export type AfterRuntimeMove = { ok: true; revision: string } | { ok: false; message: string; changedByOther: boolean };
+
+/** What the function must still be after our own runtime move, before the build (Issue #146, G1). AWS itself changes the RevisionId when our update becomes Active, so a different
+ * revision alone is NOT a stranger's change. The post-wait revision is taken for the code write only when the update finished (Successful) and everything we can compare still
+ * matches what our update set: the runtime, the CPU, the layers and the approved code. Any other difference stops the fix before the build, and nothing more is written. The window that
+ * is left (a writer who changes nothing we compare) is as small as --revision-id can make it. */
+export function afterRuntimeMove(expect: { runtime: string; codeSha: string; architectures: string[] | undefined; layers: { Arn?: string }[] | undefined },
+  now: { revision?: string; runtime?: string; codeSha?: string; architectures?: string[]; layers?: { Arn?: string }[]; status?: string }): AfterRuntimeMove {
   const arch = (a: string[] | undefined): string => (a?.length ? a : ["x86_64"]).join(",");
-  if (!now.revision || now.revision !== expect.revision) return "The function was changed by someone else after our runtime move. The library was not touched.";
-  if (now.runtime !== expect.runtime || arch(now.architectures) !== arch(expect.architectures)) return "The runtime or the CPU of the function is not what the new code was built for. The library was not touched.";
-  if ((now.codeSha ?? "").replace(/=+$/, "").slice(0, 12) !== expect.codeSha) return "The code changed while the runtime was moved. The library was not touched.";
-  return undefined;
+  const moved = `The runtime was moved to ${expect.runtime}; the library was not changed.`;
+  if (now.runtime !== expect.runtime || arch(now.architectures) !== arch(expect.architectures) || layerKey(now.layers) !== layerKey(expect.layers))
+    return { ok: false, changedByOther: true, message: `The function was changed by someone else after our runtime move (its runtime, CPU or layers are not what we set). ${moved} Check again.` };
+  if ((now.codeSha ?? "").replace(/=+$/, "").slice(0, 12) !== expect.codeSha) return { ok: false, changedByOther: true, message: `The code was changed by someone else after our runtime move. ${moved} Check again.` };
+  if (now.status !== "Successful") return { ok: false, changedByOther: false, message: `The runtime update did not finish cleanly (AWS says ${now.status ?? "nothing"}). ${moved} Check again.` };
+  if (!now.revision) return { ok: false, changedByOther: false, message: `AWS gave no revision after the runtime move. ${moved} Check again.` };
+  return { ok: true, revision: now.revision };
 }
 
 /** One function to fix: the runtime moves to TARGET_RUNTIME when it is past support; each library with a finding moves to its newest release. */
