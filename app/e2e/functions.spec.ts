@@ -29,7 +29,7 @@ test("sample data: one Approve moves the runtime and the library, and the proof 
   await expect(card.getByTestId("function-approve")).toContainText("fix 2 functions");
   await card.getByTestId("function-approve").click();
   await expect(card.getByTestId("function-done")).toHaveAttribute("data-ok", "true", WAIT);
-  await expect(card.getByTestId("function-done")).toContainText("2 of 2 functions fixed.");
+  await expect(card.getByTestId("function-done")).toContainText("2 of 2 functions proven fixed.");
   await expect(card.getByTestId("function-approve")).toHaveCount(0);
   await expect(card.getByTestId("function-proof-runtime")).toHaveAttribute("data-state", "fixed");
   const rows = card.getByTestId("function-proof-row");

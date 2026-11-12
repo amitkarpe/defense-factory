@@ -49,7 +49,7 @@ test("a runtime is fixed only when AWS and the function agree; a proof with any 
   assert.equal(runtimeRow("python3.8", "python3.13", "python3.13", "3.13").state, "fixed");
   assert.equal(runtimeRow("python3.8", "python3.13", "python3.13", "3.8").state, "not-fixed");
   assert.equal(runtimeRow("python3.8", "python3.13", "python3.13", "").state, "unread");
-  const f = (state: "fixed" | "not-fixed") => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, runtime: runtimeRow("python3.8", "python3.13", state === "fixed" ? "python3.13" : "python3.8", "3.13"), libs: [], left: 0, feed: "" });
+  const f = (state: "fixed" | "not-fixed") => ({ name: "f", oldSha: "a", newSha: "b", scanned: true, invoked: true, osvOk: true, runtime: runtimeRow("python3.8", "python3.13", state === "fixed" ? "python3.13" : "python3.8", "3.13"), libs: [], left: 0, feed: "" });
   const results = [{ name: "f", status: "done" as const, note: "" }];
   assert.equal(functionProofOk({ results, functions: [f("fixed")] }), true);
   assert.equal(functionProofOk({ results, functions: [f("not-fixed")] }), false);
@@ -70,7 +70,7 @@ test("PEP 440 rule 1: a pre-, post-, dev or local version in the new code is nev
 });
 
 test("PEP 440 rule 2: a fixed version that is not a plain release is never proof", () => {
-  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "1.26.4", fix: "2.0.0rc1" }]), { urllib3: osv("2.0.0rc1") });
+  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "1.26.4", fix: "2.0.0rc1" }]), { urllib3: osv("2.0.0") });
   const clean = (v: string) => ({ scanned: true, libs: [], osvOk: true, installed: { urllib3: v } });
   assert.equal(libRows(before, clean("2.8.0"), { urllib3: "2.8.0" })[0].state, "unread");
   assert.equal(isPlainRelease("2.8.0"), true);

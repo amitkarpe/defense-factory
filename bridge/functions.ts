@@ -9,7 +9,7 @@ import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, libRows, readFunction, runtimeRow, runtimeVersion, type FixResult, type FixTarget, type FnProof,
+import { LIB_NAME, NAME, TARGET_RUNTIME, fixSetText, fixTargets, fixWhat, functionOutcome, functionProofOk, functionSummary, isPythonRuntime, lambdaWriteArgs, libRows, pipArgs, pipTarget, readFunction, revisionRefusal, runtimeRow, staleAfterRuntimeMove, type FixResult, type FixTarget, type FnProof,
   type FnScan, type FunctionProof, type OsvAnswer, type TrivyFs } from "../app/src/core/functions.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -57,7 +57,7 @@ async function isOurs(arn: string): Promise<boolean> {
   return t?.Tags?.project === "defense-factory" && t.Tags.Lab === LAB.name;
 }
 
-interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string }
+interface Config { Runtime?: string; CodeSha256?: string; LastModified?: string; PackageType?: string; FunctionArn?: string; LastUpdateStatus?: string; RevisionId?: string; Architectures?: string[]; Layers?: unknown[] }
 const readFn = (name: string) => aws<{ Configuration: Config; Code?: { Location?: string } }>(["lambda", "get-function", "--function-name", name]);
 
 /** Downloads the code of a function and unpacks it into `into`. The link is short-lived and never leaves this function. */
@@ -96,7 +96,7 @@ async function osv(name: string, version: string): Promise<OsvAnswer | null> {
 /** Reads one function of this lab and scans it. */
 async function scanOne(name: string): Promise<{ scan: FnScan; db: string }> {
   const f = await readFn(name), c = f.Configuration;
-  const base = { name, runtime: c.Runtime ?? "", codeSha: c.CodeSha256 ?? "", lastModified: c.LastModified ?? "" };
+  const base = { name, runtime: c.Runtime ?? "", codeSha: c.CodeSha256 ?? "", lastModified: c.LastModified ?? "", layers: c.Layers?.length ?? 0 };
   const failed = (error: string): FnScan => ({ ...readFunction(base, null, {}), error });
   if (c.PackageType !== "Zip" || !c.Runtime || !f.Code?.Location) return { scan: failed("This function is not a zip function with a runtime."), db: "" };
   const work = mkdtempSync(join(mkdirSyncDir(), "scan-"));
@@ -169,18 +169,17 @@ export async function startFunctionCheck(who: string, approval: Approval) {
 const wait = (name: string) => aws<null>(["lambda", "wait", "function-updated-v2", "--function-name", name], 5 * 60_000);
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** A new zip of the same code with the named libraries at their newest release. pip is told the runtime's Python and Linux, and to use ready-made wheels only (nothing is built or run). */
-async function newZip(oldLocation: string, libs: string[], work: string, say: (n: string) => void): Promise<string> {
+/** A new zip of the same code with the named libraries at their newest release. pip is told the Python of the runtime the function will have and its CPU (x86-64 or arm64), and to use ready-made wheels only (nothing is built or run). */
+async function newZip(oldLocation: string, libs: string[], target: { python: string; platform: string }, work: string, say: (n: string) => void): Promise<string> {
   const tree = join(work, "tree");
   await fetchCode(oldLocation, tree);
   for (const l of libs) {
-    if (!NAME.test(l)) throw new Error("A library name is not one that this fix accepts.");
+    if (!LIB_NAME.test(l)) throw new Error("A library name is not one that this fix accepts.");
     const own = new RegExp(`^${esc(l.replace(/[-.]/g, "_"))}(-[^/]*\\.dist-info)?$`, "i");
     for (const e of readdirSync(tree)) if (own.test(e)) rmSync(join(tree, e), { recursive: true, force: true });
   }
   say(`Getting the newest release of ${libs.join(", ")}.`);
-  await run("python3", ["-I", "-m", "pip", "install", "--quiet", "--no-deps", "--upgrade", "--no-compile", "--only-binary=:all:", "--python-version", runtimeVersion(TARGET_RUNTIME), "--implementation", "cp",
-    "--platform", "manylinux2014_x86_64", "--platform", "any", "--target", tree, ...libs]);
+  await run("python3", pipArgs(target, tree, libs));
   const zip = join(work, "new.zip");
   await run("zip", ["-qr", zip, "."], { cwd: tree });
   return zip;
@@ -200,26 +199,48 @@ async function listen(name: string, work: string): Promise<Inside | undefined> {
   } catch { return undefined; }
 }
 
-async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void): Promise<{ proof: FnProof }> {
-  const f = await readFn(t.name);
+/** `f0` is the read that the guard just made: its revision id goes to every write, so a deploy by someone else in between is refused by AWS and never overwritten (Issue #144, F5). */
+async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void, f0: { Configuration: Config; Code?: { Location?: string } }): Promise<{ proof: FnProof }> {
   const work = mkdtempSync(join(mkdirSyncDir(), "fix-"));
-  let started = false;
+  let started = false, wrote = false;
   try {
+    // Nothing is sent before these are known (F3, F4): the Python and the CPU for pip, and that this is a Python function.
+    const target = t.libs.length ? pipTarget(t.toRuntime ?? f0.Configuration.Runtime ?? "", f0.Configuration.Architectures) : undefined;
+    if (t.libs.length && (!isPythonRuntime(f0.Configuration.Runtime ?? "") || !target)) throw Object.assign(new Error("The runtime or the CPU of this function is not one that the library fix can build for. Nothing was changed."), { changeStarted: false });
+    let revision = f0.Configuration.RevisionId, location = f0.Code?.Location;
+    if (!revision) throw Object.assign(new Error("AWS gave no revision for this function. Nothing was changed."), { changeStarted: false });
     if (t.toRuntime) {
       say(`Moving the runtime to ${t.toRuntime}.`);
       started = true;
-      await aws<unknown>(["lambda", "update-function-configuration", "--function-name", t.name, "--runtime", t.toRuntime]);
+      const upd = await aws<{ RevisionId?: string }>(lambdaWriteArgs("runtime", t.name, t.toRuntime, revision));
+      wrote = true;
       await wait(t.name);
+      if (t.libs.length) {
+        // The revision of OUR update is the only one the code write may use. Read the function again only to CHECK it: another writer's revision, a changed runtime or CPU,
+        // or other code stops the fix before the build (Codex, Issue #144). Never adopt a fresh revision.
+        if (!upd?.RevisionId) throw new Error("AWS gave no revision for the runtime move. The library was not touched.");
+        const g = await readFn(t.name);
+        const stale = staleAfterRuntimeMove({ revision: upd.RevisionId, runtime: t.toRuntime, codeSha: t.codeSha, architectures: f0.Configuration.Architectures },
+          { revision: g.Configuration.RevisionId, runtime: g.Configuration.Runtime, codeSha: g.Configuration.CodeSha256, architectures: g.Configuration.Architectures });
+        if (stale) throw new Error(stale);
+        revision = upd.RevisionId; location = g.Code?.Location;
+      }
     }
     if (t.libs.length) {
-      if (!f.Code?.Location) throw new Error("The code could not be read.");
-      const zip = await newZip(f.Code.Location, t.libs.map((l) => l.name), work, say);
+      if (!location) throw new Error("The code could not be read.");
+      const zip = await newZip(location, t.libs.map((l) => l.name), target!, work, say);
       say("Putting the new code in.");
       started = true;
-      await aws<unknown>(["lambda", "update-function-code", "--function-name", t.name, "--zip-file", `fileb://${zip}`]);
+      await aws<unknown>(lambdaWriteArgs("code", t.name, zip, revision));
+      wrote = true;
       await wait(t.name);
     }
-  } catch (e) { throw Object.assign(new Error(clean((e as Error).message)), { changeStarted: started }); }
+  } catch (e) {
+    const msg = clean((e as Error).message), cs = (e as { changeStarted?: boolean }).changeStarted;
+    const refused = cs === undefined ? revisionRefusal(msg, wrote) : undefined;
+    if (refused) throw Object.assign(new Error(refused.message), { changeStarted: refused.changeStarted });
+    throw Object.assign(new Error(msg), { changeStarted: cs ?? started });
+  }
   finally { rmSync(work, { recursive: true, force: true }); }
   // The read-back: AWS says the runtime and the code now; the function says its own versions; Trivy and OSV look at the new code.
   say("Reading it back, running it, and scanning the new code.");
@@ -239,7 +260,7 @@ async function fixOne(t: FixTarget, before: FnScan, say: (n: string) => void): P
       for (const [n, v] of Object.entries(readInstalled(s.report)).slice(0, 40)) answers[n] = await osv(n, v);
       after = readFunction({ name: t.name, runtime: c.Runtime ?? "", codeSha: c.CodeSha256 ?? "", lastModified: c.LastModified ?? "" }, s.report, answers);
     } catch { /* the proof says the new code could not be scanned */ }
-    const proof: FnProof = { name: t.name, oldSha: before.codeSha, newSha: after.codeSha, scanned: after.scanned, invoked: !!inside,
+    const proof: FnProof = { name: t.name, oldSha: before.codeSha, newSha: after.codeSha, scanned: after.scanned, invoked: !!inside, osvOk: after.osvOk,
       ...(t.toRuntime ? { runtime: runtimeRow(t.runtime, t.toRuntime, c.Runtime ?? "", inside?.python ?? "") } : {}),
       libs: libRows(before, after, inside?.libs), left: after.libs.reduce((n, l) => n + l.count, 0),
       feed: `Trivy database updated ${db || "(date not read)"}. OSV asked now` };
@@ -279,10 +300,10 @@ export async function startFunctionFix(body: { set?: unknown }, who: string, app
         if (!f.Configuration.FunctionArn || !(await isOurs(f.Configuration.FunctionArn))) throw Object.assign(new Error("This is not a function of this lab. Nothing was changed."), { changeStarted: false });
         if ((f.Configuration.CodeSha256 ?? "").replace(/=+$/, "").slice(0, 12) !== t.codeSha || f.Configuration.Runtime !== t.runtime) throw Object.assign(new Error("The function is not the one that was approved. Nothing was changed."), { changeStarted: false });
         const before = c.functions.find((x) => x.name === t.name)!;
-        const { proof } = await fixOne(t, before, (note) => set("working", note));
+        const { proof } = await fixOne(t, before, (note) => set("working", note), f);
         functions.push(proof);
-        set("done", "Fixed and read back.");
-        log(`function fix ${id} ${t.name}: done`);
+        set("done", "Changed and read back. See the proof for what was proven.");
+        log(`function fix ${id} ${t.name}: written`);
       } catch (e) {
         const started = (e as { changeStarted?: boolean }).changeStarted !== false;
         const note = clean((e as Error).message);

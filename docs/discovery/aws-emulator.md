@@ -8,7 +8,7 @@ It skips with one line when there is no image. It **finds bugs in our code early
  ./ci.sh step 6 ──▶ emulator.sh up ──▶ docker: Floci 2.4.0 (127.0.0.1:<free port>, account 000000000000, IAM enforcement on)
         │                                   │ starts real containers through the Docker socket: Lambda, EC2, the ECR registry
         │                                   └─ all on one private Docker network per run; `down` removes them
-        └─ node --test lab/tools/emulator-*.test.ts
+        └─ node --test --test-concurrency=1 lab/tools/emulator-*.test.ts
               bridge/aws.ts (real, unedited) ──▶ shim "aws" (drops --profile and --region, clean env, emulator keys only)
 ```
 
