@@ -1,6 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { splitCsv } from '../app/src/core/advisory.ts';
 import type { Resource } from './store.ts';
+import {TYPES} from './store.ts';
 export type Mapping = {account:number;type:number;name:number};
 export function parseImport(csv:unknown) {
   if (typeof csv !== 'string' || Buffer.byteLength(csv) > 1024*1024) throw new Error('Use a CSV under 1 MB');
@@ -33,7 +34,7 @@ export function compareImport(db:DatabaseSync,csv:unknown,mapping:unknown) {
   for (const row of parsed.rows) {
     if (row.length !== parsed.columns.length) throw new Error('A CSV row has a different column count');
     const r = {account:row[m.account].trim(),type:row[m.type].trim().toUpperCase(),name:row[m.name].trim()};
-    if (!['S3','SG','IAM','EC2'].includes(r.type) || !r.account || !r.name || [r.account,r.name].some(v => v.length > 160 || /\b\d{12}\b|arn:|[\x00-\x1f]/i.test(v))) throw new Error('Use account aliases, resource names and S3, SG, IAM or EC2 types');
+    if (!Object.hasOwn(TYPES,r.type) || !r.account || !r.name || [r.account,r.name].some(v => v.length > 160 || /\b\d{12}\b|arn:|[\x00-\x1f]/i.test(v))) throw new Error('Use account aliases, resource names and a supported resource type');
     imported.set(key(r),r);
   }
   const estate = db.prepare("SELECT * FROM resources WHERE mode='MOCK'").all() as Resource[];
