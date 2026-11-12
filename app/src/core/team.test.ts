@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LedgerEntry } from "./ledger.ts";
 import { seenBefore } from "./memory.ts";
-import { scrub } from "./reader.ts";
+import { scrub, scrubDeep } from "./reader.ts";
 import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
 import { readImport } from "./transfer.ts";
 
@@ -188,7 +188,8 @@ test("Codex P2 on PR 188: the scheme of an Authorization value is read in any ca
   const sent = (outcome: string) => JSON.parse(toSend([{ ...drop, id: "s", outcome } as LedgerEntry], "x", new Map()).items[0].line).outcome as string;
   for (const v of ["basic dXNlcjpwYXNz", "BASIC dXNlcjpwYXNz", "BeArEr tok-en-value-1", "dIgEsT abcdef"]) {
     const text = sent(`Authorization: ${v} end`);
-    assert.equal(text, "Authorization: (secret) end", v);
+    // A Digest header has many parts, so it goes to the end of its line (Issue #190); the other schemes are one word.
+    assert.equal(text, v.toLowerCase().startsWith("digest") ? "Authorization: (secret)" : "Authorization: (secret) end", v);
   }
   // Chains of 60,000 characters: non-secret pairs, secret pairs, and unclosed quotes. Each is scrubbed well inside a second.
   for (const chain of ["a=".repeat(30_000), "token=x ".repeat(7_500), 'password="'.repeat(6_000), "a: ".repeat(20_000)]) {
@@ -197,4 +198,38 @@ test("Codex P2 on PR 188: the scheme of an Authorization value is read in any ca
     assert.ok(Date.now() - t < 1000, `${chain.slice(0, 12)} took ${Date.now() - t} ms`);
   }
   assert.ok(!/x/.test(scrub("token=x ".repeat(3))));
+});
+
+test("Issue #190: a bare lowercase bearer, JSON inside a string, an object value, 'api key', a Digest header and sessionKey are scrubbed", () => {
+  assert.doesNotMatch(scrub("got bearer abcdefghijklmnopqrstuv"), /abcdefgh/);
+  assert.doesNotMatch(scrub("got BEARER abcdefghijklmnopqrstuv"), /abcdefgh/);
+  assert.doesNotMatch(scrub(String.raw`{\"password\":\"hunter 2\"}`), /hunter|\b2\b/); // JSON inside a string
+  assert.equal(scrub(String.raw`{\"password\":\"hunter 2\"} ok`), String.raw`{\"password\":(secret)} ok`);
+  assert.equal(scrub('"password": {"a":"b c", "d": ["e f"]} tail'), '"password": (secret) tail'); // a whole object
+  assert.equal(scrub("token: [1, 2, 3] end"), "token: (secret) end");
+  assert.doesNotMatch(scrub("api key: abc12345"), /abc12345/);
+  assert.doesNotMatch(scrub("the secret key = abc12345"), /abc12345/);
+  assert.equal(scrub("Authorization: Digest username=bob response=abc\nnext"), "Authorization: (secret)\nnext"); // the whole header line, not the next line
+  assert.equal(scrub("sessionKey=abc"), "sessionKey=(secret)");
+  // Names that only look alike stay: a second word does not make a secret of "foo".
+  assert.equal(scrub("see tokensIn: 5 and password foo: x"), "see tokensIn: 5 and password foo: x");
+  // An object that is never closed goes to the end of the text, once; many of them stay fast.
+  assert.equal(scrub('password: {"a": "b'), "password: (secret)");
+  const t0 = Date.now();
+  scrub('password: {"a" '.repeat(4000));
+  scrub("api key ".repeat(8000));
+  assert.ok(Date.now() - t0 < 2000);
+});
+
+test("PR 191 (Codex P2, gatekeeper): a secret with quotes inside, encoded as JSON twice, goes whole; two-word field names are secret in objects too", () => {
+  const twice = JSON.stringify(JSON.stringify({ password: 'first "inside" sensitive-tail', ok: "fine" }));
+  const out = scrub(twice);
+  assert.doesNotMatch(out, /first|inside|sensitive-tail/);
+  assert.match(out, /fine/); // the field after it stays
+  assert.doesNotMatch(scrub(`log ${JSON.stringify(JSON.stringify({ token: 'a "b" c' }))} end`), /a \\|\bb\b|\bc\b/);
+  // A field named with two words: the whole value goes, in a field, nested, and in a list of fields.
+  const deep = scrubDeep({ "api key": "synthetic-secret-value", n: { "Secret Key": ["x y"], "client secret": { a: 1 } }, "plain words": "keep" }) as Record<string, unknown>;
+  assert.equal(deep["api key"], "(secret)");
+  assert.deepEqual(deep.n, { "Secret Key": "(secret)", "client secret": "(secret)" });
+  assert.equal(deep["plain words"], "keep");
 });
