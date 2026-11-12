@@ -76,6 +76,9 @@ export function imageSummary(servers: ServerImage[], images: LabImage[]): string
 export type ReplaceStatus = "waiting" | "replacing" | "checking" | "replaced" | "failed" | "unknown" | "not-started";
 export interface ReplaceResult { server: string; from: string; to: string; status: ReplaceStatus; note: string }
 
+/** The result of one monthly image copy (Goal 32): the record of the type "monthly-image" is made from it. `ok`: the image is available. `online`: the builder was online again. */
+export interface ImageMade { image: string; ok: boolean; online: boolean; finishedAt: string }
+
 /** The proof of one approved replace, or of one roll-back: each server's image and patch state before and after. */
 export interface ImageProof {
   kind: "replace" | "roll-back";

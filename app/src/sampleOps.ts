@@ -420,10 +420,10 @@ function promote(type: string, limit: number): void {
   if (rec.never) throw new Error(rec.never);
   if (rec.promoted) throw new Error("This fix type is promoted already.");
   const asked = Math.round(Number(limit));
-  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} servers.`);
+  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Error(`The limit must be 1 to ${MAX_LIMIT} ${rec.unit}s.`);
   // As in the lab: only a manager promotes. On sample data the sample manager does it, never the ops engineer.
   log({ kind: "promoted", who: SAMPLE_MANAGER, what: rec.name, earned: { type: rec.id, limit: asked, streak: rec.streak },
-    outcome: `${SAMPLE_PROMOTED_OUTCOME} Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec, true)}` });
+    outcome: `${SAMPLE_PROMOTED_OUTCOME} Limit: at most ${plural(asked, rec.unit)} in one run. ${rec.terms} Record at this time: ${recordText(rec, true)}` });
 }
 
 function demote(type: string): void {

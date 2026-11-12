@@ -17,6 +17,8 @@ import { awsEnv } from "./identity.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
 import { LAB } from "./lab.ts";
+import type { AutoRun } from "../app/src/core/earned.ts";
+import { hooks } from "./autohooks.ts";
 
 const PROWLER = process.env.DF_PROWLER ?? `${homedir()}/.local/bin/prowler`;
 /** The findings stay on this Mac, next to the log, outside Git. Only the newest check is kept. */
@@ -146,6 +148,7 @@ export async function startCheck(who: string, approval: Approval, otherWork: () 
     ledger.patch(entry.id, { outcome: job.outcome });
     log(`rule check ${id} finished: ${job.outcome}`);
     job.state = "done";
+    if (job.ok) void hooks.checked?.(); // Goal 32: a promoted rule fix may start now
   })();
   return { jobId: id };
 }
@@ -164,7 +167,7 @@ const DONE: Record<FixId, (r: { removed?: number }) => string> = {
  * Approve: run the chosen fixes. `set` names the exact fixes the page showed; if the last check offers another set, nothing runs.
  * One fix at a time. A fix that is refused before anything is sent is skipped; a fix with no clear answer stops the run. Then Prowler checks again every rule that failed on this project's resources.
  */
-export async function startFix(body: { set?: unknown; fixes?: unknown }, who: string, approval: Approval, otherWork: () => string | null) {
+export async function startFix(body: { set?: unknown; fixes?: unknown }, who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun, still?: () => string | null) {
   await ready(otherWork);
   const check = lastCheck();
   if (!check) throw new RuleRefusal(409, "There is no rule check yet. Check first.");
@@ -175,8 +178,11 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
   const targets = all.filter((t) => fixes.includes(t.fix));
   if (!targets.length) throw new RuleRefusal(400, "No fix was chosen.");
   const what = ruleFixWhat(targets);
+  // A start by itself asks once more, with no wait before the line is written (Stop, or another automatic run, may have come during the waits above).
+  const stop = still?.();
+  if (stop) throw new RuleRefusal(409, stop);
   // The decision is on disk before anything is sent to AWS.
-  const entry = ledger.record({ kind: "rule-fix", mode: "LAB", who, approval, what, outcome: "Started" });
+  const entry = ledger.record({ kind: "rule-fix", mode: "LAB", who, approval, what, outcome: "Started", ...(auto ? { auto } : {}) });
   const id = randomUUID();
   const job: Job = { kind: "fix", state: "running", note: "", results: targets.map((t) => ({ fix: t.fix, resource: t.resource, status: "waiting", note: "" })), entryId: entry.id };
   jobs.set(id, job);
@@ -212,6 +218,7 @@ export async function startFix(body: { set?: unknown; fixes?: unknown }, who: st
     ledger.patch(entry.id, { outcome: job.outcome, rules: proof });
     log(`rule fix ${id} finished: ${job.outcome}`);
     job.state = "done";
+    hooks.proved?.("rule-fix");
   })();
   return { jobId: id };
 }

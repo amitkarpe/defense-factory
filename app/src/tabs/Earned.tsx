@@ -67,18 +67,18 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                   {state === "never" && <Pill className="border border-line text-muted">Always waits for Approve</Pill>}
                 </div>
                 <span className="text-sm text-muted">{t.what}</span>
-                <span data-testid="earned-record">{recordText(t, sample)}{t.open ? ` ${plural(t.open, "more fix")} wait${t.open === 1 ? "s" : ""} for the scanner.` : ""}</span>
+                <span data-testid="earned-record">{recordText(t, sample)}{t.open ? ` ${plural(t.open, "more fix")} wait${t.open === 1 ? "s" : ""} for ${t.reader}.` : ""}</span>
                 <span data-testid="earned-all-time" className="text-sm text-muted">
                   {sample ? "Sample numbers, invented: " : "All time: "}{plural(t.fixes, "fix")} in {plural(t.runs, "run")} · {plural(t.failures, "run")} did not complete · {plural(t.rollbacks, "roll-back")}
                   {sample ? "" : ` · the scanner agreed ${plural(t.agreed, "time")}${t.disagreed ? `, disagreed ${plural(t.disagreed, "time")}` : ""}`}
                 </span>
                 <span data-testid="earned-timing" className="text-sm text-muted">⏱️ {sample ? "Scanner timing: no scanner runs on sample data. In the lab the page learns it from the log." : timingLine(t.id, now.timings ?? [])}</span>
-                {state === "earning" && <span className="text-sm text-muted">The rule: {now.rule.fixes} fixes in a row from at least {now.rule.runs} runs. Each one is read back from the server and confirmed by the scanner.</span>}
+                {state === "earning" && <span className="text-sm text-muted">The rule: {now.rule.fixes} fixes in a row from at least {now.rule.runs} runs. Each one is {t.id.startsWith("package") ? "read back from the server and confirmed by the scanner" : `read back and confirmed by ${t.reader}`}.</span>}
                 {state === "never" && <span className="text-sm text-muted">{t.never}</span>}
                 {t.demoted && !t.promoted && <span data-testid="earned-demoted" className="rounded-xl bg-warn-bg p-3 text-sm text-warn">⛔ Demoted {when(t.demoted.at)} by {t.demoted.who}. {t.demoted.why}</span>}
                 {t.promoted && (
                   <span data-testid="earned-promoted" className="text-sm">
-                    Promoted {when(t.promoted.at)} by <b>{t.promoted.who}</b>. Limit: at most {plural(t.promoted.limit, "server")} in one run. Never a critical fix. Never a restart. {sample ? SAMPLE_NO_AUTO : `Started with no Approve since: ${plural(t.promoted.runs, "fix run")}.`}
+                    Promoted {when(t.promoted.at)} by <b>{t.promoted.who}</b>. Limit: at most {plural(t.promoted.limit, t.unit)} in one run. {t.terms} {sample ? SAMPLE_NO_AUTO : `Started with no Approve since: ${plural(t.promoted.runs, "fix run")}.`}
                   </span>
                 )}
 
@@ -89,16 +89,16 @@ export function EarnedAutomation({ onLedger }: { onLedger: () => void }) {
                   <div data-testid="earned-confirm" className="flex flex-col gap-3 rounded-2xl border-2 border-brand p-4">
                     <b>Promote “{t.name}”?</b>
                     <ul className="list-disc pl-5 text-sm">
-                      <li>{opsMode() === "MOCK" ? SAMPLE_PROMOTE_BULLET : <>From now on, a fix of this type <b>starts when its notice is dropped</b>. Nobody presses Approve.</>}</li>
+                      <li>{opsMode() === "MOCK" ? SAMPLE_PROMOTE_BULLET : <>From now on, a fix of this type <b>{t.when}</b>. Nobody presses Approve.</>}</li>
                       <li>Same fixed command, the same batches with a health check, the same read-back, scanner check, proof and Audit line.</li>
-                      <li>Never a critical fix. Never a fix that needs a restart. Never while other work runs on the servers.</li>
+                      <li>{t.terms}</li>
                       <li>One fix that does not hold ends the promotion at once. Any person can stop it here.</li>
                     </ul>
                     <label className="flex flex-wrap items-center gap-2 text-sm">
                       At most
                       <input data-testid="earned-limit" type="number" min={1} max={now.maxLimit} value={limit} onChange={(e) => setLimit(Number(e.target.value))}
                         className="w-20 rounded-xl border border-line bg-surface px-3 py-2" />
-                      servers in one run
+                      {t.unit}s in one run
                     </label>
                     {opsMode() === "MOCK" && <span data-testid="earned-why-manager" className="text-sm text-muted">{SAMPLE_PROMOTE_WHY}</span>}
                     {opsMode() === "MOCK" && <span data-testid="earned-no-auto" className="text-sm text-muted">{SAMPLE_NO_AUTO}</span>}
