@@ -11,7 +11,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Lambda fix tool: build for the target's own runtime and CPU (pip `--python-version`, platform) — a package that installs here and fails in the function.
 2026-11-12 — Lambda fix tool: offer a library fix only where it can be proved (python runtimes only); say so on the card — a fix button that cannot work.
 2026-11-12 — A fix is done only when a proof ran after it (new code hash, invoke, rescan from two sources) — "update accepted" taken as "fixed".
-2026-11-12 — Fake `aws` tests cannot show real AWS behaviour; run one live lab check per goal before you close — bugs that only the real service shows (the RevisionId bump).
+2026-11-12 — Fake `aws` tests cannot show real AWS behaviour; run one live lab check per goal before you close — bugs that only the real service shows (the RevisionId bump); one read-only call settles a data shape. Read a value (server type, tags) from its one source, never retype it.
 2026-11-12 — Close an Issue only after a live re-test on the merged commit, with the commit named in the comment — closing on a PR description.
 2026-11-12 — Test each fix with a negative case (the change that must be refused), not only the happy path — a guard that never fires.
 2026-11-12 — Keep every lab run inside the worker's own lab lock and stack, then read back count = 0 for functions, roles and stacks — leftover cost and clashes with other workers.
@@ -20,7 +20,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Run `./ci.sh` on the merged commit before you re-test, not only on the PR branch — a merge that changed the result.
 2026-11-12 — The product's agent only reads; a fix runs from an Approve on a fixed command, except a fix type the manager promoted in the lab and recorded on the Issue (POLICY.md) — an agent that writes by itself.
 2026-11-12 — Cost and tag tools in a management account see the member accounts too: filter every cost view and budget to the verified lab account — another account's cost in the lab totals.
-2026-11-12 — Under `set -e`, `cmd && echo ok` and `cmd || echo fine` hide a failure: use `|| die`, accept only the one known benign error, and read the result back — "Setup done" after a failed step.
+2026-11-12 — Under `set -e`, `cmd && echo ok` and `cmd || echo fine` hide a failure: use `|| die`, accept only the one known benign error, and read the result back as JSON (stderr kept apart), checking every part you set (account and tag), not tab text — "Setup done" after a failed step, a warning that breaks the JSON.
 2026-11-12 — Before you move the lab to another account, check which services it offers (Inspector says "subscription required" in the free lab account) and name what cannot run — a "moved" lab that cannot do the main loop.
 2026-11-12 — AWS tag keys are case-sensitive and cost-by-tag data lags up to 24 hours: check which key the resources carry, and mark the readback "pending" until it shows — an inactive tag, or a proof claimed too early.
 2026-11-12 — Passkeys: open the page as `http://localhost:PORT`, not `127.0.0.1` (an IP cannot be a passkey host); check the signature before the counter — a dead sign-in button, or a forged answer reported as only "old".
