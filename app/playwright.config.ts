@@ -7,7 +7,7 @@ import { labFor } from "./src/core/labname.ts";
 const lab = labFor(JSON.parse(readFileSync(new URL("../lab/labs.json", import.meta.url), "utf8")), process.env);
 const baseURL = process.env.DF_E2E_URL ?? `http://127.0.0.1:${lab.page}`;
 // A lab test chooses the lab on purpose, the way a person presses "Use the lab". The page never picks it by itself.
-const labRun = Object.keys(process.env).some((k) => /^DF_E2E_(LAB|COSTS|CRITICAL|IMAGES|RULES|PATCHING|TRAIL|EARNED|LOOP|WAYS)$/.test(k) && process.env[k]);
+const labRun = Object.keys(process.env).some((k) => /^DF_E2E_(LAB|COSTS|CRITICAL|IMAGES|RULES|PATCHING|TRAIL|EARNED|LOOP|WAYS|SIGNIN)$/.test(k) && process.env[k]);
 const storageState = labRun ? { cookies: [], origins: [{ origin: baseURL, localStorage: [{ name: "defense-factory.mode", value: "lab" }] }] } : undefined;
 export default defineConfig({
   testDir: "e2e",
