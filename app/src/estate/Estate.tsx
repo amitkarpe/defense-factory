@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Refine, useTable } from '@refinedev/core';
 import { estateProvider } from './provider.ts';
+import { EstateImport } from './Import.tsx';
 import { Button, Card, Pill } from '../ui.tsx';
 type Row = {id:string;account:string;type:string;name:string;finding:string;revision:number};
 export function Estate() {
@@ -21,6 +22,7 @@ function EstateTable() {
   return <Card className="space-y-5" data-testid="estate">
     <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="text-2xl font-bold">Your estate</h2><Pill className="bg-warn-bg">MOCK · sample data</Pill></div>
     <p className="text-muted">10 accounts · 10,000 S3 buckets · security groups, IAM and EC2</p>
+    <EstateImport />
     <div className="flex flex-wrap gap-3">
       <label>Account <select aria-label="Estate account" value={account} onChange={e => filter(e.target.value,type,finding)}><option value="">All accounts</option>{Array.from({length:10},(_,i) => `Account ${String(i+1).padStart(2,'0')}`).map(a => <option key={a}>{a}</option>)}</select></label>
       <label>Type <select aria-label="Estate type" value={type} onChange={e => filter(account,e.target.value,finding)}><option value="">All types</option>{['S3','SG','IAM','EC2'].map(t => <option key={t}>{t}</option>)}</select></label>
@@ -28,7 +30,7 @@ function EstateTable() {
     </div>
     {table.tableQuery.isError && <p role="alert">Estate server unavailable. Start the local Estate server and retry. <Button onClick={() => void table.tableQuery.refetch()}>Retry</Button></p>}
     <div aria-live="polite">{table.tableQuery.isFetching ? 'Loading estate…' : `${Number(data?.total ?? 0).toLocaleString('en-SG')} items`} · {count} selected</div>
-    <div className="overflow-auto"><table className="w-full text-left"><thead><tr>
+    <div className="max-h-[28rem] overflow-auto"><table className="w-full text-left"><thead><tr>
       <th><input type="checkbox" aria-label="Select estate page" checked={rows.length > 0 && rows.every(r => selected[r.id])} onChange={e => { const next={...selected}; for(const r of rows) {if(e.target.checked) next[r.id]=r;else delete next[r.id];}setSelected(next);}} /></th>
       {['name','account','type','finding'].map(field => <th key={field}><button className="p-2 capitalize" onClick={() => table.setSorters([{field,order:table.sorters[0]?.field === field && table.sorters[0].order === 'asc' ? 'desc':'asc'}])}>{field} ↕</button></th>)}
     </tr></thead><tbody>{rows.map(r => <tr key={r.id} className="border-t border-line"><td className="p-2"><input type="checkbox" aria-label={`Select ${r.name}`} checked={!!selected[r.id]} onChange={e => {const next={...selected};if(e.target.checked)next[r.id]=r;else delete next[r.id];setSelected(next);}} /></td><td className="p-2">{r.name}</td><td>{r.account}</td><td>{r.type}</td><td>{r.finding === 'Compliant' ? '✓ ' : '⚠ '}{r.finding}</td></tr>)}</tbody></table></div>

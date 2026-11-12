@@ -19,4 +19,10 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await expect(estate.getByText('0 selected',{exact:false})).toBeVisible();
   await estate.getByLabel('Estate finding').selectOption('Needs fix');
   await expect(estate.locator('tbody tr').first()).toContainText('Needs fix');
+  await estate.getByText('📄 Import a CSV').click();
+  await estate.getByLabel('CSV file').setInputFiles({name:'estate.csv',mimeType:'text/csv',buffer:Buffer.from('Bucket name,Account name,Resource type\nmock-1-s3-0002,Account 01,S3\nnew-bucket,Account 01,S3')});
+  await expect(estate.getByLabel('CSV name column')).toHaveValue('0');
+  await estate.getByRole('button',{name:'Confirm mapping'}).click();
+  await expect(estate.getByRole('status')).toContainText('1 new · 1 known · 999 gone');
+  await expect(estate.getByRole('status')).toContainText('1 fixes proposed');
 });

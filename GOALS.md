@@ -9,7 +9,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 **Goal 39: Estate tab** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
 Separate worktree, five PRs; gatekeeper merges. M1 review: PR #208, full CI passed.
-M2 active: Refine table. M3 pending: CSV mapping. M4 pending: approval + bulk fix.
+M2 review: PR #209, full CI passed. M3 active: CSV mapping. M4 pending: approval + bulk fix.
 M5 pending: token-gated lab run and teardown. No current blocker.
 Proof: CI on port 4700, mock browser loop, scoped live run; clip by Codex Terra.
 
