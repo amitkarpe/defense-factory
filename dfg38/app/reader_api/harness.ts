@@ -7,14 +7,17 @@ const client = new BedrockAgentCoreClient({});
 /** The model of the Harness YAMLs, repeated here because a per-call model replaces the whole model setting. */
 const MODEL_ID = "global.amazon.nova-2-lite-v1:0";
 
-export type HarnessReply = { text: string; evidence: string; tools: string[]; usage: { tokensIn: number; tokensOut: number }; blocked: boolean };
+export type HarnessReply = { text: string; evidence: string; tools: string[]; usage: { tokensIn: number; tokensOut: number }; blocked: boolean; trace: string };
 
 export async function askHarness(harnessArn: string, task: Task, text: string, session?: string): Promise<HarnessReply> {
   const { allowedTools, maxIterations } = LIMITS[task];
   // Goal 38 M3: every model call runs behind the Guardrail. No Guardrail set up means no call (fail closed), never an unguarded one.
   const guardrailIdentifier = process.env.GUARDRAIL_ARN, guardrailVersion = process.env.GUARDRAIL_VERSION;
   if (!guardrailIdentifier || !guardrailVersion) throw new Error("The reader is not set up (no guardrail).");
+  // Goal 38 M4: one trace per decision. The id is made here (W3C trace context), sent with the call and returned, so the Audit line can name it.
+  const trace = crypto.randomUUID().replaceAll("-", "");
   const res = await client.send(new InvokeHarnessCommand({
+    traceParent: `00-${trace}-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}-01`,
     harnessArn, runtimeSessionId: session ?? crypto.randomUUID(), ...(MEMORY_TASKS.includes(task) ? { actorId: MEMORY_ACTOR } : {}), maxIterations, maxTokens: 1500, timeoutSeconds: 60, allowedTools,
     model: { bedrockModelConfig: { modelId: MODEL_ID, apiFormat: "converse_stream", additionalParams: { guardrailConfig: { guardrailIdentifier, guardrailVersion, trace: "enabled" } } } },
     messages: [{ role: "user", content: [{ text }] }],
@@ -36,5 +39,5 @@ export async function askHarness(harnessArn: string, task: Task, text: string, s
     const usage = event.metadata?.usage;
     if (usage) { tokensIn += Number(usage.inputTokens ?? 0); tokensOut += Number(usage.outputTokens ?? 0); }
   }
-  return { text: out, evidence, tools, usage: { tokensIn, tokensOut }, blocked };
+  return { text: out, evidence, tools, usage: { tokensIn, tokensOut }, blocked, trace };
 }

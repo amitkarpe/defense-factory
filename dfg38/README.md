@@ -45,3 +45,8 @@ Teardown: delete the stack `AgentCore-dfg38-default` (CloudFormation removes the
 - Setup order: `kb/kb.sh up`, then `kb/kb.sh load` (own stack `dfg38-kb`: bucket, role, KB, data source; prints private ids to a file outside Git), then `export DFG38_KB_ID=<id>` and `agentcore deploy` (the CDK app puts the id into the Gateway target and fails if it is missing).
 - Calling by hand: add `--accept application/json --content-type application/json` to `agentcore invoke`. Without them the CLI asks for an event stream and a reply that takes more than a few seconds can end as "Cannot write headers after they are sent" (a limit of the adapter library in stream mode; the bridge already asks for JSON).
 - Teardown: `kb/kb.sh down` (KB, data source, then the `dfg38-kb` stack), then delete `AgentCore-dfg38-default`.
+
+## M4: one trace per decision
+
+The adapter makes one trace id per reading (W3C `traceparent`), sends it with the Harness call and returns it as `trace`. The bridge keeps the first one of a drop or an approval and ends the line's AI note with `. Trace <id>`; the Audit tab shows it as a link to that trace in the AWS console (X-Ray, region `ap-southeast-1`; the id holds no account). The Harness writes its own spans (model call, tool call, guardrail) under that id.
+By hand: `agentcore traces harness list --name reader --since 10m --json` (find the id), or `agentcore traces harness get --name reader ...` to save the spans of one trace. A trace appears about a minute after the call.
