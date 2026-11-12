@@ -35,6 +35,14 @@ function startInLab(): boolean {
   return import.meta.env.VITE_DF_MODE === "lab";
 }
 
+/** Demo reset: opening the page with ?reset forgets everything this browser kept for the sample data (log, mode, name), then goes on at the plain address. Used by demo/reset.sh. */
+try {
+  if (new URLSearchParams(location.search).has("reset")) {
+    for (const k of Object.keys(localStorage)) if (k.startsWith("defense-factory")) localStorage.removeItem(k);
+    history.replaceState(null, "", location.pathname);
+  }
+} catch { /* a browser with no storage has nothing to reset */ }
+
 export function App() {
   const [tab, setTab] = useState("security");
   const [sampleEntries, setSampleEntries] = useState<LedgerEntry[]>(() => readLedger(localStorage));

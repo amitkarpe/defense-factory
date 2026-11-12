@@ -12,6 +12,7 @@ import { RuleChecks } from "./Rules.tsx";
 import type { RuleProof } from "../core/rules.ts";
 import { CostTidy } from "./Costs.tsx";
 import { ContainerImages } from "./Containers.tsx";
+import { LambdaFunctions } from "./Functions.tsx";
 import { EarnedAutomation } from "./Earned.tsx";
 import type { TidyProof } from "../core/costs.ts";
 import { plural } from "../core/plural.ts";
@@ -206,6 +207,7 @@ export function Operations({ lab, bridge = false, onLedger, onOpenPatchProof, on
         <MonthlyImage onLedger={afterImages} onOpenProof={onOpenImageProof} reload={patchWork} />
         <RuleChecks onLedger={onLedger} onOpenProof={onOpenRuleProof} />
         <ContainerImages onLedger={onLedger} />
+        <LambdaFunctions onLedger={onLedger} />
         <CostTidy onLedger={onLedger} onOpenProof={onOpenTidyProof} />
         <EarnedAutomation onLedger={onLedger} />
       </Fragment>

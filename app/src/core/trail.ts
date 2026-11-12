@@ -49,7 +49,7 @@ export const CHECK_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-(?:
  * Log lines of a check that changes nothing. A patch scan sends AWS-RunPatchBaseline with Operation=Scan, and AWS hides
  * the parameters of a send, so for these lines every send counts as a read-only call (validation #64/4).
  */
-export const CHECK_KINDS = new Set<LedgerEntry["kind"]>(["patch-scan", "rule-check", "cost-check", "container-check"]);
+export const CHECK_KINDS = new Set<LedgerEntry["kind"]>(["patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
 
 /**
  * The health check after a fix (lab/servers.yaml: "Changes nothing"). A send of it is a read-only call too (validation #75/4).
@@ -86,7 +86,7 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string, c
 export function trailWindow(entry: LedgerEntry, now = new Date()): { from: Date; to: Date; final: boolean } {
   const at = Date.parse(entry.at);
   const began = entry.began ? Date.parse(entry.began) : at - 30_000;
-  const proofEnd = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt, entry.containers?.finishedAt]
+  const proofEnd = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt, entry.containers?.finishedAt, entry.functions?.finishedAt]
     .map((t) => (t ? Date.parse(t) : NaN)).filter((t) => !Number.isNaN(t));
   const end = Math.max(at, entry.ended ? Date.parse(entry.ended) : at, ...proofEnd);
   // A fix asks the scanner to look again right after its proof is written: a few seconds more for a line with a proof.

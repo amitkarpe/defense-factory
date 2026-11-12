@@ -19,7 +19,7 @@ const KIND: Record<LedgerEntry["kind"], string> = { drop: "📄 Files dropped", 
   hosted: "☁️ Hosted, no action: confirmed", "not-ours": "🚫 Not ours: confirmed", "patch-scan": "🔍 Patch scan", patched: "🩹 Patches approved",
   "image-made": "📸 Image made", "image-replace": "🔁 Servers replaced: approved", "image-rollback": "↩️ Image roll-back approved", "image-deleted": "🗑️ Old images deleted",
   "rule-check": "📏 Rule check", "rule-fix": "🔧 Rule fixes approved",
-  "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved", "container-check": "📦 Container image check", "container-fix": "📦 Container rebuilds approved",
+  "cost-check": "💰 Cost check", tidied: "🧹 Tidy-up approved", "container-check": "📦 Container image check", "container-fix": "📦 Container rebuilds approved", "function-check": "λ Function check", "function-fix": "λ Function fixes approved",
   "approved-1": "☝️ First approval. Waits for a manager", replied: "📨 Reply sent",
   promoted: "⭐ Fix type promoted: runs with no Approve", demoted: "⛔ Fix type demoted: waits for Approve again" };
 /**

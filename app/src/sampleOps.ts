@@ -2,9 +2,10 @@
 // Everything here is invented: two made-up servers, made-up names, round dollar figures. Nothing real runs and nothing leaves the page.
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
-import type { Containers, ContainerJob, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
+import type { Containers, ContainerJob, FunctionJob, Functions, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
+import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
@@ -33,7 +34,8 @@ interface Sample {
   findings: RuleFinding[] | null; ruleAt?: string; lastRuleProof?: RuleProof;
   raw: RawCosts; costCheck: { at: string; waste: Waste[]; gaps: { kind: string; missing: number; of: number }[] } | null; lastTidyProof?: TidyProof;
   containerCheck: { at: string; images: ImageScan[] } | null; lastContainerProof?: ContainerProof;
-  active: { id: string; card: "patch" | "image" | "rule" | "cost" | "container" } | null;
+  functionCheck: { at: string; functions: FnScan[] } | null; lastFunctionProof?: FunctionProof;
+  active: { id: string; card: "patch" | "image" | "rule" | "cost" | "container" | "function" } | null;
 }
 
 /** Ten invented patches. The first six are security patches. Server b misses the first eight, server a all ten. */
@@ -62,7 +64,7 @@ function fresh(): Sample {
       addresses: [{ id: "sample-address-1", associated: false, tags: [{ Key: "Name", Value: "sample-other-address" }] }],
       images: [{ id: "sample-image-1", name: "sample-old-image", created: ago(200), snapshots: ["sample-snap-2"], tags: [{ Key: "Name", Value: "sample-old-image" }] }],
     },
-    costCheck: null, containerCheck: null, active: null,
+    costCheck: null, containerCheck: null, functionCheck: null, active: null,
   };
 }
 let S = fresh();
@@ -431,12 +433,63 @@ function demote(type: string): void {
   log({ kind: "demoted", what: rec.name, outcome, earned: { type: rec.id, why: "stopped" } });
 }
 
+// ---------- Lambda functions ----------
+/** Two invented functions: one on an old runtime, one with an old library. */
+const sampleFunctions = (): FnScan[] => [
+  { name: "sample-fn-old-runtime", runtime: "python3.8", status: "deprecated", since: "2024-10-14", codeSha: "a1b2c3d4e5f6", lastModified: ago(200), scanned: true, libs: [], installed: {}, osvOk: true },
+  { name: "sample-fn-old-library", runtime: "python3.13", status: "supported", codeSha: "0f9e8d7c6b5a", lastModified: ago(150), scanned: true, osvOk: true, installed: { urllib3: "1.26.4" },
+    libs: [{ name: "urllib3", installed: "1.26.4", trivyFixed: "1.26.19", osvFixed: "1.26.19", ids: ["SAMPLE-CVE-21", "SAMPLE-CVE-22"], count: 2, worst: "HIGH", trivy: true, osv: true }] },
+];
+function functions(): Functions {
+  const c = S.functionCheck, id = active("function");
+  const base = { prefix: "sample-fn-", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
+  if (!c) return { ...base, checked: false };
+  const offers = fnTargets(c.functions);
+  return { ...base, checked: true, at: c.at, summary: functionSummary(c.functions, 3), functions: c.functions, otherFunctions: 3, target: TARGET_RUNTIME, offers, set: fnSetText(offers),
+    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastFunctionProof ? { proof: S.lastFunctionProof } : {}) };
+}
+function functionCheck(): { jobId: string } {
+  return start("function", () => ({ state: "running", kind: "check" }) satisfies FunctionJob, () => {
+    S.functionCheck = { at: new Date().toISOString(), functions: S.functionCheck?.functions ?? sampleFunctions() };
+    log({ kind: "function-check", what: "Function check of the sample functions (invented, read-only)", outcome: functionSummary(S.functionCheck.functions, 3) });
+    return { state: "done", kind: "check" } satisfies FunctionJob;
+  });
+}
+function functionFix(set: string): { jobId: string } {
+  const c = S.functionCheck;
+  if (!c) throw new Error("There is no check of this lab's functions yet. Check first.");
+  if (Date.now() - Date.parse(c.at) >= 3_600_000) throw new Error("The last function check is more than an hour old. Check again, then approve.");
+  const targets = fnTargets(c.functions);
+  if (set !== fnSetText(targets)) throw new Error("The list of functions changed. Look again, then approve.");
+  if (!targets.length) throw new Error("No function to fix.");
+  return start("function", () => ({ state: "running", kind: "fix", results: targets.map((t, i) => ({ name: t.name, status: i === 0 ? "working" : "waiting", note: "" })) }) satisfies FunctionJob, () => {
+    const startedAt = new Date().toISOString();
+    const proofs: FnProof[] = [], fixed: FnScan[] = [];
+    for (const t of targets) {
+      const before = c.functions.find((f) => f.name === t.name)!;
+      const after = { scanned: true, libs: [], osvOk: true, installed: Object.fromEntries(before.libs.map((l) => [l.name, l.trivyFixed])) };
+      const to = t.toRuntime ?? t.runtime;
+      proofs.push({ name: t.name, oldSha: before.codeSha, newSha: `${before.codeSha.slice(0, 6)}${"f".repeat(6)}`, scanned: true, invoked: true, ...(t.toRuntime ? { runtime: runtimeRow(t.runtime, t.toRuntime, to, to.replace("python", "")) } : {}),
+        libs: libRows(before, after, after.installed), left: 0, feed: "Sample advisory data. Nothing real ran." });
+      fixed.push({ ...before, runtime: to, status: "supported", since: undefined, libs: [], installed: after.installed, codeSha: `${before.codeSha.slice(0, 6)}${"f".repeat(6)}` });
+    }
+    const results = targets.map((t) => ({ name: t.name, status: "done" as const, note: "Fixed and read back." }));
+    const proof: FunctionProof = { results, functions: proofs, startedAt, finishedAt: new Date().toISOString(), approver: OPERATOR, approval: "HUMAN", doer: DOER, reviewer: "Sample data. Nothing real ran." };
+    c.functions = fixed;
+    S.lastFunctionProof = proof;
+    const outcome = functionOutcome(proof);
+    const entry = log({ kind: "function-fix", what: fnWhat(targets), outcome, functions: proof });
+    return { state: "done", kind: "fix", results, proof, outcome, ok: functionProofOk(proof), entryId: entry.id } satisfies FunctionJob;
+  });
+}
+
 /** The same calls as the lab bridge, answered from invented data. */
 export const sampleOps = {
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
   containers: (): Containers => containers(), containerCheck, containerRebuild, containerJob: (id: string) => follow<ContainerJob>(id),
+  functions: (): Functions => functions(), functionCheck, functionFix, functionJob: (id: string) => follow<FunctionJob>(id),
   costs: (): Costs => costs(), costCheck, tidy, costJob: (id: string) => follow<CostJob>(id),
   earned: (): Earned => earned(), promote, demote,
 };

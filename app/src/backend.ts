@@ -6,6 +6,7 @@ import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/p
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
 import type { ContainerProof, ImageScan, RebuildResult, RebuildTarget } from "./core/containers.ts";
+import type { FixResult, FixTarget, FnScan, FunctionProof } from "./core/functions.ts";
 import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
@@ -343,6 +344,19 @@ export const labContainers = ops(sampleOps.containers, () => call<Containers>("/
 export const labContainerCheck = ops(sampleOps.containerCheck, () => call<{ jobId: string }>("/api/containers/check", {}));
 export const labContainerRebuild = ops(sampleOps.containerRebuild, (set: string) => call<{ jobId: string }>("/api/containers/rebuild", { set }));
 export const labContainerJob = ops(sampleOps.containerJob, (id: string) => call<ContainerJob>(`/api/containers/jobs/${id}`));
+
+/** Lambda functions (Operations tab). One click reads this lab's own functions and scans their code (Trivy and OSV); other functions are counted, never touched. */
+export interface Functions {
+  prefix: string; checked: boolean; due: { at: string; overdue: boolean }; job?: { id: string };
+  at?: string; summary?: string; functions?: FnScan[]; otherFunctions?: number;
+  /** The runtime a fix moves to, the functions that can be fixed, the digest of that set, whether the check is fresh, and the last proof. */
+  target?: string; offers?: FixTarget[]; set?: string; fresh?: boolean; proof?: FunctionProof;
+}
+export interface FunctionJob { state: "running" | "done"; error?: string; kind?: "check" | "fix"; results?: FixResult[]; proof?: FunctionProof; outcome?: string; ok?: boolean; entryId?: string }
+export const labFunctions = ops(sampleOps.functions, () => call<Functions>("/api/functions"));
+export const labFunctionCheck = ops(sampleOps.functionCheck, () => call<{ jobId: string }>("/api/functions/check", {}));
+export const labFunctionFix = ops(sampleOps.functionFix, (set: string) => call<{ jobId: string }>("/api/functions/fix", { set }));
+export const labFunctionJob = ops(sampleOps.functionJob, (id: string) => call<FunctionJob>(`/api/functions/jobs/${id}`));
 
 /** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */
 export type ShownWaste = Omit<Waste, "ref">;

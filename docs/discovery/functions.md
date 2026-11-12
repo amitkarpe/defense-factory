@@ -1,0 +1,42 @@
+# Lambda functions: what we can check and fix (Goal 13, Issue #28)
+
+Read 12 Nov 2026 in the personal lab account, with a small spike (the role, two sample functions, a fix, torn down to zero).
+
+## TL;DR
+
+Goal 13 adds a **Functions** card. It reads **this lab's own Lambda functions**, says which run an **old runtime** or hold an **old library** in their code, and after **one Approve** moves the runtime and puts in a new zip with the newest library. Proof needs two sources. The other functions of the account are counted and **never touched**.
+
+## What the spike found
+
+| Question | Answer |
+|---|---|
+| Can the bridge role use Lambda? | Yes (`PowerUserAccess`). The bridge **never passes a role**, so the PassRole rule stays as it is. |
+| New IAM? | **One role per lab**, `defense-factory-<lab>-fn`: trust is `lambda.amazonaws.com` only, the managed policy `AWSLambdaBasicExecutionRole` (logs only). Made by a small CloudFormation stack (`lab/fn-role.yaml`) in `lab.sh functions plant` and deleted by `clear`, `down` and the janitor. IAM in the personal lab is pre-approved (Amit, 12 Nov 2026). |
+| Old runtimes | python3.8 to python3.14 can all be created in the lab today. `update-function-configuration --runtime` works; `lambda wait function-updated-v2` waits for it. |
+| Runtime list | A date table in the code (`DEPRECATED`, `SUPPORTED`). A runtime in neither list is **unknown**, never current. The dates for python3.9 and 3.10 are from AWS's published schedule and are not used by the sample (python3.8). |
+| Other functions | 7 functions and 7 Lambda-trusted roles of other projects are in the account. Report only. A function is ours only when its name starts with `defense-factory-<lab>-fn-` **and** its tags (read on the function itself) have `project=defense-factory` and `Lab=<lab>`. |
+| Code scan | The code zip is downloaded with the presigned link of `get-function`, unpacked under `~/.AGENTS-temp`, and scanned by **Trivy `rootfs`** (pinned digest, same as Goal 12). **`fs` mode ignores installed Python packages** (it reads lock files only); `rootfs` reads each `*.dist-info/METADATA`. Found in the first live run. |
+| Second source | **OSV** (`api.osv.dev`, PyPI) for each installed library. A library is listed when **either** source lists it. |
+| S3 | Considered for large zips; not needed. The direct zip upload (up to 50 MB) is enough for the sample. |
+| Cost | Under a cent: two tiny functions, invoked once each. |
+
+## The fix
+
+For each function ours, one at a time:
+1. old runtime: `update-function-configuration --runtime python3.13`, wait;
+2. library with a finding: download the old zip, remove the old library folder and its `dist-info`, `pip install --no-deps --upgrade --only-binary=:all:` the newest release for the Lambda platform (`manylinux2014_x86_64`), zip, `update-function-code`, wait. The handler is untouched.
+
+Per function, before any write: the function is ours, its code hash and runtime are the ones that were approved. A run that fails after a change started stops with "unclear" and is read back.
+
+## Proof (two sources)
+
+| Part | Source 1 | Source 2 |
+|---|---|---|
+| Runtime | `get-function` says the new runtime | The function is **run** and says its own Python version |
+| Library | Trivy `rootfs` on the new code | OSV on the new version, and the function says the library version it imports |
+
+**Fixed** needs: the library is in the new code; neither source lists it now; **both** sources named a fixed version before; the new version is at or above the **stricter** of the two; and the version the function reports equals the version in the file. Otherwise the state is `gone`, `one-source`, `not-fixed` or `unread`: never "fixed". A function that could not be scanned, an unknown runtime, or OSV that did not answer is **not an all-clear**.
+
+## Own resources and teardown
+
+`lab.sh functions plant` (role stack, two functions: `…-fn-old-runtime` on python3.8, `…-fn-old-library` on python3.13 with urllib3 1.26.4; lab lock, TTL tag). `clear` deletes only functions and a stack with both tags, then reads back zero. `lab/tools/functions-readback.py` reads Lambda back without the bridge: other functions unchanged, both functions on python3.13, the library function has new code, gone after teardown.

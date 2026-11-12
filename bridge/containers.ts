@@ -21,7 +21,7 @@ import { LAB } from "./lab.ts";
 const DIR = process.env.DF_CONTAINERS_DIR ?? join(dirname(ledger.LEDGER_FILE), "containers");
 const LAST = join(DIR, "last-check.json");
 /** Trivy keeps its vulnerability database here, outside Git. It is mounted into the throwaway container. */
-const CACHE = process.env.DF_TRIVY_CACHE ?? join(homedir(), ".AGENTS-temp", "defense-factory", "trivy-cache");
+export const CACHE = process.env.DF_TRIVY_CACHE ?? join(homedir(), ".AGENTS-temp", "defense-factory", "trivy-cache");
 /** The official Trivy image, pinned by digest (Trivy 0.76.2, read 12 Nov 2026). No scanner is installed on the machine; plain docker runs it, on any docker runtime. */
 export const TRIVY_IMAGE = process.env.DF_TRIVY_IMAGE ?? "ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb";
 const DOCKER = process.env.DF_DOCKER ?? "docker";
@@ -77,7 +77,7 @@ function trivy(image: string, token: string, listAll = false): Promise<TrivyRepo
 }
 
 /** When Trivy's vulnerability database was last updated (read from its cache), and an error when that is unknown, in the future or older than 7 days: such a database is no source. */
-function trivyDb(now = new Date()): { updated?: string; problem?: string } {
+export function trivyDb(now = new Date()): { updated?: string; problem?: string } {
   try {
     const at = (JSON.parse(readFileSync(join(CACHE, "db", "metadata.json"), "utf8")) as { UpdatedAt?: string }).UpdatedAt;
     const age = now.getTime() - Date.parse(at ?? "");
