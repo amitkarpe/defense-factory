@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { alasAdvisoryOf, alasFixedOf, staleDays, staleReason } from "../app/src/core/alas.ts";
+import { alasAdvisoryOf, alasFixedOf, feedStaleDays, staleReason } from "../app/src/core/alas.ts";
 import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, dbProblem, packageRows, provenImages, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, withDbCheck,
   type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
 import { loadAlas } from "./alas.ts";
@@ -266,7 +266,7 @@ export async function startContainerRebuild(body: { set?: unknown }, who: string
       if (!repo || !(await repoIsOurs(repo.arn))) throw new Error("The repo is not this lab's own repo any more.");
       const token = Buffer.from(await aws<string>(["ecr", "get-authorization-token", "--query", "authorizationData[0].authorizationToken"]), "base64").toString("utf8").replace(/^AWS:/, "");
       const feed = loadAlas();
-      const days = feed ? staleDays(feed.fetchedAt) : undefined;
+      const days = feed ? feedStaleDays(feed) : undefined;
       const feedText = !feed ? "No Amazon Linux advisory feed on this Mac: run lab/tools/alas-refresh.sh." : days !== undefined ? staleReason(days) : `Amazon Linux advisories, fetched ${feed.fetchedAt}`;
       const alasOf = feed && days === undefined ? alasFixedOf(feed.index) : undefined;
       const advisoryOf = feed ? alasAdvisoryOf(feed.advisory) : undefined;
