@@ -1,5 +1,5 @@
 // Container images (Goal 12): the Operations tab's Container images card.
-// One click lists the images of THIS LAB's own ECR repo (defense-factory-<lab>-images) and scans each with Trivy (on this Mac, read-only).
+// One click lists the images of THIS LAB's own ECR repo (defense-factory-<lab>-images) and scans each with Trivy, run as a throwaway docker container (`docker run --rm`, official image pinned by digest, read-only).
 // Another repo of the account is counted and named "not scanned here". Nothing is written to AWS by a check.
 // The tags of the repo itself are read first: a repo with this lab's name but without this project's tags is treated like any other repo.
 
@@ -17,9 +17,11 @@ import { LAB } from "./lab.ts";
 
 const DIR = process.env.DF_CONTAINERS_DIR ?? join(dirname(ledger.LEDGER_FILE), "containers");
 const LAST = join(DIR, "last-check.json");
-/** Trivy keeps its vulnerability database here, outside Git. */
+/** Trivy keeps its vulnerability database here, outside Git. It is mounted into the throwaway container. */
 const CACHE = process.env.DF_TRIVY_CACHE ?? join(homedir(), ".AGENTS-temp", "defense-factory", "trivy-cache");
-const TRIVY = process.env.DF_TRIVY ?? "trivy";
+/** The official Trivy image, pinned by digest (Trivy 0.76.2, read 12 Nov 2026). No scanner is installed on the machine; plain docker runs it, on any docker runtime. */
+export const TRIVY_IMAGE = process.env.DF_TRIVY_IMAGE ?? "ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb";
+const DOCKER = process.env.DF_DOCKER ?? "docker";
 const DAYS = 7;
 /** This lab's own repo. A name that another lab or another project could not have. */
 export const REPO = `defense-factory-${LAB.name}-images`;
@@ -46,15 +48,24 @@ async function repoIsOurs(arn: string): Promise<boolean> {
   return n === 2;
 }
 
-/** Trivy on one image, as JSON. Its login to ECR is a short-lived token read now; the token lives only in this child process's environment. */
+/** Trivy on one image, as JSON, in a throwaway container (`--rm`, named, so a stuck one can be removed). The ECR login is a short-lived token read now:
+ *  it goes to the container by name (`-e NAME`), so it is never in a command line; it lives only in this child process's environment. */
+export function trivyArgs(image: string, name: string): string[] {
+  return ["run", "--rm", "--name", name, "-e", "TRIVY_USERNAME", "-e", "TRIVY_PASSWORD", "-v", `${CACHE}:/cache`, TRIVY_IMAGE,
+    "image", "--platform", "linux/amd64", "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", "/cache", image];
+}
 function trivy(image: string, token: string): Promise<TrivyReport> {
   mkdirSync(CACHE, { recursive: true });
+  const name = `df-trivy-${randomUUID().slice(0, 8)}`;
   return new Promise((resolve, reject) => {
-    execFile(TRIVY, ["image", "--platform", "linux/amd64", "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", CACHE, image],
-      { timeout: 5 * 60_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, TRIVY_USERNAME: "AWS", TRIVY_PASSWORD: token } }, (err, stdout, stderr) => {
-        if (err) return reject(new Error(clean(String(stderr).split("\n").filter(Boolean).slice(-2).join(" ") || err.message)));
-        try { resolve(JSON.parse(stdout) as TrivyReport); } catch { reject(new Error("The scan did not give an answer that could be read.")); }
-      });
+    execFile(DOCKER, trivyArgs(image, name), { timeout: 5 * 60_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, TRIVY_USERNAME: "AWS", TRIVY_PASSWORD: token } }, (err, stdout, stderr) => {
+      if (err) {
+        // A scan that timed out or was cut must not leave its container: remove it by name (harmless when it is already gone).
+        execFile(DOCKER, ["rm", "-f", name], () => undefined);
+        return reject(new Error(clean(String(stderr).split("\n").filter(Boolean).slice(-2).join(" ") || err.message)));
+      }
+      try { resolve(JSON.parse(stdout) as TrivyReport); } catch { reject(new Error("The scan did not give an answer that could be read.")); }
+    });
   });
 }
 

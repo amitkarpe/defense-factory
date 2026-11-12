@@ -20,7 +20,7 @@
 #   lab/lab.sh buckets plant        For the S3 test (Goal 16): two small sample buckets of this lab. They hold no object and are not public. One lacks Block Public
 #                                   Access, a TLS-only rule and versioning; the other lacks versioning only.
 #   lab/lab.sh buckets clear        Deletes those again (only buckets with this project's tag and this lab's Lab tag), and reads back.
-#   lab/lab.sh containers plant    For the container images test (Goal 12): one ECR repo of this lab with two tiny sample images (an old base and the newest base), made with crane.
+#   lab/lab.sh containers plant    For the container images test (Goal 12): one ECR repo of this lab with two tiny sample images (an old base and the newest base), made with plain docker.
 #   lab/lab.sh containers clear    Deletes that repo again (only a repo with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
@@ -384,7 +384,8 @@ cmd_buckets() {
   echo "Sample buckets of this lab: $(list_own_buckets | grep -c . || true)"
 }
 
-# For the container images test only (Goal 12). One ECR repo of this lab (defense-factory-<lab>-images) with two small sample images, made with crane (no Docker):
+# For the container images test only (Goal 12). One ECR repo of this lab (defense-factory-<lab>-images) with two small sample images, made with plain docker
+# (create, cp, commit, push: it works on any docker runtime; no buildx, no OrbStack-only feature):
 # a-old = a one-file app on an OLD pinned Amazon Linux 2023 base (it has known package vulnerabilities); b-current = the same app on the newest 2023.x base.
 # The repo carries this project's tags, Lab=<name> and a TTL. "clear" deletes only a repo whose name is this lab's AND whose tags are this project's and this lab's
 # (checked on the repo itself), and reads back. Cost: a few cents a month at most; the lab TTL removes it.
@@ -398,14 +399,30 @@ own_repo() {  # true when the repo has this project's tag and this lab's Lab tag
   tags="$(aws ecr list-tags-for-resource --resource-arn "$arn" --query "length(tags[?(Key=='project' && Value=='defense-factory') || (Key=='Lab' && Value=='$LAB')])" --output text 2>/dev/null)" || return 1
   [ "$tags" = "2" ]
 }
-newest_base() { crane ls "$BASE_REPO" | grep -E '^2023\.[0-9]+\.[0-9]{8}\.[0-9]$' | sort -V | tail -1; }
+# The newest 2023.x tag of the public base repo (one page of the registry's tag list; a full page of 1000 is refused, not guessed).
+newest_base() {
+  local tok list
+  tok="$(curl -fsS https://public.ecr.aws/token/ | sed -E 's/.*"token":"([^"]+)".*/\1/')" || return 1
+  list="$(curl -fsS -H "Authorization: Bearer $tok" "https://public.ecr.aws/v2/amazonlinux/amazonlinux/tags/list?n=1000" | tr ',' '\n' | grep -oE '"[^"]+"' | tr -d '"')" || return 1
+  [ "$(echo "$list" | grep -c .)" -lt 1000 ] || return 1
+  echo "$list" | grep -E '^2023\.[0-9]+\.[0-9]{8}\.[0-9]$' | sort -V | tail -1
+}
+# One sample image: the app file on a base, as a new image of the lab's repo. No container is left behind.
+make_image() {  # <base> <tag> <dir with app.txt>
+  local c rc=0
+  c="$(docker create --platform linux/amd64 "$1")" || return 1
+  docker cp "$3/app.txt" "$c:/app.txt" > /dev/null && docker commit "$c" "$2" > /dev/null || rc=1
+  docker rm "$c" > /dev/null || rc=1
+  return $rc
+}
 cmd_containers() {
   check_account
   [ -n "$LAB" ] || die "A lab name is needed."
   local uri host dc tmp expires newest
   case "${1:-}" in
     plant)
-      command -v crane > /dev/null || die "crane is needed to make the sample images (brew install crane). Nothing was made."
+      command -v docker > /dev/null && docker info > /dev/null 2>&1 || die "docker is needed to make the sample images, and it must be running. Nothing was made."
+      newest="$(newest_base)" || true; [ -n "$newest" ] || die "Could not read the newest Amazon Linux 2023 tag. Nothing was made."
       if [ -e "$LOCK" ]; then grep -q "stack $STACK\$" "$LOCK" || grep -q " containers" "$LOCK" || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name."
       else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT containers" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
       ! repo_exists || die "Repo $(repo_name) already exists. Run 'containers clear' first (it deletes only a repo of this lab)."
@@ -415,14 +432,15 @@ cmd_containers() {
         "Key=created,Value=$(date -u +%F)" "Key=Lab,Value=$LAB" "Key=Owner,Value=$OWNER" "Key=TTL,Value=$expires" > /dev/null
       record "sample repo planted: $(repo_name)"
       uri="$(aws ecr describe-repositories --repository-names "$(repo_name)" --query 'repositories[0].repositoryUri' --output text)"; host="${uri%%/*}"
-      # A private Docker config, so the login never touches the owner's own ~/.docker.
-      dc="$(mktemp -d)"; tmp="$(mktemp -d)"
-      aws ecr get-login-password | DOCKER_CONFIG="$dc" crane auth login "$host" -u AWS --password-stdin > /dev/null
-      printf 'sample app\n' > "$tmp/app.txt"; tar -cf "$tmp/layer.tar" -C "$tmp" app.txt
-      newest="$(newest_base)"; [ -n "$newest" ] || die "Could not read the newest Amazon Linux 2023 tag."
-      DOCKER_CONFIG="$dc" crane append --platform linux/amd64 -b "$OLD_BASE" -f "$tmp/layer.tar" -t "$uri:a-old" > /dev/null
-      DOCKER_CONFIG="$dc" crane append --platform linux/amd64 -b "$BASE_REPO:$newest" -f "$tmp/layer.tar" -t "$uri:b-current" > /dev/null
-      /bin/rm -rf "$dc" "$tmp"
+      # A private Docker config, so the login never touches the owner's own ~/.docker. DOCKER_HOST keeps the runtime the owner already uses.
+      dc="$(mktemp -d)"; tmp="$(mktemp -d)"; echo '{}' > "$dc/config.json"
+      export DOCKER_HOST="${DOCKER_HOST:-$(docker context inspect --format '{{.Endpoints.docker.Host}}')}" DOCKER_CONFIG="$dc"
+      aws ecr get-login-password | docker login --username AWS --password-stdin "$host" > /dev/null 2>&1
+      printf 'sample app\n' > "$tmp/app.txt"
+      make_image "$OLD_BASE" "$uri:a-old" "$tmp" && make_image "$BASE_REPO:$newest" "$uri:b-current" "$tmp" \
+        && docker push -q "$uri:a-old" > /dev/null && docker push -q "$uri:b-current" > /dev/null || { /bin/rm -rf "$dc" "$tmp"; die "The sample images were not made or not pushed. Run 'containers clear'."; }
+      docker image rm "$uri:a-old" "$uri:b-current" > /dev/null 2>&1 || true
+      /bin/rm -rf "$dc" "$tmp"; unset DOCKER_CONFIG
       record "sample images planted: $(repo_name):a-old (base 2023.0.20230315.0), :b-current (base $newest)" ;;
     clear)
       if repo_exists; then

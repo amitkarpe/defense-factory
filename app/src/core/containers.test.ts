@@ -46,3 +46,16 @@ test("the summary names images with findings, and says other repos are not scann
   assert.equal(containerSummary([a], 3), "1 image in this lab's repo. 1 image has known vulnerabilities: a-old (2, 1 critical). 3 other repos are not scanned here.");
   assert.match(containerSummary([], 1), /no sample images yet\. 1 other repo is not scanned/);
 });
+
+test("the scan runs as a throwaway container: --rm, a pinned digest, a read-only job, and the ECR login never in the command line", async () => {
+  const { trivyArgs, TRIVY_IMAGE } = await import("../../../bridge/containers.ts");
+  const args = trivyArgs("123.dkr.ecr.ap-southeast-1.amazonaws.com/defense-factory-x-images:a-old", "df-trivy-test");
+  assert.equal(args[0], "run");
+  assert.ok(args.includes("--rm"));
+  assert.match(TRIVY_IMAGE, /@sha256:[0-9a-f]{64}$/);
+  assert.ok(args.includes(TRIVY_IMAGE));
+  assert.deepEqual(args.slice(args.indexOf("-e"), args.indexOf("-e") + 4), ["-e", "TRIVY_USERNAME", "-e", "TRIVY_PASSWORD"]);   // by name: the value comes from the environment
+  assert.ok(args.every((a) => !a.includes("=") || a.includes("/cache") || a.startsWith("--")));                                   // no NAME=value pair in the list
+  assert.deepEqual(args.slice(args.indexOf("--scanners"), args.indexOf("--scanners") + 2), ["--scanners", "vuln"]);
+  assert.ok(!args.includes("--privileged") && !args.some((a) => a.includes("docker.sock")));                                       // no socket, no extra rights
+});

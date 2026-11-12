@@ -141,7 +141,7 @@ run fixer buckets plant > /dev/null 2>&1 || true; grep -q "^.* buckets$" "$T/loc
 command rm -f "$T/locks/fixer.lock"
 ok "buckets plant stops under another run's lock, takes the lock when there is none, and clear leaves the lock of an up"
 
-# 10. Container images (Goal 12): clear deletes only a repo that has this project's tag AND this lab's Lab tag (checked on the repo itself); plant needs the lab's lock and crane.
+# 10. Container images (Goal 12): clear deletes only a repo that has this project's tag AND this lab's Lab tag (checked on the repo itself); plant needs the lab's lock.
 : > "$T/calls.log"
 run fixer containers clear > /dev/null 2>&1 || fail "containers clear did not run"
 grep -q "ecr delete-repository --repository-name defense-factory-fixer-images --force" "$T/calls.log" || fail "containers clear did not delete the repo with both tags: $(grep ecr "$T/calls.log")"
@@ -152,11 +152,11 @@ DF_FAKE_REPO_TAGS=1 run fixer containers clear > /dev/null 2>&1 || true
 run fixer down > /dev/null 2>&1 || fail "down did not run"
 grep -q "ecr delete-repository --repository-name defense-factory-fixer-images" "$T/calls.log" || fail "down did not clear the sample repo"
 : > "$T/calls.log"; echo "someone-else 2026-11-12 09:00 SGT stack defense-factory-lab-other" > "$T/locks/fixer.lock"
-printf '#!/bin/sh\nexit 0\n' > "$T/bin/crane"; chmod +x "$T/bin/crane"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/docker"; printf '#!/bin/sh\necho "{\\"tags\\":[\\"2023.12.20261109.0\\"]}"\n' > "$T/bin/curl"; chmod +x "$T/bin/docker" "$T/bin/curl"
 run fixer containers plant > "$T/plant.out" 2>&1 && fail "containers plant ran while another run held the lock"
 grep -q "is locked" "$T/plant.out" || fail "containers plant did not say that the lab is locked: $(cat "$T/plant.out")"
 ! grep -q "ecr create-repository" "$T/calls.log" || fail "containers plant made a repo under another run's lock"
-command rm -f "$T/locks/fixer.lock" "$T/bin/crane"
+command rm -f "$T/locks/fixer.lock" "$T/bin/docker" "$T/bin/curl"
 ok "containers clear deletes only a repo with both tags and down clears it; plant stops under another run's lock"
 
 echo "lab.sh with a fake aws: all checks passed"
