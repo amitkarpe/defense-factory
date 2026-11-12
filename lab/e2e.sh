@@ -78,13 +78,31 @@ OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(d
 mkdir -p "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
-cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
+MADE_STACK=""   # 1 when this run created the stack
+GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
+cleanup() {
+  rc=$?
+  for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
+  # A run that stops on an error must not leave extra servers up (Goal 33 M5: a stopped six-server step left six servers running).
+  if [ "$rc" != 0 ] && [ -z "${DF_E2E_KEEP:-}" ]; then
+    if [ -n "$MADE_STACK" ]; then
+      say "STOPPED (exit $rc): deleting the lab servers this run made"
+      "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
+      say "    stack: $(stack)"
+    elif [ -n "$GREW" ]; then
+      say "STOPPED (exit $rc): back to two servers"
+      "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1 || say "    servers 2 did not finish: run lab/lab.sh servers 2"
+    fi
+  fi
+  return "$rc"
+}
 trap cleanup EXIT
 
 stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
 
 if [ "$(stack)" = "NONE" ]; then
   say "1/7 Creating fresh lab servers"
+  MADE_STACK=1
   "$HERE/lab.sh" up >> "$OUT/lab-up.log" 2>&1
 elif [ -n "${DF_E2E_REUSE:-}" ]; then
   say "1/7 Using the lab servers that are already running"
@@ -265,6 +283,7 @@ fi
 
 if [ -z "${DF_E2E_SKIP_LOOP:-}" ]; then
   say "6b  The loop, more exact: two more fresh servers (c and d); a fix in batches with a health check; learned scanner timing; the roll-back to the snapshot"
+  GREW=1
   "$HERE/lab.sh" servers 4 >> "$OUT/lab-up.log" 2>&1
   ready=""
   for _ in $(seq 1 60); do
@@ -314,11 +333,13 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   say "    bridge log: $(grep -c 'snapshot before the fix, .*: taken' "$OUT/bridge.log" || true) snapshots taken before a fix; $(grep -c 'to the snapshot: Success' "$OUT/bridge.log" || true) servers put back to a snapshot; $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed; $(grep -E 'run [^ ]+ health [^ ]+: ' "$OUT/bridge.log" | grep -vc ': healthy$' || true) did not"
   # Back to two servers for the steps that follow. CloudFormation deletes servers c and d with their disks.
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
+  GREW=""
   say "    servers c and d deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
 
 if [ -z "${DF_E2E_SKIP_FLEET:-}" ]; then
-  say "6f  A bigger fleet (Goal 33): six servers; batch size 4; a bind fix in 3 batches; a kernel fix refused by the closed restart window, started with a manager's reason"
+  say "6f  A bigger fleet (Goal 33): six servers; batch size 4; a gawk fix in 3 batches; a kernel fix refused by the closed restart window, started with a manager's reason"
+  GREW=1
   "$HERE/lab.sh" servers 6 >> "$OUT/lab-up.log" 2>&1
   ready=""
   for _ in $(seq 1 90); do
@@ -331,26 +352,34 @@ print("yes" if len(s)==6 and all(x["online"] and x["scanned"] and x["findings"]>
     sleep 20
   done
   [ -n "$ready" ] || { echo "STOP: the six servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
-  fleet_now() { # bind-utils and the running kernel of each server of this lab's stack, read from AWS without the bridge
+  fleet_now() { # gawk and the running kernel of each server of this lab's stack, read from AWS without the bridge
     local cmd; cmd="$(aws ssm send-command --document-name AWS-RunShellScript --targets "Key=tag:aws:cloudformation:stack-name,Values=$STACK" \
-      --parameters '{"commands":["echo $(rpm -q bind-utils) running-kernel $(uname -r)"]}' --query Command.CommandId --output text)"
+      --parameters '{"commands":["echo $(rpm -q gawk) running-kernel $(uname -r)"]}' --query Command.CommandId --output text)"
     sleep 10
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[InstanceName,CommandPlugins[0].Output]' --output text | tr '\t' ' ' | grep running-kernel | sort
   }
   fleet_now > "$OUT/fleet-before.txt"
   [ "$(wc -l < "$OUT/fleet-before.txt" | tr -d ' ')" = "6" ] || { echo "STOP: the six servers did not all answer." >&2; exit 1; }
-  pw env DF_E2E_FLEET=on DF_E2E_SHOTS="$OUT" npx playwright test e2e/fleet.spec.ts
+  # In a full run, servers a and b already got the newest kernel in an earlier step; only the servers that still run an older kernel than the kernel notice's fixed version need it.
+  old_kernel() { [ "$(printf '%s\n%s\n' "$1" "6.1.190-237.431.amzn2023" | sort -V | head -1)" = "$1" ] && [ "${1%.x86_64}" != "6.1.190-237.431.amzn2023" ]; }
+  need=0; while read -r _ _ _ kernel; do old_kernel "$kernel" && need=$((need + 1)); done < "$OUT/fleet-before.txt"
+  [ "$need" -ge 2 ] || { echo "STOP: fewer than two of the six servers run an older kernel; the kernel part cannot show batches." >&2; exit 1; }
+  say "    $need of 6 servers run an older kernel than the kernel notice's fix; the gawk fix is on all 6"
+  pw env DF_E2E_FLEET=on DF_E2E_FLEET_KERNEL_SERVERS="$need" DF_E2E_SHOTS="$OUT" npx playwright test e2e/fleet.spec.ts
   fleet_now > "$OUT/fleet-after.txt"
   [ "$(wc -l < "$OUT/fleet-after.txt" | tr -d ' ')" = "6" ] || { echo "STOP: the six servers did not all answer after the run." >&2; exit 1; }
-  # Independent proof, from AWS without the bridge: bind and the running kernel changed on every one of the six servers.
+  # Independent proof, from AWS without the bridge: gawk changed on every one of the six servers, the running kernel on every server that ran an older one.
   while read -r name bind _ kernel; do
     old="$(grep "^$name " "$OUT/fleet-before.txt")"
-    [ -n "$old" ] && [ "$bind" != "$(echo "$old" | awk '{print $2}')" ] || { echo "STOP: bind was not updated on $name." >&2; exit 1; }
-    [ "$kernel" != "$(echo "$old" | awk '{print $4}')" ] || { echo "STOP: the running kernel did not change on $name." >&2; exit 1; }
+    [ -n "$old" ] && [ "$bind" != "$(echo "$old" | awk '{print $2}')" ] || { echo "STOP: gawk was not updated on $name." >&2; exit 1; }
+    oldk="$(echo "$old" | awk '{print $4}')"
+    if old_kernel "$oldk"; then [ "$kernel" != "$oldk" ] || { echo "STOP: the running kernel did not change on $name." >&2; exit 1; }
+    else [ "$kernel" = "$oldk" ] || { echo "STOP: the kernel of $name was already new and changed again." >&2; exit 1; }; fi
   done < "$OUT/fleet-after.txt"
-  say "    read back from AWS, without the bridge: bind and the running kernel changed on 6 of 6 servers (kernel $(awk 'NR==1{print $4}' "$OUT/fleet-before.txt") -> $(awk 'NR==1{print $4}' "$OUT/fleet-after.txt"))"
+  say "    read back from AWS, without the bridge: gawk changed on 6 of 6 servers; the running kernel changed on the $need that ran an older one (the other $((6 - need)) were already on $(awk '{print $4}' "$OUT/fleet-after.txt" | sort -u | tail -1))"
   say "    bridge log: $(grep -c 'window-override' "$OUT/ledger.jsonl" || true) restart-window override line in the log (with its reason); $(grep -c 'health .*: healthy' "$OUT/bridge.log" || true) health checks passed in all"
   "$HERE/lab.sh" servers 2 >> "$OUT/lab-up.log" 2>&1
+  GREW=""
   say "    servers c to f deleted: $(aws ec2 describe-instances --filters "Name=tag:Name,Values=$STACK-c,$STACK-d,$STACK-e,$STACK-f" Name=instance-state-name,Values=pending,running,stopping,stopped --query 'length(Reservations[].Instances[])' --output text) left"
 fi
 
@@ -465,6 +494,7 @@ fi
 if [ -z "${DF_E2E_KEEP:-}" ]; then
   say "7/7 Deleting the lab servers"
   "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1
+  MADE_STACK=""
   say "    stack: $(stack). $("$HERE/lab.sh" images | tr '\n' ' ')"
 else
   say "7/7 Kept the servers. They delete themselves when idle."
