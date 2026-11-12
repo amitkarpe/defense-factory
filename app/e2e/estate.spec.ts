@@ -9,7 +9,14 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await expect(estate.getByText('10,000 items',{exact:false})).toBeVisible();
   await expect(estate.locator('tbody tr')).toHaveCount(25);
   const first = await estate.locator('tbody tr').first().innerText();
-  await estate.getByRole('button',{name:'Next',exact:true}).click();
+  let release!:()=>void;
+  const pending=new Promise<void>(resolve=>{release=resolve;});
+  await page.route('**/estate/resources**',async route=>{if(new URL(route.request().url()).searchParams.get('page')==='2')await pending;await route.continue();});
+  try{
+    await estate.getByRole('button',{name:'Next',exact:true}).click();
+    await expect(estate.getByLabel('Select estate page')).toBeDisabled();
+  }finally{release();}
+  await page.unroute('**/estate/resources**');
   await expect(estate.getByText('Page 2 of 400')).toBeVisible();
   await expect(estate.locator('tbody tr').first()).not.toHaveText(first);
   await estate.getByLabel('Select estate page').check();
@@ -49,4 +56,21 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
   await estate.getByLabel('Estate acting person').selectOption('requester');
   await expect(estate.getByRole('button',{name:'Propose selected fixes'})).toBeEnabled();
   await expect(estate.getByRole('button',{name:'Compare again'})).toBeVisible();
+});
+test('Estate Retry recovers both rows and filter facets after an initial outage',async({page})=>{
+  test.skip(!!process.env.DF_E2E_SIGNIN,'The sign-in lane has no estate server');
+  let unavailable=true;
+  await page.route('**/estate/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(unavailable&&['/estate/resources','/estate/facets'].includes(path))return route.abort();
+    return route.continue();
+  });
+  await page.goto('/');await page.getByRole('tab',{name:'🌐 Estate'}).click();
+  const estate=page.getByTestId('estate');
+  await expect(estate.getByRole('button',{name:'Retry',exact:true})).toBeVisible({timeout:10000});
+  unavailable=false;await estate.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(estate.getByText('10,600 items',{exact:false})).toBeVisible();
+  await expect(estate.getByLabel('Estate type').locator('option[value="S3"]')).toHaveCount(1);
+  await estate.getByLabel('Estate type').selectOption('S3');
+  await expect(estate.getByText('10,000 items',{exact:false})).toBeVisible();
 });
