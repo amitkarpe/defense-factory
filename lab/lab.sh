@@ -1,6 +1,6 @@
 #!/bin/bash
 # Defense Factory lab servers: show, up, status, down.
-# Personal lab only. Everything this script creates lives in one CloudFormation stack.
+# Free lab account only (profile lab; the paid amit account is no longer used, Issue #157). Everything this script creates lives in one CloudFormation stack.
 #
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
@@ -29,6 +29,7 @@
 #                              project (the budget only tracks, it sends no alert; none of them costs anything), and asks for this month's tag data. Safe to run again.
 #   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
 #   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
+#   lab/lab.sh base up|down|status   Issue #157: the role and instance profile that let Systems Manager reach the servers (lab/base.yaml). Made once; "down" removes it again.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -36,7 +37,7 @@
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
-export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
+export AWS_PROFILE="${DF_LAB_PROFILE:-lab}"
 export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 
@@ -47,9 +48,12 @@ eval "$LAB_NAMES"
 OWNER="${DF_LAB_OWNER:-$LAB}"
 TTL_HOURS="${DF_LAB_TTL_HOURS:-$TTL_HOURS}"
 [[ "$TTL_HOURS" =~ ^[1-9][0-9]?$ ]] || { echo "STOP: DF_LAB_TTL_HOURS must be 1 to 99 hours." >&2; exit 1; }
-VPC_NAME="${DF_LAB_VPC_NAME:-amit-lab}"
+# "default" = the default network of the account (the free lab account has one). Any other value is the Name tag of a VPC.
+VPC_NAME="${DF_LAB_VPC_NAME:-default}"
 SUBNET_NAME="${DF_LAB_SUBNET_NAME:-public}"
-INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-AmazonSSMRoleForInstancesQuickSetup}"
+# Made by "lab/lab.sh base up" (lab/base.yaml): a role that lets Systems Manager reach the servers.
+INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-defense-factory-lab-ssm}"
+BASE_STACK="defense-factory-base"
 IMAGE_NAME="${DF_LAB_IMAGE_NAME:-al2023-ami-2023.7.20250512.0-kernel-6.1-x86_64}"
 IDLE_MINUTES="${DF_LAB_IDLE_MINUTES:-60}"
 MAX_MINUTES="${DF_LAB_MAX_MINUTES:-240}"
@@ -62,25 +66,33 @@ LOCK="$LOCK_DIR/$LAB.lock"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
-# Refuse to run anywhere except the one personal lab account and Region.
+# Refuse to run anywhere except the one lab account (the free one, profile lab) and Region.
 check_account() {
   [ "$AWS_REGION" = "ap-southeast-1" ] || die "Region must be ap-southeast-1."
   [ -r "$ACCOUNT_FILE" ] || die "No expected account on file ($ACCOUNT_FILE). Nothing was run."
   local expected actual
   expected="$(tr -d '[:space:]' < "$ACCOUNT_FILE")"
   actual="$(aws sts get-caller-identity --query Account --output text)" || die "Could not read the AWS identity."
-  [ "$actual" = "$expected" ] || die "This is not the personal lab account. Nothing was run."
+  [ "$actual" = "$expected" ] || die "This is not the lab account on file. Nothing was run."
 }
 
 resolve() {
-  VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
-  [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
-  SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=tag:Name,Values=$SUBNET_NAME" --query 'Subnets[0].SubnetId' --output text)"
-  [ "$SUBNET_ID" != "None" ] || die "Subnet '$SUBNET_NAME' not found."
+  if [ "$VPC_NAME" = "default" ]; then
+    VPC_ID="$(aws ec2 describe-vpcs --filters "Name=is-default,Values=true" --query 'Vpcs[0].VpcId' --output text)"
+    [ "$VPC_ID" != "None" ] || die "This account has no default network."
+    # The first subnet (by Availability Zone) that gives servers an address on start.
+    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=map-public-ip-on-launch,Values=true" --query 'sort_by(Subnets,&AvailabilityZone)[0].SubnetId' --output text)"
+    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet."
+  else
+    VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
+    [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
+    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=tag:Name,Values=$SUBNET_NAME" --query 'Subnets[0].SubnetId' --output text)"
+    [ "$SUBNET_ID" != "None" ] || die "Subnet '$SUBNET_NAME' not found."
+  fi
   IMAGE_ID="$(aws ec2 describe-images --owners amazon --include-deprecated --filters "Name=name,Values=$IMAGE_NAME" --query 'Images[0].ImageId' --output text)"
   [ "$IMAGE_ID" != "None" ] || die "Image '$IMAGE_NAME' not found."
   aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text >/dev/null \
-    || die "Instance profile '$INSTANCE_PROFILE' not found."
+    || die "Instance profile '$INSTANCE_PROFILE' not found. Run: lab/lab.sh base up"
 }
 
 stack_status() {
@@ -113,7 +125,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LA
   1 weekly patch scan (scan only, no cost)
   5 fixed Systems Manager commands (no cost), named $STACK-…: update named packages, check named packages, undo one update, scan again now, health check
 Page and bridge of this lab: ports $PAGE_PORT and $BRIDGE_PORT. Lab stacks in the account: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS.
-Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
+Network: $([ "$VPC_NAME" = default ] && echo 'the default network, first public subnet' || echo "'$VPC_NAME' / subnet '$SUBNET_NAME'"). Instance profile: $INSTANCE_PROFILE (made once by 'lab/lab.sh base up'; no IAM change here).
 Current stack state: $(stack_status)
 Nothing was created.
 TXT
@@ -578,6 +590,33 @@ cmd_janitor() {
   echo "Expired lab stacks deleted: $n. Expired lab stacks left: $(all_stacks | node "$HERE/tools/lab-name.ts" expired | grep -c . || true). Lab stacks now: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS."
 }
 
+# The one shared thing (Issue #157): the role and instance profile that let Systems Manager reach the servers, in lab/base.yaml.
+# It is a stack of its own, so "base down" removes it and a read-back shows nothing is left.
+cmd_base() {
+  case "${1:-}" in up|down|status) ;; *) die "Usage: lab/lab.sh base <up|down|status>" ;; esac
+  check_account
+  local st; st="$(aws cloudformation describe-stacks --stack-name "$BASE_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)"
+  case "$1" in
+    status) echo "Base stack $BASE_STACK: $st" ;;
+    up)
+      [ "$st" = "NONE" ] || { echo "Base stack $BASE_STACK: $st (nothing to do)."; return 0; }
+      aws cloudformation create-stack --stack-name "$BASE_STACK" --template-body "file://$HERE/base.yaml" --capabilities CAPABILITY_NAMED_IAM \
+        --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=server-ssm-role \
+        --on-failure DELETE --query StackId --output text >/dev/null || die "The base stack was not created."
+      aws cloudformation wait stack-create-complete --stack-name "$BASE_STACK" || die "The base stack did not complete."
+      aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text >/dev/null \
+        || die "Read-back: instance profile '$INSTANCE_PROFILE' not found."
+      record "base up: $BASE_STACK"; echo "Base stack $BASE_STACK: made. Instance profile $INSTANCE_PROFILE: read back." ;;
+    down)
+      [ "$st" != "NONE" ] || { echo "Base stack $BASE_STACK: not there."; return 0; }
+      [ "$(all_stacks | node "$HERE/tools/lab-name.ts" count)" = "0" ] || die "A lab stack still exists. Run 'down' for it first."
+      aws cloudformation delete-stack --stack-name "$BASE_STACK"
+      aws cloudformation wait stack-delete-complete --stack-name "$BASE_STACK" || die "The base stack did not delete."
+      if aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" >/dev/null 2>&1; then die "Read-back: instance profile '$INSTANCE_PROFILE' is still there."; fi
+      record "base down: $BASE_STACK"; echo "Base stack $BASE_STACK: deleted. Read back: instance profile gone." ;;
+  esac
+}
+
 # Goal 23: what this project owns and what it costs this month, apart from every other project in the account.
 # One tag does it: every resource this project makes already carries project=defense-factory (see docs/COST.md).
 # These commands change no resource. They set up the view: a cost allocation tag, a budget (tracks only, no alert) and a resource group.
@@ -656,7 +695,8 @@ case "${1:-}" in
   containers) cmd_containers "${2:-}" ;;
   functions) cmd_functions "${2:-}" ;;
   janitor) cmd_janitor ;;
+  base) cmd_base "${2:-}" ;;
   project) cmd_project "${2:-}" ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,35p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac

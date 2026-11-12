@@ -21,4 +21,5 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — The product's agent only reads; a fix runs from an Approve on a fixed command, except a fix type the manager promoted in the lab and recorded on the Issue (POLICY.md) — an agent that writes by itself.
 2026-11-12 — Cost and tag tools in a management account see the member accounts too: filter every cost view and budget to the verified lab account — another account's cost in the lab totals.
 2026-11-12 — Under `set -e`, `cmd && echo ok` and `cmd || echo fine` hide a failure: use `|| die`, accept only the one known benign error, and read the result back — "Setup done" after a failed step.
+2026-11-12 — Before you move the lab to another account, check which services it offers (Inspector says "subscription required" in the free lab account) and name what cannot run — a "moved" lab that cannot do the main loop.
 2026-11-12 — AWS tag keys are case-sensitive and cost-by-tag data lags up to 24 hours: check which key the resources carry, and mark the readback "pending" until it shows — an inactive tag, or a proof claimed too early.

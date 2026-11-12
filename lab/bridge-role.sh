@@ -9,7 +9,7 @@
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
-export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
+export AWS_PROFILE="${DF_LAB_PROFILE:-lab}"
 export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 

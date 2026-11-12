@@ -37,7 +37,7 @@ An intentionally dependency-free project can become ready **only after its selec
 ## Cloud
 
 - Provider: AWS
-- AWS profile: `amit`
+- AWS profile: `lab` (the free lab account; Goal 24, Issue #157). The paid `amit` account is no longer used
 - Region: `ap-southeast-1` (Singapore), always
 - Account/environment alias: personal lab (identifiers stay out of this repository)
 
@@ -62,7 +62,7 @@ For a derived project **only**, record the selected execution route when provide
 - Amazon Bedrock AgentCore (agent home; existing harnesses in the lab)
 - Amazon Inspector (finds vulnerable software on EC2)
 - AWS Systems Manager (inventory and Patch Manager; nothing configured yet)
-- Execution identity for the first demo: the local `amit` profile on Amit's Mac. Verified for read-only use on 10 Nov 2026. This is not permission for any write.
+- Execution identity for the first demo: the local `lab` profile on Amit's Mac (before 12 Nov 2026: `amit`). Verified on 12 Nov 2026. This is not permission for any write.
 
 ## Optional Cloud-First App
 
