@@ -18,7 +18,7 @@ import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
 
-import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
+import { documentName, FLEET_LETTERS, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix, type ServerLetter } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsCommand, awsEnv } from "./identity.ts";
 import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
@@ -430,7 +430,7 @@ export async function createImage(instanceId: string, name: string, builder: str
   }
 }
 
-export interface StackState { status: string; base: string; images: { a: string; b: string }; keys: string[] }
+export interface StackState { status: string; base: string; images: Record<ServerLetter, string>; keys: string[]; /** The Servers setting of the stack: how many servers it should have (2 when the stack has none). */ servers: number }
 /** The lab stack: its state, the base image, and the image setting of each server. Read-only. */
 export async function stackState(): Promise<StackState | null> {
   await checkAccount();
@@ -439,17 +439,17 @@ export async function stackState(): Promise<StackState | null> {
   catch (e) { if (/does not exist/.test((e as Error).message)) return null; throw e; }
   if (!row) return null;
   const value = (key: string) => row![1].find((p) => p.ParameterKey === key)?.ParameterValue ?? "";
-  return { status: row[0], base: value("ImageId"), images: { a: value("ImageA"), b: value("ImageB") }, keys: row[1].map((p) => p.ParameterKey) };
+  return { status: row[0], base: value("ImageId"), images: Object.fromEntries(FLEET_LETTERS.map((l) => [l, value(`Image${l.toUpperCase()}`)])) as Record<ServerLetter, string>, keys: row[1].map((p) => p.ParameterKey), servers: Number(value("Servers")) || 2 };
 }
 
 const STACK_AT_REST = ["CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"];
 /**
- * The one change the bridge may make to the lab stack: the image of server a or of server b.
+ * The one change the bridge may make to the lab stack: the image of one server (a to h).
  * The value is "" (the base image of the stack) or an available image that this project made. Every other
  * setting keeps its value, and the template is not changed. AWS then starts a new server from that image and removes the old one.
  * "Same": the server is already on it, nothing was sent. "Unknown": we cannot tell; it is not sent again.
  */
-export async function setServerImage(letter: "a" | "b", imageId: string): Promise<{ status: "Started" | "Same" | "NotSent" | "Unknown"; error?: string }> {
+export async function setServerImage(letter: ServerLetter, imageId: string): Promise<{ status: "Started" | "Same" | "NotSent" | "Unknown"; error?: string }> {
   let state: StackState | null;
   try {
     await checkAccount(true);
@@ -458,7 +458,7 @@ export async function setServerImage(letter: "a" | "b", imageId: string): Promis
     if (!STACK_AT_REST.includes(state.status)) return { status: "NotSent", error: "The lab stack is busy with another change." };
     if (imageId !== "" && !(await ownImages()).some((i) => i.id === imageId && i.state === "available")) return { status: "NotSent", error: "This is not an available image of this project." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  const key = letter === "a" ? "ImageA" : "ImageB";
+  const key = `Image${letter.toUpperCase()}`;
   if (!state.keys.includes(key)) return { status: "NotSent", error: "The lab stack is older than this page. Run lab/lab.sh update first." };
   if (state.images[letter] === imageId) return { status: "Same" };
   const parameters = state.keys.map((k) => (k === key ? { ParameterKey: k, ParameterValue: imageId } : { ParameterKey: k, UsePreviousValue: true }));
@@ -490,8 +490,8 @@ export async function waitStack(waitMs: number): Promise<"Done" | "RolledBack" |
 }
 
 /** The server that the stack holds for this letter now. */
-export async function stackServer(letter: "a" | "b"): Promise<string> {
-  return aws<string>(["cloudformation", "describe-stack-resource", "--stack-name", STACK, "--logical-resource-id", letter === "a" ? "ServerA" : "ServerB",
+export async function stackServer(letter: ServerLetter): Promise<string> {
+  return aws<string>(["cloudformation", "describe-stack-resource", "--stack-name", STACK, "--logical-resource-id", `Server${letter.toUpperCase()}`,
     "--query", "StackResourceDetail.PhysicalResourceId"]);
 }
 
@@ -514,7 +514,7 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
     const users = await aws<number>(["ec2", "describe-instances", "--filters", `Name=image-id,Values=${image.id}`, "Name=instance-state-name,Values=pending,running,stopping,stopped",
       "--query", "length(Reservations[].Instances[])"]);
     const stack = await stackState();
-    if (users || (stack && (stack.images.a === image.id || stack.images.b === image.id || stack.base === image.id))) return { deleted: false, snapshots: 0, error: "A server uses this image." };
+    if (users || (stack && (Object.values(stack.images).includes(image.id) || stack.base === image.id))) return { deleted: false, snapshots: 0, error: "A server uses this image." };
     sent += 1;
     await aws(["ec2", "deregister-image", "--image-id", image.id]);
   } catch (e) { return { deleted: false, snapshots: 0, error: (e as Error).message }; }

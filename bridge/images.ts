@@ -4,7 +4,7 @@
 // servers back on the image they had. Old images of this project are deleted on request.
 
 import { randomUUID } from "node:crypto";
-import { BASE, OTHER, builderOf, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets,
+import { BASE, OTHER, builderOf, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, missingMembers, newestImage, replaceTargets, rollbackTargets,
   type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "../app/src/core/images.ts";
 import { nextDue, readPatchState, type PatchState } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
@@ -12,7 +12,7 @@ import { CHECK_DOCUMENT, baseImageName, checkAccount, clean, createImage, delete
   runDocument, runPatchBaseline, setServerImage, stackServer, stackState, waitStack, type Instance, type OwnImage } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
-import { serverLetter } from "../app/src/core/labname.ts";
+import { serverLetter, type ServerLetter } from "../app/src/core/labname.ts";
 import { LAB } from "./lab.ts";
 import type { AutoRun } from "../app/src/core/earned.ts";
 import { hooks } from "./autohooks.ts";
@@ -32,13 +32,13 @@ const jobs = new Map<string, Job>();
 
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(text)}`);
-/** The letter of a server of this lab's stack that an image can be set on (a or b); null for any other server. */
-const letterOf = (server: string): "a" | "b" | null => { const l = serverLetter(LAB, server); return l === "a" || l === "b" ? l : null; };
+/** The letter of a server of this lab's stack that an image can be set on (a to h); null for any other server. */
+const letterOf = (server: string): ServerLetter | null => serverLetter(LAB, server);
 
 /** True while an image is made, servers are replaced or rolled back, or images are deleted. Fixes and patching wait for it, and the other way round. */
 export const imagesBusy = () => [...jobs.values()].some((j) => j.state === "running");
 
-interface Now { list: Instance[]; own: OwnImage[]; base: string; servers: ServerImage[]; images: LabImage[]; states: Map<string, PatchState> }
+interface Now { fleet: number; list: Instance[]; own: OwnImage[]; base: string; servers: ServerImage[]; images: LabImage[]; states: Map<string, PatchState> }
 async function read(): Promise<Now> {
   const [list, own, stack] = await Promise.all([instances(), ownImages(), stackState()]);
   const raw = await patchStates(list);
@@ -48,7 +48,7 @@ async function read(): Promise<Now> {
   const images = own.filter((i) => ["pending", "available", "failed"].includes(i.state))
     .map((i) => ({ name: i.name, createdAt: i.createdAt, state: i.state as LabImage["state"], builder: i.builder, installed: i.installed, usedBy: servers.filter((s) => s.image === i.name).map((s) => s.server) }))
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  return { list, own, base: stack?.base ?? "", servers, images, states };
+  return { fleet: stack?.servers ?? 2, list, own, base: stack?.base ?? "", servers, images, states };
 }
 
 /** The last replace or roll-back in the log, with its proof. */
@@ -154,7 +154,7 @@ export async function startMake(who: string, approval: Approval, otherWork: () =
 }
 
 /** The check of one new server: online, in use from now, and what its own patch scan says. */
-async function health(kind: ImageProof["kind"], letter: "a" | "b", server: string, tag: string): Promise<{ problem: string; note: string }> {
+async function health(kind: ImageProof["kind"], letter: ServerLetter, server: string, tag: string): Promise<{ problem: string; note: string }> {
   const id = await stackServer(letter);
   if (!(await instances()).some((i) => i.id === id && i.name === server)) return { problem: "The new server is not running.", note: "" };
   let online = false;
@@ -177,7 +177,7 @@ async function health(kind: ImageProof["kind"], letter: "a" | "b", server: strin
   return { problem, note: problem ? "" : `Online. Patch scan: ${state!.missing} missing, ${state!.restartPending} waiting for a restart. Running kernel ${kernel || "unknown"}.` };
 }
 
-interface Target { server: string; letter: "a" | "b"; from: string; to: string; imageId: string }
+interface Target { server: string; letter: ServerLetter; from: string; to: string; imageId: string }
 
 /** Replaces the servers in this order: one at a time, a health check after each, stop at the first problem. */
 function run(kind: ImageProof["kind"], image: string, targets: Target[], before: ServerImage[], who: string, approval: Approval, what: string) {
@@ -224,6 +224,11 @@ function run(kind: ImageProof["kind"], image: string, targets: Target[], before:
   return { jobId: id };
 }
 
+function allRunning(now: Now) {
+  const refusal = missingMembers(now.fleet, now.servers.map((s) => letterOf(s.server)));
+  if (refusal) throw new ImageRefusal(409, refusal);
+}
+
 function targetsFor(now: Now, wanted: { server: string; to: string }[]): Target[] {
   return wanted.map(({ server, to }) => {
     const letter = letterOf(server);
@@ -238,6 +243,7 @@ function targetsFor(now: Now, wanted: { server: string; to: string }[]): Target[
 /** Approve: replace the servers with the named image. It must be the newest ready image, so the page and the lab mean the same one. */
 export async function startReplace(body: { image?: unknown }, who: string, approval: Approval, otherWork: () => string | null) {
   const now = await ready(otherWork);
+  allRunning(now);
   const newest = newestImage(now.images);
   if (!newest) throw new ImageRefusal(409, "No image is ready. Make one first.");
   if (body.image !== newest.name) throw new ImageRefusal(409, "The newest image changed. Look again, then approve.");
@@ -250,6 +256,7 @@ export async function startReplace(body: { image?: unknown }, who: string, appro
 /** Roll-back of the last replace: every server it changed goes back to the image it had before. One at a time, same checks. */
 export async function startRollback(who: string, approval: Approval, otherWork: () => string | null) {
   const now = await ready(otherWork);
+  allRunning(now);
   const wanted = rollbackTargets(lastChange()?.image).filter((t) => now.servers.some((s) => s.server === t.server && s.image !== t.to));
   if (!wanted.length) throw new ImageRefusal(409, "There is no replace to roll back.");
   const targets = targetsFor(now, wanted);

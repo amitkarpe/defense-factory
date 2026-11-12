@@ -107,6 +107,9 @@ export const lettersOf = (size: number): ServerLetter[] => FLEET_LETTERS.slice(0
  */
 export function fleetRoom(quota: number, running: number, mine: number, want: number): { ok: boolean; why: string } {
   if (!(FLEET_SIZES as readonly number[]).includes(want)) return { ok: false, why: `A fleet has ${FLEET_SIZES.join(", ")} servers, not ${want}.` };
+  // A count that is negative or fractional is a mistake, never "room" (a negative `mine` would add servers to the need silently).
+  const whole = (n: number) => Number.isInteger(n) && n >= 0;
+  if (!whole(mine) || !whole(running) || !whole(quota)) return { ok: false, why: "The number of servers this lab runs, the vCPUs in use and the quota must be whole numbers from 0. Nothing was changed." };
   const need = Math.max(0, want - mine) * VCPUS_PER_SERVER;
   if (running + need <= quota) return { ok: true, why: "" };
   const room = Math.max(0, Math.floor((quota - running) / VCPUS_PER_SERVER));

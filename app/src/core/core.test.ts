@@ -17,7 +17,7 @@ import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { findWaste, monthly, saved, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts } from "./costs.ts";
 import { countRules, fixFor, fixOffers, fixSetText, fixTargets, groupFails, mergeCheck, readProwler, ruleOutcome, ruleProofOk, ruleRows, ruleSummary } from "./rules.ts";
-import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
+import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, missingMembers, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
 import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -605,6 +605,12 @@ test("monthly image: a patched builder only; the builder is replaced last; old i
   const servers = [{ server: "defense-factory-lab-a", image: oct.name }, { server: "defense-factory-lab-b", image: BASE }, { server: "defense-factory-lab-c", image: OTHER }];
   assert.deepEqual(replaceTargets(servers, nov.name).map((s) => s.server), ["defense-factory-lab-b", "defense-factory-lab-a"]); // b first, the builder last; never a server on a foreign image
   assert.deepEqual(replaceTargets(servers.slice(0, 2), oct.name).map((s) => s.server), ["defense-factory-lab-b"]);
+  // A stopped or missing server stops a replace and a roll-back before anything changes (Codex and gatekeeper on PR 200).
+  assert.equal(missingMembers(2, ["a", "b"]), "");
+  assert.equal(missingMembers(6, ["a", "b", "c", "d", "e", "f"]), "");
+  assert.equal(missingMembers(6, ["a", "b", "c", "e", "f", null]), "d is not running; start it or shrink the fleet first. Nothing was changed.");
+  assert.equal(missingMembers(4, ["a", "b"]), "c, d are not running; start them or shrink the fleet first. Nothing was changed.");
+  assert.equal(missingMembers(2, ["a", "b", "c"]), ""); // a server beyond the fleet size is not a missing one
   assert.equal(imageSummary([], [nov]), "No lab server is running.");
   assert.equal(imageSummary(servers.slice(0, 2), []), "No image yet.");
   assert.equal(imageSummary(servers.slice(0, 2), [nov, oct]), "The newest image is ready. 2 servers do not run from it yet.");
