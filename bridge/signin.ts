@@ -53,6 +53,13 @@ async function load(): Promise<Store> {
   return { people, invites };
 }
 
+// A name is a plain name, never an object property: `constructor` and `toString` are names too. Read and write the map by own keys only.
+const keysOf = (s: Store, name: string): Key[] => (Object.hasOwn(s.people, name) ? s.people[name] : []);
+function addKey(s: Store, name: string, key: Key): void {
+  if (Object.hasOwn(s.people, name)) s.people[name].push(key);
+  else Object.defineProperty(s.people, name, { value: [key], enumerable: true, writable: true, configurable: true }); // not `=`: a name like `__proto__` must stay a key
+}
+
 // One write at a time. Inside this process a queue; between processes (the bridge and `node bridge/enrol.ts`) a lock file.
 // Each read-check-update-save runs alone, so nobody works from an old copy or saves over a newer one.
 const LOCK_FILE = `${PASSKEY_FILE}.lock`;
@@ -219,7 +226,7 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
     if (problem) throw new SigninRefusal(400, problem);
     if (Object.values(s.people).some((ks) => ks.some((k) => k.id === id))) throw new SigninRefusal(409, "This passkey is already registered.");
     s.invites = s.invites.filter((i) => i !== invite); // one use
-    (s.people[p.name] ??= []).push({ id, publicKey, counter: 0, added: new Date().toISOString() });
+    addKey(s, p.name, { id, publicKey, counter: 0, added: new Date().toISOString() });
     await save(s);
     return { ok: true, name: p.name };
   }
@@ -227,7 +234,7 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
   // Sign in: a challenge for one name, then the passkey's answer.
   if (path === "/api/signin/challenge") {
     const p = personOf(people, name);
-    const keys = (await load()).people[p.name] ?? [];
+    const keys = keysOf(await load(), p.name);
     if (!keys.length) throw new SigninRefusal(403, "This person has no passkey yet. Ask for a code and register one.");
     return { challenge: newOne(p.name, "get"), rpId: RP_ID, credentialIds: keys.map((k) => k.id) };
   }
@@ -236,7 +243,7 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
     const challenge = text(body.challenge, 100);
     takeOne(challenge, p.name, "get");
     const s = await load();
-    const key = (s.people[p.name] ?? []).find((k) => k.id === text(body.credentialId, 1400));
+    const key = keysOf(s, p.name).find((k) => k.id === text(body.credentialId, 1400));
     // A passkey of another person, or none: the same answer, so a guess learns nothing.
     if (!key) throw new SigninRefusal(403, "This passkey does not belong to this name.");
     const r = checkAssertion(
@@ -259,10 +266,12 @@ async function signinRouteNow(path: string, body: Record<string, unknown>, peopl
  * null when no passkey is registered (the Goal 8 name pick then applies). It never lets a request through by accident:
  * an unreadable passkey file or people list, while a passkey exists or may exist, stops the change.
  */
-export async function whoPasses(list: { file: boolean; people: Person[] }, token: string): Promise<Person | null> {
+export async function whoPasses(list: { file: boolean; people: Person[]; problems?: string[] }, token: string): Promise<Person | null> {
   const on = await signinOn(); // throws 503 when the passkey file cannot be read
   if (!on) return null;
   if (!list.file) throw new SigninRefusal(503, "The people list cannot be read, but passkeys are registered, so changes are stopped.");
+  // A list that exists but cannot be used (bad JSON, empty, too big, wrong shape) is the same failure as a missing one: nobody could be found, so this is not "sign in first".
+  if (!list.people.length) throw new SigninRefusal(503, `The people list cannot be read: ${list.problems?.[0] ?? "it has no names."} Passkeys are registered, so changes are stopped. Fix the people list and try again.`);
   const person = sessionPerson(token.slice(0, 100), list.people);
   if (!person) throw new SigninRefusal(401, "Sign in first. Use your passkey at the top of the page.");
   return person;
