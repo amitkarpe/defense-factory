@@ -5,6 +5,7 @@ import { resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { openStore } from './store.ts';
 import { createApi } from './api.ts';
+process.umask(0o077); // the cache and its WAL/SHM files are private from the first byte
 const path = resolve(process.env.DF_ESTATE_DB ?? `${homedir()}/.config/defense-factory/estate.sqlite`);
 const repo = resolve(dirname(fileURLToPath(import.meta.url)),'..');
 if (path === repo || path.startsWith(repo+sep)) throw new Error('Estate cache must be outside Git');
