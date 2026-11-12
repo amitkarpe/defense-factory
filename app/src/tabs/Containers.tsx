@@ -2,7 +2,7 @@
 // Other repos of the account are counted and not scanned. A scan that failed says so: it is never shown as a clean image.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers, lostContact, pollWait } from "../backend.ts";
+import { labContainerCheck, labContainerJob, labContainerRebuild, labContainers, opsMode, type ContainerJob, type Containers, pollJob } from "../backend.ts";
 import { advisoryUrl } from "../core/alas.ts";
 import { holding, provenImages, type ContainerProof, type ImageScan, type PackageRow, type RebuildResult, type Sev } from "../core/containers.ts";
 import { plural } from "../core/plural.ts";
@@ -75,34 +75,29 @@ export function ContainerImages({ onLedger }: { onLedger: () => void }) {
   const [library, setLibrary] = useState("");
   const [job, setJob] = useState<ContainerJob | null>(null);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labContainers().then((c) => { setNow(c); return c; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labContainers().then((c) => { if (alive.current) setNow(c); return c; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   /** Follows one check until it is done. The work goes on in the bridge even if the page loses it. */
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
     setChecking(true);
-    let misses = 0, error = "";
-    for (;;) {
-      await new Promise((r) => setTimeout(r, pollWait(misses)));
-      try {
-        const j = await labContainerJob(id);
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") { error = j.error ?? ""; break; }
-      } catch (e) {
-        if (lostContact(++misses)) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
-      }
-    }
+    const r = await pollJob(() => labContainerJob(id), setJob, () => alive.current);
     following.current = "";
+    if (!r) return;
+    const error = "job" in r ? r.job.error ?? "" : `The page lost contact with the check. Look in Audit before doing anything else. (${r.lost.message})`;
     setChecking(false);
     if (error) setProblem(error);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((c) => { if (c?.job) void follow(c.job.id); }); }, [load, follow]);
+  useEffect(() => { void load().then((c) => { if (alive.current && c?.job) void follow(c.job.id); }); }, [load, follow]);
 
   async function check() {
     setProblem("");

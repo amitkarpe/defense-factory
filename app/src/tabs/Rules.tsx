@@ -2,7 +2,7 @@
 // Prowler reads the lab account. Fixes run only on this project's own resources. The rest is report only.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
+import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode, pollJob } from "../backend.ts";
 import { FIX, fixCountText, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -22,31 +22,26 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
   const [ticked, setTicked] = useState<Partial<Record<FixId, boolean>>>({});
   const [showRest, setShowRest] = useState(false);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labRules().then((r) => { setNow(r); return r; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labRules().then((r) => { if (alive.current) setNow(r); return r; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   /** Follows one check or one set of fixes until it is done. The work goes on in the bridge even if the page loses it. */
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
-    let misses = 0;
-    for (;;) {
-      await new Promise((r) => setTimeout(r, pollWait(misses, 3000)));
-      try {
-        const j = await labRuleJob(id);
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") break;
-      } catch (e) {
-        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
-      }
-    }
+    const r = await pollJob(() => labRuleJob(id), setJob, () => alive.current, 3000);
     following.current = "";
+    if (!r) return;
+    if ("lost" in r) setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${r.lost.message})`);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((r) => { if (r?.job) { setJob({ kind: r.job.kind, state: "running", note: "", results: [], entryId: "" }); void follow(r.job.id); } }); }, [load, follow]);
+  useEffect(() => { void load().then((r) => { if (alive.current && r?.job) { setJob({ kind: r.job.kind, state: "running", note: "", results: [], entryId: "" }); void follow(r.job.id); } }); }, [load, follow]);
 
   const offers = now?.offers ?? [];
   const isTicked = (fix: FixId) => ticked[fix] ?? FIX[fix].ticked;

@@ -2,7 +2,7 @@
 // Other functions of the account are counted and never touched. A function that could not be scanned says so: it is never shown as clean.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labFunctionCheck, labFunctionFix, labFunctionJob, labFunctions, opsMode, type FunctionJob, type Functions, lostContact, pollWait } from "../backend.ts";
+import { labFunctionCheck, labFunctionFix, labFunctionJob, labFunctions, opsMode, type FunctionJob, type Functions, pollJob } from "../backend.ts";
 import { resultWord, type FixResult, type FnScan, type FunctionProof, type LibRow } from "../core/functions.ts";
 import { plural } from "../core/plural.ts";
 import { Button, Card, when } from "../ui.tsx";
@@ -76,33 +76,28 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
   const [checking, setChecking] = useState(false);
   const [job, setJob] = useState<FunctionJob | null>(null);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labFunctions().then((c) => { setNow(c); return c; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labFunctions().then((c) => { if (alive.current) setNow(c); return c; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
     setChecking(true);
-    let misses = 0, error = "";
-    for (;;) {
-      await new Promise((r) => setTimeout(r, pollWait(misses)));
-      try {
-        const j = await labFunctionJob(id);
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") { error = j.error ?? ""; break; }
-      } catch (e) {
-        if (lostContact(++misses)) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
-      }
-    }
+    const r = await pollJob(() => labFunctionJob(id), setJob, () => alive.current);
     following.current = "";
+    if (!r) return;
+    const error = "job" in r ? r.job.error ?? "" : `The page lost contact with the check. Look in Audit before doing anything else. (${r.lost.message})`;
     setChecking(false);
     if (error) setProblem(error);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((c) => { if (c?.job) void follow(c.job.id); }); }, [load, follow]);
+  useEffect(() => { void load().then((c) => { if (alive.current && c?.job) void follow(c.job.id); }); }, [load, follow]);
 
   async function check() {
     setProblem("");

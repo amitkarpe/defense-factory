@@ -5,7 +5,7 @@ import type { LabServer } from "../core/lab.ts";
 import { countServers, personItems, type FixGroup } from "../core/match.ts";
 import type { TargetResult } from "../core/run.ts";
 import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
-import { labExample, labFleet, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
+import { isLeft, labExample, labFleet, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
 import { useAlwaysWhy } from "../why.ts";
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
@@ -111,6 +111,9 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
   /** The no-action outcomes confirmed for the list on screen. */
   const [confirmed, setConfirmed] = useState<Set<string>>(new Set());
   const input = useRef<HTMLInputElement>(null);
+  /** Aborted when this tab goes away: a fix that is being followed goes on in the bridge, only the page's reads stop. */
+  const leave = useRef(new AbortController());
+  useEffect(() => { const c = new AbortController(); leave.current = c; return () => c.abort(); }, []);
   /** A critical fix after its first approval: it waits for a manager. */
   const [pending, setPending] = useState<PendingFix | null>(null);
   const [manager, setManager] = useState("");
@@ -149,11 +152,11 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         setProof(null);
         setStep("running");
         try {
-          const done = await backend.followRun(a.auto.runId, setResults);
+          const done = await backend.followRun(a.auto.runId, setResults, leave.current.signal);
           setResults(done.results);
           setProof(done);
           setStep("done");
-        } catch (e) { setError((e as Error).message); setStep("review"); }
+        } catch (e) { if (isLeft(e)) return false; setError((e as Error).message); setStep("review"); }
         onLedger();
       } else setStep("review");
       setBusy(false);
@@ -276,7 +279,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setProof(null);
     setStep("running");
     try {
-      const done = await backend.approve(answer, chosen, setResults, reason);
+      const done = await backend.approve(answer, chosen, setResults, reason, leave.current.signal);
       if ("pendingId" in done) {
         // A critical fix: this was the first approval. Nothing has run; a manager gives the second one.
         setPending(done);
@@ -289,6 +292,7 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         setStep("done");
       }
     } catch (e) {
+      if (isLeft(e)) return;
       setError((e as Error).message);
       setStep("review");
     }
@@ -314,12 +318,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     setProof(null);
     setStep("running");
     try {
-      const done = await backend.second!(pending, manager || pending.managers[0], setResults, reason);
+      const done = await backend.second!(pending, manager || pending.managers[0], setResults, reason, leave.current.signal);
       setResults(done.results);
       setProof(done);
       setPending(null);
       setStep("done");
     } catch (e) {
+      if (isLeft(e)) return;
       setError((e as Error).message);
       setStep("second");
     }
