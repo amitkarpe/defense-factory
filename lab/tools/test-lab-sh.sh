@@ -51,6 +51,15 @@ case "$*" in
     echo profile ;;
   "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters[].ParameterKey"*) echo "${DF_FAKE_KEYS-}" ;;
   "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters"*) echo "${DF_FAKE_SIZE-2}" ;;
+  # EC2 Image Builder (Goal 33 M4): the pipeline stack and its one image keep their state in the files ib and ibimg.
+  "cloudformation create-stack --stack-name defense-factory-ib-fixer "*) touch "$DF_FAKE/ib"; echo arn:aws:cloudformation:fake:stack/defense-factory-ib-fixer/1 ;;
+  "cloudformation describe-stacks --stack-name defense-factory-ib-fixer --query Stacks[0].StackStatus"*) if [ -e "$DF_FAKE/ib" ]; then echo CREATE_COMPLETE; else echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255; fi ;;
+  "cloudformation delete-stack --stack-name defense-factory-ib-fixer"*) /bin/rm -f "$DF_FAKE/ib" ;;
+  "imagebuilder list-images --owner Self"*"imageVersionList[].arn"*) [ ! -e "$DF_FAKE/ibimg" ] || echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0 ;;
+  "imagebuilder list-image-build-versions"*) echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0/1 ;;
+  "imagebuilder get-image --image-build-version-arn"*outputResources*) echo ami-0bbbbbbbbbbbbbbb0 ;;
+  "imagebuilder delete-image"*) /bin/rm -f "$DF_FAKE/ibimg" ;;
+  "ec2 describe-images --owners self --image-ids"*) echo snap-0cccccccccccccccc ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
@@ -393,5 +402,33 @@ grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValu
 fleet 2 "$two" 6 abc > "$T/fleet.out" 2>&1 && fail "a stack size that is not a number went on"
 ! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with an unreadable stack size"
 ok "servers takes 2, 4, 6 or 8; a bigger fleet is checked against the shared vCPU quota first and refused with the numbers; a smaller fleet always goes"
+
+# 14. EC2 Image Builder (Goal 33 M4): one pipeline stack per lab; "down" deletes the image records, the image and its snapshot BEFORE the stack (a recipe in use cannot be deleted).
+stacks "[]"; /bin/rm -f "$T/ib" "$T/ibimg" "$T/noprofile"
+if run fixer imagebuilder sing > "$T/ib.out" 2>&1; then fail "imagebuilder sing was accepted"; fi
+grep -q "Usage: lab/lab.sh imagebuilder" "$T/ib.out" || fail "no usage for a bad imagebuilder command: $(cat "$T/ib.out")"
+if run fixer imagebuilder up > "$T/ib.out" 2>&1; then fail "imagebuilder up ran with no lab stack"; fi
+grep -q "lab stack defense-factory-lab-fixer is not there" "$T/ib.out" || fail "a missing lab stack is not named: $(cat "$T/ib.out")"
+! grep -q "create-stack --stack-name defense-factory-ib" "$T/calls.log" || fail "the pipeline was made with no lab stack"
+: > "$T/calls.log"
+( export DF_FAKE_UP=1; run fixer imagebuilder up > "$T/ib.out" 2>&1 ) || fail "imagebuilder up failed: $(cat "$T/ib.out")"
+c="$(grep "create-stack --stack-name defense-factory-ib-fixer " "$T/calls.log")"
+for need in "CAPABILITY_IAM" "ParameterKey=Lab,ParameterValue=fixer" "Key=Lab,Value=fixer" "Key=project,Value=defense-factory" "Key=TTL,Value="; do grep -q -- "$need" <<< "$c" || fail "the pipeline stack lacks $need"; done
+[ ! -e "$T/locks/fixer.lock" ] || true
+touch "$T/ibimg"; : > "$T/calls.log"
+run fixer imagebuilder down > "$T/ib.out" 2>&1 || fail "imagebuilder down failed: $(cat "$T/ib.out")"
+line() { grep -n -- "$1" "$T/calls.log" | head -1 | cut -d: -f1; }
+d="$(line "imagebuilder delete-image")" r="$(line "ec2 deregister-image --image-id ami-0bbbbbbbbbbbbbbb0")" sn="$(line "ec2 delete-snapshot --snapshot-id snap-0cccccccccccccccc")" ds="$(line "cloudformation delete-stack --stack-name defense-factory-ib-fixer")"
+[ -n "$d" ] && [ -n "$r" ] && [ -n "$sn" ] && [ -n "$ds" ] || fail "down missed a step (delete-image '$d', deregister '$r', snapshot '$sn', delete-stack '$ds')"
+[ "$d" -lt "$ds" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$ds" ] || fail "down deleted in the wrong order"
+grep "ec2 describe-images --owners self --image-ids" "$T/calls.log" | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+grep -q "Image Builder of lab fixer: stack NONE, image records left: 0" "$T/ib.out" || fail "no read-back of 0: $(cat "$T/ib.out")"
+# "lab down" clears Image Builder too, also when the lab stack is already gone, and with nothing there it deregisters nothing.
+touch "$T/ib" "$T/ibimg"; : > "$T/calls.log"
+run fixer down > /dev/null 2>&1 || fail "down failed"
+grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation delete-stack --stack-name defense-factory-ib-fixer" "$T/calls.log" || fail "down left the Image Builder image or stack"
+: > "$T/calls.log"; run fixer imagebuilder down > /dev/null 2>&1 || fail "a second imagebuilder down failed"
+! grep -qE "deregister-image|delete-snapshot|delete-image|delete-stack" "$T/calls.log" || fail "a down with nothing there deleted something"
+ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down deletes the image records, then the image and its snapshot (checked for this lab's tag), then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"

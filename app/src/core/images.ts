@@ -12,6 +12,8 @@ export const BASE = "base image";
 /** A server that runs from an image that is not the base image and not one of ours. Never a target. */
 export const OTHER = "another image";
 export const IMAGE_NAME = /^defense-factory-image-\d{8}-\d{6}$/;
+/** The images the page lists and may use: the ones it makes itself (above) and the ones EC2 Image Builder makes (defense-factory-image-ib-<build date>, lab/imagebuilder.yaml). The page only makes names of the first kind. */
+export const LISTED_IMAGE_NAME = /^defense-factory-image-(\d{8}-\d{6}|ib-[0-9A-Za-z._-]{1,60})$/;
 /** Images are named by the time they were made (UTC): defense-factory-image-20261111-031500. */
 export function imageName(now = new Date()): string {
   return `defense-factory-image-${now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}`;

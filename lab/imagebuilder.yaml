@@ -1,0 +1,144 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  Defense Factory lab, Goal 33 (Issue #171, M4): the monthly image made by EC2 Image Builder, and tested before any server uses it.
+  One small pipeline of one lab: a patch-and-test component, a recipe, a build server that nobody can reach from the network, and a distribution
+  that names and tags the image like the images the page makes itself (tag purpose=monthly-image), so the page lists it and can replace or roll back
+  any server with it. No schedule: a person starts a build with `lab/lab.sh imagebuilder run`. "lab/lab.sh imagebuilder down" deletes all of it, and the image.
+
+Parameters:
+  Lab: { Type: String, AllowedPattern: "^[a-z][a-z0-9]{0,15}$" }
+  VpcId: { Type: "AWS::EC2::VPC::Id" }
+  SubnetId: { Type: "AWS::EC2::Subnet::Id" }
+  Created: { Type: String }
+  Ttl: { Type: String }
+
+Resources:
+  # The build server: Systems Manager reaches it (the way Image Builder runs the steps), nothing else. No inbound rule at all.
+  BuilderGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Image Builder build server of the lab. No inbound rule.
+      VpcId: !Ref VpcId
+
+  BuilderRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement: [{ Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }]
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore
+        - arn:aws:iam::aws:policy/EC2InstanceProfileForImageBuilder
+
+  BuilderProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      Roles: [!Ref BuilderRole]
+
+  # What the build does, and what the test checks. The test runs on the finished build server, before the image is made:
+  # an image whose test fails is never made, so no server can run from it.
+  PatchComponent:
+    Type: AWS::ImageBuilder::Component
+    Properties:
+      Name: !Sub "defense-factory-ib-${Lab}"
+      Version: 1.0.0
+      Platform: Linux
+      Description: Installs every update, restarts once, and tests that the server is healthy.
+      Data: |
+        name: DefenseFactoryPatchAndTest
+        description: Update all packages, then test.
+        schemaVersion: 1.0
+        phases:
+          - name: build
+            steps:
+              - name: UpdateAll
+                action: ExecuteBash
+                inputs:
+                  commands:
+                    - dnf -y update
+              - name: Marker
+                action: ExecuteBash
+                inputs:
+                  commands:
+                    - mkdir -p /var/lib/defense-factory
+                    - date -u +%FT%TZ > /var/lib/defense-factory/image-builder
+              - name: Restart
+                action: Reboot
+          - name: test
+            steps:
+              - name: AgentRuns
+                action: ExecuteBash
+                inputs:
+                  commands:
+                    - systemctl is-active amazon-ssm-agent
+              - name: NoUpdateLeft
+                action: ExecuteBash
+                inputs:
+                  commands:
+                    - |
+                      # dnf check-update: 0 = nothing to update, 100 = updates left, 1 = error. Only 0 passes.
+                      dnf -q check-update --refresh > /dev/null; rc=$?
+                      echo "dnf check-update exit code $rc"
+                      [ "$rc" -eq 0 ]
+              - name: MarkerThere
+                action: ExecuteBash
+                inputs:
+                  commands:
+                    - test -s /var/lib/defense-factory/image-builder
+
+  Recipe:
+    Type: AWS::ImageBuilder::ImageRecipe
+    Properties:
+      Name: !Sub "defense-factory-ib-${Lab}"
+      Version: 1.0.0
+      ParentImage: !Sub "arn:${AWS::Partition}:imagebuilder:${AWS::Region}:aws:image/amazon-linux-2023-x86/x.x.x"
+      Components: [{ ComponentArn: !Ref PatchComponent }]
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs: { VolumeSize: 8, VolumeType: gp3, DeleteOnTermination: true, Encrypted: false }
+
+  Infrastructure:
+    Type: AWS::ImageBuilder::InfrastructureConfiguration
+    Properties:
+      Name: !Sub "defense-factory-ib-${Lab}"
+      InstanceProfileName: !Ref BuilderProfile
+      InstanceTypes: [t3.small]
+      SubnetId: !Ref SubnetId
+      SecurityGroupIds: [!Ref BuilderGroup]
+      TerminateInstanceOnFailure: true
+
+  # The image is named and tagged so that the page lists it: the name starts with defense-factory-image-, and the tags are the ones of the images the page makes.
+  Distribution:
+    Type: AWS::ImageBuilder::DistributionConfiguration
+    Properties:
+      Name: !Sub "defense-factory-ib-${Lab}"
+      Distributions:
+        - Region: !Ref AWS::Region
+          AmiDistributionConfiguration:
+            Name: "defense-factory-image-ib-{{ imagebuilder:buildDate }}"
+            AmiTags:
+              project: defense-factory
+              owner: amit
+              environment: lab
+              purpose: monthly-image
+              Lab: !Ref Lab
+              Owner: !Ref Lab
+              builder: image-builder
+              created: !Ref Created
+              ttl: !Ref Ttl
+              TTL: !Ref Ttl
+              cleanup: delete
+
+  # No Schedule: a build starts only when a person runs it.
+  Pipeline:
+    Type: AWS::ImageBuilder::ImagePipeline
+    Properties:
+      Name: !Sub "defense-factory-ib-${Lab}"
+      ImageRecipeArn: !Ref Recipe
+      InfrastructureConfigurationArn: !GetAtt Infrastructure.Arn
+      DistributionConfigurationArn: !GetAtt Distribution.Arn
+      ImageTestsConfiguration: { ImageTestsEnabled: true, TimeoutMinutes: 60 }
+      Status: ENABLED
+
+Outputs:
+  PipelineArn: { Value: !Ref Pipeline }

@@ -218,6 +218,19 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab, CIS, patching and Prowler stay real AWS). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Its port is open to 127.0.0.1 only. Use no lab, no ports 4400/4401. Details, the pinned digest and the works / differs / 501 table: `docs/discovery/aws-emulator.md`.
 
+## The monthly image by EC2 Image Builder (Goal 33, Issue #171, M4)
+
+One small pipeline in the lab, made from `lab/imagebuilder.yaml`. Its stack is `defense-factory-ib-<lab>`, outside the lab-stack names, so it never counts as a lab stack. The build server has no inbound rule; Systems Manager runs the steps. No schedule: a person starts a build.
+
+| Step | Command |
+|---|---|
+| Make the pipeline, role, recipe (takes the lab lock) | `lab/lab.sh imagebuilder up` |
+| Build one image (about 20 to 30 minutes): update, restart, test, then the AMI | `lab/lab.sh imagebuilder run` |
+| What exists now | `lab/lab.sh imagebuilder status` |
+| Delete pipeline, recipe, Image Builder images, AMIs, snapshots, log groups; reads back 0 | `lab/lab.sh imagebuilder down` |
+
+The image is named `defense-factory-image-ib-<date>` and tagged like the page's own images, so the Images list shows it. `lab.sh down` and `janitor` also remove the pipeline. The build server needs 2 vCPU of the shared account quota (16).
+
 ## Team memory: one shared table (Goal 31, Issue #168)
 
 The "already handled" memory is the log. With team memory on, the memory lines are also kept in **one DynamoDB table in the lab account**, so a second lab (a second worker) is told what the first one handled or confirmed.

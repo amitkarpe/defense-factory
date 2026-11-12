@@ -17,7 +17,7 @@ import { xlsxToCsv, declaredSize, MAX_XLSX_BYTES } from "./xlsx.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { findWaste, monthly, saved, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts } from "./costs.ts";
 import { countRules, fixFor, fixOffers, fixSetText, fixTargets, groupFails, mergeCheck, readProwler, ruleOutcome, ruleProofOk, ruleRows, ruleSummary } from "./rules.ts";
-import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, missingMembers, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
+import { BASE, OTHER, cannotMake, deletable, healthProblem, imageName, imageOutcome, imageSummary, missingMembers, newestImage, replaceTargets, rollbackTargets, IMAGE_NAME, LISTED_IMAGE_NAME, type ImageProof, type LabImage } from "./images.ts";
 import { mergeMissing, nextDue, patchOutcome, patchParameters, patchSetText, patchSummary, readPatchState, readPatchTitle, showSchedule } from "./patching.ts";
 
 test("reads CSV with quotes, other column names and bad rows", () => {
@@ -590,6 +590,9 @@ test("monthly image: a patched builder only; the builder is replaced last; old i
   const name = imageName(new Date("2026-11-10T19:35:01Z"));
   assert.equal(name, "defense-factory-image-20261110-193501");
   assert.ok(IMAGE_NAME.test(name) && !IMAGE_NAME.test("defense-factory-test-20261110") && !IMAGE_NAME.test(`${name}; rm`));
+  // Goal 33 M4: an image of EC2 Image Builder is listed too, but the page never makes a name like it.
+  assert.ok(LISTED_IMAGE_NAME.test(name) && LISTED_IMAGE_NAME.test("defense-factory-image-ib-2026-11-12T14-30-00.123Z") && !IMAGE_NAME.test("defense-factory-image-ib-2026-11-12T14-30-00.123Z"));
+  for (const bad of ["defense-factory-image-ib-", "defense-factory-image-ib-a b", "defense-factory-image-ib-x;rm", "defense-factory-image-other", `defense-factory-image-ib-${"x".repeat(61)}`]) assert.ok(!LISTED_IMAGE_NAME.test(bad), bad);
 
   const image = (n: string, createdAt: string, usedBy: string[] = [], s: LabImage["state"] = "available"): LabImage => ({ name: n, createdAt, state: s, builder: "defense-factory-lab-a", installed: 102, usedBy });
   const oct = image("defense-factory-image-20261010-010000", "2026-10-10T01:00:00Z", ["defense-factory-lab-a"]);

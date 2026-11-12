@@ -13,7 +13,7 @@ import { readFile } from "node:fs/promises";
 import type { Severity } from "../app/src/core/advisory.ts";
 import type { Finding, Installed, LabServer } from "../app/src/core/lab.ts";
 import { PATCH_DOCUMENT, patchParameters, type RawPatch, type RawPatchState } from "../app/src/core/patching.ts";
-import { IMAGE_NAME } from "../app/src/core/images.ts";
+import { IMAGE_NAME, LISTED_IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 import { readScan, toDynamo, type TeamItem } from "../app/src/core/team.ts";
@@ -394,7 +394,7 @@ export async function ownImages(): Promise<OwnImage[]> {
   await checkAccount();
   const rows = await aws<RawImage[]>(["ec2", "describe-images", "--owners", "self",
     "--filters", ...ownTagFilters(LAB, IMAGE_PURPOSE), "--query", "Images"]);
-  return (rows ?? []).filter((r) => IMAGE_NAME.test(r.Name ?? "")).map((r) => {
+  return (rows ?? []).filter((r) => LISTED_IMAGE_NAME.test(r.Name ?? "")).map((r) => {
     const tag = (key: string) => r.Tags?.find((t) => t.Key === key)?.Value ?? "";
     return { id: r.ImageId, name: r.Name as string, state: r.State ?? "", createdAt: r.CreationDate ?? "", builder: tag("builder"), installed: Number(tag("patches-installed")) || 0,
       snapshots: (r.BlockDeviceMappings ?? []).map((b) => b.Ebs?.SnapshotId ?? "").filter(Boolean) };
