@@ -430,7 +430,7 @@ export async function createImage(instanceId: string, name: string, builder: str
   }
 }
 
-export interface StackState { status: string; base: string; images: Record<ServerLetter, string>; keys: string[] }
+export interface StackState { status: string; base: string; images: Record<ServerLetter, string>; keys: string[]; /** The Servers setting of the stack: how many servers it should have (2 when the stack has none). */ servers: number }
 /** The lab stack: its state, the base image, and the image setting of each server. Read-only. */
 export async function stackState(): Promise<StackState | null> {
   await checkAccount();
@@ -439,7 +439,7 @@ export async function stackState(): Promise<StackState | null> {
   catch (e) { if (/does not exist/.test((e as Error).message)) return null; throw e; }
   if (!row) return null;
   const value = (key: string) => row![1].find((p) => p.ParameterKey === key)?.ParameterValue ?? "";
-  return { status: row[0], base: value("ImageId"), images: Object.fromEntries(FLEET_LETTERS.map((l) => [l, value(`Image${l.toUpperCase()}`)])) as Record<ServerLetter, string>, keys: row[1].map((p) => p.ParameterKey) };
+  return { status: row[0], base: value("ImageId"), images: Object.fromEntries(FLEET_LETTERS.map((l) => [l, value(`Image${l.toUpperCase()}`)])) as Record<ServerLetter, string>, keys: row[1].map((p) => p.ParameterKey), servers: Number(value("Servers")) || 2 };
 }
 
 const STACK_AT_REST = ["CREATE_COMPLETE", "UPDATE_COMPLETE", "UPDATE_ROLLBACK_COMPLETE"];

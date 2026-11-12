@@ -372,9 +372,19 @@ for bad in "null" "{}" "[null,null]" "[[null,null]]" '[["",""]]' "[[1]]" "[[0,2]
 done
 # A smaller fleet is decided by the size the stack is set to: an 8-server stack with 2 servers running (the others deleted themselves) goes to 6 with a full quota and an unreadable list.
 : > "$T/calls.log"
-fleet 2 "$ten" 6 8 > "$T/fleet.out" 2>&1 || fail "a shrink from a stack of 8 was refused: $(cat "$T/fleet.out")"
+( export DF_FAKE_KEYS=$'ImageA\tImageB\tImageC'; fleet 2 "$ten" 6 8 > "$T/fleet.out" 2>&1 ) || fail "a shrink from a stack of 8 was refused: $(cat "$T/fleet.out")"
 grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=6" || fail "the shrink to 6 did not ask for 6 servers"
 ! grep -q "service-quotas" "$T/calls.log" || fail "a shrink read the quota"
+# Codex P1 on PR 200: a fleet of 4 or more made with the older template has no image setting on c to h; the new template would replace those servers. Refused, nothing sent. Shrinking to 2 goes.
+for want in 6 8; do
+  : > "$T/calls.log"
+  if fleet 4 "[[1,2],[1,2],[1,2],[1,2]]" "$want" 4 > "$T/fleet.out" 2>&1; then fail "servers $want went on with an older stack of 4"; fi
+  grep -q "made with an older template: updating would replace servers c to h" "$T/fleet.out" || fail "the older stack is not named: $(cat "$T/fleet.out")"
+  ! grep -q "update-stack" "$T/calls.log" || fail "an older stack of 4 was updated"
+done
+: > "$T/calls.log"
+fleet 4 "[[1,2],[1,2],[1,2],[1,2]]" 2 4 > "$T/fleet.out" 2>&1 || fail "a shrink to 2 of an older stack was refused: $(cat "$T/fleet.out")"
+grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=2" || fail "the shrink of an older stack to 2 did not go"
 : > "$T/calls.log"
 fleet 2 "$two" 6 abc > "$T/fleet.out" 2>&1 && fail "a stack size that is not a number went on"
 ! grep -q "update-stack" "$T/calls.log" || fail "a fleet was changed with an unreadable stack size"

@@ -187,6 +187,15 @@ cmd_update() {
   # one it does not have yet starts at its default (the base image). A value is never reset.
   keys=" $(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Parameters[].ParameterKey' --output text | tr -s '[:space:]' ' ') "
   for l in C D E F G H; do case "$keys" in *" Image$l "*) images+=("ParameterKey=Image$l,UsePreviousValue=true") ;; esac; done
+  # A fleet of 4 or more made with the older template has servers c to h with no image setting. The new template gives each of them one, and
+  # CloudFormation replaces such a server. That is refused here, so no server is replaced by surprise. (Shrinking to 2 is fine: c to h go anyway.)
+  local cur; cur="$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Parameters[?ParameterKey=='Servers']|[0].ParameterValue" --output text)"
+  case "$keys" in
+    *" ImageC "*) ;;
+    *) if [[ "$cur" =~ ^[0-9]+$ ]] && [ "$cur" -gt 2 ] && [ "${SERVERS:-$cur}" -gt 2 ]; then
+         die "Stack $STACK has $cur servers and was made with an older template: updating would replace servers c to h. Run 'servers 2' first (or 'down' and 'up'), then update. Nothing was changed."
+       fi ;;
+  esac
   if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
     --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
       ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
