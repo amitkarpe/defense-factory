@@ -78,14 +78,17 @@ OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(d
 mkdir -p "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
-MADE_STACK=""   # 1 when this run created the stack
+TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"
 GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
+# This run owns the stack only when "up" itself created it: up prints "Creating <stack>." after create-stack was accepted.
+# A refused "up" (the stack already exists, a lock, a quota) prints nothing like it, so the trap never deletes a stack another run made.
+made_stack() { [ -n "$TRIED_UP" ] && grep -q "^Creating $STACK\\. " "$OUT/lab-up.log" 2>/dev/null; }
 cleanup() {
   rc=$?
   for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done
   # A run that stops on an error must not leave extra servers up (Goal 33 M5: a stopped six-server step left six servers running).
   if [ "$rc" != 0 ] && [ -z "${DF_E2E_KEEP:-}" ]; then
-    if [ -n "$MADE_STACK" ]; then
+    if made_stack; then
       say "STOPPED (exit $rc): deleting the lab servers this run made"
       "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
       say "    stack: $(stack)"
@@ -102,7 +105,7 @@ stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stac
 
 if [ "$(stack)" = "NONE" ]; then
   say "1/7 Creating fresh lab servers"
-  MADE_STACK=1
+  TRIED_UP=1
   "$HERE/lab.sh" up >> "$OUT/lab-up.log" 2>&1
 elif [ -n "${DF_E2E_REUSE:-}" ]; then
   say "1/7 Using the lab servers that are already running"
@@ -494,7 +497,7 @@ fi
 if [ -z "${DF_E2E_KEEP:-}" ]; then
   say "7/7 Deleting the lab servers"
   "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1
-  MADE_STACK=""
+  TRIED_UP=""
   say "    stack: $(stack). $("$HERE/lab.sh" images | tr '\n' ' ')"
 else
   say "7/7 Kept the servers. They delete themselves when idle."
