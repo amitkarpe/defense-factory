@@ -48,3 +48,23 @@ test('Estate Retry recovers both rows and filter facets after an initial outage'
   await estate.getByLabel('Estate type').selectOption('S3');
   await expect(estate.getByText('10,000 items',{exact:false})).toBeVisible();
 });
+test('Estate hides stale rows and blocks selection when a refetch fails after a good load',async({page})=>{
+  test.skip(!!process.env.DF_E2E_SIGNIN,'The sign-in lane has no estate server');
+  let unavailable=false;
+  await page.route('**/estate/**',route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(unavailable&&['/estate/resources','/estate/facets'].includes(path))return route.abort();
+    return route.continue();
+  });
+  await page.goto('/');await page.getByRole('tab',{name:'🌐 Estate'}).click();
+  const estate=page.getByTestId('estate');
+  await expect(estate.getByText('1–25 of 10,600 items')).toBeVisible();
+  unavailable=true;
+  await estate.getByRole('button',{name:'Next',exact:true}).click();
+  await expect(estate.getByRole('button',{name:'Retry',exact:true})).toBeVisible({timeout:15000});
+  await expect(estate.locator('tbody tr')).toHaveCount(0);
+  await expect(estate.getByText('Estate unavailable')).toBeVisible();
+  await expect(estate.getByLabel('Select estate page')).toBeDisabled();
+  unavailable=false;await estate.getByRole('button',{name:'Retry',exact:true}).click();
+  await expect(estate.locator('tbody tr')).toHaveCount(25);
+});

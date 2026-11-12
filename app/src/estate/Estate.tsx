@@ -29,12 +29,14 @@ function EstateTable() {
   });
   // The filter lists come from the data, so a new type or account needs no page change.
   const { query: facetsQuery, result: meta } = useCustom<Facets>({ url: '/facets?mode=MOCK', method: 'get', queryOptions: { retry: 1 } });
-  const facets = meta?.data?.facets ? meta.data : undefined; // `result` is `{ data: {} }` until the facets arrive
+  const facets = !facetsQuery.isError && meta?.data?.facets ? meta.data : undefined; // `result` is `{ data: {} }` until the facets arrive
 
   const [filter, setFilter] = useState({ account: '', type: '', finding: '' });
   const [selected, setSelected] = useState<Record<string, Row>>({});
-  const rows = table.tableQuery.data?.data ?? [];
-  const total = table.tableQuery.data?.total ?? 0;
+  // A failed refetch keeps the last good data in the query; show none of it, so stale rows cannot be ticked.
+  const failed = table.tableQuery.isError;
+  const rows = failed ? [] : table.tableQuery.data?.data ?? [];
+  const total = failed ? 0 : table.tableQuery.data?.total ?? 0;
   const count = Object.keys(selected).length;
   const first = total === 0 ? 0 : (table.currentPage - 1) * PAGE + 1;
   const sort = table.sorters[0];
@@ -89,14 +91,14 @@ function EstateTable() {
       )}
 
       <div aria-live="polite" className="flex flex-wrap items-center justify-between gap-3">
-        <span>{table.tableQuery.isFetching ? 'Loading estate…' : `${number(first)}–${number(first + rows.length - (rows.length ? 1 : 0))} of ${number(total)} items`}</span>
+        <span>{table.tableQuery.isFetching ? 'Loading estate…' : failed ? 'Estate unavailable' : `${number(first)}–${number(first + rows.length - (rows.length ? 1 : 0))} of ${number(total)} items`}</span>
         <span className={cn('flex items-center gap-3', count ? 'font-bold' : 'text-muted')}>
           {count} selected
           <Button variant="quiet" size="sm" disabled={!count} onClick={() => setSelected({})}>Clear selection</Button>
         </span>
       </div>
 
-      <fieldset disabled={table.tableQuery.isFetching} aria-busy={table.tableQuery.isFetching} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60"><div className="max-h-[28rem] overflow-auto rounded-2xl border border-line">
+      <fieldset disabled={table.tableQuery.isFetching || failed} aria-busy={table.tableQuery.isFetching} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60"><div className="max-h-[28rem] overflow-auto rounded-2xl border border-line">
         <table className="w-full min-w-[34rem] text-left">
           <thead className="sticky top-0 bg-surface-2">
             <tr>
@@ -135,7 +137,7 @@ function EstateTable() {
       <div className="flex items-center gap-4">
         <Button disabled={table.currentPage === 1} onClick={() => table.setCurrentPage(table.currentPage - 1)}>Previous</Button>
         <span>Page {table.currentPage} of {Math.max(1, table.pageCount)}</span>
-        <Button disabled={table.currentPage >= table.pageCount || !table.tableQuery.data}
+        <Button disabled={failed || table.currentPage >= table.pageCount || !table.tableQuery.data}
           onClick={() => table.setCurrentPage(table.currentPage + 1)}>Next</Button>
       </div>
     </Card>
