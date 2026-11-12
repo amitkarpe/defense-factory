@@ -30,12 +30,9 @@ export const sgt = (s: string) =>
     minute: "2-digit",
   }).format(new Date(s)) + " SGT";
 export const due = (s: string) => {
-  const n = Math.ceil((Date.parse(s) - NOW) / 86400000);
-  return n < 0
-    ? `${Math.abs(n)} days late`
-    : n === 0
-      ? "Due today"
-      : `Due in ${n} days`;
+  const days = (Date.parse(s) - NOW) / 86400000;
+  if (days < 0) return days > -1 ? 'Less than 1 day late' : `${Math.floor(-days)} days late`;
+  return days === 0 ? 'Due today' : `Due in ${Math.ceil(days)} days`;
 };
 export async function api(
   person: string,

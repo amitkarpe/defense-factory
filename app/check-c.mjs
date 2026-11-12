@@ -29,7 +29,12 @@ await check('all 12,000 findings scroll to the actual final row with <=80 DOM ro
   await page.getByTestId('grid').evaluate(e=>{e.scrollTop=e.scrollHeight;});await page.waitForTimeout(1200);
   const last=await page.getByTestId('grid-row').last().getAttribute('data-row-key');assert(last==='F-12000','last row was '+last);assert(await page.getByTestId('grid-row').count()<=80,'too many DOM rows');
 });
+await check('a deadline earlier today is marked late, not due today',async()=>{
+  await grid('due=overdue&sort=due&order=desc');
+  assert(/late/i.test(await page.getByTestId('grid-row').first().innerText()),'overdue row is not labelled late');
+});
 await check('select-all-matching above 500 is refused clearly by the server',async()=>{
+  await grid('sort=id&order=asc');
   await page.getByTestId('select-all-matching').click();await page.getByTestId('bulk-request').click();await page.getByTestId('request-reason').fill('Boundary check: all matching findings');await page.getByTestId('request-submit').click();await page.getByText(/One request holds up to 500/).waitFor();await page.getByRole('button',{name:'Cancel',exact:true}).click();
 });
 await check('no-match, error and Retry are distinct, and Retry recovers',async()=>{

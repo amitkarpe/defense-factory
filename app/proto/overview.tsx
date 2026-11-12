@@ -252,7 +252,7 @@ export function Overview() {
                           "/findings?" +
                             open +
                             "&module=" +
-                            row.module +
+                            (row.module ?? row.payload?.module) +
                             "&severity=" +
                             severity,
                         )
@@ -323,6 +323,8 @@ export function Overview() {
               locale={{ emptyText: "No approvals waiting" }}
               renderItem={(r: any) => (
                 <List.Item
+                  className="account-link"
+                  onClick={() => go('/findings?status=requested&request='+r.id)}
                   actions={[
                     <Button
                       size="small"
