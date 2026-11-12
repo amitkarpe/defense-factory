@@ -38,7 +38,7 @@ test("sample data: one Approve rebuilds the image on the newest base, and the pr
   await expect(card.getByTestId("container-done")).toContainText("1 of 1 image rebuilt.");
   // The old tag stays; the new tag is listed with no finding; nothing is offered again.
   await expect(card.getByTestId("container-image")).toHaveCount(3);
-  await expect(card.locator('[data-testid="container-image"][data-tag="sample-a-old-on-2023.12.20261109.0"]')).toContainText("None when scanned");
+  await expect(card.locator('[data-testid="container-image"][data-tag="sample-a-old-on-2023.12.20261109.0"]')).toContainText("Trivy found none");
   await expect(card.getByTestId("container-approve")).toHaveCount(0);
   const rows = card.getByTestId("container-proof-row");
   await expect(rows).toHaveCount(3);
