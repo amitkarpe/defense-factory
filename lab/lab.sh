@@ -135,7 +135,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LA
   1 security group with no inbound rules
   1 launch template (no cost)
   1 weekly patch scan (scan only, no cost)
-  5 fixed Systems Manager commands (no cost), named $STACK-…: update named packages, check named packages, undo one update, scan again now, health check
+  6 fixed Systems Manager commands (no cost), named $STACK-…: update named packages, check named packages, undo one update, scan again now, health check, scan with Trivy (open source)
 Page and bridge of this lab: ports $PAGE_PORT and $BRIDGE_PORT. Lab stacks in the account: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS.
 Network: $([ "$VPC_NAME" = default ] && echo 'the default network, first public subnet' || echo "'$VPC_NAME' / subnet '$SUBNET_NAME'"). Instance profile: $INSTANCE_PROFILE (made once by 'lab/lab.sh base up'; no IAM change here).
 Current stack state: $(stack_status)

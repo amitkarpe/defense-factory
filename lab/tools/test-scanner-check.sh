@@ -19,7 +19,7 @@ FAKE
 chmod +x "$T/bin/aws"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok - $*"; }
-check() { env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_FAKE_SCANNER="$1" bash "$CHECK" > "$T/out" 2>&1 && rc=0 || rc=$?; }
+check() { env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_FAKE_SCANNER="$1" DF_SCANNER="${DF_TEST_SCANNER:-inspector}" bash "$CHECK" > "$T/out" 2>&1 && rc=0 || rc=$?; }
 
 for st in ENABLED ENABLING; do
   check "$st"; [ "$rc" = 0 ] || fail "scanner $st stopped the run (exit $rc): $(cat "$T/out")"
@@ -33,6 +33,13 @@ done
 check subscription; [ "$rc" = 3 ] || fail "an unsubscribed account did not stop with exit 3 (exit $rc): $(cat "$T/out")"
 grep -q "scanner not available in this account: known gap, #157" "$T/out" || fail "the words do not name the gap: $(cat "$T/out")"
 ok "a scanner that is off, or not subscribed (the free lab account), stops at once: exit 3 and the words 'scanner not available in this account: known gap, #157'"
+
+# Goal 29 (#167): when the scanner is not forced to Amazon Inspector, the same gap is no stop: exit 0 and the words name Trivy.
+for st in DISABLED subscription; do
+  DF_TEST_SCANNER=auto check "$st"; [ "$rc" = 0 ] || fail "with auto, the gap '$st' stopped the run (exit $rc): $(cat "$T/out")"
+  grep -q "Trivy" "$T/out" || fail "the words do not name Trivy: $(cat "$T/out")"
+done
+ok "with the scanner on auto, an account with no Amazon Inspector goes on with Trivy (exit 0)"
 
 # No account entry (the answer holds only a failedAccounts entry such as ACCESS_DENIED or INTERNAL_ERROR: the CLI prints None for the query), an empty
 # answer, or a state we do not know is no proof of the gap: exit 0 with a note, and the wait goes on as before.

@@ -20,7 +20,7 @@ import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
@@ -538,8 +538,10 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const restarted = fixedServers.some((s) => lastFix(s)?.restart);
   // Learned timing (Goal 17): what earlier fixes of this type showed. The page says what is usual while it waits.
   const usual = timingText(learnedTiming(ledger.readAll()).find((t) => t.type === timingType(proof)));
+  const scanner = scannerName();
   proof.scanner = { state: "waiting", at: new Date().toISOString(), ...(asked ? { asked } : {}),
-    note: asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
+    note: scanner !== "Amazon Inspector" ? `${scanner} has not looked again yet. It looks again each time it is asked, in a minute or so.`
+      : asked ? `Amazon Inspector has not looked again yet. It was asked to look now on ${plural(asked, "server")}; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
       : restarted ? `Amazon Inspector has not looked again yet. After a restart it looks again by itself; ${usual ? `this takes a moment. ${usual}` : "this takes a few minutes."}`
       : "Amazon Inspector has not looked again yet. By itself it looks every three hours." };
   // The AI agent writes two sentences from the facts. If it cannot, the proof is complete without them.
@@ -593,7 +595,7 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
     try {
       // Only the same servers count: a new server with the same name was never fixed by this run.
       const same = (await instances()).filter((s) => servers.has(s.name) && Date.parse(s.launched) < born);
-      if (!same.length) return save({ state: "not-checked", at: at(), note: "The servers were deleted before Amazon Inspector looked again." });
+      if (!same.length) return save({ state: "not-checked", at: at(), note: `The servers were deleted before ${scannerName()} looked again.` });
       // A server that was rolled back since the fix is not part of the check any more (validation #75/1).
       const now = scannerPairs(proofOf(entryId)?.results ?? proof.results);
       if (!now.size) return save({ state: "not-checked", at: at(), note: "The changes were rolled back, so there was nothing for the scanner to confirm." });
@@ -601,13 +603,13 @@ async function confirmWithScanner(entryId: string, proof: Proof, run?: Run) {
       if (left === 0) {
         const seconds = Math.round((Date.now() - fixedAt) / 1000);
         return save({ state: "agrees", at: at(), seconds, ...(learned ? { usual: timing!.usual } : {}),
-          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. Amazon Inspector no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.${learned ? ` Usual for this type of fix: ${showSeconds(timing!.usual)}.` : ""}` });
+          note: `The scanner agrees, ${showSeconds(seconds)} after the fix. ${scannerName()} no longer reports ${cves.length === 1 ? "this CVE" : `these ${cves.length} CVEs`} on the fixed servers.${learned ? ` Usual for this type of fix: ${showSeconds(timing!.usual)}.` : ""}` });
       }
     } catch (e) { log(`scanner read failed: ${(e as Error).message}`); }
   }
   // The fixes as they are now: a fix that was rolled back is not held against its type (#75 code review).
   demoteAfter([...new Set((proofOf(entryId)?.results ?? proof.results).filter((r) => r.status === "fixed").map(typeOf))], "The scanner still reports the finding after a fix of this type.");
-  save({ state: "disagrees", at: at(), note: `Amazon Inspector still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
+  save({ state: "disagrees", at: at(), note: `${scannerName()} still reports ${plural(left, "finding")} ${showSeconds((Date.now() - fixedAt) / 1000)} after the fix.` });
 }
 
 /**

@@ -6,6 +6,7 @@
 // There is no general "run this command" path, for the page or for the AI agent.
 
 import type { ClosedFinding } from "../app/src/core/inspector.ts";
+import { cveChunks, parseOss } from "../app/src/core/oss.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -24,6 +25,7 @@ export { PROFILE, REGION };
 export const UPDATE_DOCUMENT = documentName(LAB, "update-packages");
 export const CHECK_DOCUMENT = documentName(LAB, "check-packages");
 export const UNDO_DOCUMENT = documentName(LAB, "undo-update");
+export const OSS_DOCUMENT = documentName(LAB, "scan-oss");
 /** "this project's and this lab's", for a `--query` on a resource with Tags. */
 const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
@@ -71,9 +73,77 @@ export async function instances(): Promise<Instance[]> {
 
 const eq = (values: string[]) => values.map((value) => ({ comparison: "EQUALS", value }));
 
+// ---------- which scanner (Goal 29, Issue #167) ----------
+
+export type ScannerKind = "inspector" | "oss";
+/** DF_SCANNER: "inspector", "oss" (Trivy, open source), or "auto" (the default): Amazon Inspector when it is on in this account, else Trivy. */
+const SCANNER_SETTING = (process.env.DF_SCANNER ?? "auto").toLowerCase();
+let scannerKnown: { kind: ScannerKind; until: number } | null = SCANNER_SETTING === "oss" || SCANNER_SETTING === "inspector"
+  ? { kind: SCANNER_SETTING, until: Infinity } : null;
+
+/**
+ * The scanner in use. "auto" asks Amazon Inspector once (read-only) and remembers the answer for five minutes: a clear "off" or "not subscribed" means Trivy.
+ * An answer that cannot be read keeps Amazon Inspector (the way it was before Goal 29), so a bad moment never changes the scanner.
+ */
+export async function scannerKind(): Promise<ScannerKind> {
+  if (scannerKnown && Date.now() < scannerKnown.until) return scannerKnown.kind;
+  let kind: ScannerKind = "inspector";
+  try {
+    const status = await aws<string | null>(["inspector2", "batch-get-account-status", "--query", "accounts[0].resourceState.ec2.status"]);
+    if (status && /^(DISABLED|DISABLING|SUSPENDED|SUSPENDING)$/.test(status)) kind = "oss";
+  } catch (e) { if (/SubscriptionRequiredException/.test((e as Error).message)) kind = "oss"; }
+  scannerKnown = { kind, until: Date.now() + 5 * 60_000 };
+  return kind;
+}
+/** The name of the scanner for the notes that people read. Before the first answer it is Amazon Inspector. */
+export const scannerName = (): string => (scannerKnown?.kind === "oss" ? "Trivy (open source)" : "Amazon Inspector");
+
+/** What the last Trivy run counted on each server (all open findings, asked for or not), by instance id. */
+const ossTotals = new Map<string, number>();
+const ossRunning = new Set<string>();
+
+/** One run at a time on each server: two runs would share Trivy's cache on the server. */
+const ossQueue = new Map<string, Promise<unknown>>();
+
+/** One Trivy run on one server for these CVE numbers (at most 200). Throws when the run did not give an answer: that is never "no finding". */
+function ossRun(server: Instance, cves: string[], comment: string): Promise<ReturnType<typeof parseOss>> {
+  const go = async () => {
+    const r = await send(OSS_DOCUMENT, server.id, { Cves: [cves.join(" ")] }, 8 * 60_000, comment);
+    if (r.status !== "Success") throw new Error(`The Trivy scan of ${server.name} did not run (${r.status}${r.error ? `: ${clean(r.error).slice(0, 160)}` : ""}).`);
+    const scan = parseOss(r.output);
+    ossTotals.set(server.id, scan.total);
+    return scan;
+  };
+  const run = (ossQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);
+  ossQueue.set(server.id, run);
+  return run;
+}
+
+/** Trivy findings for these CVE numbers on these servers. Every call scans again, so the answer is the state of the server now. */
+async function ossFindingsFor(cves: string[], list: Instance[]): Promise<Finding[]> {
+  const chunks = cveChunks(cves);
+  const runs = await Promise.all(list.flatMap((server) => (chunks.length ? chunks : [[]]).map(async (chunk, n) => {
+    const scan = await ossRun(server, chunk, `defense-factory trivy ${server.name} ${n + 1}`);
+    return scan.rows.map((row): Finding => ({ ...row, server: server.name }));
+  })));
+  return runs.flat();
+}
+
 export async function labServers(list: Instance[]): Promise<LabServer[]> {
   if (!list.length) return [];
   const ids = list.map((i) => i.id);
+  if (await scannerKind() === "oss") {
+    const ping = await aws<[string, string][]>(["ssm", "describe-instance-information", "--filters", `Key=InstanceIds,Values=${ids.join(",")}`,
+      "--query", "InstanceInformationList[].[InstanceId,PingStatus]"]).catch(() => []);
+    const online = new Map(ping ?? []);
+    // Trivy looks when it is asked. The first look at an online server starts here, once, in the background; "scanner still starting" shows until it ends.
+    for (const i of list) {
+      if (online.get(i.id) !== "Online" || ossTotals.has(i.id) || ossRunning.has(i.id)) continue;
+      ossRunning.add(i.id);
+      ossRun(i, [], `defense-factory trivy ${i.name} first look`).catch(() => undefined).finally(() => ossRunning.delete(i.id));
+    }
+    return list.map((i) => ({ name: i.name, launched: i.launched, online: online.get(i.id) === "Online", scanned: ossTotals.has(i.id), findings: ossTotals.get(i.id) ?? 0 }));
+  }
   const [ping, counts, coverage] = await Promise.all([
     aws<[string, string][]>(["ssm", "describe-instance-information", "--filters", `Key=InstanceIds,Values=${ids.join(",")}`,
       "--query", "InstanceInformationList[].[InstanceId,PingStatus]"]).catch(() => []),
@@ -94,6 +164,7 @@ const SEVERITY: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high",
 /** Active scanner findings for these CVE numbers on these servers. */
 export async function findingsFor(cves: string[], list: Instance[]): Promise<Finding[]> {
   if (!cves.length || !list.length) return [];
+  if (await scannerKind() === "oss") return ossFindingsFor(cves, list);
   const nameOf = new Map(list.map((i) => [i.id, i.name]));
   const chunks: string[][] = [];
   for (let i = 0; i < cves.length; i += 10) chunks.push(cves.slice(i, i + 10));
@@ -120,6 +191,7 @@ export async function findingsFor(cves: string[], list: Instance[]): Promise<Fin
  */
 export async function closedFindingsFor(cves: string[], list: Instance[]): Promise<ClosedFinding[]> {
   if (!cves.length || !list.length) return [];
+  if (await scannerKind() === "oss") return []; // Trivy keeps no closed findings: ALAS and the version read back from the server are the other sources.
   const known = new Set(list.map((i) => i.id));
   const out: ClosedFinding[] = [];
   for (let i = 0; i < cves.length; i += 10) {
@@ -236,6 +308,8 @@ export async function scanNow(instanceId: string, comment: string): Promise<{ as
     await checkAccount();
     // Only a running server that carries this project's tag. Checked again here, right before the send.
     if (!(await instances()).some((i) => i.id === instanceId)) return { asked: false, commandId: "", why: "This is not a running server of this project." };
+    // Trivy looks every time it is asked (findingsFor), so there is nothing to start: the next look is a new one.
+    if (await scannerKind() === "oss") return { asked: true, commandId: "", why: "" };
     sent += 1;
     const commandId = await aws<string>(["ssm", "send-command", "--document-name", SCAN_DOCUMENT, "--instance-ids", instanceId,
       "--comment", comment.slice(0, 100), "--query", "Command.CommandId"]);
