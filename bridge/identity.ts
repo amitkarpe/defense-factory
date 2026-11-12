@@ -10,7 +10,7 @@ import { homedir } from "node:os";
 import { labSession } from "../app/src/core/labname.ts";
 import { LAB } from "./lab.ts";
 
-export const PROFILE = process.env.DF_LAB_PROFILE ?? "amit";
+export const PROFILE = process.env.DF_LAB_PROFILE ?? "lab";
 export const REGION = "ap-southeast-1";
 export const ACCOUNT_FILE = process.env.DF_LAB_ACCOUNT_FILE ?? `${homedir()}/.config/defense-factory/lab-account`;
 export const ROLE = "defense-factory-bridge";

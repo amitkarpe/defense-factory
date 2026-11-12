@@ -37,7 +37,7 @@ An intentionally dependency-free project can become ready **only after its selec
 ## Cloud
 
 - Provider: AWS
-- AWS profile: `amit`
+- AWS profile: `lab` (the free lab account; Goal 24, Issue #157). The paid `amit` account is no longer used
 - Region: `ap-southeast-1` (Singapore), always
 - Account/environment alias: personal lab (identifiers stay out of this repository)
 
@@ -60,9 +60,9 @@ For a derived project **only**, record the selected execution route when provide
 ## External Dependencies
 
 - Amazon Bedrock AgentCore (agent home; existing harnesses in the lab)
-- Amazon Inspector (finds vulnerable software on EC2)
+- Amazon Inspector (finds vulnerable software on EC2). **Known gap in the `lab` account (12 Nov 2026, Amit: "Accept the gap for now"):** Inspector cannot be turned on there. `aws inspector2 enable` and `batch-get-account-status` both fail with `SubscriptionRequiredException: The AWS Access Key Id needs a subscription for the service`. Likely cause (community answers, not confirmed by AWS documentation): the lab account is on the AWS Free plan and Inspector needs the Paid plan. So `lab/e2e.sh` cannot reach its scanner, Approve and proof steps in `lab`; those stay proven only by earlier runs in the paid `amit` account. Everything else runs in `lab`; `amit` is not used. Issue [#157](https://github.com/amitkarpe/defense-factory/issues/157)
 - AWS Systems Manager (inventory and Patch Manager; nothing configured yet)
-- Execution identity for the first demo: the local `amit` profile on Amit's Mac. Verified for read-only use on 10 Nov 2026. This is not permission for any write.
+- Execution identity for the first demo: the local `lab` profile on Amit's Mac (before 12 Nov 2026: `amit`). Verified on 12 Nov 2026. This is not permission for any write.
 
 ## Optional Cloud-First App
 

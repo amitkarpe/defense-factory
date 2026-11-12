@@ -64,7 +64,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
-export AWS_PROFILE="${DF_LAB_PROFILE:-amit}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
+export AWS_PROFILE="${DF_LAB_PROFILE:-lab}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
 # The names and ports of this lab (LAB, STACK, PAGE_PORT, BRIDGE_PORT, SPARE_PORT, DOC_*). The bridge, the page and the tests get the same lab.
 LAB_NAMES="$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 eval "$LAB_NAMES"

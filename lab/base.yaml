@@ -1,0 +1,27 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory lab, the one thing the lab stacks share: a role and an instance profile that let Systems Manager reach the servers.
+  Made once by "lab/lab.sh base up". Delete it with "lab/lab.sh base down" (only when no lab stack exists).
+
+Resources:
+  ServerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-lab-ssm
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - { Effect: Allow, Principal: { Service: ec2.amazonaws.com }, Action: "sts:AssumeRole" }
+      ManagedPolicyArns:
+        - !Sub "arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore"
+      Tags:
+        - { Key: project, Value: defense-factory }
+        - { Key: owner, Value: amit }
+        - { Key: environment, Value: lab }
+        - { Key: purpose, Value: server-ssm-role }
+
+  ServerProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: defense-factory-lab-ssm
+      Roles: [!Ref ServerRole]

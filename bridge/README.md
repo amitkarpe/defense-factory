@@ -3,7 +3,7 @@
 A small local server between the page and the personal lab. It starts with `npm run lab` in `app/`.
 
 ```
-page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile amit, Singapore
+page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile lab, Singapore
 ```
 
 The ports and names are the lab `worker1` (the default). Another worker sets `DF_LAB_NAME` (for example `validator`): its page, bridge, stack, fixed commands, tags and log come from `lab/labs.json`, and the bridge reads, changes and deletes only what has its own `Lab` tag or stack (Goal 19).

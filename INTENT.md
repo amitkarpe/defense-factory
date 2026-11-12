@@ -93,7 +93,7 @@ Design must allow for these; none is developed in Phase 1.
 
 ## Constraints
 
-- **Environment:** personal lab only. AWS profile `amit`, region `ap-southeast-1` (Singapore), always. Account and resource identifiers stay out of the repository.
+- **Environment:** personal lab only. AWS profile `lab` (the free lab account; `amit` until 12 Nov 2026), region `ap-southeast-1` (Singapore), always. Account and resource identifiers stay out of the repository.
 - **Data:** public CVE identifiers matched against lab servers. No work emails, names or findings.
 - **Cost:** USD 100 total for the experiment. Stop and ask if a step could pass it. Small instance sizes.
 - **Page access:** runs on Amit's Mac only for the first demo. Nothing is exposed to the internet.

@@ -2,7 +2,7 @@
 
 Status: ACTIVE for Goals 1 and 2 of `GOALS.md` (the page on sample data, and the real loop in the lab)
 Context: `PERSONAL`
-Environment: `LAB` (AWS profile `amit`, Region `ap-southeast-1`) and `LOCAL` (the page runs on Amit's Mac)
+Environment: `LAB` (AWS profile `lab`, Region `ap-southeast-1`) and `LOCAL` (the page runs on Amit's Mac)
 
 ## Objective
 

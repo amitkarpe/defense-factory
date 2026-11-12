@@ -1,6 +1,6 @@
 #!/bin/bash
 # Defense Factory lab servers: show, up, status, down.
-# Personal lab only. Everything this script creates lives in one CloudFormation stack.
+# Free lab account only (profile lab; the paid amit account is no longer used, Issue #157). Everything this script creates lives in one CloudFormation stack.
 #
 #   lab/lab.sh show     Read-only. Prints exactly what "up" would create.
 #   lab/lab.sh up       Creates the stack: two servers and the fixed commands the page may run.
@@ -25,6 +25,11 @@
 #   lab/lab.sh functions plant     For the Lambda test (Goal 13): this lab's execution role (a small stack) and two sample functions: one on python3.8, one on python3.13 with urllib3 1.26.4 inside.
 #   lab/lab.sh functions clear     Deletes those again (only functions with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
+#   lab/lab.sh project setup   For Goal 23 (cost per project): activates the cost allocation tag "project", makes the resource group and the budget of this
+#                              project (the budget only tracks, it sends no alert; none of them costs anything), and asks for this month's tag data. Safe to run again.
+#   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
+#   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
+#   lab/lab.sh base up|down|status   Issue #157: the role and instance profile that let Systems Manager reach the servers (lab/base.yaml). Made once; "down" removes it again.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -32,7 +37,7 @@
 # Authority for these commands is in POLICY.md.
 set -euo pipefail
 
-export AWS_PROFILE="${DF_LAB_PROFILE:-amit}"
+export AWS_PROFILE="${DF_LAB_PROFILE:-lab}"
 export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 
@@ -43,9 +48,12 @@ eval "$LAB_NAMES"
 OWNER="${DF_LAB_OWNER:-$LAB}"
 TTL_HOURS="${DF_LAB_TTL_HOURS:-$TTL_HOURS}"
 [[ "$TTL_HOURS" =~ ^[1-9][0-9]?$ ]] || { echo "STOP: DF_LAB_TTL_HOURS must be 1 to 99 hours." >&2; exit 1; }
-VPC_NAME="${DF_LAB_VPC_NAME:-amit-lab}"
+# "default" = the default network of the account (the free lab account has one). Any other value is the Name tag of a VPC.
+VPC_NAME="${DF_LAB_VPC_NAME:-default}"
 SUBNET_NAME="${DF_LAB_SUBNET_NAME:-public}"
-INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-AmazonSSMRoleForInstancesQuickSetup}"
+# Made by "lab/lab.sh base up" (lab/base.yaml): a role that lets Systems Manager reach the servers.
+INSTANCE_PROFILE="${DF_LAB_INSTANCE_PROFILE:-defense-factory-lab-ssm}"
+BASE_STACK="defense-factory-base"
 IMAGE_NAME="${DF_LAB_IMAGE_NAME:-al2023-ami-2023.7.20250512.0-kernel-6.1-x86_64}"
 IDLE_MINUTES="${DF_LAB_IDLE_MINUTES:-60}"
 MAX_MINUTES="${DF_LAB_MAX_MINUTES:-240}"
@@ -58,25 +66,36 @@ LOCK="$LOCK_DIR/$LAB.lock"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 
-# Refuse to run anywhere except the one personal lab account and Region.
+# Refuse to run anywhere except the one lab account (the free one, profile lab) and Region.
 check_account() {
   [ "$AWS_REGION" = "ap-southeast-1" ] || die "Region must be ap-southeast-1."
   [ -r "$ACCOUNT_FILE" ] || die "No expected account on file ($ACCOUNT_FILE). Nothing was run."
   local expected actual
   expected="$(tr -d '[:space:]' < "$ACCOUNT_FILE")"
   actual="$(aws sts get-caller-identity --query Account --output text)" || die "Could not read the AWS identity."
-  [ "$actual" = "$expected" ] || die "This is not the personal lab account. Nothing was run."
+  [ "$actual" = "$expected" ] || die "This is not the lab account on file. Nothing was run."
 }
 
 resolve() {
-  VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
-  [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
-  SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=tag:Name,Values=$SUBNET_NAME" --query 'Subnets[0].SubnetId' --output text)"
-  [ "$SUBNET_ID" != "None" ] || die "Subnet '$SUBNET_NAME' not found."
+  if [ "$VPC_NAME" = "default" ]; then
+    VPC_ID="$(aws ec2 describe-vpcs --filters "Name=is-default,Values=true" --query 'Vpcs[0].VpcId' --output text)"
+    [ "$VPC_ID" != "None" ] || die "This account has no default network."
+    # The first subnet (by Availability Zone) that gives servers an address on start.
+    # Only an Availability Zone that offers the server type (t3.small, what servers.yaml uses by default) counts.
+    local azs; azs="$(aws ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=t3.small" --query 'InstanceTypeOfferings[].Location' --output text | tr '\t' ',')"
+    [ -n "$azs" ] || die "No Availability Zone offers t3.small here."
+    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=map-public-ip-on-launch,Values=true" "Name=availability-zone,Values=$azs" --query 'sort_by(Subnets,&AvailabilityZone)[0].SubnetId' --output text)"
+    [ "$SUBNET_ID" != "None" ] || die "The default network has no public subnet in an Availability Zone that offers t3.small."
+  else
+    VPC_ID="$(aws ec2 describe-vpcs --filters "Name=tag:Name,Values=$VPC_NAME" --query 'Vpcs[0].VpcId' --output text)"
+    [ "$VPC_ID" != "None" ] || die "Network '$VPC_NAME' not found."
+    SUBNET_ID="$(aws ec2 describe-subnets --filters "Name=vpc-id,Values=$VPC_ID" "Name=tag:Name,Values=$SUBNET_NAME" --query 'Subnets[0].SubnetId' --output text)"
+    [ "$SUBNET_ID" != "None" ] || die "Subnet '$SUBNET_NAME' not found."
+  fi
   IMAGE_ID="$(aws ec2 describe-images --owners amazon --include-deprecated --filters "Name=name,Values=$IMAGE_NAME" --query 'Images[0].ImageId' --output text)"
   [ "$IMAGE_ID" != "None" ] || die "Image '$IMAGE_NAME' not found."
   aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text >/dev/null \
-    || die "Instance profile '$INSTANCE_PROFILE' not found."
+    || die "Instance profile '$INSTANCE_PROFILE' not found. Run: lab/lab.sh base up"
 }
 
 stack_status() {
@@ -109,7 +128,7 @@ Would create, in the personal lab ($AWS_REGION), one stack named $STACK (lab $LA
   1 weekly patch scan (scan only, no cost)
   5 fixed Systems Manager commands (no cost), named $STACK-…: update named packages, check named packages, undo one update, scan again now, health check
 Page and bridge of this lab: ports $PAGE_PORT and $BRIDGE_PORT. Lab stacks in the account: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS.
-Network: '$VPC_NAME' / subnet '$SUBNET_NAME'. Instance profile: $INSTANCE_PROFILE (existing; no IAM change).
+Network: $([ "$VPC_NAME" = default ] && echo 'the default network, first public subnet' || echo "'$VPC_NAME' / subnet '$SUBNET_NAME'"). Instance profile: $INSTANCE_PROFILE (made once by 'lab/lab.sh base up'; no IAM change here).
 Current stack state: $(stack_status)
 Nothing was created.
 TXT
@@ -574,6 +593,138 @@ cmd_janitor() {
   echo "Expired lab stacks deleted: $n. Expired lab stacks left: $(all_stacks | node "$HERE/tools/lab-name.ts" expired | grep -c . || true). Lab stacks now: $(all_stacks | node "$HERE/tools/lab-name.ts" count) of $MAX_STACKS."
 }
 
+# The one shared thing (Issue #157): the role and instance profile that let Systems Manager reach the servers, in lab/base.yaml.
+# It is a stack of its own, so "base down" removes it and a read-back shows nothing is left.
+# Every stack of the account, as the lab-name tool reads them. A failed read stops the script: an empty answer must never count as "no stacks".
+inventory() {
+  local out
+  out="$(aws cloudformation describe-stacks --query 'Stacks[].{name:StackName,status:StackStatus,tags:Tags}' --output json 2>&1)" \
+    || die "Could not read the stacks of the account ($out). Nothing was changed."
+  printf '%s' "$out"
+}
+# The status of the base stack. "NONE" only when AWS says the stack does not exist; any other error (access, network) stops the script.
+base_state() {
+  local out
+  if out="$(aws cloudformation describe-stacks --stack-name "$BASE_STACK" --query 'Stacks[0].StackStatus' --output text 2>&1)"; then echo "$out"
+  elif [[ "$out" == *"does not exist"* ]]; then echo NONE
+  else die "Could not read the base stack ($out). Nothing was changed."; fi
+}
+# Is the instance profile gone? Yes only when AWS answers NoSuchEntity; any other error stops the script.
+profile_gone() {
+  local out
+  if out="$(aws iam get-instance-profile --instance-profile-name "$INSTANCE_PROFILE" --query 'InstanceProfile.InstanceProfileName' --output text 2>&1)"; then return 1
+  elif [[ "$out" == *NoSuchEntity* ]]; then return 0
+  else die "Could not read the instance profile ($out)."; fi
+}
+cmd_base() {
+  case "${1:-}" in up|down|status) ;; *) die "Usage: lab/lab.sh base <up|down|status>" ;; esac
+  check_account
+  local st; st="$(base_state)"
+  case "$1" in
+    status) echo "Base stack $BASE_STACK: $st" ;;
+    up)
+      case "$st" in
+        CREATE_COMPLETE|UPDATE_COMPLETE)
+          ! profile_gone || die "Base stack $BASE_STACK is $st but instance profile '$INSTANCE_PROFILE' is missing. Look at it in CloudFormation."
+          echo "Base stack $BASE_STACK: $st, instance profile read back (nothing to do)."; return 0 ;;
+        NONE) ;;
+        *) die "Base stack $BASE_STACK is $st: not usable. Look at it in CloudFormation. Nothing was changed." ;;
+      esac
+      local out
+      if ! out="$(aws cloudformation create-stack --stack-name "$BASE_STACK" --template-body "file://$HERE/base.yaml" --capabilities CAPABILITY_NAMED_IAM \
+        --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=server-ssm-role \
+        --on-failure DELETE --query StackId --output text 2>&1)"; then
+        # Another run may have made it a moment ago: then wait for that one. Any other error stops here.
+        [[ "$out" == *AlreadyExists* ]] || die "The base stack was not created ($out)."
+        echo "Base stack $BASE_STACK was made at the same moment by another run: waiting for it."
+      fi
+      aws cloudformation wait stack-create-complete --stack-name "$BASE_STACK" || die "The base stack did not complete."
+      st="$(base_state)"
+      [ "$st" = "CREATE_COMPLETE" ] || [ "$st" = "UPDATE_COMPLETE" ] || die "Base stack $BASE_STACK ended as $st."
+      ! profile_gone || die "Read-back: instance profile '$INSTANCE_PROFILE' not found."
+      record "base up: $BASE_STACK"; echo "Base stack $BASE_STACK: $st. Instance profile $INSTANCE_PROFILE: read back." ;;
+    down)
+      # The base is shared by every lab stack: read the inventory first and delete only when it is read and holds no lab stack.
+      local inv count; inv="$(inventory)"
+      count="$(printf '%s' "$inv" | node "$HERE/tools/lab-name.ts" count)" || die "Could not count the lab stacks. Nothing was changed."
+      [ "$count" = "0" ] || die "$count lab stack(s) still exist. Run 'down' for them first. Nothing was changed."
+      if [ "$st" = "NONE" ]; then
+        profile_gone || die "No base stack, but instance profile '$INSTANCE_PROFILE' exists: it is not ours to delete."
+        echo "Base stack $BASE_STACK: not there; instance profile gone."; return 0
+      fi
+      aws cloudformation delete-stack --stack-name "$BASE_STACK" || die "The base stack was not deleted."
+      aws cloudformation wait stack-delete-complete --stack-name "$BASE_STACK" || die "The base stack did not delete."
+      profile_gone || die "Read-back: instance profile '$INSTANCE_PROFILE' is still there."
+      record "base down: $BASE_STACK"; echo "Base stack $BASE_STACK: deleted. Read back: instance profile gone." ;;
+  esac
+}
+
+# Goal 23: what this project owns and what it costs this month, apart from every other project in the account.
+# One tag does it: every resource this project makes already carries project=defense-factory (see docs/COST.md).
+# These commands change no resource. They set up the view: a cost allocation tag, a budget (tracks only, no alert) and a resource group.
+PROJECT_TAG="project"; PROJECT_VALUE="defense-factory"
+PROJECT_BUDGET_USD="${DF_PROJECT_BUDGET_USD:-15}"
+cmd_project() {
+  case "${1:-}" in setup|show|list) ;; *) die "Usage: lab/lab.sh project <setup|show|list>" ;; esac
+  check_account
+  # check_account proved the caller is the expected lab account, so that file is the account id. An account may sit in an Organization with other accounts (the paid one did; the free lab account
+  # does not). Either way every cost view and the budget below is filtered to this one account, so no other account's cost lands in the numbers.
+  local account; account="$(tr -d '[:space:]' < "$ACCOUNT_FILE")"
+  local budget_json; budget_json="{\"BudgetName\":\"$PROJECT_VALUE\",\"BudgetType\":\"COST\",\"TimeUnit\":\"MONTHLY\",\"BudgetLimit\":{\"Amount\":\"$PROJECT_BUDGET_USD\",\"Unit\":\"USD\"},\"CostFilters\":{\"LinkedAccount\":[\"$account\"],\"TagKeyValue\":[\"user:$PROJECT_TAG\$$PROJECT_VALUE\"]}}"
+  case "$1" in
+    setup)
+      # Cost Explorer and Budgets are global services: they live in us-east-1.
+      aws ce update-cost-allocation-tags-status --region us-east-1 --cost-allocation-tags-status "TagKey=$PROJECT_TAG,Status=Active" >/dev/null \
+        || die "Could not activate the cost allocation tag."
+      # Only one backfill request is allowed in 24 hours: that one error is fine, every other error stops here.
+      local bf_out
+      if bf_out="$(aws ce start-cost-allocation-tag-backfill --region us-east-1 --backfill-from "$(date -u +%Y-%m-01T00:00:00Z)" 2>&1)"; then echo "Backfill of this month's tag data: asked for."
+      elif [[ "$bf_out" == *BackfillLimitExceededException* ]]; then echo "Backfill: one was already asked for in the last 24 hours (fine). Tag data appears within 24 hours."
+      else die "Backfill request failed: $bf_out"; fi
+      if aws resource-groups get-group --group-name "$PROJECT_VALUE" >/dev/null 2>&1; then echo "Resource group $PROJECT_VALUE: exists."
+      else
+        aws resource-groups create-group --name "$PROJECT_VALUE" --description "Tagged resources of Defense Factory in ap-southeast-1" \
+          --resource-query "{\"Type\":\"TAG_FILTERS_1_0\",\"Query\":\"{\\\"ResourceTypeFilters\\\":[\\\"AWS::AllSupported\\\"],\\\"TagFilters\\\":[{\\\"Key\\\":\\\"$PROJECT_TAG\\\",\\\"Values\\\":[\\\"$PROJECT_VALUE\\\"]}]}\"}" \
+          --tags "$PROJECT_TAG=$PROJECT_VALUE" >/dev/null || die "Could not make the resource group."
+        echo "Resource group $PROJECT_VALUE: made."
+      fi
+      # One budget, this account only. If it exists, bring it to this definition (an older one had no account filter).
+      if aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" >/dev/null 2>&1; then
+        aws budgets update-budget --region us-east-1 --account-id "$account" --new-budget "$budget_json" || die "Could not update the budget."
+      else
+        aws budgets create-budget --region us-east-1 --account-id "$account" --budget "$budget_json" || die "Could not make the budget."
+      fi
+      local read_back; read_back="$(aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
+        --query 'Budget.[BudgetLimit.Amount,CostFilters.LinkedAccount[0]]' --output text)" || die "Budget not found after it was made."
+      [ "${read_back##*$'\t'}" = "$account" ] || die "Budget read-back does not show the account filter."
+      echo "Budget $PROJECT_VALUE: ready (USD $PROJECT_BUDGET_USD a month, this account only, tracks only: it sends no alert)."
+      echo "Setup done. Run 'lab/lab.sh project show'. Tag data can take up to 24 hours to appear." ;;
+    show)
+      local month_start tomorrow; month_start="$(date -u +%Y-%m-01)"; tomorrow="$(date -u -v+1d +%F 2>/dev/null || date -u -d tomorrow +%F)"
+      echo "Cost this month so far (USD), this account only, by the $PROJECT_TAG tag:"
+      aws ce get-cost-and-usage --region us-east-1 --time-period "Start=$month_start,End=$tomorrow" --granularity MONTHLY --metrics UnblendedCost \
+        --filter "{\"Dimensions\":{\"Key\":\"LINKED_ACCOUNT\",\"Values\":[\"$account\"]}}" \
+        --group-by "Type=TAG,Key=$PROJECT_TAG" --output json | node -e '
+          const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const sum={};
+          for(const r of d.ResultsByTime||[]) for(const x of r.Groups||[]){const v=x.Keys[0].replace(/^[^$]*\$/,"")||"(no project tag)"; sum[v]=(sum[v]||0)+Number(x.Metrics.UnblendedCost.Amount);}
+          const rows=Object.entries(sum).sort((a,b)=>b[1]-a[1]);
+          if(!rows.length){console.log("  (no tag data yet: it can take up to 24 hours after setup)");}
+          for(const [v,n] of rows) console.log("  "+(Math.abs(n)<0.005?0:n).toFixed(2).padStart(8)+"  "+v);'
+      echo "Budget:"
+      local bud
+      if bud="$(aws budgets describe-budget --region us-east-1 --account-id "$account" --budget-name "$PROJECT_VALUE" \
+        --query 'Budget.[BudgetName,BudgetLimit.Amount,CalculatedSpend.ActualSpend.Amount]' --output text 2>&1)"; then
+        printf '%s\n' "$bud" | awk '{printf "  %s: limit USD %s, spent so far USD %s\n",$1,$2,($3=="None"?"0 (no tag data yet)":$3)}'
+      else echo "  not readable (run 'project setup' if it is not made): $(printf '%s' "$bud" | head -1)"; fi
+      echo "Resource group $PROJECT_VALUE: $(aws resource-groups list-group-resources --group "$PROJECT_VALUE" --query 'length(ResourceIdentifiers[?ResourceType!=`AWS::ResourceGroups::Group`])' --output text 2>/dev/null || echo 'not made') tagged resources in $AWS_REGION. 'project list' shows them." ;;
+    list)
+      local out
+      out="$(aws resource-groups list-group-resources --group "$PROJECT_VALUE" --query 'ResourceIdentifiers[?ResourceType!=`AWS::ResourceGroups::Group`].[ResourceType,ResourceArn]' --output text 2>&1)" \
+        || die "Could not list resource group $PROJECT_VALUE (run 'project setup' if it is not made): $out"
+      printf '%s\n' "$out" | sort ;;
+  esac
+}
+
 case "${1:-}" in
   show) cmd_show ;;
   up) cmd_up ;;
@@ -589,6 +740,8 @@ case "${1:-}" in
   containers) cmd_containers "${2:-}" ;;
   functions) cmd_functions "${2:-}" ;;
   janitor) cmd_janitor ;;
+  base) cmd_base "${2:-}" ;;
+  project) cmd_project "${2:-}" ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
-  *) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+  *) sed -n '2,36p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
