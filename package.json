@@ -1,0 +1,10 @@
+{
+  "name": "defense-factory-foundation",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "server": "cd server && node index.ts",
+    "app": "cd app && npx vite",
+    "test": "cd server && node --test"
+  }
+}
