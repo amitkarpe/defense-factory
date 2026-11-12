@@ -181,12 +181,16 @@ cmd_up() {
 cmd_update() {
   check_account
   [ "$(stack_status)" != "NONE" ] || die "Stack $STACK does not exist. Run 'up'."
-  local out servers="ParameterKey=Servers,UsePreviousValue=true"
+  local out servers="ParameterKey=Servers,UsePreviousValue=true" keys l images=()
   [ -z "${SERVERS:-}" ] || servers="ParameterKey=Servers,ParameterValue=$SERVERS"
+  # Goal 33 M4: the image settings of servers c to h exist only in a stack made with the newer template. A setting the stack has keeps its value;
+  # one it does not have yet starts at its default (the base image). A value is never reset.
+  keys=" $(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].Parameters[].ParameterKey' --output text | tr -s '[:space:]' ' ') "
+  for l in C D E F G H; do case "$keys" in *" Image$l "*) images+=("ParameterKey=Image$l,UsePreviousValue=true") ;; esac; done
   if ! out="$(aws cloudformation update-stack --stack-name "$STACK" --template-body "file://$HERE/servers.yaml" \
     --parameters ParameterKey=VpcId,UsePreviousValue=true ParameterKey=SubnetId,UsePreviousValue=true \
       ParameterKey=ImageId,UsePreviousValue=true ParameterKey=InstanceProfile,UsePreviousValue=true \
-      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true "$servers" \
+      ParameterKey=ImageA,UsePreviousValue=true ParameterKey=ImageB,UsePreviousValue=true "${images[@]+"${images[@]}"}" "$servers" \
       ParameterKey=InstanceType,UsePreviousValue=true ParameterKey=IdleMinutes,UsePreviousValue=true \
       ParameterKey=MaxMinutes,UsePreviousValue=true ParameterKey=Created,UsePreviousValue=true \
       ParameterKey=Ttl,UsePreviousValue=true --query StackId --output text 2>&1)"; then

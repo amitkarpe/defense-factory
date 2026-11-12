@@ -82,7 +82,7 @@ The monthly image uses three more fixed operations. They are AWS calls, not comm
 | Operation | What it does | Changes the lab? |
 |---|---|---|
 | Copy server a to an image | A plain image copy of the patched builder. AWS restarts the builder once. The image and its snapshot get this project's tags | Yes: one image, one snapshot |
-| Set the image of one server | Changes one setting of this stack (`ImageA` or `ImageB`): the base image, or an image this project made. The stack starts a new server from it and removes the old one. Nothing else in the stack changes | Yes: one server is replaced |
+| Set the image of one server | Changes one setting of this stack (`ImageA` to `ImageH`, one per server): the base image, or an image this project made. The stack starts a new server from it and removes the old one. Nothing else in the stack changes | Yes: one server is replaced |
 | Delete old images | Deregisters this project's images that no server runs from, and deletes their snapshots. The newest ready image stays | Yes |
 | Remove open inbound rules | Rule checks, after Approve: removes the inbound rules that are open to the whole internet from this stack's security group. The servers need none | Yes |
 | Termination protection on | Rule checks, after Approve: for this project's stacks. `lab/lab.sh down` and `lab/agent.sh down` turn it off first | Yes |

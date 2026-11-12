@@ -151,4 +151,6 @@ test("Goal 33: a fleet is two, four, six or eight servers, and it must fit the a
   assert.equal(fleetRoom(16, 16, 8, 8).ok, true); // a fleet that is already there needs no new room
   assert.equal(fleetRoom(16, 0, 0, 3).ok, false); // three is not a fleet size
   assert.equal(fleetRoom(16, 40, 2, 4).ok, false); // already over the quota (other work): never "fits"
+  // The validator's Low on PR 192: a negative or fractional count never gives "ok".
+  for (const [q, r, m, w] of [[16, 4, -2, 6], [16, 4, 1.5, 4], [16, -4, 2, 4], [16, 4, 2, 4.5], [16.5, 4, 2, 4], [-16, 4, 2, 4]]) assert.equal(fleetRoom(q, r, m, w).ok, false, JSON.stringify([q, r, m, w]));
 });

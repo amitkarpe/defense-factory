@@ -49,6 +49,7 @@ case "$*" in
   "iam get-instance-profile"*)
     if [ -f "$DF_FAKE/noprofile" ]; then echo "An error occurred (NoSuchEntity) when calling the GetInstanceProfile operation: not found" >&2; exit 255; fi
     echo profile ;;
+  "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters[].ParameterKey"*) echo "${DF_FAKE_KEYS-}" ;;
   "cloudformation describe-stacks --stack-name defense-factory-lab-fixer --query Stacks[0].Parameters"*) echo "${DF_FAKE_SIZE-2}" ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
@@ -348,6 +349,15 @@ grep -q "quota is 16; 10 are in use. 6 more servers need 12, so only 3 more fit"
 : > "$T/calls.log"
 fleet 4 "[[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2],[1,2]]" 2 > "$T/fleet.out" 2>&1 || fail "a smaller fleet was refused: $(cat "$T/fleet.out")"
 grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=2" || fail "servers 2 did not ask for 2 servers"
+# Goal 33 M4: an older stack has no image setting for servers c to h and starts them at the default; a stack that has one keeps its value (UsePreviousValue).
+: > "$T/calls.log"
+( export DF_FAKE_KEYS=$'ImageA\tImageB\tImageC\tImageF'; fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 ) || fail "servers 6 failed on a stack with image settings: $(cat "$T/fleet.out")"
+upd="$(grep "update-stack" "$T/calls.log")"
+for k in ImageC ImageF; do grep -q "ParameterKey=$k,UsePreviousValue=true" <<< "$upd" || fail "the stack has $k but update did not keep it"; done
+for k in ImageD ImageE ImageG ImageH; do ! grep -q "ParameterKey=$k" <<< "$upd" || fail "update named $k, which the stack does not have yet"; done
+: > "$T/calls.log"
+fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 || fail "servers 6 failed on an older stack"
+! grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Image[C-H]" || fail "an older stack was sent image settings it does not have"
 # An unreadable count or vCPU list stops the change: it never counts as 0 (Codex and gatekeeper on PR 192).
 for bad in "" None; do
   : > "$T/calls.log"

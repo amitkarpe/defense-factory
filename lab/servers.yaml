@@ -12,6 +12,13 @@ Parameters:
   # Changing one of these replaces that one server and nothing else.
   ImageA: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
   ImageB: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  # Goal 33 M4: the servers c to h can run from an image of this project too.
+  ImageC: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  ImageD: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  ImageE: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  ImageF: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  ImageG: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
+  ImageH: { Type: String, Default: "", AllowedPattern: "^(ami-[0-9a-f]{8,17})?$" }
   # Goal 17, batches: two more servers (c and d) for a fix that runs in batches. `lab/lab.sh servers 4` adds them; they start from the base image.
   # Goal 33: up to eight servers (a to h), two at a time: `lab/lab.sh servers 6|8`. Each has 2 vCPUs, and the account's vCPU quota is shared (lab.sh checks it first).
   Servers: { Type: Number, Default: 2, AllowedValues: [2, 4, 6, 8] }
@@ -26,6 +33,12 @@ Parameters:
 Conditions:
   OwnImageA: !Not [!Equals [!Ref ImageA, ""]]
   OwnImageB: !Not [!Equals [!Ref ImageB, ""]]
+  OwnImageC: !Not [!Equals [!Ref ImageC, ""]]
+  OwnImageD: !Not [!Equals [!Ref ImageD, ""]]
+  OwnImageE: !Not [!Equals [!Ref ImageE, ""]]
+  OwnImageF: !Not [!Equals [!Ref ImageF, ""]]
+  OwnImageG: !Not [!Equals [!Ref ImageG, ""]]
+  OwnImageH: !Not [!Equals [!Ref ImageH, ""]]
   AtLeastFour: !Not [!Equals [!Ref Servers, 2]]
   AtLeastSix: !Or [!Equals [!Ref Servers, 6], !Equals [!Ref Servers, 8]]
   Eight: !Equals [!Ref Servers, 8]
@@ -119,6 +132,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: AtLeastFour
     Properties:
+      ImageId: !If [OwnImageC, !Ref ImageC, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-c" }]
@@ -127,6 +141,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: AtLeastFour
     Properties:
+      ImageId: !If [OwnImageD, !Ref ImageD, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-d" }]
@@ -135,6 +150,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: AtLeastSix
     Properties:
+      ImageId: !If [OwnImageE, !Ref ImageE, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-e" }]
@@ -143,6 +159,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: AtLeastSix
     Properties:
+      ImageId: !If [OwnImageF, !Ref ImageF, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-f" }]
@@ -151,6 +168,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: Eight
     Properties:
+      ImageId: !If [OwnImageG, !Ref ImageG, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-g" }]
@@ -159,6 +177,7 @@ Resources:
     Type: AWS::EC2::Instance
     Condition: Eight
     Properties:
+      ImageId: !If [OwnImageH, !Ref ImageH, !Ref ImageId]
       LaunchTemplate: { LaunchTemplateId: !Ref ServerTemplate, Version: !GetAtt ServerTemplate.LatestVersionNumber }
       PropagateTagsToVolumeOnCreation: true
       Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-h" }]
