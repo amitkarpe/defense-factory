@@ -64,6 +64,8 @@ case "$*" in
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
+  # A disabled page-made monthly image: AWS lists it only with --include-disabled (DF_FAKE_DISABLED=1 puts one there).
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=name,Values=defense-factory-image-"*"ImageId"*) [ -z "${DF_FAKE_DISABLED-}" ] || echo ami-0fffffffffffffff0 ;;
   "ec2 describe-images --owners self --query"*) echo "${DF_FAKE_USED-}" ;;
   "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=monthly-image"*) echo "${DF_FAKE_SNAPS-}" ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
@@ -442,6 +444,12 @@ grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation de
 grep -q "ec2 delete-snapshot --snapshot-id snap-0eeeeeeeeeeeeeee0" "$T/calls.log" || fail "an orphan snapshot was not deleted"
 ! grep -q "snap-0ddddddddddddddd0" <(grep "delete-snapshot" "$T/calls.log") || fail "the snapshot of a registered image was deleted"
 grep "ec2 describe-images --owners self --query" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the used-snapshot list leaves out disabled images (still registered, still holding snapshots)"
+# Codex P2 on PR 215 (round 2): delete_images and "images" list disabled monthly images too; with one there, "down" deregisters it (else its snapshot stays in use and the cleanup stops).
+: > "$T/calls.log"
+( export DF_FAKE_DISABLED=1; run fixer down > "$T/ib.out" 2>&1 ) || fail "down failed with a disabled page-made image: $(cat "$T/ib.out")"
+grep -q "ec2 deregister-image --image-id ami-0fffffffffffffff0" "$T/calls.log" || fail "down left a disabled page-made image registered"
+: > "$T/calls.log"; run fixer images > "$T/ib.out" 2>&1 || fail "images failed"
+grep "length(Images" "$T/calls.log" | grep "defense-factory-image-" | grep -q -- "--include-disabled" || fail "the images count leaves out disabled images"
 ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"

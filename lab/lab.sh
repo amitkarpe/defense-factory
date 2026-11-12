@@ -337,7 +337,7 @@ cmd_imagebuilder() {
           AVAILABLE)
             ami="$(aws imagebuilder get-image --image-build-version-arn "$started" --query 'image.outputResources.amis[0].image' --output text)"
             [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]] || die "Read-back: no image came out of the build."
-            out="$(aws ec2 describe-images --owners self --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[0].[Name,State]' --output text)"
+            out="$(aws ec2 describe-images --owners self --include-disabled --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[0].[Name,State]' --output text)"
             [ -n "$out" ] && [ "$out" != "None" ] || die "Read-back: the image $ami is not there with this lab's tags."
             record "image builder image available: $ami ($out)"; echo "Image: $out. The page lists it under Images."; return 0 ;;
           FAILED|CANCELLED|DEPRECATED|DELETED)
@@ -403,14 +403,14 @@ delete_before_fix() {
 
 cmd_images() {
   check_account
-  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "length(Images${PICK})" --output text)"
+  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "length(Images${PICK})" --output text)"
   echo "Their snapshots: $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text)"
 }
 
 # Runs after the stack is gone, so no server can run from these images.
 delete_images() {
   local id snap
-  for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "Images${PICK}.ImageId" --output text); do
+  for id in $(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "Images${PICK}.ImageId" --output text); do
     aws ec2 deregister-image --image-id "$id" > /dev/null
     record "image deregistered: $id"
   done
