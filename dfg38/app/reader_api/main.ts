@@ -4,20 +4,25 @@
 import { BedrockAgentCoreApp } from "bedrock-agentcore/runtime";
 import { z } from "zod";
 import { askHarness } from "./harness.ts";
-import { TASKS, TEXT_LIMIT, answerOf, envelope } from "./task.ts";
+import { MEMORY_TASKS, SESSION_ID, TASKS, TEXT_LIMIT, answerOf, checkCitation, envelope } from "./task.ts";
 
 // A caller can send ONLY these two fields. Anything else (a model, a tool, a role, a target) is refused.
-const request = z.object({ task: z.enum(TASKS), text: z.string().min(1).max(TEXT_LIMIT) }).strict();
+// "session" is only for NOTE and RECALL.
+const request = z.object({ task: z.enum(TASKS), text: z.string().min(1).max(TEXT_LIMIT), session: z.string().regex(SESSION_ID).optional() }).strict()
+  .refine((r) => !r.session || MEMORY_TASKS.includes(r.task), { message: "session is only for NOTE and RECALL" });
 
 const app = new BedrockAgentCoreApp({
   invocationHandler: {
     requestSchema: request,
     async process(payload) {
       try {
-        const harnessArn = process.env.HARNESS_ARN;
-        if (!harnessArn) throw new Error("The reader is not set up (no HARNESS_ARN).");
-        const { text, usage, tools } = await askHarness(harnessArn, payload.task, envelope(payload.task, payload.text));
-        return JSON.stringify({ ...answerOf(text), usage, ...(tools.length ? { tools } : {}) }); // a string: the reply is then plain JSON text whatever the content type
+        const harnessArn = MEMORY_TASKS.includes(payload.task) ? process.env.ADVISOR_ARN : process.env.HARNESS_ARN;
+        if (!harnessArn) throw new Error("The reader is not set up (no harness ARN).");
+        const { text, evidence, usage, tools, blocked } = await askHarness(harnessArn, payload.task, envelope(payload.task, payload.text), payload.session);
+        if (blocked) return JSON.stringify({ blocked: true, reason: "guardrail", usage }); // no answer object: the caller treats it as a refusal
+        const parsed = answerOf(text);
+        const answer = payload.task === "DOCS" ? { answer: checkCitation(parsed.answer, evidence) } : parsed;
+        return JSON.stringify({ ...answer, usage, ...(tools.length ? { tools } : {}) }); // a string: the reply is then plain JSON text whatever the content type
       } catch (e) { // log here: an error thrown after the stream has started only shows as "Cannot write headers" and hides the cause
         console.error("reader_api failed:", (e as Error).name, (e as Error).message);
         throw e;

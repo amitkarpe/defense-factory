@@ -1,0 +1,40 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Defense Factory Goal 38 M3: the private bucket and the one service role for a managed Bedrock knowledge base (the knowledge base
+  itself is made by kb.sh, because CloudFormation has no managed kind yet). Personal lab only. Sample and public text only.
+  Delete this stack, then run kb.sh down first for the knowledge base.
+
+Resources:
+  CorpusBucket:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Delete
+    Properties:
+      BucketName: !Sub "dfg38-kb-corpus-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
+
+  # The one new role. Bedrock assumes it for this knowledge base only, and it reads this one bucket.
+  KbRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: dfg38-kb
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: bedrock.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition: { StringEquals: { "aws:SourceAccount": !Ref "AWS::AccountId" } }
+      Policies:
+        - PolicyName: read-corpus
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [s3:GetObject, s3:ListBucket]
+                Resource: [!GetAtt CorpusBucket.Arn, !Sub "${CorpusBucket.Arn}/*"]
+                Condition: { StringEquals: { "aws:ResourceAccount": !Ref "AWS::AccountId" } }
+
+Outputs:
+  Bucket: { Value: !Ref CorpusBucket }
+  RoleArn: { Value: !GetAtt KbRole.Arn }
