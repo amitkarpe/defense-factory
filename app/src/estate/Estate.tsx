@@ -31,10 +31,10 @@ function EstateTable({mode,token}:{mode:string;token:string}) {
     pagination: { pageSize: PAGE, mode: 'server' },
     sorters: { initial: [{ field: 'name', order: 'asc' }] },
     filters: { mode: 'server',initial:mode==='LIVE'?[{field:'finding',operator:'eq',value:'Needs fix'}]:[] },
-    queryOptions: { retry: 1, placeholderData: previous => previous }, // keep the old rows on screen while the next page loads
+    queryOptions: { retry: 1 },
   });
   // The filter lists come from the data, so a new type or account needs no page change.
-  const { result: meta } = useCustom<Facets>({ url: '/facets?mode='+mode, method: 'get', queryOptions: { retry: 1 } });
+  const { query: facetsQuery, result: meta } = useCustom<Facets>({ url: '/facets?mode='+mode, method: 'get', queryOptions: { retry: 1 } });
   const facets = meta?.data?.facets ? meta.data : undefined; // `result` is `{ data: {} }` until the facets arrive
 
   const [filter, setFilter] = useState({ account: '', type: '', finding: mode==='LIVE'?'Needs fix':'' });
@@ -88,10 +88,10 @@ function EstateTable({mode,token}:{mode:string;token:string}) {
           <Button variant="quiet" size="sm" onClick={() => applyFilter({ account: '', type: '', finding: '' })}>Clear filters</Button>}
       </div>
 
-      {table.tableQuery.isError && (
+      {(table.tableQuery.isError||facetsQuery.isError) && (
         <p role="alert" className="rounded-2xl bg-crit-bg p-4 text-crit">
           Estate server unavailable. Start the local Estate server and retry.{' '}
-          <Button size="sm" onClick={() => void table.tableQuery.refetch()}>Retry</Button>
+          <Button size="sm" onClick={() => {void table.tableQuery.refetch();void facetsQuery.refetch();}}>Retry</Button>
         </p>
       )}
 
@@ -103,7 +103,7 @@ function EstateTable({mode,token}:{mode:string;token:string}) {
         </span>
       </div>
 
-      <div className="max-h-[28rem] overflow-auto rounded-2xl border border-line">
+      <fieldset disabled={table.tableQuery.isFetching} aria-busy={table.tableQuery.isFetching} className="m-0 min-w-0 border-0 p-0 disabled:opacity-60"><div className="max-h-[28rem] overflow-auto rounded-2xl border border-line">
         <table className="w-full min-w-[34rem] text-left">
           <thead className="sticky top-0 bg-surface-2">
             <tr>
@@ -137,7 +137,7 @@ function EstateTable({mode,token}:{mode:string;token:string}) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div></fieldset>
 
       <div className="flex items-center gap-4">
         <Button disabled={table.currentPage === 1} onClick={() => table.setCurrentPage(table.currentPage - 1)}>Previous</Button>
