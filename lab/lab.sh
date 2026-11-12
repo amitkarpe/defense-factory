@@ -309,8 +309,8 @@ cmd_imagebuilder() {
         --parameters "ParameterKey=Lab,ParameterValue=$LAB" "ParameterKey=VpcId,ParameterValue=$VPC_ID" "ParameterKey=SubnetId,ParameterValue=$SUBNET_ID" \
           "ParameterKey=Created,ParameterValue=$created" "ParameterKey=Ttl,ParameterValue=$ttl" \
         --tags Key=owner,Value=amit Key=project,Value=defense-factory Key=environment,Value=lab Key=purpose,Value=image-builder \
-          Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
-          Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$ttl" Key=Name,Value="$(ib_stack)" \
+          Key=created,Value="$created" Key=cleanup,Value=delete \
+          Key=Lab,Value="$LAB" Key=TTL,Value="$ttl" Key=Name,Value="$(ib_stack)" \
         --on-failure DELETE --query StackId --output text > /dev/null || die "The Image Builder stack was not created."
       record "image builder up requested: $(ib_stack)"
       aws cloudformation wait stack-create-complete --stack-name "$(ib_stack)" || die "The Image Builder stack did not complete."
