@@ -215,6 +215,19 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
     else inputs.push({ name: label, text: await file.text() });
   }
 
+  /** The test mailbox (Goal 36): what the last fetch did, in words. */
+  const [pulled, setPulled] = useState("");
+  async function pullInbox() {
+    if (!backend.inboxPull) return;
+    setBusy(true); setPulled("");
+    try {
+      const r = await backend.inboxPull();
+      setPulled(r.fetched ? `${r.fetched} new mail${r.fetched === 1 ? "" : "s"} copied to the mail folder.` : "No new mail in the test mailbox.");
+      setInbox(await backend.inbox!());
+    } catch (e) { setPulled(e instanceof Error ? e.message : "The test mailbox could not be read."); }
+    setBusy(false);
+  }
+
   /** Reads the mail files that wait in the mail folder, like a drop. A mail that was read moves to the folder "read". */
   async function readInbox() {
     if (!backend.inboxRead || !inbox?.files.length) return;
@@ -401,6 +414,13 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
         <Card data-testid="inbox" className="flex flex-col gap-2 p-5">
           <p className="text-xl font-bold">📬 Mail folder: {inbox.waiting ? `${inbox.waiting} mail file${inbox.waiting === 1 ? "" : "s"} wait${inbox.waiting === 1 ? "s" : ""}` : "empty"}</p>
           <p className="text-sm text-muted">Save a mail as a file (.eml) into <span className="font-mono">{inbox.dir}</span>. There is no mailbox login. A mail that was read moves to the folder "read" in it.</p>
+          {inbox.mailbox && backend.inboxPull && (
+            <div className="flex flex-wrap items-center gap-3">
+              <Button data-testid="inbox-pull" disabled={busy} onClick={() => void pullInbox()}>Fetch from the test mailbox</Button>
+              <span className="text-sm text-muted">Receive only. All mail there is fake test mail.</span>
+              {pulled && <span data-testid="inbox-pulled" className="text-sm">{pulled}</span>}
+            </div>
+          )}
           {inbox.files.length > 0 && (
             <>
               <ul className="list-disc pl-6 text-sm">{inbox.files.map((f) => <li key={f.name}>{f.name} <span className="text-muted">({when(f.at)})</span></li>)}</ul>
