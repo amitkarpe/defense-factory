@@ -9,33 +9,49 @@
  */
 export function isSecretName(name: string): boolean {
   const flat = name.toLowerCase().replace(/[_-]/g, "");
-  if (/apikey|accesskey|privatekey|secretkey|clientsecret/.test(flat) || /(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization)$/.test(flat)) return true;
+  if (/apikey|accesskey|privatekey|secretkey|clientsecret|sessionkey/.test(flat) || /(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization)$/.test(flat)) return true;
   return name.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2").toLowerCase().split(/[\s_-]+/)
     .some((w) => /^(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization|apikey)$/.test(w));
 }
 /**
- * In free text: a name, then ":" or "=". The value is read only after a name that IS a secret, from the spot right after the separator (sticky), so a text
- * with many non-secret "a=b" pairs is scanned once, not once per pair. The value is quoted (with spaces, commas, escaped quotes), or an HTTP scheme and
- * its credentials ("Basic dXNl…", any case), or one word: an UNQUOTED value ends at the first space, so "token=abc def" leaves "def"
- * (prose cannot be told from a value; quote a value with spaces).
+ * In free text: a name (one word, or two: "api key"), then ":" or "=". The value is read only after a name that IS a secret, from the spot right after the
+ * separator (sticky), so a text with many non-secret "a=b" pairs is scanned once, not once per pair. The value is: a quoted string (with spaces, commas, escaped
+ * quotes; also a string inside a JSON string, `\"a b\"`), a whole `{…}` or `[…]`, a Digest header (to the end of its line: it has many parts), an HTTP scheme and
+ * its credentials ("Basic dXNl…", any case), or one word. An UNQUOTED value ends at the first space, so "token=abc def" leaves "def"
+ * (prose cannot be told from a value; quote a value with spaces). Issue #190.
  */
-const KEY = /(?<![\w-])([\w-]+)(["']?\s*[:=]\s*)/g;
-const VALUE = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Digest|Negotiate)\s+)?[^\s"',}]+/iy;
+const KEY = /(?<![\w-])([\w-]+(?: [\w-]+)?)(\\?["']?\s*[:=]\s*)/g;
+const VALUE = /Digest\s+[^\n]*|\\"(?:(?!\\")[\s\S])*\\"|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Negotiate)\s+)?[^\s"',}]+/iy;
+/** The end of a balanced `{…}` or `[…]` that starts at `from` (quoted strings skipped), or the end of the text when it is never closed. */
+function groupEnd(text: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if (c === '"' || c === "'") { for (i++; i < text.length && text[i] !== c; i++) if (text[i] === "\\") i++; }
+    else if (c === "{" || c === "[") depth++;
+    else if ((c === "}" || c === "]") && --depth === 0) return i + 1;
+  }
+  return text.length;
+}
 function scrubKeyValues(text: string): string {
   let out = "", last = 0;
   KEY.lastIndex = 0;
   for (let m = KEY.exec(text); m; m = KEY.exec(text)) {
-    if (!isSecretName(m[1])) continue; // the search goes on right after the separator, so a value is searched too
-    VALUE.lastIndex = KEY.lastIndex;
-    const v = VALUE.exec(text);
-    if (!v) continue;
+    if (!isSecretName(m[1].replace(" ", ""))) continue; // the search goes on right after the separator, so a value is searched too
+    let end: number;
+    if (text[KEY.lastIndex] === "{" || text[KEY.lastIndex] === "[") end = groupEnd(text, KEY.lastIndex);
+    else {
+      VALUE.lastIndex = KEY.lastIndex;
+      if (!VALUE.exec(text)) continue;
+      end = VALUE.lastIndex;
+    }
     out += text.slice(last, m.index) + m[1] + m[2] + "(secret)";
-    last = KEY.lastIndex = VALUE.lastIndex;
+    last = KEY.lastIndex = end;
   }
   return out + text.slice(last);
 }
 /** Key and token shapes: AWS access key ids, GitHub / Slack / OpenAI-style tokens, JWTs, bearer tokens and PEM private keys. */
-const SECRET_SHAPES = /\b(?:A[KS]IA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bxox[abprs]-[\w-]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|\bBearer\s+[A-Za-z0-9._~+\/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
+const SECRET_SHAPES = /\b(?:A[KS]IA|AGPA|AIDA|AROA|ANPA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\bxox[abprs]-[\w-]{10,}|\bsk-[A-Za-z0-9_-]{20,}|\beyJ[\w-]{10,}\.[\w-]{10,}\.[\w-]{5,}|\b[Bb][Ee][Aa][Rr][Ee][Rr]\s+[A-Za-z0-9._~+\/=-]{16,}|-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 
 /** Removes account numbers, resource identifiers and key or token text from one string. Keeps the text's shape (no cut, no space change). */
 export function scrub(text: string): string {
