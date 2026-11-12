@@ -84,17 +84,21 @@ def main():
     def differing():
         now = others()
         return now, sorted(b for b in set(was) | set(now) if was.get(b) != now.get(b))
+    def show(now, changed, when):  # only names of this project's own buckets are printed; other work is counted, not named
+        for b in changed:
+            what = sorted(k for k in set(was.get(b) or {}) | set(now.get(b) or {}) if (was.get(b) or {}).get(k) != (now.get(b) or {}).get(k))
+            print(f"      differs ({when}): {b if b.startswith('defense-factory-') else '(other work)'}: {', '.join(what) or 'appeared or gone'}")
     now, changed = differing()
     first = len(changed)
+    show(now, changed, "first read")
     # A read can differ for a moment (another lab plants or clears its own bucket, or AWS answers late). Read again before saying that other work changed.
     for _ in range(2):
         if not changed:
             break
         time.sleep(10)
         now, changed = differing()
-    for b in changed:  # only names of this project's own buckets are printed; other work is counted, not named
-        what = sorted(k for k in set(was.get(b) or {}) | set(now.get(b) or {}) if (was.get(b) or {}).get(k) != (now.get(b) or {}).get(k))
-        print(f"      differs: {b if b.startswith('defense-factory-') else '(other work)'}: {', '.join(what) or 'appeared or gone'}")
+    if first:
+        show(now, changed, "read again")
     print(f"    other work, after: {len(now)} buckets read. Buckets that differ from before: {len(changed)}" + (f" (first read {first}, read again {len(changed)})" if first != len(changed) else ""))
     if not ok or changed:
         print("    STOP: a setting is not in place, or a bucket of other work changed.")

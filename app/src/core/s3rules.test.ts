@@ -57,6 +57,9 @@ test("the proof: only PASS in the new check proves a bucket fix", () => {
   // One bucket's versioning is not in the new check: that is not proof.
   const unseen = ruleRows(before, readProwler([pass(RULES[0], A), pass(RULES[1], A), pass(RULES[2], A)], "worker1"), targets);
   assert.equal(ruleProofOk({ results, rows: unseen }), false);
+  // No change was made at all: a proof of nothing is not a proof, even when no approved finding is listed.
+  assert.equal(ruleProofOk({ results: [], rows }), false);
+  assert.equal(ruleProofOk({ results: [], rows: [] }), false);
 });
 
 test("the sample bucket prefix is this lab's name", () => {

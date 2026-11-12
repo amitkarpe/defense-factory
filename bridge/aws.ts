@@ -537,7 +537,7 @@ async function fixBucket(name: string, change: () => Promise<unknown>, isOn: () 
   catch (e) { return { status: "NotSent", error: (e as Error).message }; }
   sent += 1;
   try { await change(); }
-  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /NoSuchBucket|MalformedPolicy|InvalidBucketState/.test(text) ? "NotSent" : "Unknown", error: text }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /NoSuchBucket|MalformedPolicy|InvalidBucketState|PolicyAppeared/.test(text) ? "NotSent" : "Unknown", error: text }; }
   for (let tries = 0; tries < 5; tries++) {
     if (await isOn().catch(() => false)) return { status: "Success" };
     await sleep(2000);
@@ -580,7 +580,7 @@ export async function bucketTls(name: string): Promise<{ status: SendStatus; err
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
   // put-bucket-policy REPLACES a policy, and S3 has no "only if there is none". So the check is made again right before the put (the window is a moment, not the whole run).
   return fixBucket(name, async () => {
-    if (await hasPolicy()) throw new Error("AccessDenied: a policy appeared on this bucket just before the change. Nothing was sent; a person looks at it.");
+    if (await hasPolicy()) throw new Error("PolicyAppeared: a policy appeared on this bucket just before the change. Nothing was sent; a person looks at it.");
     await aws(["s3api", "put-bucket-policy", "--bucket", name, "--policy", TLS_POLICY(name)]);
   }, () => bucketTlsOn(name), "AWS did not show the HTTPS-only rule. It was not tried again.");
 }
