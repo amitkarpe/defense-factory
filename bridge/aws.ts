@@ -553,6 +553,7 @@ export async function bucketBlockOn(name: string): Promise<boolean> {
   const c = await aws<Record<string, boolean>>(["s3api", "get-public-access-block", "--bucket", name, "--query", "PublicAccessBlockConfiguration"]);
   return !!c && c.BlockPublicAcls === true && c.IgnorePublicAcls === true && c.BlockPublicPolicy === true && c.RestrictPublicBuckets === true;
 }
+/** Only reads back OUR OWN write (the Deny that bucketTls adds). It is not a source for "this bucket is compliant": another bucket's policy is never judged with it. */
 export async function bucketTlsOn(name: string): Promise<boolean> {
   const raw = await aws<string>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]);
   const policy = JSON.parse(raw) as { Statement?: { Effect?: string; Condition?: { Bool?: Record<string, string> } }[] };
@@ -570,13 +571,18 @@ export const bucketVersioning = (name: string) => fixBucket(name,
   () => bucketVersioningOn(name), "AWS did not show versioning as on. It was not tried again.");
 /** Adds the TLS-only rule only to a bucket with no policy. A bucket with a policy of its own is left for a person: the bridge does not edit someone's policy. */
 export async function bucketTls(name: string): Promise<{ status: SendStatus; error?: string }> {
+  /** True when the bucket has a policy of any kind. */
+  const hasPolicy = () => aws<string | null>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]).then(() => true, (e: Error) => { if (/NoSuchBucketPolicy/.test(e.message)) return false; throw e; });
   try {
     const why = await notOurBucket(name);
     if (why) return { status: "NotSent", error: why };
-    const has = await aws<string | null>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]).then(() => true, (e: Error) => { if (/NoSuchBucketPolicy/.test(e.message)) return false; throw e; });
-    if (has) return { status: "NotSent", error: "This bucket already has a policy. A person looks at it; the bridge does not edit a policy." };
+    if (await hasPolicy()) return { status: "NotSent", error: "This bucket already has a policy. A person looks at it; the bridge does not edit a policy." };
   } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
-  return fixBucket(name, () => aws(["s3api", "put-bucket-policy", "--bucket", name, "--policy", TLS_POLICY(name)]), () => bucketTlsOn(name), "AWS did not show the HTTPS-only rule. It was not tried again.");
+  // put-bucket-policy REPLACES a policy, and S3 has no "only if there is none". So the check is made again right before the put (the window is a moment, not the whole run).
+  return fixBucket(name, async () => {
+    if (await hasPolicy()) throw new Error("AccessDenied: a policy appeared on this bucket just before the change. Nothing was sent; a person looks at it.");
+    await aws(["s3api", "put-bucket-policy", "--bucket", name, "--policy", TLS_POLICY(name)]);
+  }, () => bucketTlsOn(name), "AWS did not show the HTTPS-only rule. It was not tried again.");
 }
 
 // ---------- cost and tidy-up (Goal 10): reads, and two fixed deletes for this project's own leftovers ----------

@@ -7,7 +7,7 @@
 
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names of this lab's sample buckets and counts only: nothing of other work.
 """
-import hashlib, json, os, subprocess, sys
+import hashlib, json, os, subprocess, sys, time
 
 LAB = os.environ.get("DF_LAB_NAME", "worker1")
 PREFIX = f"defense-factory-{LAB}-sample-"
@@ -79,9 +79,23 @@ def main():
         s = state(b)
         print(f"    {b[:-7]}-…: Block Public Access {'on' if s['block'] else 'OFF'}, HTTPS-only rule {'in' if s['tls'] else 'MISSING'}, versioning {s['versioning']}")
         ok = ok and s["block"] and s["tls"] and s["versioning"] == "Enabled"
-    was, now = json.load(open(path)), others()
-    changed = sorted(b for b in set(was) | set(now) if was.get(b) != now.get(b))
-    print(f"    other work, after: {len(now)} buckets read. Buckets that differ from before: {len(changed)}")
+    was = json.load(open(path))
+
+    def differing():
+        now = others()
+        return now, sorted(b for b in set(was) | set(now) if was.get(b) != now.get(b))
+    now, changed = differing()
+    first = len(changed)
+    # A read can differ for a moment (another lab plants or clears its own bucket, or AWS answers late). Read again before saying that other work changed.
+    for _ in range(2):
+        if not changed:
+            break
+        time.sleep(10)
+        now, changed = differing()
+    for b in changed:  # only names of this project's own buckets are printed; other work is counted, not named
+        what = sorted(k for k in set(was.get(b) or {}) | set(now.get(b) or {}) if (was.get(b) or {}).get(k) != (now.get(b) or {}).get(k))
+        print(f"      differs: {b if b.startswith('defense-factory-') else '(other work)'}: {', '.join(what) or 'appeared or gone'}")
+    print(f"    other work, after: {len(now)} buckets read. Buckets that differ from before: {len(changed)}" + (f" (first read {first}, read again {len(changed)})" if first != len(changed) else ""))
     if not ok or changed:
         print("    STOP: a setting is not in place, or a bucket of other work changed.")
         sys.exit(1)
