@@ -39,6 +39,7 @@
 #   DF_E2E_REUSE=1             use servers that are already running
 #   DF_E2E_KEEP=1              do not delete the servers at the end (they still delete themselves)
 #   DF_E2E_SKIP_SCANNER=1      do not wait for Amazon Inspector to agree
+#   exit code 3                step 3 found no scanner in this account (Amazon Inspector is off or not subscribed: known gap, #157); it stops at once instead of waiting 30 minutes
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
 #   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
@@ -109,6 +110,10 @@ for _ in $(seq 1 30); do curl -fs "$PAGE/api/health" > "$OUT/health.json" 2>/dev
 grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page cannot reach the bridge." >&2; exit 1; }
 
 say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
+# One check first (Issue #163): with no scanner in this account the wait below can never end well. Exit code 3 means exactly that; the servers stay up (lab/lab.sh down).
+scanner_rc=0; scanner_out="$("$HERE/tools/scanner-check.sh" 2>&1)" || scanner_rc=$?
+printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
+[ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
 ready=""
 for _ in $(seq 1 90); do
   curl -fs "$PAGE"/api/servers > "$OUT/servers.json" 2>/dev/null || true
