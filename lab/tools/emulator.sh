@@ -17,6 +17,8 @@
 #   DF_EMULATOR_IMAGE the Docker image (default: df-aws-emulator)
 #   DF_EMULATOR_DIR   state folder (default: ~/.AGENTS-temp/defense-factory/emulator/<DF_LAB_NAME or main>)
 set -euo pipefail
+# A shell start file (BASH_ENV, ENV) can put real AWS settings back into every bash: nothing started from here inherits it.
+unset BASH_ENV ENV
 
 IMAGE="${DF_EMULATOR_IMAGE:-df-aws-emulator}"
 TOOLS="$(cd "$(dirname "$0")" && pwd)"
