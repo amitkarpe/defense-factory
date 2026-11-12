@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { functionOutcome, functionProofOk, functionSummary, libRows, osvFixedFor, readFunction, runtimeRow, runtimeStatus, type FnScan, type TrivyFs } from "./functions.ts";
+import { isPlainRelease, functionOutcome, functionProofOk, functionSummary, libRows, osvFixedFor, readFunction, runtimeRow, runtimeStatus, type FnScan, type TrivyFs } from "./functions.ts";
 
 const base = { name: "f", runtime: "python3.13", codeSha: "abc=", lastModified: "2026-11-12T00:00:00Z" };
 const trivy = (vulns: { pkg: string; v: string; fix?: string }[]): TrivyFs => ({ SchemaVersion: 2, Results: [{ Packages: vulns.map((x) => ({ Name: x.pkg, Version: x.v })), Vulnerabilities: vulns.map((x, i) => ({ VulnerabilityID: `CVE-${i}`, PkgName: x.pkg, InstalledVersion: x.v, FixedVersion: x.fix, Severity: "HIGH" })) }] });
@@ -59,4 +59,20 @@ test("a runtime is fixed only when AWS and the function agree; a proof with any 
 test("a function that could not be scanned is never counted as clean", () => {
   const bad: FnScan = readFunction(base, null, {});
   assert.match(functionSummary([bad], 2), /could not be scanned/);
+});
+
+// Issue #141: the version compare is rpm-style, not PEP 440. A version that is not a plain release is never "fixed".
+test("PEP 440 rule 1: a pre-, post-, dev or local version in the new code is never fixed", () => {
+  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "0.9", fix: "1.0" }]), { urllib3: osv("1.0") });
+  const clean = (v: string) => ({ scanned: true, libs: [], osvOk: true, installed: { urllib3: v } });
+  assert.equal(libRows(before, clean("1.0"), { urllib3: "1.0" })[0].state, "fixed"); // the plain release still works
+  for (const v of ["1.0rc1", "1.0.post1", "1.0.dev1", "1.0+local", "1!1.0"]) assert.equal(libRows(before, clean(v), { urllib3: v })[0].state, "unread", v);
+});
+
+test("PEP 440 rule 2: a fixed version that is not a plain release is never proof", () => {
+  const before = readFunction(base, trivy([{ pkg: "urllib3", v: "1.26.4", fix: "2.0.0rc1" }]), { urllib3: osv("2.0.0rc1") });
+  const clean = (v: string) => ({ scanned: true, libs: [], osvOk: true, installed: { urllib3: v } });
+  assert.equal(libRows(before, clean("2.8.0"), { urllib3: "2.8.0" })[0].state, "unread");
+  assert.equal(isPlainRelease("2.8.0"), true);
+  assert.equal(isPlainRelease("2.0.0rc1"), false);
 });
