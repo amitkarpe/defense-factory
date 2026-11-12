@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {openStore} from './store.ts';
 import {parseImport,compareImport} from './import.ts';
 import {createApi} from './api.ts';
+import {TYPES} from './store.ts';
 test('CSV mapping, quoted names, bounded comparison, duplicate and gone scope',() => {
   const db=openStore();
   try {
@@ -27,4 +28,14 @@ test('a valid sub-1-MiB CSV survives JSON quote expansion at the HTTP boundary',
     const response=await createApi(db).request('http://localhost/estate/import',{method:'POST',headers:{'Content-Type':'application/json'},body});
     assert.equal(response.status,200);
   }finally{db.close();}
+});
+test('CSV accepts a type added to the one registry used by the mock seed and facets',()=>{
+  const registry=TYPES as Record<string,number>;registry.RDS=1;
+  let db:ReturnType<typeof openStore>|undefined;
+  try{
+    db=openStore();
+    const csv='account,type,name\nAccount 01,RDS,mock-1-rds-0001';
+    const result=compareImport(db,csv,parseImport(csv).mapping);
+    assert.equal(result.known,1);assert.equal(result.new,0);
+  }finally{db?.close();delete registry.RDS;}
 });
