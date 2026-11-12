@@ -1,7 +1,7 @@
 #!/bin/bash
 # Lane 1 CI (Goal 19, Issue #73): every check that needs no AWS, in sample mode. Run it before a pull request:
 #
-#   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, AWS Emulator tests (skipped with one line
+#   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, Floci emulator tests (skipped with one line
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
 #   DF_CI_PORT=4490         the page port of the browser tests (default 4490; the bridge port above it stays empty)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
@@ -50,7 +50,7 @@ say "5/8 Unit tests"
 npm test > "$OUT/unit.log" 2>&1 || { tail -40 "$OUT/unit.log"; exit 1; }
 say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
 
-say "6/8 AWS Emulator tests: the bridge's S3, EC2 and CloudFormation code against a local fake AWS (no real AWS; skipped when there is no emulator)"
+say "6/8 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and the lesson set against a local fake AWS (no real AWS; skipped when there is no emulator)"
 if SKIP="$("$ROOT/lab/tools/emulator.sh" check 2>&1)"; then
   export DF_EMULATOR_DIR="$EMU_DIR"
   "$ROOT/lab/tools/emulator.sh" up > "$OUT/emulator-up.log" 2>&1 || { cat "$OUT/emulator-up.log"; exit 1; }
