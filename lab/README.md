@@ -125,6 +125,27 @@ The stack also owns one schedule, `<stack>-weekly-patch-scan`: a scan only, ever
 
 Package names may hold letters, digits, dot, underscore, plus and minus. AWS refuses anything else before it reaches a server.
 
+## Other projects: read-only inventory (#152)
+
+`node lab/tools/leftovers.ts > /tmp/lab-leftovers.md` prints one Markdown table.
+It uses **profile `lab` only**, checks the account against the existing private
+`lab-account` file, and scans Singapore plus global IAM. No resources are changed.
+It lists EC2, EBS, S3, IAM roles, CloudFormation and five AgentCore resource types
+without exact `project=defense-factory`; it never reads objects or secret values.
+Account numbers become `<account>`; raw AWS identifiers become aliases.
+Other regions and AgentCore subtypes are explicitly outside this report.
+
+Age uses the service timestamp: EC2 is latest launch, and S3's reported creation
+date can change. Costs are estimates, not the bill: EC2 uses the current public
+AWS Linux On-Demand feed (730 hours); EBS reuses `PRICE` in `app/src/core/costs.ts`.
+EBS extra performance is a lower bound. IAM and AWS-native stack metadata have
+zero direct cost; linked services are separate. S3/AgentCore usage is **unknown**,
+never assumed free. Missing prices stay unknown. No Cost Explorer calls are made.
+
+Exit 0 means all listed metadata reads succeeded; exit 2 leaves a **PARTIAL**
+table with failed reads visible; exit 1 refuses account/configuration errors.
+Missing tags never grant deletion rights. See the [redacted live sample](../docs/lab-leftovers-sample.md).
+
 ## Tags on every resource (Goal 37, Issue #178)
 
 The project tagging rule (from aws-factory#223): every resource the lab creates carries `project`, `owner`, `environment`, `purpose`, `TTL`, `Name` and `created`, and `issue` and `cleanup` where they apply. Keys are case sensitive (`TTL`, not `ttl`). A stack's tags reach its resources.

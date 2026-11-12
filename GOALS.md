@@ -7,11 +7,22 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Goal 39: Estate tab** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
-Separate worktree, five PRs; gatekeeper merges. M1 active: Hono + SQLite cache.
-M2 next: Refine table. M3 pending: CSV mapping. M4 pending: approval + bulk fix.
-M5 pending: token-gated lab run and teardown. No current blocker.
-Proof: CI on port 4700, mock browser loop, scoped live run; clip by Codex Terra.
+**Current: read-only lab leftovers** — [#152](https://github.com/amitkarpe/defense-factory/issues/152).
+One script and one Markdown table: EC2, EBS, S3, IAM roles, CloudFormation and
+AgentCore resources without exact `project=defense-factory`. Profile `lab` only;
+Singapore and global IAM. No changes, deletes, object bodies or secrets.
+Names, project tag, age and estimates; unknown costs and failed reads stay visible.
+Redacted live sample: 204 rows, 39 exact-tagged project resources excluded;
+all listed metadata reads succeeded, 13 Nov 2026, 02:07 SGT. No AWS changes.
+Full CI on port 4700 passed at 02:12 SGT: five inventory tests, 433 units,
+16 emulator checks, 55 sample browser checks and two sign-in checks. One PR for review.
+
+**Goal 39 parked** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
+Claude owns the base and feature pattern; Codex waits for base acceptance.
+M1 #208 was already merged when the pause instruction arrived.
+M2 #209 and M3 #210 are left unchanged. M4 #211 is a draft at 9426ef6;
+full CI passed 13 Nov 2026, 01:53 SGT. Existing M5 #212 is also parked as a draft;
+no further M5 work. Branches, clip and private proof are preserved.
 
 **Goal 14: the page, a little smarter.** [Issue #44](https://github.com/amitkarpe/defense-factory/issues/44). Done 12 Nov 2026 ([pull request 82](https://github.com/amitkarpe/defense-factory/pull/82), [pull request 93](https://github.com/amitkarpe/defense-factory/pull/93)). Next in the manager's queue: Goals 12, 13 and 16 are parked (Amit, 11 Nov 2026, about 23:46 SGT).
 
