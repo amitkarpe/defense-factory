@@ -47,3 +47,11 @@ test('signed identity calls use each selected lab bridge, without opening a port
     assert.equal(result.status,0,result.stderr);assert.equal(new URL(result.stdout).port,String(lab.bridge));
   }
 });
+test('each selected lab accepts its localhost and IP page origins but refuses other ports',()=>{
+  const config=JSON.parse(readFileSync(new URL('../lab/labs.json',import.meta.url),'utf8')) as {labs:Record<string,{page:number}>};
+  for(const [name,lab] of Object.entries(config.labs)){
+    const script="const {openStore}=await import('./store.ts');const {createApi}=await import('./api.ts');const db=openStore();const app=createApi(db);const port=Number(process.env.TEST_ESTATE_PAGE);const statuses=[];for(const origin of ['http://127.0.0.1:'+port,'http://localhost:'+port,'http://localhost:'+(port+99)])statuses.push((await app.request('http://localhost/estate/resources',{headers:{Origin:origin}})).status);console.log(JSON.stringify(statuses));db.close();";
+    const result=spawnSync(process.execPath,['--input-type=module','-e',script],{cwd:import.meta.dirname,env:{...process.env,DF_LAB_NAME:name,DF_PAGE_PORT:undefined,TEST_ESTATE_PAGE:String(lab.page)},encoding:'utf8'});
+    assert.equal(result.status,0,result.stderr);assert.deepEqual(JSON.parse(result.stdout),[200,200,403]);
+  }
+});
