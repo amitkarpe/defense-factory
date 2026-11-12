@@ -87,7 +87,7 @@ for p in "$SP" "$SB"; do if curl -fs -o /dev/null "127.0.0.1:$p/"; then echo "ST
 SIGNIN_DIR="$OUT/signin"; mkdir -p "$SIGNIN_DIR"
 echo '{"people":[{"name":"Asha Rao","role":"ops"},{"name":"Mei Tan","role":"manager"}]}' > "$SIGNIN_DIR/people.json"
 export DF_PEOPLE_FILE="$SIGNIN_DIR/people.json" DF_PASSKEY_FILE="$SIGNIN_DIR/passkeys.json" DF_LEDGER_FILE="$SIGNIN_DIR/ledger.jsonl"
-(cd "$ROOT" && DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" node bridge/server.ts > "$OUT/signin-bridge.log" 2>&1) & SIGNIN_BRIDGE=$!
+(cd "$ROOT" && DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" exec node bridge/server.ts > "$OUT/signin-bridge.log" 2>&1) & SIGNIN_BRIDGE=$!
 DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" npx vite > "$OUT/signin-page.log" 2>&1 & SIGNIN_PAGE=$!
 for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SP/" && curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" && break; sleep 1; done
 curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" || { echo "STOP: the sign-in test bridge did not start." >&2; tail -20 "$OUT/signin-bridge.log" >&2; exit 1; }
