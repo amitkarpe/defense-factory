@@ -80,7 +80,7 @@ export function containerSummary(images: ImageScan[], otherRepos: number): strin
   const ok = images.filter((i) => i.scanned), bad = images.filter((i) => !i.scanned), open = ok.filter((i) => i.total > 0);
   const parts = [`${plural(images.length, "image")} in this lab's repo.`];
   if (open.length) parts.push(`${plural(open.length, "image")} ${open.length === 1 ? "has" : "have"} known vulnerabilities: ${open.map((i) => `${i.tag} (${i.total}${i.counts.CRITICAL ? `, ${i.counts.CRITICAL} critical` : ""})`).join(", ")}.`);
-  if (ok.length - open.length > 0) parts.push(`${plural(ok.length - open.length, "image")} had none when scanned.`);
+  if (ok.length - open.length > 0) parts.push(`Trivy found no known vulnerability in ${plural(ok.length - open.length, "image")} (one source; not an all-clear yet).`);
   if (bad.length) parts.push(`${plural(bad.length, "image")} could not be scanned: ${bad.map((i) => i.tag).join(", ")}. That is not an all-clear.`);
   if (otherRepos) parts.push(`${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned here.`);
   return parts.join(" ");

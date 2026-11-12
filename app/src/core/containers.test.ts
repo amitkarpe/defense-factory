@@ -29,7 +29,8 @@ test("a scan that did not run is never an image with no finding", () => {
   const bad = readTrivy(null, "a-old", "sha256:aa", "t"), good = readTrivy(report([]), "b", "sha256:bb", "t");
   const line = containerSummary([bad, good], 0);
   assert.match(line, /could not be scanned: a-old\. That is not an all-clear/);
-  assert.match(line, /1 image had none when scanned/);
+  assert.match(line, /Trivy found no known vulnerability in 1 image \(one source; not an all-clear yet\)/);
+  assert.doesNotMatch(line, /had none/);
   assert.equal(good.scanned && good.total === 0, true);
 });
 

@@ -18,7 +18,7 @@ function Row({ i, library }: { i: ImageScan; library: string }) {
       <div className="flex flex-wrap items-baseline justify-between gap-2">
         <span><b>{i.tag}</b> <span className="text-muted">· {i.os || "base not read"} · pushed {when(i.pushed)} · {i.digest}</span></span>
         {i.scanned
-          ? <b data-testid="container-count" className={`tabular ${i.total ? "text-warn" : "text-ok"}`}>{i.total ? `${`${i.total} known ${i.total === 1 ? "vulnerability" : "vulnerabilities"}`}${counts(i) ? ` (${counts(i)})` : ""}` : "None when scanned"}</b>
+          ? <b data-testid="container-count" className={`tabular ${i.total ? "text-warn" : ""}`}>{i.total ? `${`${i.total} known ${i.total === 1 ? "vulnerability" : "vulnerabilities"}`}${counts(i) ? ` (${counts(i)})` : ""}` : "Trivy found none (one source; not an all-clear yet)"}</b>
           : <b data-testid="container-count" className="text-crit">Could not be scanned. This is not an all-clear.</b>}
       </div>
       {!i.scanned && i.error && <span className="text-sm text-muted">{i.error}</span>}

@@ -14,7 +14,7 @@ test("sample data: container images are scanned, a library is found by name, oth
   await expect(card.getByTestId("container-image")).toHaveCount(2, WAIT);
   await expect(card.getByTestId("container-summary")).toContainText("1 image has known vulnerabilities: sample-a-old (34, 2 critical).");
   await expect(card.getByTestId("container-summary")).toContainText("2 other repos are not scanned here.");
-  await expect(card.locator('[data-testid="container-image"][data-tag="sample-b-current"]')).toContainText("None when scanned");
+  await expect(card.locator('[data-testid="container-image"][data-tag="sample-b-current"]')).toContainText("Trivy found none");
   await expect(card.locator('[data-testid="container-image"][data-tag="sample-a-old"]')).toContainText("fixed in 3.0.9-1");
   // Which images hold a library: a part of the name is enough.
   await card.getByTestId("container-library").fill("openssl");
