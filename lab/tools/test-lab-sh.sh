@@ -341,6 +341,10 @@ grep -q "does not exist. Run 'up'" "$T/fleet.out" || fail "a missing stack is no
 : > "$T/calls.log"
 fleet 2 "$two" 6 > "$T/fleet.out" 2>&1 || fail "servers 6 failed although it fits: $(cat "$T/fleet.out")"
 grep "update-stack" "$T/calls.log" | grep -q "ParameterKey=Servers,ParameterValue=6" || fail "servers 6 did not ask for 6 servers"
+# The vCPUs in use are only the ones this quota counts: On-Demand, Standard families (Codex on PR 192).
+grep "describe-instances" "$T/calls.log" | grep CpuOptions | grep -q 'InstanceLifecycle!=`"spot"`' || fail "the vCPU count does not leave out Spot instances"
+grep "describe-instances" "$T/calls.log" | grep CpuOptions | grep -q 'starts_with(InstanceType, `"t"`)' || fail "the vCPU count does not keep to the Standard families"
+for other in mac inf dl hpc trn; do grep "describe-instances" "$T/calls.log" | grep CpuOptions | grep -q "!starts_with(InstanceType, \`\"$other\"\`)" || fail "the vCPU count counts $other instances"; done
 : > "$T/calls.log"
 if fleet 2 "$ten" 8 > "$T/fleet.out" 2>&1; then fail "servers 8 ran although the quota is full"; fi
 grep -q "quota is 16; 10 are in use. 6 more servers need 12, so only 3 more fit" "$T/fleet.out" || fail "the refusal does not give the numbers: $(cat "$T/fleet.out")"
