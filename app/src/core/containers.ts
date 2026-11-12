@@ -44,10 +44,25 @@ const zero = (): Record<Sev, number> => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW:
 /** The most severe of two. */
 const worse = (a: Sev, b: Sev): Sev => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
 
-/** Reads one Trivy report. A report with no `Results` at all is not read: that is a scan that did not run, not an image with no finding. */
+const DB_DAYS = 7;
+/** Trivy's vulnerability database: its update date, and a problem when that is unknown, in the future or older than 7 days. Such a database is no source (Issue #136, F5). */
+export function dbProblem(updatedAt: string | undefined, now = new Date()): { updated?: string; problem?: string } {
+  const age = now.getTime() - Date.parse(updatedAt ?? "");
+  if (!updatedAt || Number.isNaN(age) || age < -60 * 60_000) return { problem: "Trivy's vulnerability database has no readable date: it is no source." };
+  if (age > DB_DAYS * 86_400_000) return { updated: updatedAt, problem: `Trivy's vulnerability database is ${Math.floor(age / 86_400_000)} days old: it is no source.` };
+  return { updated: updatedAt };
+}
+
+/** A scan made with a database that is no source is "could not be scanned": it is not an image with no finding, and it is never offered for a rebuild. */
+export function withDbCheck(scan: ImageScan, problem: string | undefined): ImageScan {
+  return problem && scan.scanned ? { ...readTrivy(null, scan.tag, scan.digest, scan.pushed), error: problem } : scan;
+}
+
+/** Reads one Trivy report. A report with no `Results`, or no OS, is not read: that is a scan that did not run, not an image with no finding. */
 export function readTrivy(report: TrivyReport | null | undefined, tag: string, digest: string, pushed: string, listed = false): ImageScan {
   const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
-  if (!report || typeof report !== "object" || !report.Metadata?.OS?.Name) {
+  // An OS name with no `Results` is a scan that saw no package list: it could not be scanned, it is not an image with no finding (Issue #136, F3).
+  if (!report || typeof report !== "object" || !report.Metadata?.OS?.Name || !Array.isArray(report.Results) || report.Results.length === 0) {
     return { ...base, os: "", scanned: false, error: "The scan did not give an answer that could be read.", counts: zero(), total: 0, packages: [] };
   }
   const counts = zero(), byPkg = new Map<string, VulnPackage>();
@@ -62,8 +77,8 @@ export function readTrivy(report: TrivyReport | null | undefined, tag: string, d
       else {
         cur.count++; cur.worst = worse(cur.worst, s);
         if (v.VulnerabilityID && !cur.cves!.includes(v.VulnerabilityID)) cur.cves!.push(v.VulnerabilityID);
-        // The version that fixes all of them is the highest one named; a string order is enough to show one (the proof compares versions properly).
-        if (fixed && fixed > cur.fixed) cur.fixed = fixed;
+        // The version that fixes all of them is the highest one named, by rpm version order, never by text order ("1.0.10-1" is higher than "1.0.9-1") (Issue #136, F4).
+        if (fixed) cur.fixed = cur.fixed ? stricter(cur.fixed, fixed) : fixed;
       }
     }
   }
@@ -71,7 +86,7 @@ export function readTrivy(report: TrivyReport | null | undefined, tag: string, d
   const os = report.Metadata.OS.Name.replace(/\s*\(.*\)\s*$/, "");
   const family = report.Metadata.OS.Family === "amazon" ? "Amazon Linux " : "";
   const installed: Record<string, string> | undefined = listed
-    ? Object.fromEntries((report.Results ?? []).flatMap((r) => (r.Packages ?? []).filter((x) => x.Name && x.Version).map((x) => [x.Name!, `${x.Version}${x.Release ? `-${x.Release}` : ""}`] as const))) : undefined;
+    ? Object.fromEntries((report.Results ?? []).flatMap((r) => (r.Packages ?? []).filter((x) => x.Name && x.Version).map((x) => [x.Name!, `${x.Epoch ? `${x.Epoch}:` : ""}${x.Version}${x.Release ? `-${x.Release}` : ""}`] as const))) : undefined;
   return { ...base, os: `${family}${os}`.trim(), scanned: true, counts, total: ORDER.reduce((n, k) => n + counts[k], 0), packages, ...(installed ? { installed } : {}) };
 }
 
@@ -83,12 +98,14 @@ export function holding(images: ImageScan[], library: string): { image: ImageSca
 }
 
 /** What the page shows when a check ran: one line, in plain words. A scan that failed is named; it is never counted as clean. */
-export function containerSummary(images: ImageScan[], otherRepos: number): string {
+export function containerSummary(images: ImageScan[], otherRepos: number, proven: { tag: string; digest: string }[] = []): string {
   if (!images.length) return `This lab has no sample images yet.${otherRepos ? ` ${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned.` : ""}`;
   const ok = images.filter((i) => i.scanned), bad = images.filter((i) => !i.scanned), open = ok.filter((i) => i.total > 0);
   const parts = [`${plural(images.length, "image")} in this lab's repo.`];
   if (open.length) parts.push(`${plural(open.length, "image")} ${open.length === 1 ? "has" : "have"} known vulnerabilities: ${open.map((i) => `${i.tag} (${i.total}${i.counts.CRITICAL ? `, ${i.counts.CRITICAL} critical` : ""})`).join(", ")}.`);
-  if (ok.length - open.length > 0) parts.push(`Trivy found no known vulnerability in ${plural(ok.length - open.length, "image")} (one source; not an all-clear yet).`);
+  const clean = ok.filter((i) => i.total === 0), both = clean.filter((i) => proven.some((p) => p.tag === i.tag && p.digest === i.digest)), one = clean.filter((i) => !both.includes(i));
+  if (both.length) parts.push(`Both checks agree (Trivy and the Amazon Linux advisories): ${both.map((i) => i.tag).join(", ")}.`);
+  if (one.length) parts.push(`Trivy found no known vulnerability in ${plural(one.length, "image")} (one source; not an all-clear yet).`);
   if (bad.length) parts.push(`${plural(bad.length, "image")} could not be scanned: ${bad.map((i) => i.tag).join(", ")}. That is not an all-clear.`);
   if (otherRepos) parts.push(`${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned here.`);
   return parts.join(" ");
@@ -123,7 +140,7 @@ export const rebuildSetText = (targets: RebuildTarget[]): string => targets.map(
 export function rebuildWhat(targets: RebuildTarget[]): string {
   if (!targets.length) return "No image to rebuild.";
   const base = targets[0].base;
-  return `Rebuild ${plural(targets.length, "image")} on the newest Amazon Linux base (${base}): ${targets.map((t) => `${t.tag} as ${t.newTag}`).join(", ")}. Each old tag stays. Fixed docker commands, one image at a time, on this lab's own repo only.`;
+  return `Rebuild ${plural(targets.length, "image")} on the newest Amazon Linux base (${base}): ${targets.map((t) => `${t.tag} as ${t.newTag}`).join(", ")}. Each old tag stays. Fixed commands, one image at a time, on this lab's own repo only.`;
 }
 
 export interface RebuildResult { tag: string; newTag: string; status: "waiting" | "building" | "rebuilt" | "failed" | "unknown" | "not-started"; note: string }
@@ -133,8 +150,21 @@ export interface RebuildResult { tag: string; newTag: string; status: "waiting" 
  * "fixed": the new image has it at or above the version BOTH sources need, and the scan no longer lists it.
  * "gone": the library is not in the new image any more: not proof (it may be renamed). "one-source": only Trivy or only the Amazon Linux advisories named a fixed version.
  * "not-fixed": the scan still lists it, or it is below the fixed version. "unread": the new image could not be read.
+ * "unclear": a version has no release or cannot be parsed: it cannot be proven, so it is never "fixed".
  */
-export interface PackageRow { name: string; was: string; now: string; trivy: string; alas: string; advisory?: string; state: "fixed" | "gone" | "one-source" | "not-fixed" | "unread" }
+export interface PackageRow { name: string; was: string; now: string; trivy: string; alas: string; advisory?: string; state: "fixed" | "gone" | "one-source" | "not-fixed" | "unread" | "unclear" }
+
+const RPM_PART = /^[A-Za-z0-9._+~^]+$/;
+/**
+ * Is `now` at or above `need`? Full epoch:version-release, by the rpm rules. True or false when both can be read; undefined (not proven) when either has no version or no
+ * release, or a character that rpm does not use. `needEpoch` is the highest epoch either source names; an installed package with no epoch has epoch 0 (Issue #136, F2).
+ */
+export function reaches(now: string, need: string, needEpoch = 0): boolean | undefined {
+  const a = parseEvr(now), b = parseEvr(need);
+  if (![a, b].every((e) => RPM_PART.test(e.version) && RPM_PART.test(e.release))) return undefined;
+  if (needEpoch > 0 && a.epoch !== needEpoch) return a.epoch > needEpoch;
+  return compareVersionRelease(a, b) >= 0;
+}
 
 /**
  * Compares an old scan and the scan of the rebuilt image, library by library. The second source is the Amazon Linux advisory (ALAS) for the CVE numbers of the library:
@@ -153,9 +183,14 @@ export function packageRows(before: ImageScan, after: ImageScan, alasOf: ((name:
     if (!now) return { ...row, now, state: "gone" as const };
     if (after.packages.some((x) => x.name === p.name)) return { ...row, now, state: "not-fixed" as const };
     if (!p.fixed || !alas) return { ...row, now, state: "one-source" as const };
-    return { ...row, now, state: compareVersionRelease(parseEvr(now), parseEvr(stricter(p.fixed, alas))) >= 0 ? "fixed" as const : "not-fixed" as const };
+    const ok = reaches(now, stricter(p.fixed, alas), Math.max(parseEvr(p.fixed).epoch, parseEvr(alas).epoch));
+    return { ...row, now, state: ok === undefined ? "unclear" as const : ok ? "fixed" as const : "not-fixed" as const };
   });
 }
+
+/** The rebuilt images whose proof held: both sources say every library is fixed, on the newest base. The card then says "Both checks agree" for them. */
+export const provenImages = (p?: Pick<ContainerProof, "images">): { tag: string; digest: string }[] =>
+  (p?.images ?? []).filter((i) => i.scanned && i.baseOk && i.rows.length > 0 && i.rows.every((r) => r.state === "fixed")).map((i) => ({ tag: i.newTag, digest: i.newDigest }));
 
 /** What was proven for one rebuilt image. */
 export interface ImageProof { tag: string; newTag: string; base: string; oldDigest: string; newDigest: string; before: number; after: number; scanned: boolean; baseNow: string; baseOk: boolean; rows: PackageRow[]; feed: string }
@@ -172,7 +207,7 @@ const vulns = (n: number): string => `${n} other known ${n === 1 ? "vulnerabilit
 
 const STATE_TEXT: Record<PackageRow["state"], string> = {
   fixed: "fixed", gone: "not in the new image any more (not proof: it may be renamed)", "one-source": "only one source names a fixed version (not proof)",
-  "not-fixed": "not fixed", unread: "not read",
+  "not-fixed": "not fixed", unread: "not read", unclear: "a version has no release or could not be read (not proof)",
 };
 
 /** The outcome line for the Audit tab and the page, in plain words. */
