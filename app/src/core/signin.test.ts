@@ -142,7 +142,7 @@ test("a registration code works once, for one name, and a wrong guess five times
 });
 
 // ---- review fixes (PR 156): never fail open, one try count, one write at a time ----
-import { copyFileSync, renameSync, rmSync, writeFileSync, readdirSync, utimesSync } from "node:fs";
+import { copyFileSync, mkdirSync, renameSync, rmSync, writeFileSync, readdirSync, utimesSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
@@ -253,10 +253,30 @@ test("a lock that someone holds is waited for; one that stays is never taken ove
   writeFileSync(lock, "dead-process");
   const old = new Date(Date.now() - 3_600_000);
   utimesSync(lock, old, old);
-  await refused(S.makeInvite("Mei Tan"), 503, /busy.*delete .*passkeys\.json\.lock/);
+  await refused(S.makeInvite("Mei Tan"), 503, /busy.*both stopped.*delete .*passkeys\.json\.lock/);
   assert.equal(readFileSync(lock, "utf8"), "dead-process"); // untouched
   // The failure did not break the queue: when the owner deletes the lock, the next operation runs.
   rmSync(lock);
   await S.makeInvite("Mei Tan");
+  assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".lock")), []);
+});
+
+test("the lock is removed only while it holds our token; a lock that cannot be removed is reported, and the queue still works", async () => {
+  const lock = `${S.PASSKEY_FILE}.lock`;
+  // Deleted by hand while we work: nothing to remove, no error.
+  assert.equal(await S.withLock(async () => { rmSync(lock); return "done"; }), "done");
+  // Another holder took the lock after a manual delete: it is not ours, so it stays.
+  assert.equal(await S.withLock(async () => { rmSync(lock); writeFileSync(lock, "another-holder"); return "done"; }), "done");
+  assert.equal(readFileSync(lock, "utf8"), "another-holder");
+  rmSync(lock);
+  // A release that fails (the lock became a folder, so it cannot be read or removed): 503 with the path, after the work was done.
+  let ran = 0;
+  await refused(S.withLock(async () => { ran++; rmSync(lock); mkdirSync(join(lock, "x"), { recursive: true }); }), 503, /updated, but its lock could not be removed.*stopping the bridge and enrol\.ts/);
+  assert.equal(ran, 1); // not repeated
+  rmSync(lock, { recursive: true });
+  // The real error of the work wins over a failed release.
+  await assert.rejects(S.withLock(async () => { rmSync(lock, { recursive: true }); mkdirSync(join(lock, "x"), { recursive: true }); throw new Error("work failed"); }), /work failed/);
+  rmSync(lock, { recursive: true });
+  await S.makeInvite("Mei Tan"); // the queue is usable after all of that
   assert.deepEqual(readdirSync(dir).filter((f) => f.includes(".lock")), []);
 });
