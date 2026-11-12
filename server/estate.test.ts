@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { openStore, list } from './store.ts';
+import { openStore, list, facets, TYPES } from './store.ts';
 import { createApi } from './api.ts';
 test('fixed estate, stable pages, bounded queries, isolated modes',() => {
   const db = openStore();
@@ -22,5 +22,21 @@ test('HTTP refuses live, invalid queries and foreign host/origin',async () => {
   try {
     for (const [url,status] of [['http://localhost/estate/resources',200],['http://localhost/estate/resources?mode=LIVE',403],['http://localhost/estate/resources?pageSize=1000',400],['http://evil.test/estate/resources',403]] as const) assert.equal((await app.request(url)).status,status);
     assert.equal((await app.request('http://localhost/estate/resources',{headers:{Origin:'http://evil.test'}})).status,403);
+  } finally {db.close();}
+});
+test('facets follow the data; LIVE rows never leak into MOCK',async () => {
+  const db = openStore(), app = createApi(db);
+  try {
+    const f = facets(db,'MOCK');
+    assert.equal(f.total,10600);
+    assert.deepEqual(f.facets.type,Object.keys(TYPES).sort());
+    assert.equal(f.facets.account.length,10);
+    db.prepare("INSERT INTO resources VALUES ('live-1','LIVE','Account 99','S3','live-1','Needs fix',1)").run();
+    assert.equal(list(db,new URLSearchParams()).total,10600);
+    assert.ok(!facets(db,'MOCK').facets.account.includes('Account 99'));
+    assert.equal(list(db,new URLSearchParams('mode=LIVE')).total,1);
+    assert.equal((await app.request('http://localhost/estate/facets')).status,200);
+    assert.equal((await app.request('http://localhost/estate/facets?mode=LIVE')).status,403);
+    assert.equal((await app.request('http://localhost/estate/facets?mode=oops')).status,400);
   } finally {db.close();}
 });

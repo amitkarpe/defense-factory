@@ -1,4 +1,8 @@
 import { DatabaseSync } from 'node:sqlite';
+/** One place to add a resource type: its mock items per account. The UI, import and tests read this. */
+export const TYPES = { S3: 1000, SG: 20, IAM: 20, EC2: 20 } as const;
+/** One place to add a filter: a column here becomes a query parameter and a facet. */
+export const FILTERS = ['account', 'type', 'finding'] as const;
 export type Resource = { id: string; mode: 'MOCK' | 'LIVE'; account: string; type: string; name: string; finding: string; revision: number };
 export function openStore(path = ':memory:') {
   const db = new DatabaseSync(path);
@@ -10,8 +14,8 @@ export function openStore(path = ':memory:') {
     const insert = db.prepare('INSERT INTO resources VALUES (?,?,?,?,?,?,1)');
     db.exec('BEGIN');
     try {
-      for (let a = 1; a <= 10; a++) for (const type of ['S3','SG','IAM','EC2']) {
-        for (let n = 1; n <= (type === 'S3' ? 1000 : 20); n++) {
+      for (let a = 1; a <= 10; a++) for (const [type,count] of Object.entries(TYPES)) {
+        for (let n = 1; n <= count; n++) {
           const id = `mock-${a}-${type.toLowerCase()}-${String(n).padStart(4,'0')}`;
           insert.run(id,'MOCK',`Account ${String(a).padStart(2,'0')}`,type,id,(a+n)%3 === 0 ? 'Needs fix' : 'Compliant');
         }
@@ -29,10 +33,17 @@ export function list(db: DatabaseSync, query: URLSearchParams) {
   const sort = query.get('sort') ?? 'name', order = query.get('order') ?? 'asc';
   if (!['id','account','type','name','finding'].includes(sort) || !['asc','desc'].includes(order)) throw new Error('Invalid sort');
   const where = ['mode = ?'], args: string[] = [mode];
-  for (const key of ['account','type','finding']) if (query.get(key)) { where.push(`${key} = ?`); args.push(query.get(key)!); }
+  for (const key of FILTERS) if (query.get(key)) { where.push(`${key} = ?`); args.push(query.get(key)!); }
   if (query.get('search')) { where.push('instr(lower(name),lower(?)) > 0'); args.push(query.get('search')!.slice(0,200)); }
   const clause = where.join(' AND ');
   const total = db.prepare(`SELECT count(*) AS total FROM resources WHERE ${clause}`).get(...args)!.total;
   const data = db.prepare(`SELECT * FROM resources WHERE ${clause} ORDER BY ${sort} ${order}, id ASC LIMIT ? OFFSET ?`).all(...args,size,(page-1)*size);
   return {data,total,page,pageSize:size,mode};
+}
+export function facets(db: DatabaseSync, mode: string) {
+  if (!['MOCK','LIVE'].includes(mode)) throw new Error('Invalid mode');
+  const out: Record<string,string[]> = {};
+  for (const key of FILTERS) out[key] = db.prepare(`SELECT DISTINCT ${key} AS v FROM resources WHERE mode = ? ORDER BY v`).all(mode).map(r => String(r.v));
+  const total = db.prepare('SELECT count(*) AS n FROM resources WHERE mode = ?').get(mode)!.n as number;
+  return {mode,total,facets:out};
 }
