@@ -47,6 +47,7 @@
 #   DF_E2E_SKIP_PATCHING=1     do not run weekly patching (Operations tab) at the end
 #   DF_E2E_SKIP_RULES=1        do not run the rule checks (they need Prowler on this Mac; about 7 minutes)
 #   DF_E2E_SKIP_S3=1           do not run the S3 bucket step (Prowler again; about 7 minutes)
+#   DF_E2E_SKIP_CONTAINERS=1   do not run the container images step (docker on this Mac; about 5 minutes)
 #   DF_E2E_SKIP_COSTS=1        do not run cost and tidy-up
 #   DF_E2E_SKIP_CRITICAL=1     do not run the critical path
 #   DF_E2E_SKIP_TRAIL=1        do not read AWS's own record
@@ -347,6 +348,18 @@ if [ -z "${DF_E2E_SKIP_S3:-}" ]; then
   python3 "$HERE/tools/s3-readback.py" after "$OUT/s3-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" buckets clear 2>&1 | tee -a "$OUT/steps.log"
   python3 "$HERE/tools/s3-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
+fi
+
+if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
+  say "6k  Container images (Operations tab): two planted sample images of this lab, Trivy, Approve, a rebuild on the newest base as a new tag, Trivy and the Amazon Linux advisories agree, ECR read back, proof"
+  "$HERE/lab.sh" containers plant >> "$OUT/steps.log" 2>&1
+  python3 "$HERE/tools/containers-readback.py" before "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  pw env DF_E2E_CONTAINERS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/containers-lab.spec.ts
+  say "    read back from ECR, without the bridge and without Trivy:"
+  python3 "$HERE/tools/containers-readback.py" after "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
+  "$HERE/lab.sh" containers clear 2>&1 | tee -a "$OUT/steps.log"
+  python3 "$HERE/tools/containers-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
+  say "    containers of this run left: $(docker ps -a --format '{{.Names}}' | grep -cE '^df-(old|new|trivy)-' || true)"
 fi
 
 if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
