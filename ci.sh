@@ -56,6 +56,7 @@ say "4/8 Type check (page and bridge)"
 npx tsc -b
 
 say "5/8 Unit tests"
+(cd "$ROOT/server" && { [ -d node_modules ] || npm ci; } && npm run check && npm test) > "$OUT/estate-unit.log" 2>&1 || { tail -40 "$OUT/estate-unit.log"; exit 1; }
 npm test > "$OUT/unit.log" 2>&1 || { tail -40 "$OUT/unit.log"; exit 1; }
 say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
 
