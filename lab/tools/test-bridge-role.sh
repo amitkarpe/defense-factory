@@ -27,7 +27,7 @@ case "$*" in
   "cloudformation deploy "*)
     mkdir "$DF_FAKE/deploying" 2>/dev/null || { echo "An error occurred (AlreadyExistsException) when calling the CreateChangeSet operation" >&2; exit 254; }
     sleep 2
-    hash="$(grep -o 'template-hash=[0-9a-f]*' <<< "$*" | cut -d= -f2)"; ttl="$(grep -o ' ttl=[0-9-]*' <<< "$*" | cut -d= -f2)"
+    hash="$(grep -o 'template-hash=[0-9a-f]*' <<< "$*" | cut -d= -f2)"; ttl="$(grep -o ' TTL=[0-9-]*' <<< "$*" | cut -d= -f2)"
     echo "UPDATE_COMPLETE $hash $ttl" > "$DF_FAKE/stack.txt"; echo deployed >> "$DF_FAKE/deploys.log"
     rmdir "$DF_FAKE/deploying" ;;
   *) ;;
