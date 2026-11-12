@@ -34,7 +34,8 @@ import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
-import { autoPick, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
+import { hooks } from "./autohooks.ts";
+import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
@@ -668,9 +669,9 @@ async function promote(body: { type?: string; limit?: unknown }) {
   if (problem) throw new Refusal(409, problem);
   if ((await loadPeople()).file && actor.getStore()?.person?.role !== "manager") throw new Refusal(403, "Only a manager can promote a fix type.");
   const asked = Math.round(Number(body.limit ?? DEFAULT_LIMIT));
-  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Refusal(400, `The limit must be 1 to ${MAX_LIMIT} servers.`);
+  if (!(asked >= 1 && asked <= MAX_LIMIT)) throw new Refusal(400, `The limit must be 1 to ${MAX_LIMIT} ${rec.unit}s.`);
   const line = ledger.record({ kind: "promoted", mode: "LAB", who: who(), approval: APPROVAL, what: rec.name,
-    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, "server")} in one run; never a critical fix; never a restart. Record at this time: ${recordText(rec)}`,
+    outcome: `From now on a fix of this type starts with no Approve. Limit: at most ${plural(asked, rec.unit)} in one run. ${rec.terms} Record at this time: ${recordText(rec)}`,
     earned: { type: rec.id, limit: asked, streak: rec.streak } });
   log(`earned: "${rec.name}" promoted by ${who()} (${APPROVAL}); limit ${asked}; no command sent`);
   return { ok: true, entryId: line.id };
@@ -735,6 +736,72 @@ async function autoStart(m: Match): Promise<{ runId: string; plan: Plan; type: F
   const started = begin(m, pick.groups, plan, ready.ids, ready.servers, { approver: who(), auto });
   return { ...started, type, promotedBy: promoted.who, promotedAt: promoted.at };
 }
+
+/**
+ * Goal 32: a promoted weekly patch, monthly image or rule fix starts by itself, after the step before it ended with no problem:
+ * a patch scan, a patch install, a rule check. The same checks, the same fixed commands, the same read-back and proof as an approved run.
+ * Anything over the limits, or any doubt, means nothing starts and the run waits for Approve, as before. Stop works at once: it is read again just before the start.
+ */
+const BY_ITSELF = "Defense Factory, by itself";
+async function autoRun(type: FixType, prep: () => Promise<{ count: number; critical?: boolean; start: (auto: AutoRun) => Promise<unknown> } | null>): Promise<void> {
+  const same = (entries: ReturnType<typeof ledger.readAll>, id: string) => earnedRecord(entries).find((t) => t.id === type)?.promoted?.entryId === id;
+  try {
+    const line = promotedLine(type);
+    const promoted = line && earnedRecord(ledger.readAll()).find((t) => t.id === type)?.promoted;
+    if (!line || !promoted || promoted.entryId !== line.id) return;
+    if (openAutoRuns(ledger.readAll()).length) { log(`earned: "${typeName(type)}" not started by itself: an earlier automatic run has no proof yet`); return; }
+    const p = await prep();
+    if (!p) return;
+    const why = autoWhy(type, p, promoted.limit);
+    if (why) { log(`earned: "${typeName(type)}": ${why}`); return; }
+    // Stop may have been pressed during the waits above, or another run started: read again, with no wait before the start.
+    const after = ledger.readAll();
+    if (!same(after, promoted.entryId) || openAutoRuns(after).length) { log(`earned: "${typeName(type)}" not started by itself: stopped, or another automatic run is open`); return; }
+    log(`earned: "${typeName(type)}" starts by itself (promoted by ${promoted.who})`);
+    await p.start({ type, promotionId: promoted.entryId, promotedBy: promoted.who, promotedAt: promoted.at });
+  } catch (e) { log(`earned: "${typeName(type)}" not started by itself: ${(e as Error).message}`); }
+}
+const byItself = (promotedBy: string) => `${BY_ITSELF}, promoted by ${promotedBy}`;
+
+/** After a clean weekly scan: install the missing patches, no restart, on at most the promoted number of servers. */
+async function autoPatch(): Promise<void> {
+  await autoRun("weekly-patch", async () => {
+    const now = await patchingNow();
+    if (!now.patches || now.servers.some((s) => !s.operation)) return null;
+    const count = now.servers.filter((s) => s.missing > 0 || s.failed > 0).length;
+    return { count, start: (auto) => startInstall({ set: now.set, restart: false }, byItself(auto.promotedBy), APPROVAL, beforePatching, auto) };
+  });
+}
+
+/** After a clean rule check: the fixed fixes on this project's own resources, none for a critical rule. */
+async function autoRules(): Promise<void> {
+  await autoRun("rule-fix", async () => {
+    const now = await rulesNow();
+    if (!now.checked || !now.offers.length) return null;
+    const count = now.offers.reduce((n, o) => n + o.targets.length, 0);
+    return { count, critical: now.offers.some((o) => o.severity === "critical"),
+      start: (auto) => startFix({ set: now.set, fixes: now.offers.map((o) => o.fix) }, byItself(auto.promotedBy), APPROVAL, beforeRules, auto) };
+  });
+}
+
+/** After a weekly install: the monthly image, when the builder misses no patch and the newest image is a month old. */
+async function autoImage(): Promise<void> {
+  await autoRun("monthly-image", async () => {
+    const now = await imagesNow();
+    if (now.cannotMake || !now.due.overdue) return null;
+    return { count: 1, start: (auto) => startMake(byItself(auto.promotedBy), APPROVAL, beforeImages, auto) };
+  });
+}
+
+/** A run of a promoted type wrote its proof. When it did not hold, the promotion ends at once, with a line in the log. */
+function provedRun(type: FixType): void {
+  const rec = earnedRecord(ledger.readAll()).find((t) => t.id === type);
+  if (rec && !rec.promoted && rec.demoted?.who === BY_ITSELF) demoteAfter([type], rec.demoted.why);
+}
+hooks.scanned = autoPatch;
+hooks.installed = async () => { await autoImage(); };
+hooks.checked = autoRules;
+hooks.proved = provedRun;
 
 // ---------- roll-back ----------
 

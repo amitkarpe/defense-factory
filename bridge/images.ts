@@ -14,6 +14,8 @@ import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
 import { serverLetter } from "../app/src/core/labname.ts";
 import { LAB } from "./lab.ts";
+import type { AutoRun } from "../app/src/core/earned.ts";
+import { hooks } from "./autohooks.ts";
 
 const IMAGE_WAIT_MS = Number(process.env.DF_IMAGE_WAIT_MS ?? 25 * 60_000);
 const STACK_WAIT_MS = Number(process.env.DF_REPLACE_WAIT_MS ?? 15 * 60_000);
@@ -98,7 +100,7 @@ function begin(kind: Kind, note: string, entryId: string, results: ReplaceResult
 }
 
 /** One click: copy the patched builder to an image. The builder restarts once. Nothing else changes. */
-export async function startMake(who: string, approval: Approval, otherWork: () => string | null) {
+export async function startMake(who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun) {
   const now = await ready(otherWork);
   const builder = now.list.find((i) => i.name === builderOf(now.list.map((x) => x.name)));
   const state = builder ? now.states.get(builder.name) : undefined;
@@ -109,12 +111,13 @@ export async function startMake(who: string, approval: Approval, otherWork: () =
   const patched = state.installed + state.restartPending;
   // The decision is on disk before anything is sent to AWS.
   const entry = ledger.record({ kind: "image-made", mode: "LAB", who, approval,
-    what: `Monthly image ${name}, a copy of ${builder.name}: ${plural(patched, "approved patch")} installed, none missing. The server restarts once.`, outcome: "Started" });
+    what: `Monthly image ${name}, a copy of ${builder.name}: ${plural(patched, "approved patch")} installed, none missing. The server restarts once.`, outcome: "Started", ...(auto ? { auto } : {}) });
   const { id, job } = begin("make", `Copying ${builder.name} to an image. The server restarts once.`, entry.id);
   log(`image ${id} started: ${name} from ${builder.name} (${approval})`);
   void (async () => {
     const started = Date.now();
     let outcome = "";
+    let online = false;
     try {
       // The builder counts as used from now, so it does not delete itself as idle during the copy. This reads; it changes no package.
       await runDocument(CHECK_DOCUMENT, builder.id, ["kernel"], false, 60_000, `defense-factory image ${id.slice(0, 8)}: builder in use`);
@@ -131,7 +134,6 @@ export async function startMake(who: string, approval: Approval, otherWork: () =
         if (image?.state !== "available") outcome = image?.state === "failed" ? `The image ${name} failed. Delete it with "Delete old images".` : `The image ${name} was not ready in time. Look again later.`;
         else {
           job.note = `The image is ready. Waiting until ${builder.name} is online again.`;
-          let online = false;
           for (const end = Date.now() + ONLINE_WAIT_MS; Date.now() < end && !online; await sleep(5000)) online = await isOnline(builder.id);
           job.ok = true;
           outcome = `Image ${name} is ready, in ${Math.max(1, Math.round((Date.now() - started) / 60_000))} minutes. ${builder.name} ${online ? "is online again" : "was not online again in time: look"}.`;
@@ -139,9 +141,11 @@ export async function startMake(who: string, approval: Approval, otherWork: () =
       }
     } catch (e) { outcome = `The image work stopped: ${clean((e as Error).message)}`; }
     job.outcome = outcome;
-    ledger.patch(entry.id, { outcome });
+    // Goal 32: the result in a form the record of the type "monthly-image" reads.
+    ledger.patch(entry.id, { outcome, made: { image: name, ok: job.ok === true, online, finishedAt: new Date().toISOString() } });
     log(`image ${id} finished: ${outcome}`);
     job.state = "done";
+    hooks.proved?.("monthly-image");
   })();
   return { jobId: id };
 }

@@ -9,6 +9,8 @@ import type { Approval } from "../app/src/core/ledger.ts";
 import { checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
+import type { AutoRun } from "../app/src/core/earned.ts";
+import { hooks } from "./autohooks.ts";
 
 const SCAN_WAIT_MS = Number(process.env.DF_PATCH_SCAN_WAIT_MS ?? 10 * 60_000);
 const INSTALL_WAIT_MS = Number(process.env.DF_PATCH_INSTALL_WAIT_MS ?? 40 * 60_000);
@@ -114,6 +116,7 @@ export async function startScan(who: string, approval: Approval, otherWork: () =
     } catch (e) {
       ledger.patch(entry.id, { outcome: `The scan stopped: ${clean((e as Error).message)}` });
     } finally { job.state = "done"; }
+    if (job.results.every((r) => r.status === "installed")) void hooks.scanned?.(); // Goal 32: a promoted weekly patch may start now
   })();
   return { jobId: id };
 }
@@ -122,7 +125,7 @@ export async function startScan(who: string, approval: Approval, otherWork: () =
  * Approve: install the shown set. `set` names the exact list the page showed; if the lab has another list now, nothing runs.
  * One server at a time. The next server starts only when the one before is done. Stop at the first problem.
  */
-export async function startInstall(body: { set?: unknown; restart?: unknown }, who: string, approval: Approval, otherWork: () => string | null) {
+export async function startInstall(body: { set?: unknown; restart?: unknown }, who: string, approval: Approval, otherWork: () => string | null, auto?: AutoRun) {
   const list = await ready(otherWork);
   const { servers: before, missing } = await read(list);
   if (before.some((s) => !s.operation)) throw new PatchRefusal(409, "A server was not scanned yet. Scan first.");
@@ -136,7 +139,7 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
 
   // The decision is on disk before anything is sent to a server.
   const entry = ledger.record({ kind: "patched", mode: "LAB", who, approval,
-    what: `Weekly patching: ${plural(missing.length, "patch")} on ${plural(targets.length, "server")} (${targets.map((i) => i.name).join(", ")}), ${restart ? "with a restart" : "no restart"}`, outcome: "Started" });
+    what: `Weekly patching: ${plural(missing.length, "patch")} on ${plural(targets.length, "server")} (${targets.map((i) => i.name).join(", ")}), ${restart ? "with a restart" : "no restart"}`, outcome: "Started", ...(auto ? { auto } : {}) });
   const id = randomUUID();
   const job: Job = { kind: "install", state: "running", results: targets.map((i) => ({ server: i.name, status: "waiting", note: "" })), entryId: entry.id };
   jobs.set(id, job);
@@ -170,6 +173,8 @@ export async function startInstall(body: { set?: unknown; restart?: unknown }, w
     ledger.patch(entry.id, { outcome: patchOutcome(proof), patch: proof });
     log(`patch install ${id} finished: ${patchOutcome(proof)}`);
     job.state = "done";
+    hooks.proved?.("weekly-patch");
+    void hooks.installed?.(); // Goal 32: a promoted monthly image may start now
   })();
   return { jobId: id };
 }
