@@ -41,6 +41,8 @@ interface Props {
   clocks?: Clock[];
   /** True when this Mac has a people list: every action carries a name, and a critical fix needs two approvals. */
   named?: boolean;
+  /** True while a person is signed in with a passkey (Goal 27). Comes from the page state, so the card redraws on sign-in and sign-out. */
+  signed?: boolean;
   /** True in the lab when the people list was read and there is none: one person, and one approval for every fix (threat model R2). */
   oneApproval?: boolean;
 }
@@ -68,7 +70,7 @@ function SourceText({ files, names, cves }: { files: FileInput[]; names: string[
   );
 }
 
-export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named, oneApproval }: Props) {
+export function Security({ backend, labServers, onLedger, onOpenProof, onOpenReply, onGoAudit, onClearSample, clocks, named, signed, oneApproval }: Props) {
   const lab = backend.mode === "LAB";
   // Two approvals for a critical fix (Goal 8): in the lab with a people list (a manager gives the second one),
   // and on sample data (the Team leader gives it, as the sample manager role).
@@ -674,12 +676,15 @@ export function Security({ backend, labServers, onLedger, onOpenProof, onOpenRep
             <dt className="text-muted">First approval</dt><dd data-testid="second-first" className="font-bold">✅ {pending.first}</dd>
             <dt className="text-muted">Plan fingerprint</dt><dd className="font-mono text-sm">{pending.plan.digest.slice(0, 16)}</dd>
           </dl>
-          <label className="flex flex-wrap items-center gap-2 font-bold">{lab ? "Manager" : SAMPLE_TEAM_LEADER}
-            <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
-              {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
-            </select>
-          </label>
-          <p className="text-sm text-muted">{lab ? "The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked."
+          {lab && !!signed
+            ? <p data-testid="second-signed" className="font-bold">🔑 The manager who is signed in gives this approval.</p>
+            : <label className="flex flex-wrap items-center gap-2 font-bold">{lab ? "Manager" : SAMPLE_TEAM_LEADER}
+                <select data-testid="second-person" value={manager} onChange={(e) => setManager(e.target.value)} className="rounded-full border-2 border-line bg-surface px-3 py-1.5">
+                  {pending.managers.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </label>}
+          <p className="text-sm text-muted">{lab ? (signed ? "It must be a manager, and not the person who gave the first approval. The bridge takes the name from the sign-in, not from the page."
+            : "The manager picks their own name and presses the button. It cannot be the person who gave the first approval. There is no sign-in on this page: the name is recorded as it was picked.")
             : `Sample data: the ${SAMPLE_TEAM_LEADER} gives the second approval. It cannot be the person who gave the first approval. In the lab a manager from the people list gives it.`}</p>
         </Card>
         <div className="flex flex-wrap items-center gap-3">

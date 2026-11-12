@@ -23,3 +23,7 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-12 — Under `set -e`, `cmd && echo ok` and `cmd || echo fine` hide a failure: use `|| die`, accept only the one known benign error, and read the result back — "Setup done" after a failed step.
 2026-11-12 — Before you move the lab to another account, check which services it offers (Inspector says "subscription required" in the free lab account) and name what cannot run — a "moved" lab that cannot do the main loop.
 2026-11-12 — AWS tag keys are case-sensitive and cost-by-tag data lags up to 24 hours: check which key the resources carry, and mark the readback "pending" until it shows — an inactive tag, or a proof claimed too early.
+2026-11-12 — Passkeys: open the page as `http://localhost:PORT`, not `127.0.0.1` (an IP cannot be a passkey host); check the signature before the counter — a dead sign-in button, or a forged answer reported as only "old".
+2026-11-12 — A browser test with no AWS can run the real bridge; fake only the one answer that needs AWS (`/api/health`) — a test that runs on sample data and never reaches the code.
+2026-11-12 — Show roles where the role check is the first check; a gate after a data lookup returns the lookup's error — a test that cannot tell two roles apart.
+2026-11-12 — Undo a mutation test with `git checkout` or `/bin/cp -f`, then grep to confirm — `cp` waits on an overwrite prompt and leaves the mutation in the code.
