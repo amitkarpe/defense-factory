@@ -16,7 +16,7 @@ test('Estate: 10,000 S3 rows through the real API, pages, filters and selection'
     await estate.getByRole('button',{name:'Next',exact:true}).click();
     await expect(estate.getByLabel('Select estate page')).toBeDisabled();
   }finally{release();}
-  await page.unroute('**/estate/resources**');
+  await page.unrouteAll({behavior:'wait'});
   await expect(estate.getByText('Page 2 of 400')).toBeVisible();
   await expect(estate.locator('tbody tr').first()).not.toHaveText(first);
   await estate.getByLabel('Select estate page').check();
@@ -44,7 +44,7 @@ test('Estate Retry recovers both rows and filter facets after an initial outage'
   await expect(estate.getByRole('button',{name:'Retry',exact:true})).toBeVisible({timeout:10000});
   unavailable=false;await estate.getByRole('button',{name:'Retry',exact:true}).click();
   await expect(estate.getByText('10,600 items',{exact:false})).toBeVisible();
-  await expect(estate.getByLabel('Estate type').locator('option[value="S3"]')).toHaveCount(1);
+  await expect(estate.getByLabel('Estate type').locator('option').filter({hasText:/^S3$/})).toHaveCount(1);
   await estate.getByLabel('Estate type').selectOption('S3');
   await expect(estate.getByText('10,000 items',{exact:false})).toBeVisible();
 });
