@@ -49,7 +49,7 @@ export const CHECK_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-(?:
  * Log lines of a check that changes nothing. A patch scan sends AWS-RunPatchBaseline with Operation=Scan, and AWS hides
  * the parameters of a send, so for these lines every send counts as a read-only call (validation #64/4).
  */
-export const CHECK_KINDS = new Set<LedgerEntry["kind"]>(["patch-scan", "rule-check", "cost-check"]);
+export const CHECK_KINDS = new Set<LedgerEntry["kind"]>(["patch-scan", "rule-check", "cost-check", "container-check"]);
 
 /**
  * The health check after a fix (lab/servers.yaml: "Changes nothing"). A send of it is a read-only call too (validation #75/4).

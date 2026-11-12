@@ -24,10 +24,11 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "approved-1": the first approval of a critical fix; it waits for a manager, and nothing has run. The second approval is the "approved" line.
  * "replied": a person said that the reply for a notice was sent. It stops the 72-hour clock of a critical notice.
  * "cost-check": the lab account was read for things that cost money for nothing. "tidied": an approved delete of this project's own leftovers.
+ * "container-check": the images of this lab's own repo were scanned for known vulnerabilities (read-only).
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "approved-1" | "replied" | "promoted" | "demoted";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "approved-1" | "replied" | "promoted" | "demoted";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -254,7 +255,7 @@ export function snapshotLine(p: Pick<Proof, "snapshotsTaken" | "snapshotsDeleted
 }
 
 /** Lines that record no approval: reading files, and checks that change nothing. */
-export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "patch-scan", "rule-check", "cost-check"]);
+export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "patch-scan", "rule-check", "cost-check", "container-check"]);
 /** The name the bridge gives the actor of a lab test. With a people list: "TEST approval by agent, as <person>". */
 export const TEST_ACTOR = "TEST approval by agent";
 /**

@@ -2,8 +2,9 @@
 // Everything here is invented: two made-up servers, made-up names, round dollar figures. Nothing real runs and nothing leaves the page.
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
-import type { Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
+import type { Containers, ContainerJob, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
+import { containerSummary, type ImageScan } from "./core/containers.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
@@ -31,7 +32,8 @@ interface Sample {
   boxes: Box[]; images: { name: string; createdAt: string; builder: string }[]; lastScanAt?: string; lastInstallAt?: string; lastPatchProof?: PatchProof; lastImageProof?: ImageProof;
   findings: RuleFinding[] | null; ruleAt?: string; lastRuleProof?: RuleProof;
   raw: RawCosts; costCheck: { at: string; waste: Waste[]; gaps: { kind: string; missing: number; of: number }[] } | null; lastTidyProof?: TidyProof;
-  active: { id: string; card: "patch" | "image" | "rule" | "cost" } | null;
+  containerCheck: { at: string; images: ImageScan[] } | null;
+  active: { id: string; card: "patch" | "image" | "rule" | "cost" | "container" } | null;
 }
 
 /** Ten invented patches. The first six are security patches. Server b misses the first eight, server a all ten. */
@@ -60,7 +62,7 @@ function fresh(): Sample {
       addresses: [{ id: "sample-address-1", associated: false, tags: [{ Key: "Name", Value: "sample-other-address" }] }],
       images: [{ id: "sample-image-1", name: "sample-old-image", created: ago(200), snapshots: ["sample-snap-2"], tags: [{ Key: "Name", Value: "sample-old-image" }] }],
     },
-    costCheck: null, active: null,
+    costCheck: null, containerCheck: null, active: null,
   };
 }
 let S = fresh();
@@ -292,6 +294,28 @@ function ruleFix(set: string, fixes: FixId[]): { jobId: string } {
   return r;
 }
 
+// ---------- container images ----------
+/** Two invented images: one on an old base with findings, one on the newest base with none. */
+const sampleImages = (): ImageScan[] => [
+  { tag: "sample-a-old", digest: "5a3c1e9d2b40", pushed: ago(300), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 2, HIGH: 9, MEDIUM: 20, LOW: 3, UNKNOWN: 0 }, total: 34,
+    packages: [{ name: "sample-openssl-libs", installed: "3.0.1-1", fixed: "3.0.9-1", count: 6, worst: "CRITICAL" }, { name: "sample-glibc", installed: "2.34-1", fixed: "2.34-3", count: 8, worst: "CRITICAL" },
+      { name: "sample-zlib", installed: "1.2.11-1", fixed: "1.2.13-2", count: 4, worst: "HIGH" }] },
+  { tag: "sample-b-current", digest: "c07d44aa91e2", pushed: ago(1), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] },
+];
+function containers(): Containers {
+  const c = S.containerCheck, id = active("container");
+  const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
+  if (!c) return { ...base, checked: false };
+  return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2), images: c.images, otherRepos: 2 };
+}
+function containerCheck(): { jobId: string } {
+  return start("container", () => ({ state: "running" }) satisfies ContainerJob, () => {
+    S.containerCheck = { at: new Date().toISOString(), images: sampleImages() };
+    log({ kind: "container-check", what: "Container image check of the sample repo (invented, read-only)", outcome: containerSummary(S.containerCheck.images, 2) });
+    return { state: "done" } satisfies ContainerJob;
+  });
+}
+
 // ---------- cost and tidy-up ----------
 
 function costs(): Costs {
@@ -380,6 +404,7 @@ export const sampleOps = {
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
+  containers: (): Containers => containers(), containerCheck, containerJob: (id: string) => follow<ContainerJob>(id),
   costs: (): Costs => costs(), costCheck, tidy, costJob: (id: string) => follow<CostJob>(id),
   earned: (): Earned => earned(), promote, demote,
 };

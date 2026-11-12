@@ -5,6 +5,7 @@ import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdviso
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
+import type { ImageScan } from "./core/containers.ts";
 import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
@@ -329,6 +330,16 @@ export const labRules = ops(sampleOps.rules, () => call<Rules>("/api/rules"));
 export const labRuleCheck = ops(sampleOps.ruleCheck, () => call<{ jobId: string }>("/api/rules/check", {}));
 export const labRuleFix = ops(sampleOps.ruleFix, (set: string, fixes: FixId[]) => call<{ jobId: string }>("/api/rules/fix", { set, fixes }));
 export const labRuleJob = ops(sampleOps.ruleJob, (id: string) => call<RuleJob>(`/api/rules/jobs/${id}`));
+
+/** Container images (Operations tab). One click scans the images of this lab's own repo with Trivy; other repos are counted, not scanned. */
+export interface Containers {
+  repo: string; checked: boolean; due: { at: string; overdue: boolean }; job?: { id: string };
+  at?: string; hasRepo?: boolean; summary?: string; images?: ImageScan[]; otherRepos?: number;
+}
+export interface ContainerJob { state: "running" | "done"; error?: string }
+export const labContainers = ops(sampleOps.containers, () => call<Containers>("/api/containers"));
+export const labContainerCheck = ops(sampleOps.containerCheck, () => call<{ jobId: string }>("/api/containers/check", {}));
+export const labContainerJob = ops(sampleOps.containerJob, (id: string) => call<ContainerJob>(`/api/containers/jobs/${id}`));
 
 /** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */
 export type ShownWaste = Omit<Waste, "ref">;

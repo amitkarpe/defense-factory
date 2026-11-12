@@ -30,6 +30,9 @@ case "$*" in
   "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-b-111111"*) echo 1 ;;
+  "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryName"*) grep -q "ecr delete-repository" "$DF_FAKE/calls.log" && exit 255; echo defense-factory-fixer-images ;;
+  "ecr describe-repositories --repository-names defense-factory-fixer-images --query repositories[0].repositoryArn"*) echo arn:aws:ecr:fake:repository/defense-factory-fixer-images ;;
+  "ecr list-tags-for-resource"*) echo "${DF_FAKE_REPO_TAGS:-2}" ;;
   *"--query length("*) echo 0 ;;
   *) ;;
 esac
@@ -137,5 +140,23 @@ command rm -f "$T/locks/fixer.lock"
 run fixer buckets plant > /dev/null 2>&1 || true; grep -q "^.* buckets$" "$T/locks/fixer.lock" || fail "plant did not take the lab's lock: $(cat "$T/locks/fixer.lock" 2>/dev/null)"
 command rm -f "$T/locks/fixer.lock"
 ok "buckets plant stops under another run's lock, takes the lock when there is none, and clear leaves the lock of an up"
+
+# 10. Container images (Goal 12): clear deletes only a repo that has this project's tag AND this lab's Lab tag (checked on the repo itself); plant needs the lab's lock and crane.
+: > "$T/calls.log"
+run fixer containers clear > /dev/null 2>&1 || fail "containers clear did not run"
+grep -q "ecr delete-repository --repository-name defense-factory-fixer-images --force" "$T/calls.log" || fail "containers clear did not delete the repo with both tags: $(grep ecr "$T/calls.log")"
+: > "$T/calls.log"
+DF_FAKE_REPO_TAGS=1 run fixer containers clear > /dev/null 2>&1 || true
+! grep -q "ecr delete-repository" "$T/calls.log" || fail "containers clear deleted a repo that lacks one of the two tags"
+: > "$T/calls.log"; stacks "[]"
+run fixer down > /dev/null 2>&1 || fail "down did not run"
+grep -q "ecr delete-repository --repository-name defense-factory-fixer-images" "$T/calls.log" || fail "down did not clear the sample repo"
+: > "$T/calls.log"; echo "someone-else 2026-11-12 09:00 SGT stack defense-factory-lab-other" > "$T/locks/fixer.lock"
+printf '#!/bin/sh\nexit 0\n' > "$T/bin/crane"; chmod +x "$T/bin/crane"
+run fixer containers plant > "$T/plant.out" 2>&1 && fail "containers plant ran while another run held the lock"
+grep -q "is locked" "$T/plant.out" || fail "containers plant did not say that the lab is locked: $(cat "$T/plant.out")"
+! grep -q "ecr create-repository" "$T/calls.log" || fail "containers plant made a repo under another run's lock"
+command rm -f "$T/locks/fixer.lock" "$T/bin/crane"
+ok "containers clear deletes only a repo with both tags and down clears it; plant stops under another run's lock"
 
 echo "lab.sh with a fake aws: all checks passed"

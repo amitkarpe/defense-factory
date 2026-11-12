@@ -20,6 +20,8 @@
 #   lab/lab.sh buckets plant        For the S3 test (Goal 16): two small sample buckets of this lab. They hold no object and are not public. One lacks Block Public
 #                                   Access, a TLS-only rule and versioning; the other lacks versioning only.
 #   lab/lab.sh buckets clear        Deletes those again (only buckets with this project's tag and this lab's Lab tag), and reads back.
+#   lab/lab.sh containers plant    For the container images test (Goal 12): one ECR repo of this lab with two tiny sample images (an old base and the newest base), made with crane.
+#   lab/lab.sh containers clear    Deletes that repo again (only a repo with this project's tag and this lab's Lab tag), and reads back.
 #   lab/lab.sh janitor  Deletes the lab stacks of this project whose TTL is over (any lab), and what each one left. Reads back.
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
@@ -179,7 +181,7 @@ cmd_status() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; free_lock; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; free_lock; return 0; }
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -192,6 +194,7 @@ cmd_down() {
   delete_before_fix
   cmd_leftovers clear
   cmd_buckets clear
+  cmd_containers clear
   free_lock
 }
 
@@ -381,6 +384,58 @@ cmd_buckets() {
   echo "Sample buckets of this lab: $(list_own_buckets | grep -c . || true)"
 }
 
+# For the container images test only (Goal 12). One ECR repo of this lab (defense-factory-<lab>-images) with two small sample images, made with crane (no Docker):
+# a-old = a one-file app on an OLD pinned Amazon Linux 2023 base (it has known package vulnerabilities); b-current = the same app on the newest 2023.x base.
+# The repo carries this project's tags, Lab=<name> and a TTL. "clear" deletes only a repo whose name is this lab's AND whose tags are this project's and this lab's
+# (checked on the repo itself), and reads back. Cost: a few cents a month at most; the lab TTL removes it.
+OLD_BASE="public.ecr.aws/amazonlinux/amazonlinux:2023.0.20230315.0"
+BASE_REPO="public.ecr.aws/amazonlinux/amazonlinux"
+repo_name() { echo "defense-factory-$LAB-images"; }
+repo_exists() { aws ecr describe-repositories --repository-names "$(repo_name)" --query 'repositories[0].repositoryName' --output text > /dev/null 2>&1; }
+own_repo() {  # true when the repo has this project's tag and this lab's Lab tag
+  local arn tags
+  arn="$(aws ecr describe-repositories --repository-names "$(repo_name)" --query 'repositories[0].repositoryArn' --output text 2>/dev/null)" || return 1
+  tags="$(aws ecr list-tags-for-resource --resource-arn "$arn" --query "length(tags[?(Key=='project' && Value=='defense-factory') || (Key=='Lab' && Value=='$LAB')])" --output text 2>/dev/null)" || return 1
+  [ "$tags" = "2" ]
+}
+newest_base() { crane ls "$BASE_REPO" | grep -E '^2023\.[0-9]+\.[0-9]{8}\.[0-9]$' | sort -V | tail -1; }
+cmd_containers() {
+  check_account
+  [ -n "$LAB" ] || die "A lab name is needed."
+  local uri host dc tmp expires newest
+  case "${1:-}" in
+    plant)
+      command -v crane > /dev/null || die "crane is needed to make the sample images (brew install crane). Nothing was made."
+      if [ -e "$LOCK" ]; then grep -q "stack $STACK\$" "$LOCK" || grep -q " containers" "$LOCK" || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name."
+      else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT containers" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
+      ! repo_exists || die "Repo $(repo_name) already exists. Run 'containers clear' first (it deletes only a repo of this lab)."
+      expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)"
+      aws ecr create-repository --repository-name "$(repo_name)" --image-scanning-configuration scanOnPush=false \
+        --tags Key=project,Value=defense-factory Key=owner,Value=amit Key=environment,Value=lab Key=purpose,Value=container-sample Key=cleanup,Value=delete \
+        "Key=created,Value=$(date -u +%F)" "Key=Lab,Value=$LAB" "Key=Owner,Value=$OWNER" "Key=TTL,Value=$expires" > /dev/null
+      record "sample repo planted: $(repo_name)"
+      uri="$(aws ecr describe-repositories --repository-names "$(repo_name)" --query 'repositories[0].repositoryUri' --output text)"; host="${uri%%/*}"
+      # A private Docker config, so the login never touches the owner's own ~/.docker.
+      dc="$(mktemp -d)"; tmp="$(mktemp -d)"
+      aws ecr get-login-password | DOCKER_CONFIG="$dc" crane auth login "$host" -u AWS --password-stdin > /dev/null
+      printf 'sample app\n' > "$tmp/app.txt"; tar -cf "$tmp/layer.tar" -C "$tmp" app.txt
+      newest="$(newest_base)"; [ -n "$newest" ] || die "Could not read the newest Amazon Linux 2023 tag."
+      DOCKER_CONFIG="$dc" crane append --platform linux/amd64 -b "$OLD_BASE" -f "$tmp/layer.tar" -t "$uri:a-old" > /dev/null
+      DOCKER_CONFIG="$dc" crane append --platform linux/amd64 -b "$BASE_REPO:$newest" -f "$tmp/layer.tar" -t "$uri:b-current" > /dev/null
+      /bin/rm -rf "$dc" "$tmp"
+      record "sample images planted: $(repo_name):a-old (base 2023.0.20230315.0), :b-current (base $newest)" ;;
+    clear)
+      if repo_exists; then
+        if own_repo; then aws ecr delete-repository --repository-name "$(repo_name)" --force > /dev/null; record "sample repo deleted: $(repo_name)"
+        else echo "Repo $(repo_name) has no tag of this project and lab. It is not deleted." >&2; fi
+      fi
+      # A lock that plant took (no stack) is freed here, when no repo is left. A lock of "up" stays.
+      repo_exists || { ! grep -q " containers" "$LOCK" 2>/dev/null || free_lock; } ;;
+    *) die "Usage: lab/lab.sh containers <plant|clear>" ;;
+  esac
+  echo "Sample repos of this lab: $(repo_exists && echo 1 || echo 0)"
+}
+
 # Goal 19: deletes the lab stacks of this project whose TTL is over, of any lab, with what each one left
 # (its images, its snapshots from before a fix, its planted leftovers). Only stacks named defense-factory-lab-<name>
 # (or the one legacy stack) that carry this project's tag. A stack with no TTL is listed and left for a person.
@@ -401,7 +456,7 @@ cmd_janitor() {
     fi
     record "janitor: delete complete: stack $name"
     # What that lab made outside its stack: images, snapshots from before a fix, planted leftovers, all with its Lab tag.
-    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; rm -f "$LOCK_DIR/$lab.lock"; fi
+    if [ "$lab" != "-" ]; then LAB="$lab"; set_filters; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; rm -f "$LOCK_DIR/$lab.lock"; fi
   done <<< "$expired"
   # What the time before Goal 19 left has no Lab tag. Once the legacy stack is gone, no lab can use it any more: delete it.
   if [ "$(aws cloudformation describe-stacks --stack-name "$LEGACY_STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)" = "NONE" ]; then
@@ -424,6 +479,7 @@ case "${1:-}" in
   rule-fault) cmd_rule_fault "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
   buckets) cmd_buckets "${2:-}" ;;
+  containers) cmd_containers "${2:-}" ;;
   janitor) cmd_janitor ;;
   unlock) [ "$(stack_status)" = "NONE" ] || die "Stack $STACK still exists. Run 'down'."; free_lock; echo "Lab $LAB is free. (Use it only when no 'up' of this lab still runs.)" ;;
   *) sed -n '2,25p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
