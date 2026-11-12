@@ -266,11 +266,13 @@ ib_clear() {
     ami="$(aws imagebuilder get-image --image-build-version-arn "$build" --query 'image.outputResources.amis[0].image' --output text)"
     snaps=""
     if [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]]; then
-      snaps="$(aws ec2 describe-images --owners self --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text)"
+      # By image-id filter, so an image that is gone already gives an empty list, not an error (a second run after a failed one).
+      snaps="$(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=image-id,Values=$ami" --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text)"
     fi
-    aws imagebuilder delete-image --image-build-version-arn "$build" > /dev/null
-    record "image builder image deleted: $build"
     if [ -n "$snaps" ]; then
+      # Image Builder tags the image only, not its snapshots. They get this lab's tags first, so a run that stops half way leaves
+      # snapshots that the next run (and delete_snapshots below) finds by tag. The build record is deleted last, after the image and snapshots are gone.
+      for snap in $snaps; do aws ec2 create-tags --resources "$snap" --tags Key=project,Value=defense-factory Key=Lab,Value="$LAB" Key=purpose,Value=monthly-image; done
       aws ec2 deregister-image --image-id "$ami" > /dev/null; record "image deregistered: $ami"
       sleep 5
       for snap in $snaps; do
@@ -278,7 +280,10 @@ ib_clear() {
         record "snapshot deleted: $snap"
       done
     fi
+    aws imagebuilder delete-image --image-build-version-arn "$build" > /dev/null
+    record "image builder image deleted: $build"
   done
+  delete_snapshots
   if [ "$(ib_state)" != "NONE" ]; then
     aws cloudformation delete-stack --stack-name "$(ib_stack)"
     record "image builder stack delete requested: $(ib_stack)"
@@ -410,11 +415,16 @@ delete_images() {
     record "image deregistered: $id"
   done
   sleep 5
+  delete_snapshots
+  cmd_images
+}
+# Deletes this lab's tagged monthly-image snapshots that are left (by tag only).
+delete_snapshots() {
+  local snap
   for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
     record "snapshot deleted: $snap"
   done
-  cmd_images
 }
 
 # For the failure test only. It makes the package manager on one lab server refuse the named

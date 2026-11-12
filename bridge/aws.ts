@@ -383,6 +383,7 @@ export async function patchSchedule(): Promise<PatchSchedule | null> {
 
 export const STACK = LAB.stack;
 const IMAGE_PURPOSE = "monthly-image";
+const BUILDER_IMAGE = /^defense-factory-image-ib-/;
 const refusedByAws = (text: string) => /InvalidParameter|InvalidAMI|InvalidInstanceID|InvalidSnapshot|IncorrectInstanceState|UnauthorizedOperation|AccessDenied|AuthFailure|ValidationError|MissingParameter|ExpiredToken|RequestExpired|InsufficientCapabilities/.test(text);
 
 /** One image that this project made. It carries this project's tags and this project's kind of name. */
@@ -503,7 +504,8 @@ export async function isOnline(instanceId: string): Promise<boolean> {
 
 /**
  * Deletes one image that this project made, and its snapshots. Checked again right here: it carries this project's tags,
- * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too.
+ * no server of any kind uses it, and the lab stack does not name it. Each snapshot must carry this project's tags too
+ * (an Image Builder image is the exception: Image Builder tags the image only, so its own snapshots go with it).
  */
 export async function deleteImage(name: string): Promise<{ deleted: boolean; snapshots: number; error?: string }> {
   let image: OwnImage | undefined;
@@ -522,7 +524,8 @@ export async function deleteImage(name: string): Promise<{ deleted: boolean; sna
   try {
     for (const snap of image.snapshots) {
       const ours = await aws<number>(["ec2", "describe-snapshots", "--snapshot-ids", snap, "--query", `length(Snapshots[?${OWN}])`]);
-      if (!ours) continue;
+      // Image Builder tags the image it makes, not its snapshots: a snapshot in the mapping of our own Image Builder image is ours too.
+      if (!ours && !BUILDER_IMAGE.test(image.name)) continue;
       // Right after the image is gone AWS can still call the snapshot "in use". That is a clear refusal, so asking again is safe.
       for (let tries = 0; tries < 5; tries++) {
         try { await aws(["ec2", "delete-snapshot", "--snapshot-id", snap]); snapshots += 1; break; }

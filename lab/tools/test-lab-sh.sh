@@ -59,7 +59,7 @@ case "$*" in
   "imagebuilder list-image-build-versions"*) echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0/1 ;;
   "imagebuilder get-image --image-build-version-arn"*outputResources*) echo ami-0bbbbbbbbbbbbbbb0 ;;
   "imagebuilder delete-image"*) /bin/rm -f "$DF_FAKE/ibimg" ;;
-  "ec2 describe-images --owners self --image-ids"*) echo snap-0cccccccccccccccc ;;
+  "ec2 describe-images --owners self --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
@@ -418,10 +418,12 @@ for need in "CAPABILITY_IAM" "ParameterKey=Lab,ParameterValue=fixer" "Key=Lab,Va
 touch "$T/ibimg"; : > "$T/calls.log"
 run fixer imagebuilder down > "$T/ib.out" 2>&1 || fail "imagebuilder down failed: $(cat "$T/ib.out")"
 line() { grep -n -- "$1" "$T/calls.log" | head -1 | cut -d: -f1; }
-d="$(line "imagebuilder delete-image")" r="$(line "ec2 deregister-image --image-id ami-0bbbbbbbbbbbbbbb0")" sn="$(line "ec2 delete-snapshot --snapshot-id snap-0cccccccccccccccc")" ds="$(line "cloudformation delete-stack --stack-name defense-factory-ib-fixer")"
+d="$(line "imagebuilder delete-image")" tg="$(line "ec2 create-tags --resources snap-0cccccccccccccccc")" r="$(line "ec2 deregister-image --image-id ami-0bbbbbbbbbbbbbbb0")" sn="$(line "ec2 delete-snapshot --snapshot-id snap-0cccccccccccccccc")" ds="$(line "cloudformation delete-stack --stack-name defense-factory-ib-fixer")"
 [ -n "$d" ] && [ -n "$r" ] && [ -n "$sn" ] && [ -n "$ds" ] || fail "down missed a step (delete-image '$d', deregister '$r', snapshot '$sn', delete-stack '$ds')"
-[ "$d" -lt "$ds" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$ds" ] || fail "down deleted in the wrong order"
-grep "ec2 describe-images --owners self --image-ids" "$T/calls.log" | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+# Codex P2 on PR 201: the build record goes LAST, so a failed image or snapshot delete leaves it for the next run; the snapshots are tagged before the image goes.
+[ -n "$tg" ] && [ "$tg" -lt "$r" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$d" ] && [ "$d" -lt "$ds" ] || fail "down deleted in the wrong order (tags '$tg', deregister '$r', snapshot '$sn', delete-image '$d', delete-stack '$ds')"
+grep "ec2 create-tags --resources snap-0cccccccccccccccc" "$T/calls.log" | grep -q "Key=Lab,Value=fixer" || fail "the snapshot was not tagged with this lab before it was deleted"
+grep "ec2 describe-images --owners self --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
 grep -q "Image Builder of lab fixer: stack NONE, image records left: 0" "$T/ib.out" || fail "no read-back of 0: $(cat "$T/ib.out")"
 # "lab down" clears Image Builder too, also when the lab stack is already gone, and with nothing there it deregisters nothing.
 touch "$T/ib" "$T/ibimg"; : > "$T/calls.log"
@@ -429,6 +431,6 @@ run fixer down > /dev/null 2>&1 || fail "down failed"
 grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation delete-stack --stack-name defense-factory-ib-fixer" "$T/calls.log" || fail "down left the Image Builder image or stack"
 : > "$T/calls.log"; run fixer imagebuilder down > /dev/null 2>&1 || fail "a second imagebuilder down failed"
 ! grep -qE "deregister-image|delete-snapshot|delete-image|delete-stack" "$T/calls.log" || fail "a down with nothing there deleted something"
-ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down deletes the image records, then the image and its snapshot (checked for this lab's tag), then the stack, and reads back 0; lab down does the same"
+ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"
