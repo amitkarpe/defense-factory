@@ -20,7 +20,7 @@ Full CI on port 4700 passed at 02:12 SGT: five inventory tests, 433 units,
 **Goal 39 parked** — [#207](https://github.com/amitkarpe/defense-factory/issues/207).
 Claude owns the base and feature pattern; Codex waits for base acceptance.
 M1 #208 was already merged when the pause instruction arrived.
-M2 #209 and M3 #210 are left unchanged. M4 #211 is a draft at 9426ef6;
+M2 #209 approved, merging after main (13 Nov 2026); M3 #210 is left unchanged. M4 #211 is a draft at 9426ef6;
 full CI passed 13 Nov 2026, 01:53 SGT. Existing M5 #212 is also parked as a draft;
 no further M5 work. Branches, clip and private proof are preserved.
 
