@@ -354,6 +354,9 @@ cmd_buckets() {
   local b n expires tags
   case "${1:-}" in
     plant)
+      # The buckets are changed in the lab, so a run holds this lab's lock. "up" holds it while the stack lives (lab/e2e.sh). With no lock, plant takes one (and clear frees it).
+      if [ -e "$LOCK" ]; then grep -q "stack $STACK\$" "$LOCK" || grep -q " buckets" "$LOCK" || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name."
+      else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT buckets" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
       [ -z "$(list_own_buckets)" ] || die "Sample buckets are already planted. Run 'buckets clear' first."
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%F 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%F)"
       tags="TagSet=[{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=s3-sample},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$expires}]"
@@ -370,7 +373,9 @@ cmd_buckets() {
         record "sample bucket planted: $b"
       done ;;
     clear)
-      for b in $(list_own_buckets); do aws s3api delete-bucket --bucket "$b"; record "sample bucket deleted: $b"; done ;;
+      for b in $(list_own_buckets); do aws s3api delete-bucket --bucket "$b"; record "sample bucket deleted: $b"; done
+      # A lock that plant took (no stack) is freed here, when no sample bucket is left. A lock of "up" stays.
+      [ -n "$(list_own_buckets)" ] || { ! grep -q " buckets" "$LOCK" 2>/dev/null || free_lock; } ;;
     *) die "Usage: lab/lab.sh buckets <plant|clear>" ;;
   esac
   echo "Sample buckets of this lab: $(list_own_buckets | grep -c . || true)"

@@ -126,4 +126,16 @@ run fixer down > /dev/null 2>&1 || fail "down did not run"
 grep -q "s3api delete-bucket --bucket defense-factory-fixer-sample-a-111111" "$T/calls.log" || fail "down did not clear the sample buckets"
 ok "buckets clear lists by this lab's prefix and deletes only a bucket with both tags; down clears them"
 
+# 9. plant changes the lab, so it holds the lab's lock: another run's lock stops it before any bucket is made; with no lock it takes one; clear frees only that kind of lock.
+: > "$T/calls.log"; echo "someone-else 2026-11-12 09:00 SGT stack defense-factory-lab-other" > "$T/locks/fixer.lock"
+run fixer buckets plant > "$T/plant.out" 2>&1 && fail "buckets plant ran while another run held the lock"
+grep -q "is locked" "$T/plant.out" || fail "plant did not say that the lab is locked: $(cat "$T/plant.out")"
+! grep -q "create-bucket" "$T/calls.log" || fail "plant made a bucket under another run's lock"
+echo "worker1 2026-11-12 09:00 SGT stack defense-factory-lab-fixer" > "$T/locks/fixer.lock"
+run fixer buckets clear > /dev/null 2>&1 || true; [ -e "$T/locks/fixer.lock" ] || fail "clear freed the lock of an up"
+command rm -f "$T/locks/fixer.lock"
+run fixer buckets plant > /dev/null 2>&1 || true; grep -q "^.* buckets$" "$T/locks/fixer.lock" || fail "plant did not take the lab's lock: $(cat "$T/locks/fixer.lock" 2>/dev/null)"
+command rm -f "$T/locks/fixer.lock"
+ok "buckets plant stops under another run's lock, takes the lock when there is none, and clear leaves the lock of an up"
+
 echo "lab.sh with a fake aws: all checks passed"
