@@ -1,0 +1,45 @@
+{
+  "about": "Foundation M1 (docs/foundation/M1.md, section 1): every durable store and its one writer. console/contract/stores.test.ts fails when the console's source touches a store that is not its own.",
+  "stores": [
+    {
+      "id": "ledger",
+      "file": "ledger.jsonl",
+      "env": "DF_LEDGER_FILE",
+      "writer": "bridge",
+      "console": "read",
+      "what": "The audit log of lab runs"
+    },
+    {
+      "id": "people",
+      "file": "people.json",
+      "env": "DF_PEOPLE_FILE",
+      "writer": "owner",
+      "console": "none",
+      "what": "Who may act, and each role"
+    },
+    {
+      "id": "passkeys",
+      "file": "passkeys.json",
+      "env": "DF_PASSKEY_FILE",
+      "writer": "bridge",
+      "console": "none",
+      "what": "The public key of each person's passkey"
+    },
+    {
+      "id": "estate",
+      "file": "estate.sqlite",
+      "env": "DF_ESTATE_DB",
+      "writer": "estate",
+      "console": "none",
+      "what": "The mock cache of Goal 39"
+    },
+    {
+      "id": "console",
+      "file": "console.sqlite",
+      "env": "DF_CONSOLE_DB",
+      "writer": "console",
+      "console": "write",
+      "what": "The console's own database, one file for each mode"
+    }
+  ]
+}
