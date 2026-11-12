@@ -117,7 +117,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const read = (name: string, result: ReturnType<typeof parseAdvisory>, more: Partial<Parameters<typeof answersFor>[0][number]> = {}) => {
     parsed.push(result); perFile.push({ file: name, items: result.items, ...more });
   };
-  await teamMemory.pull(); // the lines of the other labs (when team memory is on); a failure leaves the local log as it is
+  await teamMemory.pullBriefly(); // the lines of the other labs (when team memory is on): waits 3 seconds at most; a failure or a slow table leaves the local log as it is
   const log0 = ledger.readAll();
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The fixed versions of each release line that a free-text notice names for a product (Goal 18): "package|CVE" -> versions.

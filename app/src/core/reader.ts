@@ -2,10 +2,15 @@
 // The reader is not trusted. The notice is untrusted text, so it is wrapped so that it cannot end its own block, and the rows that
 // come back are cut to a safe shape, so a name or a version from a hostile notice cannot carry anything but a name or a version.
 
+/** Removes account numbers and resource identifiers from text. Keeps the text's shape (no cut, no space change), so it also fits a line of JSON. */
+export function scrub(text: string): string {
+  return text.replace(/arn:aws[^\s"'\\]*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
+    .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)");
+}
+
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log. */
 export function clean(text: string): string {
-  return text.replace(/arn:aws[^\s"']*/g, "(resource)").replace(/\b\d{12}\b/g, "(account)")
-    .replace(/\b(i|ami|snap|sg|subnet|vpc|lt|vol|eni)-[0-9a-f]{8,17}\b/g, "($1)").replace(/\s+/g, " ").trim().slice(0, 300);
+  return scrub(text).replace(/\s+/g, " ").trim().slice(0, 300);
 }
 
 /** The most text the AI reader takes. A longer notice is refused before this, never cut (Codex P1 on PR 33). */

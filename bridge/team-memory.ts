@@ -2,8 +2,7 @@
 // Off unless DF_TEAM_MEMORY=1. It never blocks a notice: when the table cannot be reached, the local log answers, as before.
 // What a pulled line means is still decided by memory.ts; the lines are marked "imported", and a live finding wins over them.
 
-import { toFile, toSend } from "../app/src/core/team.ts";
-import { readImport } from "../app/src/core/transfer.ts";
+import { pullPlan, toSend } from "../app/src/core/team.ts";
 import { teamMemoryPut, teamMemoryScan } from "./aws.ts";
 import { LAB } from "./lab.ts";
 import * as ledger from "./ledger.ts";
@@ -11,6 +10,7 @@ import * as ledger from "./ledger.ts";
 export const ENABLED = process.env.DF_TEAM_MEMORY === "1";
 const sent = new Map<string, string>(); // line id -> the text last put in the table
 let pushing: Promise<void> | undefined;
+let pulling: Promise<void> | undefined;
 let timer: NodeJS.Timeout | undefined;
 let lastPull = 0;
 let say: (text: string) => void = () => {};
@@ -25,7 +25,7 @@ async function run(): Promise<void> {
       if (!r.items.length) break;
       for (const it of r.items) { await teamMemoryPut(it); sent.set(it.id, it.line); done += 1; }
     }
-    if (done || tooBig) say(`team memory: ${done} line${done === 1 ? "" : "s"} sent${tooBig ? `, ${tooBig} too long to share (kept here)` : ""}`);
+    if (done || tooBig) say(`team memory: ${done} line${done === 1 ? "" : "s"} sent${tooBig ? `, ${tooBig} too long or not safe to share (kept here)` : ""}`);
   } catch (e) { say(`team memory: not sent (${(e as Error).message.slice(0, 120)}). The local log is used`); }
 }
 
@@ -36,16 +36,31 @@ export function push(): Promise<void> {
   return pushing;
 }
 
-/** Brings in the lines of the other labs that this log does not have. At most once in 5 seconds. Never throws. */
-export async function pull(): Promise<void> {
-  if (!ENABLED || Date.now() - lastPull < 5_000) return;
-  lastPull = Date.now();
+/** One read of the table at a time (a slow scan never piles up with the next one). Never throws. */
+async function readTable(): Promise<void> {
   try {
-    const { file, unreadable } = toFile(await teamMemoryScan());
-    const read = readImport(file, new Set(ledger.readAll().map((e) => e.id)));
-    if (read.add.length) ledger.append(read.add);
-    if (read.add.length || unreadable || read.refused) say(`team memory: ${read.add.length} line${read.add.length === 1 ? "" : "s"} taken in, ${unreadable + read.refused} not usable`);
+    const plan = pullPlan(await teamMemoryScan(), ledger.readAll());
+    if (plan.add.length) ledger.append(plan.add);
+    for (const p of plan.problems) say(`team memory: part of the table was not read (${p})`);
+    const bad = plan.unreadable + plan.refused;
+    if (plan.add.length || bad) say(`team memory: ${plan.add.length} line${plan.add.length === 1 ? "" : "s"} taken in or updated, ${bad} not usable`);
   } catch (e) { say(`team memory: not read (${(e as Error).message.slice(0, 120)}). The local log is used`); }
+}
+
+/** Brings in the lines of the other labs that this log does not have, and updates the ones they changed. At most once in 5 seconds. Never throws. */
+export function pull(): Promise<void> {
+  if (!ENABLED) return Promise.resolve();
+  if (pulling) return pulling;
+  if (Date.now() - lastPull < 5_000) return Promise.resolve();
+  pulling = readTable().finally(() => { lastPull = Date.now(); pulling = undefined; });
+  return pulling;
+}
+
+/** A notice never waits for a slow table: wait at most `ms`; the read goes on in the background and the next notice uses what it brought. */
+export async function pullBriefly(ms = 3_000): Promise<void> {
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([pull(), new Promise<void>((done) => { timer = setTimeout(done, ms); })]);
+  clearTimeout(timer);
 }
 
 /** The log was written: send the new lines in a moment (many lines come at once). */

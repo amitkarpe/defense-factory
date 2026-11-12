@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LedgerEntry } from "./ledger.ts";
 import { seenBefore } from "./memory.ts";
-import { MAX_LINE_CHARS, readScan, toDynamo, toFile, toSend } from "./team.ts";
+import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
 import { readImport } from "./transfer.ts";
 
 const drop: LedgerEntry = { id: "d1", at: "2026-11-01T00:00:00Z", kind: "drop", mode: "LAB", who: "a", what: "n.txt", outcome: "",
@@ -66,4 +66,47 @@ test("a line written by someone else is checked like any import: a promotion or 
   const read = readImport(file, new Set());
   assert.equal(read.add.length, 0);
   assert.equal(read.refused, 1);
+});
+
+test("a 12-digit number and an ARN in a line are scrubbed before the upload; the line stays valid JSON", () => {
+  const dirty: LedgerEntry = { ...drop, id: "dirty", what: "notice-123456789012.txt arn:aws:s3:::secret-bucket" };
+  const r = toSend([dirty], "x", new Map());
+  assert.equal(r.items.length, 1);
+  assert.doesNotMatch(r.items[0].line, /123456789012|secret-bucket/);
+  assert.match(JSON.parse(r.items[0].line).what, /\(account\).*\(resource\)/);
+  // The same line is not sent again (the text sent is the scrubbed one).
+  assert.equal(toSend([dirty], "x", new Map([[dirty.id, r.items[0].line]])).items.length, 0);
+});
+
+test("a line that is not valid JSON after the scrub stays on this Mac and is counted", () => {
+  const bare = { ...drop, id: "bare", n: 123456789012 } as LedgerEntry; // a bare number becomes (account), which is not JSON
+  const r = toSend([bare], "x", new Map());
+  assert.equal(r.items.length, 0);
+  assert.equal(r.tooBig, 1);
+});
+
+const items = (es: LedgerEntry[], lab = "b") => toSend(es, lab, new Map()).items;
+const asImported = (es: LedgerEntry[]): LedgerEntry[] => readImport(toFile(items(es)).file, new Set()).add;
+
+test("a line that another lab changed later (a proof, a rollback) updates the copy taken in before", () => {
+  const before = asImported([drop]);
+  assert.equal(before[0].outcome, "");
+  const plan = pullPlan(items([{ ...drop, outcome: "rolled back" }]), before);
+  assert.equal(plan.add.length, 1);
+  assert.equal(plan.add[0].outcome, "rolled back");
+  assert.ok(plan.add[0].imported);
+  // Nothing changed: nothing is written again.
+  assert.equal(pullPlan(items([drop]), before).add.length, 0);
+});
+
+test("a line made on this Mac is never replaced by the table's copy", () => {
+  const plan = pullPlan(items([{ ...drop, outcome: "from the table" }]), [drop]);
+  assert.equal(plan.add.length, 0);
+});
+
+test("more than 5,000 table lines are read in batches, not dropped", () => {
+  const many: LedgerEntry[] = Array.from({ length: PULL_BATCH * 5 + 7 }, (_, i) => ({ ...drop, id: `m${i}` }));
+  const plan = pullPlan(items(many), []);
+  assert.equal(plan.add.length, many.length);
+  assert.deepEqual(plan.problems, []);
 });
