@@ -2,7 +2,7 @@
 // Other functions of the account are counted and never touched. A function that could not be scanned says so: it is never shown as clean.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labFunctionCheck, labFunctionFix, labFunctionJob, labFunctions, opsMode, type FunctionJob, type Functions } from "../backend.ts";
+import { labFunctionCheck, labFunctionFix, labFunctionJob, labFunctions, opsMode, type FunctionJob, type Functions, lostContact, pollWait } from "../backend.ts";
 import { resultWord, type FixResult, type FnScan, type FunctionProof, type LibRow } from "../core/functions.ts";
 import { plural } from "../core/plural.ts";
 import { Button, Card, when } from "../ui.tsx";
@@ -85,14 +85,14 @@ export function LambdaFunctions({ onLedger }: { onLedger: () => void }) {
     setChecking(true);
     let misses = 0, error = "";
     for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
+      await new Promise((r) => setTimeout(r, pollWait(misses)));
       try {
         const j = await labFunctionJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") { error = j.error ?? ""; break; }
       } catch (e) {
-        if (++misses >= 60) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
+        if (lostContact(++misses)) { error = `The page lost contact with the check. Look in Audit before doing anything else. (${(e as Error).message})`; break; }
       }
     }
     following.current = "";

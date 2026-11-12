@@ -2,7 +2,7 @@
 // Same pattern as the Security tab: prepare (a scan), approve, proof.
 
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode } from "../backend.ts";
+import { labPatchInstall, labPatchJob, labPatchScan, labPatching, type PatchJob, type Patching, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
 import { WINDOW_CLOSED } from "../core/fleet.ts";
 import { patchOutcome, showSchedule, type PatchProof, type PatchResult, type PatchState } from "../core/patching.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
@@ -61,14 +61,14 @@ function WeeklyPatching({ onLedger, onOpenProof, reload }: { onLedger: () => voi
     following.current = id;
     let misses = 0;
     for (;;) {
-      await new Promise((r) => setTimeout(r, 2500));
+      await new Promise((r) => setTimeout(r, pollWait(misses, 2500)));
       try {
         const j = await labPatchJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") break;
       } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
+        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
       }
     }
     following.current = "";

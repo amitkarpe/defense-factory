@@ -2,7 +2,7 @@
 // Prowler reads the lab account. Fixes run only on this project's own resources. The rest is report only.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode } from "../backend.ts";
+import { labRuleCheck, labRuleFix, labRuleJob, labRules, type RuleJob, type Rules, opsMode, proofMode, lostContact, pollWait } from "../backend.ts";
 import { FIX, fixCountText, ruleOutcome, type FixId, type RuleFixResult, type RuleProof, type RuleSeverity } from "../core/rules.ts";
 import { Button, Card, Check, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -31,14 +31,14 @@ export function RuleChecks({ onLedger, onOpenProof }: { onLedger: () => void; on
     following.current = id;
     let misses = 0;
     for (;;) {
-      await new Promise((r) => setTimeout(r, 3000));
+      await new Promise((r) => setTimeout(r, pollWait(misses, 3000)));
       try {
         const j = await labRuleJob(id);
         misses = 0;
         setJob(j);
         if (j.state === "done") break;
       } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
+        if (lostContact(++misses)) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
       }
     }
     following.current = "";

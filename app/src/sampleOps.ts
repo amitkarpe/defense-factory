@@ -78,7 +78,7 @@ interface Job { polls: number; running: () => unknown; finish: () => unknown; do
 const jobs = new Map<string, Job>();
 let seq = 0;
 function busy(): void {
-  if (S.active) throw new Error("Other sample work is running. Wait until it is done.");
+  if (S.active) throw new Error("Other sample work was running when you pressed this. Press again when it is done.");
 }
 function start(card: NonNullable<Sample["active"]>["card"], running: () => unknown, finish: () => unknown): { jobId: string } {
   busy();
