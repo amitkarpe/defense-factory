@@ -286,7 +286,7 @@ Resources:
         parameters:
           Cves:
             type: String
-            description: "CVE numbers, separated by spaces (at most 200). Empty means only count."
+            description: "CVE numbers, separated by spaces (at most 60). Empty means only count."
             default: ""
             # Only letters, digits, space and minus: safe inside the quotes below. (A pattern that counts each CVE number is too big for the agent's regular-expression engine.)
             allowedPattern: "^[A-Za-z0-9 -]*$"
@@ -312,12 +312,20 @@ Resources:
                   import json, sys
                   want = set(sys.argv[1].split())
                   data = json.load(open("/var/lib/defense-factory/trivy/last.json"))
-                  results = data.get("Results") or []
+                  # Only results of the operating system package list count: a scan with no such result is not a clean server.
+                  results = [r for r in (data.get("Results") or []) if r.get("Class") == "os-pkgs" and r.get("Type")]
+                  if not results:
+                      print("oss-error no operating system package list in the scan result")
+                      sys.exit(1)
                   print("oss-scanned", len(results), sum(len(r.get("Vulnerabilities") or []) for r in results))
+                  n = 0
                   for r in results:
                       for v in r.get("Vulnerabilities") or []:
                           if v.get("VulnerabilityID") in want and v.get("PkgName"):
                               print("oss-finding", v["VulnerabilityID"], v.get("Severity", "UNKNOWN"), v["PkgName"], v.get("InstalledVersion", "-") or "-", (v.get("FixedVersion", "") or "-").split(",")[0].strip() or "-")
+                              n += 1
+                  # The end line proves the answer was not cut (Systems Manager cuts long output): parseOss counts the rows against it.
+                  print("oss-end", n)
                   PY
 
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes

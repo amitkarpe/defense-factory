@@ -823,7 +823,9 @@ async function cisaFeedLookup(valid: string[]): Promise<{ exploited: Map<string,
       if (!res.ok) throw new Error(`CISA list: HTTP ${res.status}`);
       const body = await res.json() as { vulnerabilities?: { cveID?: string; dateAdded?: string }[] };
       if (!Array.isArray(body.vulnerabilities) || !body.vulnerabilities.length) throw new Error("CISA list: empty");
-      cisaList = { at: Date.now(), added: new Map(body.vulnerabilities.filter((v) => v.cveID && v.dateAdded).map((v) => [String(v.cveID), String(v.dateAdded).slice(0, 10)])) };
+      // One entry without a CVE number or an add date makes the whole list unreadable: a dropped row would read as "not exploited".
+      if (body.vulnerabilities.some((v) => !v || !v.cveID || !v.dateAdded)) throw new Error("CISA list: malformed entry");
+      cisaList = { at: Date.now(), added: new Map(body.vulnerabilities.map((v) => [String(v.cveID), String(v.dateAdded).slice(0, 10)])) };
     } catch { return { exploited: new Map(), unknown: valid }; }
   }
   const list = cisaList.added;

@@ -13,6 +13,7 @@ oss-finding CVE-2025-15467 HIGH openssl 1:3.2.2-1.amzn2023.0.1 1:3.2.2-1.amzn202
 oss-finding CVE-2025-15467 HIGH openssl-libs 1:3.2.2-1.amzn2023.0.1 1:3.2.2-1.amzn2023.0.4
 oss-finding CVE-2026-92392 CRITICAL curl-minimal 8.5.0-1.amzn2023.0.5 8.21.0-5.amzn2023.0.3
 oss-finding CVE-2026-11111 LOW glibc 2.34-1.amzn2023 -
+oss-end 4
 `;
 
 test("parseOss: one row for each CVE, packages joined, epoch 0 added, a finding with no fix has no package, the total is kept", () => {
@@ -30,18 +31,23 @@ test("parseOss: a failed run, an answer with no 'oss-scanned' line, and a scan t
   assert.throws(() => parseOss(""), /no answer that could be read/);
   assert.throws(() => parseOss("oss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /no answer that could be read/);
   assert.throws(() => parseOss("oss-scanned 0 0\n"), /no operating system package list/);
-  assert.deepEqual(parseOss("oss-scanned 1 12\n"), { total: 12, rows: [] }); // a clean server: the scan ran and nothing is open
+  assert.deepEqual(parseOss("oss-scanned 1 12\noss-end 0\n"), { total: 12, rows: [] }); // a clean server: the scan ran, reached its end line and nothing is open
+  // Output cut short by Systems Manager: no end line, or fewer rows than the end line says, is an error.
+  assert.throws(() => parseOss("oss-scanned 1 12\n"), /cut short \(no end line\)/);
+  assert.throws(() => parseOss("oss-scanned 1 12\noss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /cut short/);
+  assert.throws(() => parseOss("oss-scanned 1 12\noss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\noss-end 3\n"), /cut short \(1 of 3 rows\)/);
+  assert.throws(() => parseOss("oss-error no operating system package list in the scan result\n"), /failed \(no operating system package list/);
 });
 
 test("parseOss: a line that is not a CVE row is ignored, and a version with odd characters gives no package", () => {
-  const r = parseOss("oss-scanned 1 3\noss-finding NOT-A-CVE HIGH x 1-1 2-2\noss-finding CVE-2026-1234 HIGH x 1-1 2;rm\nnoise\n");
+  const r = parseOss("oss-scanned 1 3\noss-finding NOT-A-CVE HIGH x 1-1 2-2\noss-finding CVE-2026-1234 HIGH x 1-1 2;rm\nnoise\noss-end 2\n");
   assert.deepEqual(r.rows, [{ cve: "CVE-2026-1234", severity: "high", packages: [] }]);
 });
 
-test("cveChunks: only CVE numbers, upper case, once each, at most 200 in a run", () => {
-  const many = Array.from({ length: 450 }, (_, i) => `CVE-2026-${String(1000 + i)}`);
+test("cveChunks: only CVE numbers, upper case, once each, at most 60 in a run", () => {
+  const many = Array.from({ length: 150 }, (_, i) => `CVE-2026-${String(1000 + i)}`);
   const c = cveChunks(["cve-2026-1000", "CVE-2026-1000", "rm -rf", ...many]);
-  assert.deepEqual(c.map((x) => x.length), [200, 200, 50]);
+  assert.deepEqual(c.map((x) => x.length), [60, 60, 30]);
   assert.equal(c[0][0], "CVE-2026-1000");
 });
 
@@ -59,8 +65,8 @@ case "$1 $2" in
   "ssm send-command") case "$*" in *i-bbb*) echo '"cmd-b"' ;; *) echo '"cmd-a"' ;; esac ;;
   "ssm get-command-invocation")
     case "$*" in
-      *cmd-b*) if [ -e "${dir}/fail-b" ]; then printf '%s\\n' '["Failed","oss-error download",""]'; else printf '%s\\n' '["Success","oss-scanned 1 100\\n",""]'; fi ;;
-      *) printf '%s\\n' '["Success","oss-scanned 1 200\\noss-finding CVE-2025-32462 HIGH sudo 1.9.15-1.p5.amzn2023.0.1 1.9.15-1.p5.amzn2023.0.2\\n",""]' ;;
+      *cmd-b*) if [ -e "${dir}/fail-b" ]; then printf '%s\\n' '["Failed","oss-error download",""]'; else printf '%s\\n' '["Success","oss-scanned 1 100\\noss-end 0\\n",""]'; fi ;;
+      *) printf '%s\\n' '["Success","oss-scanned 1 200\\noss-finding CVE-2025-32462 HIGH sudo 1.9.15-1.p5.amzn2023.0.1 1.9.15-1.p5.amzn2023.0.2\\noss-end 1\\n",""]' ;;
     esac ;;
   "ssm describe-instance-information") echo '[["i-aaa","Online"],["i-bbb","Online"]]' ;;
   *) echo null ;;

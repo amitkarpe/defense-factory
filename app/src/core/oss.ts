@@ -30,6 +30,11 @@ export function parseOss(output: string): OssScan {
   const seen = lines.map((l) => /^oss-scanned (\d+) (\d+)$/.exec(l)).find((m) => m);
   if (!seen) throw new Error("The scan on the server gave no answer that could be read.");
   if (Number(seen[1]) < 1) throw new Error("The scan saw no operating system package list on the server. That is not an all-clear.");
+  // The end line carries the number of rows printed. Output that Systems Manager cut short has no end line, or a count that is too high.
+  const end = lines.map((l) => /^oss-end (\d+)$/.exec(l)).find((m) => m);
+  const printed = lines.filter((l) => l.startsWith("oss-finding ")).length;
+  if (!end) throw new Error("The scan answer was cut short (no end line). That is not an all-clear.");
+  if (Number(end[1]) !== printed) throw new Error(`The scan answer was cut short (${printed} of ${end[1]} rows). That is not an all-clear.`);
   // One row for each CVE; several packages of one CVE go into one row (a CVE can name two packages).
   const byCve = new Map<string, Omit<Finding, "server">>();
   for (const line of lines) {
@@ -45,8 +50,8 @@ export function parseOss(output: string): OssScan {
   return { total: Number(seen[2]), rows: [...byCve.values()] };
 }
 
-/** The `Cves` parameter of the command: at most 200 CVE numbers in one run. Anything that is not a CVE number is dropped. */
-export function cveChunks(cves: string[], size = 200): string[][] {
+/** The `Cves` parameter of the command: at most 60 CVE numbers (a row is about 100 characters and Systems Manager keeps 24,000) in one run. Anything that is not a CVE number is dropped. */
+export function cveChunks(cves: string[], size = 60): string[][] {
   const ok = [...new Set(cves.map((c) => c.toUpperCase()).filter((c) => CVE.test(c)))];
   const out: string[][] = [];
   for (let i = 0; i < ok.length; i += size) out.push(ok.slice(i, i + size));
