@@ -16,7 +16,7 @@ import { IMAGE_NAME } from "../app/src/core/images.ts";
 import { clean } from "../app/src/core/reader.ts";
 import type { RawCosts } from "../app/src/core/costs.ts";
 
-import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT } from "../app/src/core/labname.ts";
+import { documentName, ownStackFilter, ownTagFilters, ownTagQuery, PROJECT, sampleBucketPrefix } from "../app/src/core/labname.ts";
 import { ACCOUNT_FILE, PROFILE, REGION, awsEnv } from "./identity.ts";
 import { LAB } from "./lab.ts";
 export { PROFILE, REGION };
@@ -515,6 +515,68 @@ export async function monitorServer(instanceId: string): Promise<{ status: SendS
     await sleep(3000);
   }
   return { status: "Unknown", error: "AWS did not show detailed monitoring as on in time." };
+}
+
+// ---------- S3 buckets (Goal 16): three fixed fixes, each on a sample bucket that this lab made ----------
+
+/**
+ * Null when this is a sample bucket of THIS lab; otherwise the reason. Two checks, both made now on the bucket itself: the name is this lab's sample name,
+ * and the bucket carries this project's tag and this lab's Lab tag. A bucket of other work in the account (there are many) is never changed.
+ */
+async function notOurBucket(name: string): Promise<string | null> {
+  await checkAccount(true);
+  if (!/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(name) || !name.startsWith(sampleBucketPrefix(LAB))) return "This is not a sample bucket of this lab.";
+  const tags = await aws<number>(["s3api", "get-bucket-tagging", "--bucket", name, "--query",
+    `length(TagSet[?(Key=='project' && Value=='${PROJECT}') || (Key=='Lab' && Value=='${LAB.name}')])`]).catch(() => 0);
+  return tags === 2 ? null : "This bucket does not carry this project's tag and this lab's tag.";
+}
+
+/** One of the three bucket fixes: the bucket is checked, the call is sent once, and AWS is read again. Only a setting that AWS shows as on is "Success". */
+async function fixBucket(name: string, change: () => Promise<unknown>, isOn: () => Promise<boolean>, off: string): Promise<{ status: SendStatus; error?: string }> {
+  try { const why = await notOurBucket(name); if (why) return { status: "NotSent", error: why }; }
+  catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  sent += 1;
+  try { await change(); }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /NoSuchBucket|MalformedPolicy|InvalidBucketState/.test(text) ? "NotSent" : "Unknown", error: text }; }
+  for (let tries = 0; tries < 5; tries++) {
+    if (await isOn().catch(() => false)) return { status: "Success" };
+    await sleep(2000);
+  }
+  return { status: "Unknown", error: off };
+}
+
+export const TLS_POLICY = (bucket: string): string => JSON.stringify({ Version: "2012-10-17", Statement: [{ Sid: "DenyInsecureTransport", Effect: "Deny", Principal: "*", Action: "s3:*",
+  Resource: [`arn:aws:s3:::${bucket}`, `arn:aws:s3:::${bucket}/*`], Condition: { Bool: { "aws:SecureTransport": "false" } } }] });
+
+/** The settings as AWS shows them now. These reads are also the second source of the proof (Prowler is the first). */
+export async function bucketBlockOn(name: string): Promise<boolean> {
+  const c = await aws<Record<string, boolean>>(["s3api", "get-public-access-block", "--bucket", name, "--query", "PublicAccessBlockConfiguration"]);
+  return !!c && c.BlockPublicAcls === true && c.IgnorePublicAcls === true && c.BlockPublicPolicy === true && c.RestrictPublicBuckets === true;
+}
+export async function bucketTlsOn(name: string): Promise<boolean> {
+  const raw = await aws<string>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]);
+  const policy = JSON.parse(raw) as { Statement?: { Effect?: string; Condition?: { Bool?: Record<string, string> } }[] };
+  return (policy.Statement ?? []).some((s) => s.Effect === "Deny" && String(s.Condition?.Bool?.["aws:SecureTransport"]).toLowerCase() === "false");
+}
+export async function bucketVersioningOn(name: string): Promise<boolean> {
+  return (await aws<string | null>(["s3api", "get-bucket-versioning", "--bucket", name, "--query", "Status"])) === "Enabled";
+}
+
+export const blockPublic = (name: string) => fixBucket(name,
+  () => aws(["s3api", "put-public-access-block", "--bucket", name, "--public-access-block-configuration", "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"]),
+  () => bucketBlockOn(name), "AWS did not show Block Public Access as on. It was not tried again.");
+export const bucketVersioning = (name: string) => fixBucket(name,
+  () => aws(["s3api", "put-bucket-versioning", "--bucket", name, "--versioning-configuration", "Status=Enabled"]),
+  () => bucketVersioningOn(name), "AWS did not show versioning as on. It was not tried again.");
+/** Adds the TLS-only rule only to a bucket with no policy. A bucket with a policy of its own is left for a person: the bridge does not edit someone's policy. */
+export async function bucketTls(name: string): Promise<{ status: SendStatus; error?: string }> {
+  try {
+    const why = await notOurBucket(name);
+    if (why) return { status: "NotSent", error: why };
+    const has = await aws<string | null>(["s3api", "get-bucket-policy", "--bucket", name, "--query", "Policy"]).then(() => true, (e: Error) => { if (/NoSuchBucketPolicy/.test(e.message)) return false; throw e; });
+    if (has) return { status: "NotSent", error: "This bucket already has a policy. A person looks at it; the bridge does not edit a policy." };
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  return fixBucket(name, () => aws(["s3api", "put-bucket-policy", "--bucket", name, "--policy", TLS_POLICY(name)]), () => bucketTlsOn(name), "AWS did not show the HTTPS-only rule. It was not tried again.");
 }
 
 // ---------- cost and tidy-up (Goal 10): reads, and two fixed deletes for this project's own leftovers ----------

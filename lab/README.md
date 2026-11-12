@@ -85,10 +85,15 @@ The monthly image uses three more fixed operations. They are AWS calls, not comm
 | Remove open inbound rules | Rule checks, after Approve: removes the inbound rules that are open to the whole internet from this stack's security group. The servers need none | Yes |
 | Termination protection on | Rule checks, after Approve: for this project's stacks. `lab/lab.sh down` and `lab/agent.sh down` turn it off first | Yes |
 | Detailed monitoring on | Rule checks, after Approve, when ticked: for this stack's servers. About USD 2 for one server in a month | Yes |
+| Block Public Access on (S3) | Rule checks, after Approve: all four switches on, for one sample bucket of this lab (Goal 16). Before the call the bridge reads the bucket's tags: the project tag and this lab's Lab tag, and the name must start with `defense-factory-<lab>-sample-` | Yes |
+| HTTPS-only rule (S3) | Rule checks, after Approve: adds one bucket policy that refuses plain HTTP, only to a sample bucket of this lab that has no policy yet. A bucket with a policy of its own is left for a person | Yes |
+| Versioning on (S3) | Rule checks, after Approve: for one sample bucket of this lab. It can be paused later, not removed | Yes |
 | Delete a leftover disk | Cost and tidy-up, after Approve: deletes one disk with this project's tag that no server uses | Yes |
 | Delete a leftover snapshot | Cost and tidy-up, after Approve: deletes one snapshot with this project's tag that no image uses | Yes |
 
 Rule checks need Prowler on the Mac: `uv tool install --python 3.12 prowler` (Prowler 5.48.0 was used; it needs Python 3.10 to 3.13). The bridge runs it with the lab profile; it only reads. `lab/lab.sh rule-fault open` adds one inbound rule for the test (TCP 3389 from the IPv6 internet: the servers have no IPv6 address and nothing listens there); `lab/lab.sh rule-fault clear` removes it.
+
+S3 test (Goal 16): `lab/lab.sh buckets plant` makes two private sample buckets (no object, never public; no cost to speak of): bucket a lacks Block Public Access, the HTTPS-only rule and versioning; bucket b lacks versioning only. `lab/lab.sh buckets clear` deletes them (only a bucket with the lab's prefix and both tags); `lab/lab.sh down` and the janitor do too. `lab/tools/s3-readback.py` reads the settings back from AWS and shows that the other buckets of the account are as they were. The other buckets are report only. Details: `docs/discovery/s3-buckets.md`.
 
 Cost and tidy-up needs leftovers of this project for its test: `lab/lab.sh leftovers plant` makes one 1 GiB disk that no server uses and one snapshot of it, both with this project's tags (about USD 0.15 a month until they are deleted). `lab/lab.sh leftovers clear` deletes them; `lab/lab.sh down` does too. The cost check itself needs no lab server.
 

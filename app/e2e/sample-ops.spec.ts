@@ -59,7 +59,7 @@ test("sample data: rule checks find, fix this project's own resources, and prove
   await open(page);
   await expect(page.getByTestId("rule-summary")).toHaveText("No rule check yet.");
   await page.getByTestId("rule-check").click();
-  await expect(page.getByTestId("rule-summary")).toHaveAttribute("data-fail", "15", WAIT);
+  await expect(page.getByTestId("rule-summary")).toHaveAttribute("data-fail", "21", WAIT);
   await expect(page.getByTestId("rule-offer-close-inbound")).toBeVisible();
   await expect(page.getByTestId("rule-person-item")).toHaveCount(1);
   await page.getByTestId("rule-approve").click();

@@ -9,8 +9,8 @@ export type RuleSeverity = "critical" | "high" | "medium" | "low" | "info";
 const SEVERITIES: RuleSeverity[] = ["critical", "high", "medium", "low", "info"];
 const rank = (s: RuleSeverity) => SEVERITIES.indexOf(s);
 
-/** The three fixes the bridge can run. Each is one fixed, reviewed AWS call on a resource this project made. */
-export type FixId = "close-inbound" | "protect-stack" | "monitor-server";
+/** The fixes the bridge can run. Each is one fixed, reviewed AWS call on a resource this project made. The last three are for this project's sample S3 buckets (Goal 16). */
+export type FixId = "close-inbound" | "protect-stack" | "monitor-server" | "block-public" | "bucket-tls" | "bucket-versioning";
 export const FIX: Record<FixId, { label: string; note: string; ticked: boolean }> = {
   "close-inbound": { label: "Remove the inbound rules that are open to the whole internet", ticked: true,
     note: "On this project's security group. The lab servers need no inbound rule: they are reached through Systems Manager." },
@@ -18,6 +18,16 @@ export const FIX: Record<FixId, { label: string; note: string; ticked: boolean }
     note: "On this project's stacks. A stack is then not deleted by accident. lab/lab.sh down turns it off first." },
   "monitor-server": { label: "Turn on detailed monitoring", ticked: false,
     note: "On this project's servers. It costs about USD 2 for one server in a month, so it is not ticked." },
+  "block-public": { label: "Turn on Block Public Access for the bucket", ticked: true,
+    note: "On this project's sample buckets. Nobody can then make the bucket or its files public by mistake. Files already in it are not changed." },
+  "bucket-tls": { label: "Allow only encrypted (HTTPS) connections to the bucket", ticked: true,
+    note: "On this project's sample buckets that have no bucket policy yet. One rule refuses plain HTTP. A bucket that already has a policy is left for a person." },
+  "bucket-versioning": { label: "Turn on versioning for the bucket", ticked: true,
+    note: "On this project's sample buckets. Old versions of a file are kept, so an overwrite or a delete can be undone. Versioning can be paused later, not removed. An empty bucket costs nothing." },
+};
+/** The S3 rules that this project can fix, and the fix of each. Prowler names the rule; the bridge never reads a setting name from the page. */
+const BUCKET_FIX: Record<string, FixId> = {
+  s3_bucket_level_public_access_block: "block-public", s3_bucket_secure_transport_policy: "bucket-tls", s3_bucket_object_versioning: "bucket-versioning",
 };
 
 /** One Prowler finding, reduced to what the page needs. `ref` names the resource for a fix; it stays in the bridge. */
@@ -46,6 +56,7 @@ export function fixFor(rule: string, kind: string): FixId | undefined {
   if (kind === "AwsEc2SecurityGroup" && /^ec2_securitygroup_allow_ingress_from_internet_to_/.test(rule)) return "close-inbound";
   if (kind === "AwsCloudFormationStack" && rule === "cloudformation_stacks_termination_protection_enabled") return "protect-stack";
   if (kind === "AwsEc2Instance" && rule === "ec2_instance_detailed_monitoring_enabled") return "monitor-server";
+  if (kind === "AwsS3Bucket") return BUCKET_FIX[rule];
   return undefined;
 }
 
@@ -70,7 +81,7 @@ export function readProwler(raw: unknown, lab?: string): RuleFinding[] {
     const nameTag = labels.find((l) => l.startsWith("Name:"))?.slice(5);
     const severity = text(f.severity, 20).toLowerCase();
     const fix = ours && status === "FAIL" ? fixFor(rule, kind) : undefined;
-    const ref = kind === "AwsCloudFormationStack" ? text(resource.name, 128) : text(meta.id, 40);
+    const ref = kind === "AwsCloudFormationStack" ? text(resource.name, 128) : kind === "AwsS3Bucket" ? text(resource.name, 63) : text(meta.id, 40);
     out.push({
       rule, title: text(record(f.finding_info).title, 200) || rule, status, kind, ours,
       severity: (severity === "informational" ? "info" : SEVERITIES.includes(severity as RuleSeverity) ? severity : "info") as RuleSeverity,
@@ -105,7 +116,7 @@ export interface FixTarget { fix: FixId; ref: string; resource: string }
 
 export function fixTargets(findings: RuleFinding[]): FixTarget[] {
   const seen = new Set<string>();
-  const order: FixId[] = ["close-inbound", "protect-stack", "monitor-server"];
+  const order = Object.keys(FIX) as FixId[];
   return findings.filter((f) => f.status === "FAIL" && f.ours && f.fix && f.ref && !seen.has(`${f.fix}|${f.ref}`) && !!seen.add(`${f.fix}|${f.ref}`))
     .map((f) => ({ fix: f.fix as FixId, ref: f.ref, resource: f.resource }))
     .sort((a, b) => order.indexOf(a.fix) - order.indexOf(b.fix) || a.resource.localeCompare(b.resource));
