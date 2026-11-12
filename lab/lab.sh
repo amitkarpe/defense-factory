@@ -30,7 +30,7 @@
 #   lab/lab.sh project show    Read-only. This month's cost by the "project" tag, the budget so far, and the resource group's size.
 #   lab/lab.sh project list    Read-only. Every resource this project owns (the tag project=defense-factory), one per line: what "down" and a clean-up must cover.
 #   lab/lab.sh base up|down|status   Issue #157: the role and instance profile that let Systems Manager reach the servers (lab/base.yaml). Made once; "down" removes it again.
-#   lab/lab.sh ssm-check   After "up": one real call to each package document with a full-size name list, to see that the SSM agent runs it (changes nothing).
+#   lab/lab.sh ssm-check   After "up": one real call to each package document with a full-size name list, to see that the SSM agent runs it (no package is installed, updated or removed; the only change is the last-used marker file).
 #   lab/lab.sh unlock   Frees this lab's lock after a run that stopped half-way (the stack is already gone).
 #
 # One stack per worker (Goal 19): DF_LAB_NAME (default worker1, see lab/labs.json) picks the lab. Its stack is
@@ -743,8 +743,9 @@ cmd_project() {
 
 # Issue #165 (FUTURE row 31): one real call to each package document, to server a of this lab, after "up".
 # A document pattern can pass the Systems Manager API and still be refused by the SSM agent on the server (its regex engine has a limit), and the bridge then hides it.
-# The calls change nothing: the names are 40 names of 81 characters (the largest list the bridge sends) that no package has, and change number 999999 does not exist,
-# so the update and the undo stop at "no match". The check only asks: did the agent RUN the script (an exit code of 0 or more)? An agent that refused the parameter gives -1.
+# No package is installed, updated or removed: the names are 40 names of 81 characters (the largest list the bridge sends) that no package has, and change number 999999 is assumed
+# not to exist (a fresh lab server has a handful of changes; this is not checked), so the update and the undo stop at "no match". The one change each script makes is the
+# marker file /var/lib/defense-factory/last-used, which resets the idle-cleanup clock of the server. The check only asks: did the agent RUN the script (an exit code of 0 or more)? An agent that refused the parameter gives -1.
 cmd_ssm_check() {
   check_account
   local id; id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-a" \
@@ -765,7 +766,7 @@ cmd_ssm_check() {
   local n failed=0 doc cid out status code tries err_file; err_file="$(mktemp)"
   for n in 0 1 2; do
     doc="${docs[$n]}"
-    if ! cid="$(aws ssm send-command --document-name "$doc" --instance-ids "$id" --parameters "${params[$n]}" --comment "lab ssm-check: changes nothing" \
+    if ! cid="$(aws ssm send-command --document-name "$doc" --instance-ids "$id" --parameters "${params[$n]}" --comment "lab ssm-check: no package is changed" \
         --query Command.CommandId --output text 2>"$err_file")"; then
       echo "FAIL $doc: Systems Manager refused the call: $(head -1 "$err_file" | cut -c1-200)"; failed=$((failed + 1)); continue
     fi
@@ -782,7 +783,7 @@ cmd_ssm_check() {
   /bin/rm -f "$err_file"
   record "ssm-check: $failed of 3 package documents failed"
   [ "$failed" = 0 ] || die "$failed of 3 package documents were not run by the SSM agent."
-  echo "All 3 package documents ran on server $STACK-a, with a full-size name list. Nothing was changed on the server."
+  echo "All 3 package documents ran on server $STACK-a, with a full-size name list. No package was installed, updated or removed; the only change is the last-used marker file."
 }
 
 case "${1:-}" in
