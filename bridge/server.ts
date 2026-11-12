@@ -6,7 +6,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from "node:ht
 import { readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
-import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays } from "../app/src/core/alas.ts";
+import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays, feedReason } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
@@ -223,7 +223,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     const inst = answerInstalled(match.notHere, servers.map((s) => s.name), now, (name) => PACKAGE_NAME.test(name), fixedOf, agrees);
     match = { ...match, notHere: inst.left, safe: [...(match.safe ?? []), ...inst.safe], unchecked: [...(match.unchecked ?? []), ...inst.unchecked], register: [...(match.register ?? []), ...inst.register] };
   }
-  match = noteStaleFeed(match, stale);
+  match = noteStaleFeed(match, stale, feed ? feedReason(feed) : undefined);
   // A source that could not be read at all says so on the rows it could have decided.
   match = noteRows(noteRows(match, feed ? undefined : NO_ALAS_REASON), inspectorFailed ? NO_INSPECTOR_REASON : undefined);
   // A safe row says which source closed it, what is installed and how old the feed is, for Ops.

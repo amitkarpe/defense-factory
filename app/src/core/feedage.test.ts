@@ -7,7 +7,7 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
-import { FEED_QUIET_DAYS, feedStaleDays, quietDays } from "./alas.ts";
+import { FEED_QUIET_DAYS, feedReason, feedStaleDays, quietDays } from "./alas.ts";
 import { feedLines } from "./feeds.ts";
 import { alasFor, alasMetaFile, loadAlas } from "../../../bridge/alas.ts";
 
@@ -40,6 +40,15 @@ test("feed lines: a quiet feed is a problem line, a feed that is only a quiet we
   assert.match(quiet.text, /20 days old.*Not used until then/);
   const week = feedLines({ alas: { fetchedAt: at(0), newestUpdated: at(8) } }, TODAY).find((l) => l.id === "alas")!;
   assert.equal(week.problem, false);
+});
+
+test("the wording says which age is old: the fetch time, or only the newest advisory (Issue #181 L5)", () => {
+  assert.match(feedLines({ alas: { fetchedAt: at(10), newestUpdated: at(10) } }, TODAY).find((l) => l.id === "alas")!.text, /Amazon feed is 10 days old/);
+  const quiet = feedLines({ alas: { fetchedAt: at(0), newestUpdated: at(20) } }, TODAY).find((l) => l.id === "alas")!.text;
+  assert.match(quiet, /fetched in time, but its newest advisory is 20 days old/);
+  assert.doesNotMatch(quiet, /Amazon feed is 20 days old/);
+  assert.match(feedReason({ fetchedAt: at(0) }, TODAY)(20), /newest advisory is 20 days old/);
+  assert.match(feedReason({ fetchedAt: at(10) }, TODAY)(10), /^Amazon feed is 10 days old/);
 });
 
 test("the cache loads with its newest date, and the answer for the page carries it", () => {

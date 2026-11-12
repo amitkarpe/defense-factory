@@ -31,7 +31,7 @@ export function feedLines(facts: FeedFacts, today = new Date()): FeedLine[] {
   if (facts.alas) {
     const at = facts.alas.fetchedAt, old = at ? feedStaleDays({ fetchedAt: at, newestUpdated: facts.alas.newestUpdated }, today) : undefined;
     out.push(!at ? { id: "alas", problem: true, text: "Amazon Linux advisories (ALAS): no cache. Rows that need it go to a person. Run lab/tools/alas-refresh.sh." }
-      : old !== undefined ? { id: "alas", problem: true, text: `Amazon Linux advisories (ALAS): cache from ${date(at)}. ${staleReason(old)} Not used until then.` }
+      : old !== undefined ? { id: "alas", problem: true, text: `Amazon Linux advisories (ALAS): cache from ${date(at)}. ${staleReason(old, staleDays(at, today) === undefined)} Not used until then.` }
       : { id: "alas", problem: false, text: `Amazon Linux advisories (ALAS): cache from ${date(at)} (${age(at, today)}).` });
   }
   if (facts.osv) {

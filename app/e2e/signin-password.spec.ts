@@ -36,6 +36,8 @@ test("two people sign in with an e-mail and a password, each sees their own prof
     // Sign-in is on (password sign-in counts), so the page asks for it: no name pick.
     await expect(asha.page.getByTestId("password-form")).toBeVisible();
     await expect(asha.page.getByTestId("person")).toHaveCount(0);
+    // With password sign-in on and no passkey yet, a person can still start the first passkey (Issue #181 L2).
+    await expect(asha.page.getByTestId("register-open")).toBeVisible();
 
     // A wrong password is refused, in plain words.
     await login(asha.page, [PEOPLE.asha[0], "wrong-password"]);
