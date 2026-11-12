@@ -219,6 +219,35 @@ Screenshot rules, from the docs: baselines are per browser and platform (`…-ch
 | Risk and cost of the move | 5 | 3 | 2 |
 | **Draft total (35)** | **24** | **31** | **23** |
 
+### R2 scorecard (after prototypes A and B; C is not built yet)
+
+Measured with one script on the two previews, 13 Nov 2026 📏. Pull requests: A [#218](https://github.com/amitkarpe/defense-factory/pull/218), B [#217](https://github.com/amitkarpe/defense-factory/pull/217).
+
+| Measure | A. Evolve | B. Clean slate |
+|---|---|---|
+| Shared checks (14) | 14 pass | 14 pass |
+| Overview ready · first grid row · view change | 389 · 140 · 97 ms | 361 · 344 · 127 ms |
+| Row elements in the page, 6,889 rows | 30 | 35 |
+| Grid rows in view at 1440 × 900 | 11 | 17 |
+| Hand-written lines for the 3 screens | 1,073 | 2,349 (+ 1,665 generated shadcn/ui) |
+| To add a feature module | edit 3 shared files | 2 new files + 2 lines |
+| Audit trail | Goal 39 `events`, no guard | append-only |
+| Old browser tests | 21 failed of 39 run (base: 57 pass) | none to break; 13 tabs still to move |
+| Bundle, gzip | 364 KB (old tabs included) | 343 KB |
+
+| Criterion | A | B | Why (R2 evidence) |
+|---|---|---|---|
+| Looks (management) | 4 | 4 | Both overviews fit one screen with the same tiles and charts. A is calm; B looks like a console. **Amit's eyes decide this row** |
+| Ops features | 3 | 4 | Same checks pass. B has 17 rows in view (A: 11), arrow-key menus, real icons, a Requests screen |
+| Speed with 10,000 rows | 5 | 5 | Both far below one second |
+| Code clarity | 2 | 5 | B: kernel + module list. A: three shared files grow with every feature |
+| Easy for Codex to add a feature | 3 | 4 | B: 2 files + 2 lines. Minus one: shadcn/ui 4 is newer than an agent's memory (one fault found) |
+| Size | 4 | 4 | Almost equal. The R1 guess (B much smaller) was wrong: router, Radix, cmdk and icons add about 60 KB gzip |
+| Risk and cost of the move | 4 | 3 | A moves nothing, but breaks old browser tests. B must move 13 tabs and about 50 bridge routes in steps |
+| **Total (35)** | **25** | **29** | C (Ant Design, Codex Sol) is still to come |
+
+**Recommendation after R2: B's structure, built inside this repository, with the old app running until each part has moved** (Codex Astra's 8-step order). A showed that the grid idea is cheap everywhere, and that "evolve" keeps the two weak points that Goal 40 wants to end: no module system and a weak audit trail.
+
 ## 12. Not checked (do not rely on these)
 
 - The Hono adapter page in the CopilotKit docs, and the hook that shares page state with the agent.
@@ -227,3 +256,6 @@ Screenshot rules, from the docs: baselines are per browser and platform (`…-ch
 - TypeScript 7 and React Router 8 with Refine 5.0.12 (the Refine router package asks for React Router 7).
 - Whether the unreleased September Refine commits will ship, and when.
 - `shadcn/ui` Command and Chart pages (used from memory; the packages `cmdk` and `recharts` were checked).
+- Option C (Ant Design): not built when this was written. The R1 scores for C are still guesses.
+- A's old browser tests: the run was stopped at 67 of 86. The last 19 were not run.
+- Build time of A against B: not comparable. A was built second, with B's logic already worked out.

@@ -11,6 +11,8 @@ mkdirSync(out, { recursive: true });
 const t = id => `[data-testid="${id}"]`;
 const browser = await chromium.launch({ channel: 'chrome' });
 const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+// DF_BLOCK_PAGE_API=1: never forward the page's own /api (the old app's bridge proxy). Use it for option A only.
+if (process.env.DF_BLOCK_PAGE_API) await context.route(base + '/api/**', route => route.abort());
 const page = await context.newPage();
 page.setDefaultTimeout(10_000);
 const errors = [], result = { base, at: new Date().toISOString(), checks: {}, numbers: {} };
