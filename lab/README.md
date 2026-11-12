@@ -189,7 +189,7 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 | Command | What |
 |---|---|
-| `lab/tools/emulator.sh build` | once: downloads the AWS package, prints its sha256 (compare with `docs/discovery/aws-emulator.md`), builds the image (about 30 s) |
+| `lab/tools/emulator.sh build` | once: downloads the AWS package, checks its sha256 against the pinned one (`docs/discovery/aws-emulator.md`), builds the image (about 30 s) |
 | `lab/tools/emulator.sh up` / `down` / `status` / `check` | start on a free port (prints the `AWS_*` lines) / stop / one line / exit 3 with a SKIP line when it cannot run |
 | `lab/tools/emulator-probe.sh` | every AWS call the bridge makes, once, as ok / 501 / error |
 

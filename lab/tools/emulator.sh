@@ -6,7 +6,7 @@
 #   emulator.sh down    stop it and remove its private home
 #   emulator.sh status  one line: up (port) / down
 #   emulator.sh check   exit 0 when the image (or a binary) exists, else print one SKIP line and exit 3 (ci.sh uses this)
-#   emulator.sh build   build the Docker image df-aws-emulator once (about 30 s): the AWS package, its sha256 printed, no compile
+#   emulator.sh build   build the Docker image df-aws-emulator once (about 30 s): the AWS package, its sha256 checked against the pinned one, no compile
 #
 # It never gets real credentials: it refuses to start while AWS_PROFILE or real keys are set (the one value allowed is the
 # sentinel that ./ci.sh sets, "df-ci-no-aws", which names no profile), and it starts in a private HOME so the real ~/.aws is out of reach.
@@ -24,6 +24,8 @@ TOOLS="$(cd "$(dirname "$0")" && pwd)"
 LAB_NAME="${DF_LAB_NAME:-main}"
 DIR="${DF_EMULATOR_DIR:-$HOME/.AGENTS-temp/defense-factory/emulator/$LAB_NAME}"
 SENTINEL="df-ci-no-aws"
+# The reviewed package (aarch64, LTS channel, emulator 1.0.322). `build` refuses any other file, so a newer package is never taken silently.
+PINNED_RPM_SHA256_AARCH64="32ff11c5fe88527e6f647cb99c1011ff594f73d75dad7e7e576ea99bf09e1e55"
 IDLE_SECONDS=3600   # a leaked emulator stops itself after an hour without a call
 
 # "docker" when the image is there, "bin:<path>" for a native binary, else nothing.
@@ -88,7 +90,13 @@ case "$cmd" in
     rm -rf "$B"; mkdir -p "$B"
     # The AWS Linux package, the one the AWS docs' Dockerfile installs. It goes in its own empty folder, is hashed, and is only COPYed into the image.
     curl -fsSL -o "$B/aws-emulator.rpm" "https://downloads.aws.com/aws-emulator/packages/aws-emulator/LTS/latest/aws-emulator-$ARCH.rpm"
-    echo "package sha256: $(shasum -a 256 "$B/aws-emulator.rpm" | cut -d' ' -f1)  size: $(wc -c < "$B/aws-emulator.rpm")"
+    SHA="$(shasum -a 256 "$B/aws-emulator.rpm" | cut -d' ' -f1)"
+    echo "package sha256: $SHA  size: $(wc -c < "$B/aws-emulator.rpm")"
+    PIN=""; [ "$ARCH" != aarch64 ] || PIN="$PINNED_RPM_SHA256_AARCH64"
+    if [ "$SHA" != "$PIN" ] && [ "${DF_EMULATOR_ACCEPT_PACKAGE:-}" != "$SHA" ]; then
+      echo "STOP: this package is not the reviewed one (pinned: ${PIN:-none for $ARCH}). To build it anyway after you reviewed it: DF_EMULATOR_ACCEPT_PACKAGE=$SHA emulator.sh build, then record the new hash in docs/discovery/aws-emulator.md and PINNED_RPM_SHA256_AARCH64." >&2
+      exit 1
+    fi
     cp "$TOOLS/emulator.Dockerfile" "$B/Dockerfile"
     ( cd "$B" && docker build -q -t "$IMAGE" . >/dev/null )
     docker run --rm --entrypoint aws-emulator "$IMAGE" --version ;;
