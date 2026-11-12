@@ -24,3 +24,26 @@ test("sample data: container images are scanned, a library is found by name, oth
   await page.getByRole("tab", { name: "Audit" }).click();
   await expect(page.getByTestId("audit-line").filter({ hasText: "Container image check" }).first()).toBeVisible();
 });
+
+test("sample data: one Approve rebuilds the image on the newest base, and the proof shows both sources per library", async ({ page }) => {
+  await page.route("**/api/**", (route) => route.abort());
+  await page.goto("/");
+  await page.getByRole("tab", { name: "Operations" }).click();
+  const card = page.getByTestId("containers");
+  await card.getByTestId("container-check").click();
+  await expect(card.getByTestId("container-image")).toHaveCount(2, WAIT);
+  await expect(card.getByTestId("container-approve")).toContainText("rebuild 1 image on the newest base");
+  await card.getByTestId("container-approve").click();
+  await expect(card.getByTestId("container-done")).toHaveAttribute("data-ok", "true", WAIT);
+  await expect(card.getByTestId("container-done")).toContainText("1 of 1 image rebuilt.");
+  // The old tag stays; the new tag is listed with no finding; nothing is offered again.
+  await expect(card.getByTestId("container-image")).toHaveCount(3);
+  await expect(card.locator('[data-testid="container-image"][data-tag="sample-a-old-on-2023.12.20261109.0"]')).toContainText("None when scanned");
+  await expect(card.getByTestId("container-approve")).toHaveCount(0);
+  const rows = card.getByTestId("container-proof-row");
+  await expect(rows).toHaveCount(3);
+  for (const r of await rows.all()) await expect(r).toHaveAttribute("data-state", "fixed");
+  await expect(card.getByTestId("container-proof-approver")).toHaveText("L1 ops engineer (you)");
+  await page.getByRole("tab", { name: "Audit" }).click();
+  await expect(page.getByTestId("audit-line").filter({ hasText: "Container rebuilds approved" }).first()).toBeVisible();
+});

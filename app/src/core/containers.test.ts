@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { containerSummary, holding, readTrivy, type TrivyReport } from "./containers.ts";
+import { baseOs, containerOutcome, containerProofOk, holding, containerSummary, newTagOf, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof, type TrivyReport } from "./containers.ts";
 
 const report = (vulns: { id: string; pkg: string; v: string; fix?: string; sev: string }[]): TrivyReport => ({
   Metadata: { OS: { Family: "amazon", Name: "2023 (Amazon Linux)" } },
@@ -59,4 +59,84 @@ test("the scan runs as a throwaway container: --rm, a pinned digest, a read-only
   assert.ok(args.every((a) => !a.includes("=") || a.includes("/cache") || a.startsWith("--")));                                   // no NAME=value pair in the list
   assert.deepEqual(args.slice(args.indexOf("--scanners"), args.indexOf("--scanners") + 2), ["--scanners", "vuln"]);
   assert.ok(!args.includes("--privileged") && !args.some((a) => a.includes("docker.sock")));                                       // no socket, no extra rights
+});
+
+// ---------- rebuild and proof ----------
+const BASE = "2023.12.20261109.0";
+const vuln = (pkg: string, v: string, fix: string, id = "CVE-2026-0001") => ({ id, pkg, v, fix, sev: "HIGH" });
+const old = readTrivy(report([vuln("openssl-libs", "3.0.8-1.amzn2023.0.5", "3.0.8-1.amzn2023.0.9"), vuln("zlib", "1.2.11-1", "1.2.13-2", "CVE-2026-0002")]), "a-old", "sha256:aaaaaaaaaaaaaaaa", "t");
+const withPkgs = (r: TrivyReport, pkgs: [string, string, string][]): TrivyReport => ({ ...r, Results: [{ ...(r.Results?.[0] ?? {}), Packages: pkgs.map(([Name, Version, Release]) => ({ Name, Version, Release })) }] });
+const fresh = (vulns: Parameters<typeof report>[0], pkgs: [string, string, string][]) => readTrivy(withPkgs(report(vulns), pkgs), "a-old-on-" + BASE, "sha256:bbbbbbbbbbbb", "t", true);
+const alasOf = (m: Record<string, string>) => (name: string, cve: string) => (m[`${name}|${cve}`] ? [m[`${name}|${cve}`]] : []);
+
+test("readTrivy keeps the CVE numbers per library, and the installed libraries only when asked", () => {
+  assert.deepEqual(old.packages.find((p) => p.name === "zlib")?.cves, ["CVE-2026-0002"]);
+  assert.equal(old.installed, undefined);
+  const n = fresh([], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"]]);
+  assert.deepEqual(n.installed, { "openssl-libs": "3.0.8-1.amzn2023.0.12" });
+});
+
+test("rebuild targets: scanned, with findings, not on the newest base, not a rebuild, new tag free", () => {
+  const onNew = readTrivy({ ...report([vuln("x", "1", "2")]), Metadata: { OS: { Family: "amazon", Name: "2023.12.20261109 (Amazon Linux)" } } }, "b", "sha256:bb", "t");
+  const clean = readTrivy(report([]), "c", "sha256:cc", "t");
+  const bad = readTrivy(null, "d", "sha256:dd", "t");
+  const rebuilt = { ...old, tag: newTagOf("a-old", BASE) };
+  assert.deepEqual(rebuildTargets([old, onNew, clean, bad], BASE).map((t) => t.newTag), [`a-old-on-${BASE}`]);
+  assert.deepEqual(rebuildTargets([old, rebuilt], BASE), []);                      // the new tag exists already
+  assert.deepEqual(rebuildTargets([rebuilt], BASE), []);                            // a rebuild is not rebuilt again
+  assert.deepEqual(rebuildTargets([old], undefined), []);                           // no readable newest base: no offer
+  assert.deepEqual(rebuildTargets([old], "latest; rm -rf /"), []);                  // a base tag is a tag, nothing else
+  assert.equal(baseOs(BASE), "Amazon Linux 2023.12.20261109");
+});
+
+test("the approve covers the exact set; a changed digest or base is another set", () => {
+  const [t] = rebuildTargets([old], BASE);
+  assert.notEqual(rebuildSetText([t]), rebuildSetText([{ ...t, digest: "ffffffffffff" }]));
+  assert.notEqual(rebuildSetText([t]), rebuildSetText([{ ...t, base: "2023.12.20261110.0" }]));
+  assert.match(rebuildWhat([t]), /Rebuild 1 image on the newest Amazon Linux base \(2023\.12\.20261109\.0\): a-old as a-old-on-/);
+  assert.match(rebuildWhat([t]), /Each old tag stays/);
+});
+
+test("proof rows: fixed only when the scan no longer lists it AND the new version reaches the stricter of Trivy and ALAS", () => {
+  const now = fresh([], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"], ["zlib", "1.2.13", "3.amzn2023"]]);
+  const feed = alasOf({ "openssl-libs|CVE-2026-0001": "3.0.8-1.amzn2023.0.10", "zlib|CVE-2026-0002": "1.2.13-2" });
+  assert.deepEqual(packageRows(old, now, feed).map((r) => r.state), ["fixed", "fixed"]);
+  // ALAS asks for more than Trivy: the stricter one wins.
+  const strict = alasOf({ "openssl-libs|CVE-2026-0001": "3.0.8-1.amzn2023.0.99", "zlib|CVE-2026-0002": "1.2.13-2" });
+  assert.equal(packageRows(old, now, strict).find((r) => r.name === "openssl-libs")?.state, "not-fixed");
+  // Trivy still lists the library: not fixed, whatever the versions say.
+  const still = fresh([vuln("zlib", "1.2.13-3", "1.2.14-1", "CVE-2026-0002")], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"], ["zlib", "1.2.13", "3"]]);
+  assert.equal(packageRows(old, still, feed).find((r) => r.name === "zlib")?.state, "not-fixed");
+});
+
+test("proof rows: no second source, a library that is gone, and an image that could not be read are never fixed", () => {
+  const now = fresh([], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"], ["zlib", "1.2.13", "3.amzn2023"]]);
+  assert.deepEqual(packageRows(old, now, undefined).map((r) => r.state), ["one-source", "one-source"]);          // no fresh advisory list
+  assert.deepEqual(packageRows(old, now, alasOf({})).map((r) => r.state), ["one-source", "one-source"]);        // the advisories name nothing
+  const noFix = readTrivy(report([vuln("kernel", "6.1", "")]), "k", "sha256:kk", "t");                          // Trivy names no fixed version
+  assert.equal(packageRows(noFix, fresh([], [["kernel", "6.1", "9"]]), alasOf({ "kernel|CVE-2026-0001": "6.1-1" }))[0].state, "one-source");
+  const gone = fresh([], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"]]);
+  assert.equal(packageRows(old, gone, alasOf({})).find((r) => r.name === "zlib")?.state, "gone");
+  const unread = readTrivy(null, "x", "sha256:xx", "t");
+  assert.deepEqual(packageRows(old, unread, undefined).map((r) => r.state), ["unread", "unread"]);
+  const noList = readTrivy(report([]), "x", "sha256:xx", "t");                                                  // scanned, but the list of libraries was not asked for
+  assert.deepEqual(packageRows(old, noList, alasOf({})).map((r) => r.state), ["unread", "unread"]);
+});
+
+test("the proof holds only when every library is fixed on the newest base; the outcome says what is not proven", () => {
+  const now = fresh([], [["openssl-libs", "3.0.8", "1.amzn2023.0.12"], ["zlib", "1.2.13", "3.amzn2023"]]);
+  const feed = alasOf({ "openssl-libs|CVE-2026-0001": "3.0.8-1.amzn2023.0.10", "zlib|CVE-2026-0002": "1.2.13-2" });
+  const image = (rows = packageRows(old, now, feed), over: Partial<ImageProof> = {}): ImageProof => ({ tag: "a-old", newTag: newTagOf("a-old", BASE), base: BASE, oldDigest: "aaa", newDigest: "bbb", before: 2, after: 0, scanned: true, baseNow: baseOs(BASE), baseOk: true, rows, feed: "t", ...over });
+  const proof = (images: ImageProof[], status: "rebuilt" | "failed" = "rebuilt"): Pick<ContainerProof, "results" | "images"> => ({ results: [{ tag: "a-old", newTag: images[0]?.newTag ?? "x", status, note: "" }], images });
+  assert.equal(containerProofOk(proof([image()])), true);
+  assert.match(containerOutcome(proof([image()])), /^1 of 1 image rebuilt\. a-old-on-.*: all 2 libraries that had a finding are at or above the fixed version in Trivy and in the Amazon Linux advisories\. The new scan lists no known vulnerability\.$/);
+  const half = packageRows(old, now, undefined);
+  assert.equal(containerProofOk(proof([image(half)])), false);
+  assert.match(containerOutcome(proof([image(half)])), /2 of 2 libraries not proven \(only one source names a fixed version \(not proof\)\)/);
+  assert.equal(containerProofOk(proof([image(undefined, { baseOk: false, baseNow: "Amazon Linux 2023.0.20230315" })])), false);
+  assert.equal(containerProofOk(proof([image(undefined, { scanned: false })])), false);
+  assert.equal(containerProofOk(proof([image([])])), false);                        // no row is not a proof
+  assert.equal(containerProofOk(proof([image()], "failed")), false);
+  assert.equal(containerProofOk({ results: [], images: [] }), false);
+  assert.match(containerOutcome(proof([image(undefined, { after: 3 })])), /3 other known vulnerabilities left in the new image\./);
 });

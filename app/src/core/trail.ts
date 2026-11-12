@@ -86,7 +86,7 @@ export function readEvents(raw: RawEvent[], role: string, sessionName: string, c
 export function trailWindow(entry: LedgerEntry, now = new Date()): { from: Date; to: Date; final: boolean } {
   const at = Date.parse(entry.at);
   const began = entry.began ? Date.parse(entry.began) : at - 30_000;
-  const proofEnd = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt]
+  const proofEnd = [entry.proof?.finishedAt, entry.patch?.finishedAt, entry.image?.finishedAt, entry.rules?.finishedAt, entry.tidy?.finishedAt, entry.containers?.finishedAt]
     .map((t) => (t ? Date.parse(t) : NaN)).filter((t) => !Number.isNaN(t));
   const end = Math.max(at, entry.ended ? Date.parse(entry.ended) : at, ...proofEnd);
   // A fix asks the scanner to look again right after its proof is written: a few seconds more for a line with a proof.

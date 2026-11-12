@@ -35,6 +35,15 @@ Goal 12 adds a **Container images** card. It lists the images in **this lab's ow
 4. **Rebuild** (docker, newest 2023.x base, new tag), one image at a time, stop at the first problem. Before the write the bridge reads the repo's own tags again. After it, ECR read-back: the new tag exists, its digest differs from the old one, and its base is the newer one.
 5. **Check again.** A fix is proven only when **both** say so: Trivy no longer lists the library as vulnerable **and** the installed version is at or above the fixed version in the Amazon Linux advisory feed (ALAS, which the repo already reads). "Not listed any more" is not proof. A notice is never the second source.
 
+## How the proof is decided (PR 2)
+
+- The newest base is read from the public Amazon Linux repo at each check (one page of tags; a full page is refused). No readable base: nothing is offered.
+- The Approve covers the exact images (tag + digest) and the base. The bridge records the decision before any write, re-reads the old tag's digest and the repo's tags, and refuses if the new tag exists.
+- The rebuild copies the sample app file out of the old image and puts it onto a container made from the newest base, commits it as `<tag>-on-<base>` and pushes. The old tag stays. Local images and containers of the rebuild are removed.
+- Read-back: ECR lists the new tag with a different digest and the old tag is unchanged. Then Trivy scans the new image (`--list-all-pkgs`) and the new image's OS must be the base.
+- Per library that had a finding: **fixed** only when it is present, no longer listed by Trivy, and its version is at or above the higher of Trivy's and the Amazon Linux advisory's fixed version. **Gone** (not in the new image), **one source**, **not fixed** and **not read** are never a pass. An old feed (over 7 days) or no feed means no second source.
+- Remaining other vulnerabilities in the new image are stated in the outcome; the proof is not an all-clear.
+
 ## What this does not do
 
 - It does not touch an image or repo it did not make.

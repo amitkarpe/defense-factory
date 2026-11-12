@@ -4,11 +4,14 @@
 // The tags of the repo itself are read first: a repo with this lab's name but without this project's tags is treated like any other repo.
 
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { homedir } from "node:os";
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { containerSummary, readTrivy, type ImageScan, type TrivyReport } from "../app/src/core/containers.ts";
+import { alasAdvisoryOf, alasFixedOf, staleDays, staleReason } from "../app/src/core/alas.ts";
+import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat,
+  type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
+import { loadAlas } from "./alas.ts";
 import { nextDue } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
 import { aws, checkAccount, clean } from "./aws.ts";
@@ -23,13 +26,17 @@ const CACHE = process.env.DF_TRIVY_CACHE ?? join(homedir(), ".AGENTS-temp", "def
 export const TRIVY_IMAGE = process.env.DF_TRIVY_IMAGE ?? "ghcr.io/aquasecurity/trivy@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb";
 const DOCKER = process.env.DF_DOCKER ?? "docker";
 const DAYS = 7;
+/** A rebuild is approved on a check that is less than an hour old. */
+const FRESH_MS = 60 * 60_000;
+/** What the Approve covers: the exact images (tag and digest) and the base. */
+const setDigest = (targets: RebuildTarget[]): string => createHash("sha256").update(rebuildSetText(targets)).digest("hex");
 /** This lab's own repo. A name that another lab or another project could not have. */
 export const REPO = `defense-factory-${LAB.name}-images`;
 
 export class ContainerRefusal extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-interface Check { at: string; repo: boolean; images: ImageScan[]; otherRepos: number }
-interface Job { state: "running" | "done"; error?: string }
+interface Check { at: string; repo: boolean; images: ImageScan[]; otherRepos: number; /** The newest Amazon Linux 2023 base when the check ran: what a rebuild would use. */ base?: string }
+interface Job { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }
 const jobs = new Map<string, Job>();
 let last: Check | null | undefined;
 
@@ -50,15 +57,15 @@ async function repoIsOurs(arn: string): Promise<boolean> {
 
 /** Trivy on one image, as JSON, in a throwaway container (`--rm`, named, so a stuck one can be removed). The ECR login is a short-lived token read now:
  *  it goes to the container by name (`-e NAME`), so it is never in a command line; it lives only in this child process's environment. */
-export function trivyArgs(image: string, name: string): string[] {
+export function trivyArgs(image: string, name: string, listAll = false): string[] {
   return ["run", "--rm", "--name", name, "-e", "TRIVY_USERNAME", "-e", "TRIVY_PASSWORD", "-v", `${CACHE}:/cache`, TRIVY_IMAGE,
-    "image", "--platform", "linux/amd64", "--scanners", "vuln", "--format", "json", "--quiet", "--cache-dir", "/cache", image];
+    "image", "--platform", "linux/amd64", "--scanners", "vuln", ...(listAll ? ["--list-all-pkgs"] : []), "--format", "json", "--quiet", "--cache-dir", "/cache", image];
 }
-function trivy(image: string, token: string): Promise<TrivyReport> {
+function trivy(image: string, token: string, listAll = false): Promise<TrivyReport> {
   mkdirSync(CACHE, { recursive: true });
   const name = `df-trivy-${randomUUID().slice(0, 8)}`;
   return new Promise((resolve, reject) => {
-    execFile(DOCKER, trivyArgs(image, name), { timeout: 5 * 60_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, TRIVY_USERNAME: "AWS", TRIVY_PASSWORD: token } }, (err, stdout, stderr) => {
+    execFile(DOCKER, trivyArgs(image, name, listAll), { timeout: 5 * 60_000, maxBuffer: 256 * 1024 * 1024, env: { ...process.env, TRIVY_USERNAME: "AWS", TRIVY_PASSWORD: token } }, (err, stdout, stderr) => {
       if (err) {
         // A scan that timed out or was cut must not leave its container: remove it by name (harmless when it is already gone).
         execFile(DOCKER, ["rm", "-f", name], () => undefined);
@@ -67,6 +74,28 @@ function trivy(image: string, token: string): Promise<TrivyReport> {
       try { resolve(JSON.parse(stdout) as TrivyReport); } catch { reject(new Error("The scan did not give an answer that could be read.")); }
     });
   });
+}
+
+/** When Trivy's vulnerability database was last updated (read from its cache), and an error when that is unknown, in the future or older than 7 days: such a database is no source. */
+function trivyDb(now = new Date()): { updated?: string; problem?: string } {
+  try {
+    const at = (JSON.parse(readFileSync(join(CACHE, "db", "metadata.json"), "utf8")) as { UpdatedAt?: string }).UpdatedAt;
+    const age = now.getTime() - Date.parse(at ?? "");
+    if (!at || Number.isNaN(age) || age < -60 * 60_000) return { problem: "Trivy's vulnerability database has no readable date." };
+    if (age > DAYS * 86_400_000) return { updated: at, problem: `Trivy's vulnerability database is ${Math.floor(age / 86_400_000)} days old: it is no source.` };
+    return { updated: at };
+  } catch { return { problem: "Trivy's vulnerability database has no readable date." }; }
+}
+
+/** The newest Amazon Linux 2023 tag of the public base repo (one page of the registry's tag list; a full page is refused, not guessed). Undefined when it cannot be read. */
+export async function newestBase(): Promise<string | undefined> {
+  try {
+    const tok = ((await (await fetch("https://public.ecr.aws/token/")).json()) as { token?: string }).token;
+    const res = await fetch("https://public.ecr.aws/v2/amazonlinux/amazonlinux/tags/list?n=1000", { headers: { authorization: `Bearer ${tok}` } });
+    const tags = ((await res.json()) as { tags?: string[] }).tags ?? [];
+    if (!tags.length || tags.length >= 1000) return undefined;
+    return tags.filter((t) => BASE_TAG.test(t)).sort((a, b) => a.localeCompare(b, undefined, { numeric: true })).pop();
+  } catch { return undefined; }
 }
 
 /** Reads the lab's repo and scans its images. Read-only. */
@@ -91,7 +120,7 @@ async function check(): Promise<Check> {
       }
     }
   }
-  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images, otherRepos };
+  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images, otherRepos, base: await newestBase() };
   last = made;
   mkdirSync(DIR, { recursive: true });
   writeFileSync(LAST, JSON.stringify(made));
@@ -105,13 +134,16 @@ export async function containersNow() {
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   const base = { repo: REPO, due: nextDue(c?.at, new Date(), DAYS), ...(running ? { job: { id: running[0] } } : {}) };
   if (!c) return { ...base, checked: false as const };
-  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos), images: c.images, otherRepos: c.otherRepos };
+  const offers = c.repo ? rebuildTargets(c.images, c.base) : [];
+  const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
+  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos), images: c.images, otherRepos: c.otherRepos,
+    base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}) };
 }
 
 export function containerJob(id: string) {
   const j = jobs.get(id);
   if (!j) throw new ContainerRefusal(404, "Not found.");
-  return { state: j.state, error: j.error };
+  return { state: j.state, error: j.error, kind: j.kind, results: j.results, proof: j.proof, outcome: j.outcome, ok: j.ok, entryId: j.entryId };
 }
 
 /** One click: scan this lab's images. It takes a short while (the first scan also loads Trivy's database). It changes nothing in AWS. */
@@ -126,6 +158,157 @@ export async function startContainerCheck(who: string, approval: Approval) {
       ledger.record({ kind: "container-check", mode: "LAB", who, approval, what: "Container image check of this lab's repo (read-only)", outcome: containerSummary(made.images, made.otherRepos) });
       log(`container check: ${containerSummary(made.images, made.otherRepos)}`);
     } catch (e) { job.error = clean((e as Error).message); log(`container check failed: ${job.error}`); }
+    job.state = "done";
+  })();
+  return { jobId: id };
+}
+
+// ---------- rebuild on the newest base (one Approve) ----------
+
+const REBUILD_TIMEOUT = 10 * 60_000;
+
+/** Runs docker (or any command) and gives its output. Never uses a shell. `input` goes to its stdin (used for the registry password, so it is never in a command line). */
+function run(cmd: string, args: string[], env: NodeJS.ProcessEnv, input?: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const child = execFile(cmd, args, { timeout: REBUILD_TIMEOUT, maxBuffer: 64 * 1024 * 1024, env }, (err, stdout, stderr) => {
+      if (err) return reject(new Error(clean(String(stderr).split("\n").filter(Boolean).slice(-2).join(" ") || err.message)));
+      resolve(String(stdout));
+    });
+    if (input !== undefined) child.stdin?.end(input);
+  });
+}
+
+/** ECR's digest of one tag of the repo, or undefined when the tag does not exist. Any other answer is an error: a "no" is only a "no" when ECR says so. */
+async function digestOf(tag: string): Promise<string | undefined> {
+  try {
+    const d = await aws<string>(["ecr", "describe-images", "--repository-name", REPO, "--image-ids", `imageTag=${tag}`, "--query", "imageDetails[0].imageDigest"]);
+    return d || undefined;
+  } catch (e) {
+    if (/ImageNotFoundException/.test((e as Error).message)) return undefined;
+    throw e;
+  }
+}
+
+/** The text of a docker image build, step by step: what is made is only what this function names. The base tag is checked against BASE_TAG before it gets here. */
+async function rebuildOne(t: RebuildTarget, repoUri: string, token: string, say: (note: string) => void): Promise<{ newDigest: string; after: ImageScan; db: string }> {
+  if (!BASE_TAG.test(t.base) || !/^[A-Za-z0-9_.-]+$/.test(t.tag) || !/^[A-Za-z0-9_.-]+$/.test(t.newTag)) throw new Error("A name is not one that this rebuild accepts.");
+  const work = mkdtempSync(join(tmpdir(), "df-rebuild-"));
+  const cfg = mkdtempSync(join(tmpdir(), "df-docker-"));
+  writeFileSync(join(cfg, "config.json"), "{}");
+  const host = (await run(DOCKER, ["context", "inspect", "--format", "{{.Endpoints.docker.Host}}"], process.env)).trim();
+  const env: NodeJS.ProcessEnv = { ...process.env, DOCKER_CONFIG: cfg, ...(host ? { DOCKER_HOST: host } : {}) };
+  const oldRef = `${repoUri}@${t.digest}`, newRef = `${repoUri}:${t.newTag}`;
+  const boxes: string[] = [];
+  let pushed = false;
+  try {
+    say("Logging in to the registry.");
+    await run(DOCKER, ["login", "--username", "AWS", "--password-stdin", repoUri.split("/")[0]], env, token);
+    say("Reading the app file out of the old image.");
+    await run(DOCKER, ["pull", "--platform", "linux/amd64", "--quiet", oldRef], env);
+    const oldBox = `df-old-${randomUUID().slice(0, 8)}`; boxes.push(oldBox);
+    await run(DOCKER, ["create", "--platform", "linux/amd64", "--name", oldBox, oldRef], env);
+    await run(DOCKER, ["cp", `${oldBox}:/app.txt`, join(work, "app.txt")], env);
+    say(`Building ${t.newTag} on ${t.base}.`);
+    const base = `public.ecr.aws/amazonlinux/amazonlinux:${t.base}`;
+    const newBox = `df-new-${randomUUID().slice(0, 8)}`; boxes.push(newBox);
+    await run(DOCKER, ["create", "--platform", "linux/amd64", "--name", newBox, base], env);
+    await run(DOCKER, ["cp", join(work, "app.txt"), `${newBox}:/app.txt`], env);
+    await run(DOCKER, ["commit", newBox, newRef], env);
+    say(`Pushing ${t.newTag}.`);
+    pushed = true;
+    await run(DOCKER, ["push", "--quiet", newRef], env);
+  } catch (e) {
+    throw Object.assign(new Error(clean((e as Error).message)), { pushStarted: pushed });
+  } finally {
+    for (const b of boxes) await run(DOCKER, ["rm", "-f", b], env).catch(() => "");
+    for (const r of [newRef, oldRef]) await run(DOCKER, ["image", "rm", "-f", r], env).catch(() => "");
+    rmSync(work, { recursive: true, force: true });
+    rmSync(cfg, { recursive: true, force: true });
+  }
+  // The read-back: ECR itself says the new tag exists with a new digest, and the old tag is untouched.
+  const [newDigest, oldNow] = [await digestOf(t.newTag), await digestOf(t.tag)];
+  if (!newDigest) throw Object.assign(new Error("ECR does not list the new tag after the push."), { pushStarted: true });
+  if (oldNow !== t.digest) throw Object.assign(new Error("The old tag is not the image that was approved any more."), { pushStarted: true });
+  if (newDigest === t.digest) throw Object.assign(new Error("The new tag points at the old image."), { pushStarted: true });
+  say(`Scanning ${t.newTag}.`);
+  let after: ImageScan;
+  const db: { updated?: string; problem?: string } = {};
+  try {
+    after = readTrivy(await trivy(newRef, token, true), t.newTag, newDigest, new Date().toISOString(), true);
+    Object.assign(db, trivyDb());
+    if (db.problem) after = { ...readTrivy(null, t.newTag, newDigest, new Date().toISOString(), true), error: db.problem };
+  } catch (e) { after = { ...readTrivy(null, t.newTag, newDigest, new Date().toISOString(), true), error: clean((e as Error).message) }; }
+  return { newDigest, after, db: db.updated ?? "" };
+}
+
+/** One Approve: rebuild the listed images of this lab's own repo on the newest Amazon Linux 2023 base as NEW tags, one at a time, then scan again and compare with the Amazon Linux advisories. */
+export async function startContainerRebuild(body: { set?: unknown }, who: string, approval: Approval) {
+  await checkAccount(true);
+  if (containersBusy()) throw new ContainerRefusal(409, "A check or a rebuild is already running.");
+  const c = lastCheck();
+  if (!c || !c.repo) throw new ContainerRefusal(409, "There is no check of this lab's repo yet. Check first.");
+  if (Date.now() - Date.parse(c.at) >= FRESH_MS) throw new ContainerRefusal(409, "The last container check is more than an hour old. Check again, then approve.");
+  const targets = rebuildTargets(c.images, c.base);
+  if (typeof body.set !== "string" || body.set !== setDigest(targets)) throw new ContainerRefusal(409, "The list of images changed. Look again, then approve.");
+  if (!targets.length) throw new ContainerRefusal(400, "No image to rebuild.");
+  const what = rebuildWhat(targets);
+  // The decision is on disk before anything is sent to AWS.
+  const entry = ledger.record({ kind: "container-fix", mode: "LAB", who, approval, what, outcome: "Started" });
+  const id = randomUUID();
+  const results: RebuildResult[] = targets.map((t) => ({ tag: t.tag, newTag: t.newTag, status: "waiting", note: "" }));
+  const job: Job = { state: "running", kind: "rebuild", results, entryId: entry.id };
+  jobs.set(id, job);
+  const startedAt = new Date().toISOString();
+  log(`container rebuild ${id} started: ${what} (${approval})`);
+  void (async () => {
+    const images: ImageProof[] = [];
+    let stopped = false;
+    try {
+      const repos = await aws<{ arn: string; uri: string }[]>(["ecr", "describe-repositories", "--repository-names", REPO, "--query", "repositories[].{arn:repositoryArn,uri:repositoryUri}"]);
+      const repo = repos?.[0];
+      if (!repo || !(await repoIsOurs(repo.arn))) throw new Error("The repo is not this lab's own repo any more.");
+      const token = Buffer.from(await aws<string>(["ecr", "get-authorization-token", "--query", "authorizationData[0].authorizationToken"]), "base64").toString("utf8").replace(/^AWS:/, "");
+      const feed = loadAlas();
+      const days = feed ? staleDays(feed.fetchedAt) : undefined;
+      const feedText = !feed ? "No Amazon Linux advisory feed on this Mac: run lab/tools/alas-refresh.sh." : days !== undefined ? staleReason(days) : `Amazon Linux advisories, fetched ${feed.fetchedAt}`;
+      const alasOf = feed && days === undefined ? alasFixedOf(feed.index) : undefined;
+      const advisoryOf = feed ? alasAdvisoryOf(feed.advisory) : undefined;
+      for (const [n, t] of targets.entries()) {
+        const set = (status: RebuildResult["status"], note: string) => { results[n] = { ...results[n], status, note }; };
+        if (stopped) { set("not-started", "Not started, because an earlier image gave no clear answer."); continue; }
+        set("building", "");
+        try {
+          // Guard, read from AWS now: the old tag is still the approved image, and the new tag is free.
+          if ((await digestOf(t.tag)) !== t.digest) throw Object.assign(new Error("The old tag is not the image that was approved. Nothing was changed."), { pushStarted: false });
+          if (await digestOf(t.newTag)) throw Object.assign(new Error("The new tag exists already. Nothing was changed."), { pushStarted: false });
+          const { newDigest, after, db } = await rebuildOne(t, repo.uri, token, (note) => set("building", note));
+          const before = c.images.find((i) => i.tag === t.tag)!;
+          const rows = packageRows(before, after, alasOf, advisoryOf);
+          images.push({ tag: t.tag, newTag: t.newTag, base: t.base, oldDigest: t.digest, newDigest, before: before.total, after: after.total, scanned: after.scanned, baseNow: after.os, baseOk: after.scanned && after.os === baseOs(t.base), rows, feed: `${feedText}. Trivy database updated ${db || "(date not read)"}` });
+          set("rebuilt", `${t.newTag} is in ECR.`);
+          log(`container rebuild ${id} ${t.tag}: rebuilt as ${t.newTag}`);
+        } catch (e) {
+          const started = (e as { pushStarted?: boolean }).pushStarted !== false;
+          const note = clean((e as Error).message);
+          log(`container rebuild ${id} ${t.tag}: ${note}`);
+          if (started) { stopped = true; set("unknown", `${note} We do not know if the new image was made. It was not tried again.`); }
+          else set("failed", note);
+        }
+      }
+    } catch (e) {
+      const note = clean((e as Error).message);
+      results.forEach((r, i) => { if (r.status === "waiting") results[i] = { ...r, status: "failed", note: `Nothing was changed. ${note}` }; });
+    }
+    const base = { results: results.map((r) => ({ ...r })), images };
+    const proof: ContainerProof = { ...base, startedAt, finishedAt: new Date().toISOString(), approver: who, approval,
+      doer: "Plain docker commands of the bridge on this Mac, on this lab's own ECR repo only: pull the old image by digest, copy its app file, create a container from the newest Amazon Linux 2023 base, commit it as a new tag, push",
+      reviewer: `Trivy ${TRIVY_IMAGE.split("@")[0].split("/").pop()} (pinned by digest) scanned the new image, read-only, and the Amazon Linux advisories were the second source` };
+    job.proof = proof;
+    job.ok = containerProofOk(proof);
+    job.outcome = containerOutcome(proof);
+    ledger.patch(entry.id, { outcome: job.outcome, containers: proof });
+    log(`container rebuild ${id} finished: ${job.outcome}`);
+    try { await check(); } catch (e) { log(`container check after the rebuild failed: ${clean((e as Error).message)}`); }
     job.state = "done";
   })();
   return { jobId: id };

@@ -4,7 +4,7 @@
 
 import type { Containers, ContainerJob, Costs, CostJob, Earned, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
-import { containerSummary, type ImageScan } from "./core/containers.ts";
+import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
@@ -32,7 +32,7 @@ interface Sample {
   boxes: Box[]; images: { name: string; createdAt: string; builder: string }[]; lastScanAt?: string; lastInstallAt?: string; lastPatchProof?: PatchProof; lastImageProof?: ImageProof;
   findings: RuleFinding[] | null; ruleAt?: string; lastRuleProof?: RuleProof;
   raw: RawCosts; costCheck: { at: string; waste: Waste[]; gaps: { kind: string; missing: number; of: number }[] } | null; lastTidyProof?: TidyProof;
-  containerCheck: { at: string; images: ImageScan[] } | null;
+  containerCheck: { at: string; images: ImageScan[] } | null; lastContainerProof?: ContainerProof;
   active: { id: string; card: "patch" | "image" | "rule" | "cost" | "container" } | null;
 }
 
@@ -298,21 +298,53 @@ function ruleFix(set: string, fixes: FixId[]): { jobId: string } {
 /** Two invented images: one on an old base with findings, one on the newest base with none. */
 const sampleImages = (): ImageScan[] => [
   { tag: "sample-a-old", digest: "5a3c1e9d2b40", pushed: ago(300), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 2, HIGH: 9, MEDIUM: 20, LOW: 3, UNKNOWN: 0 }, total: 34,
-    packages: [{ name: "sample-openssl-libs", installed: "3.0.1-1", fixed: "3.0.9-1", count: 6, worst: "CRITICAL" }, { name: "sample-glibc", installed: "2.34-1", fixed: "2.34-3", count: 8, worst: "CRITICAL" },
-      { name: "sample-zlib", installed: "1.2.11-1", fixed: "1.2.13-2", count: 4, worst: "HIGH" }] },
+    packages: [{ name: "sample-openssl-libs", installed: "3.0.1-1", fixed: "3.0.9-1", count: 6, worst: "CRITICAL", cves: ["SAMPLE-CVE-11"] }, { name: "sample-glibc", installed: "2.34-1", fixed: "2.34-3", count: 8, worst: "CRITICAL", cves: ["SAMPLE-CVE-12"] },
+      { name: "sample-zlib", installed: "1.2.11-1", fixed: "1.2.13-2", count: 4, worst: "HIGH", cves: ["SAMPLE-CVE-13"] }] },
   { tag: "sample-b-current", digest: "c07d44aa91e2", pushed: ago(1), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] },
 ];
+/** The invented newest base. */
+const SAMPLE_BASE = "2023.12.20261109.0";
 function containers(): Containers {
   const c = S.containerCheck, id = active("container");
   const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
   if (!c) return { ...base, checked: false };
-  return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2), images: c.images, otherRepos: 2 };
+  const offers = rebuildTargets(c.images, SAMPLE_BASE);
+  return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
+    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}) };
 }
 function containerCheck(): { jobId: string } {
-  return start("container", () => ({ state: "running" }) satisfies ContainerJob, () => {
+  return start("container", () => ({ state: "running", kind: "check" }) satisfies ContainerJob, () => {
     S.containerCheck = { at: new Date().toISOString(), images: sampleImages() };
     log({ kind: "container-check", what: "Container image check of the sample repo (invented, read-only)", outcome: containerSummary(S.containerCheck.images, 2) });
-    return { state: "done" } satisfies ContainerJob;
+    return { state: "done", kind: "check" } satisfies ContainerJob;
+  });
+}
+function containerRebuild(set: string): { jobId: string } {
+  const c = S.containerCheck;
+  if (!c) throw new Error("There is no check of this lab's repo yet. Check first.");
+  if (Date.now() - Date.parse(c.at) >= 3_600_000) throw new Error("The last container check is more than an hour old. Check again, then approve.");
+  const targets = rebuildTargets(c.images, SAMPLE_BASE);
+  if (set !== rebuildSetText(targets)) throw new Error("The list of images changed. Look again, then approve.");
+  if (!targets.length) throw new Error("No image to rebuild.");
+  return start("container", () => ({ state: "running", kind: "rebuild", results: targets.map((t, i) => ({ tag: t.tag, newTag: t.newTag, status: i === 0 ? "building" : "waiting", note: "" })) }) satisfies ContainerJob, () => {
+    const startedAt = new Date().toISOString();
+    const made: ImageScan[] = [], proofs: RebuiltProof[] = [];
+    for (const t of targets) {
+      const before = c.images.find((i) => i.tag === t.tag)!;
+      // The new image holds every library at its fixed version, and no finding.
+      const after: ImageScan = { tag: t.newTag, digest: `${t.digest.slice(0, 6)}${"f".repeat(6)}`, pushed: new Date().toISOString(), os: baseOs(t.base), scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [],
+        installed: Object.fromEntries(before.packages.map((p) => [p.name, p.fixed])) };
+      made.push(after);
+      proofs.push({ tag: t.tag, newTag: t.newTag, base: t.base, oldDigest: t.digest, newDigest: after.digest, before: before.total, after: 0, scanned: true, baseNow: after.os, baseOk: true,
+        rows: packageRows(before, after, (_name, cve) => before.packages.filter((p) => p.cves?.includes(cve)).map((p) => p.fixed)), feed: "Sample advisory data. Nothing real ran." });
+    }
+    const results = targets.map((t) => ({ tag: t.tag, newTag: newTagOf(t.tag, t.base), status: "rebuilt" as const, note: `${t.newTag} is in the sample repo.` }));
+    const proof: ContainerProof = { results, images: proofs, startedAt, finishedAt: new Date().toISOString(), approver: OPERATOR, approval: "HUMAN", doer: DOER, reviewer: "Sample data. Nothing real ran." };
+    c.images = [...c.images, ...made];
+    S.lastContainerProof = proof;
+    const outcome = containerOutcome(proof);
+    const entry = log({ kind: "container-fix", what: rebuildWhat(targets), outcome, containers: proof });
+    return { state: "done", kind: "rebuild", results, proof, outcome, ok: containerProofOk(proof), entryId: entry.id } satisfies ContainerJob;
   });
 }
 
@@ -404,7 +436,7 @@ export const sampleOps = {
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
-  containers: (): Containers => containers(), containerCheck, containerJob: (id: string) => follow<ContainerJob>(id),
+  containers: (): Containers => containers(), containerCheck, containerRebuild, containerJob: (id: string) => follow<ContainerJob>(id),
   costs: (): Costs => costs(), costCheck, tidy, costJob: (id: string) => follow<CostJob>(id),
   earned: (): Earned => earned(), promote, demote,
 };
