@@ -20,7 +20,16 @@ model:
 
 # Add tools alongside the harness's built-in shell and file operations.
 # https://docs.aws.amazon.com/bedrock-agentcore-control/latest/APIReference/API_HarnessTool.html
-tools: []
+# Goal 38 M2: one tool, the Gateway "df-reads" (the read tool readLabStatus). The Gateway's real ARN replaces the placeholder at deploy,
+# in agentcore/cdk/lib/cdk-stack.ts, so no account number is kept in Git. The harness role signs its calls (awsIam).
+tools:
+  - name: reads
+    type: agentcore_gateway
+    config:
+      agentCoreGateway:
+        gatewayArn: arn:aws:bedrock-agentcore:ap-southeast-1:000000000000:gateway/replaced-at-deploy
+        outboundAuth:
+          awsIam: {}
 # To add a remote MCP tool, replace [] with:
 # tools:
 #   - name: research

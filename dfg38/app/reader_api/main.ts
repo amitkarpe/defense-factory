@@ -13,12 +13,15 @@ const app = new BedrockAgentCoreApp({
   invocationHandler: {
     requestSchema: request,
     async process(payload) {
-      const harnessArn = process.env.HARNESS_ARN;
-      if (!harnessArn) throw new Error("The reader is not set up (no HARNESS_ARN).");
-      let reply: Awaited<ReturnType<typeof askHarness>>;
-      try { reply = await askHarness(harnessArn, envelope(payload.task, payload.text)); } catch (e) { console.error("harness call failed:", (e as Error).name, (e as Error).message); throw e; }
-      const { text, usage } = reply;
-      return JSON.stringify({ ...answerOf(text), usage }); // a string: the reply is then plain JSON text whatever the content type
+      try {
+        const harnessArn = process.env.HARNESS_ARN;
+        if (!harnessArn) throw new Error("The reader is not set up (no HARNESS_ARN).");
+        const { text, usage, tools } = await askHarness(harnessArn, payload.task, envelope(payload.task, payload.text));
+        return JSON.stringify({ ...answerOf(text), usage, ...(tools.length ? { tools } : {}) }); // a string: the reply is then plain JSON text whatever the content type
+      } catch (e) { // log here: an error thrown after the stream has started only shows as "Cannot write headers" and hides the cause
+        console.error("reader_api failed:", (e as Error).name, (e as Error).message);
+        throw e;
+      }
     },
   },
 });

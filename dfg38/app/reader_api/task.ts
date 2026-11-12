@@ -1,5 +1,16 @@
 // Pure helpers of the adapter: the task names, the size limit, and the check of the Harness answer.
-export const TASKS = ["EXTRACT", "COMPARE", "SUMMARIZE"] as const;
+export const TASKS = ["EXTRACT", "COMPARE", "SUMMARIZE", "LABSTATUS"] as const;
+export type Task = (typeof TASKS)[number];
+
+/** Goal 38 M2: what the Harness may do for each task. The task decides, never the caller. Three tasks have no tool; LABSTATUS has the one read tool. */
+export const NO_TOOLS = "no_tools_allowed";
+export const READ_TOOL = "@reads/facts___readLabStatus";
+export const LIMITS: Record<Task, { allowedTools: string[]; maxIterations: number }> = {
+  EXTRACT: { allowedTools: [NO_TOOLS], maxIterations: 1 },
+  COMPARE: { allowedTools: [NO_TOOLS], maxIterations: 1 },
+  SUMMARIZE: { allowedTools: [NO_TOOLS], maxIterations: 1 },
+  LABSTATUS: { allowedTools: [READ_TOOL], maxIterations: 3 }, // one tool call, then the answer
+};
 /** Characters the adapter accepts. The bridge limits a notice to 20,000 and adds a short wrapper and, for COMPARE, a short list of earlier notices. */
 export const TEXT_LIMIT = 60_000;
 
