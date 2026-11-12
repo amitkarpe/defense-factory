@@ -14,18 +14,23 @@ export function isSecretName(name: string): boolean {
     .some((w) => /^(?:secret|password|passwd|pwd|passphrase|token|credentials?|authorization|apikey)$/.test(w));
 }
 /**
- * In free text: a name, then ":" or "=", then the value (a lookahead, so a value that is not a secret is still searched for secrets inside it).
- * The value is quoted (with spaces, commas, escaped quotes), or an HTTP scheme and its credentials ("Basic dXNl…"), or one word:
- * an UNQUOTED value ends at the first space, so "token=abc def" leaves "def" (prose cannot be told from a value; quote a value with spaces).
+ * In free text: a name, then ":" or "=". The value is read only after a name that IS a secret, from the spot right after the separator (sticky), so a text
+ * with many non-secret "a=b" pairs is scanned once, not once per pair. The value is quoted (with spaces, commas, escaped quotes), or an HTTP scheme and
+ * its credentials ("Basic dXNl…", any case), or one word: an UNQUOTED value ends at the first space, so "token=abc def" leaves "def"
+ * (prose cannot be told from a value; quote a value with spaces).
  */
-const KEY_VALUE = /(?<![\w-])([\w-]+)(["']?\s*[:=]\s*)(?=("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Digest|Negotiate)\s+)?[^\s"',}]+))/g;
+const KEY = /(?<![\w-])([\w-]+)(["']?\s*[:=]\s*)/g;
+const VALUE = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|(?:(?:Basic|Bearer|Digest|Negotiate)\s+)?[^\s"',}]+/iy;
 function scrubKeyValues(text: string): string {
   let out = "", last = 0;
-  KEY_VALUE.lastIndex = 0;
-  for (let m = KEY_VALUE.exec(text); m; m = KEY_VALUE.exec(text)) {
-    if (!isSecretName(m[1])) continue; // the search goes on right after the separator, so the value is searched too
+  KEY.lastIndex = 0;
+  for (let m = KEY.exec(text); m; m = KEY.exec(text)) {
+    if (!isSecretName(m[1])) continue; // the search goes on right after the separator, so a value is searched too
+    VALUE.lastIndex = KEY.lastIndex;
+    const v = VALUE.exec(text);
+    if (!v) continue;
     out += text.slice(last, m.index) + m[1] + m[2] + "(secret)";
-    last = KEY_VALUE.lastIndex = m.index + m[0].length + m[3].length;
+    last = KEY.lastIndex = VALUE.lastIndex;
   }
   return out + text.slice(last);
 }

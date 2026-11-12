@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LedgerEntry } from "./ledger.ts";
 import { seenBefore } from "./memory.ts";
+import { scrub } from "./reader.ts";
 import { MAX_LINE_CHARS, PULL_BATCH, pullPlan, readScan, toDynamo, toFile, toSend } from "./team.ts";
 import { readImport } from "./transfer.ts";
 
@@ -181,4 +182,19 @@ test("Issue #186: a secret word is a part of a key name, in free text and in fie
 test("Issue #186 Low: a 12-digit number joined to a word by _ or a letter is an account number; a longer number is not", () => {
   const what = JSON.parse(toSend([{ ...drop, id: "n", what: "role_123456789012_admin acct123456789012 1234567890123 12345678901" } as LedgerEntry], "x", new Map()).items[0].line).what as string;
   assert.equal(what, "role_(account)_admin acct(account) 1234567890123 12345678901");
+});
+
+test("Codex P2 on PR 188: the scheme of an Authorization value is read in any case, and a long chain of pairs is scanned in linear time", () => {
+  const sent = (outcome: string) => JSON.parse(toSend([{ ...drop, id: "s", outcome } as LedgerEntry], "x", new Map()).items[0].line).outcome as string;
+  for (const v of ["basic dXNlcjpwYXNz", "BASIC dXNlcjpwYXNz", "BeArEr tok-en-value-1", "dIgEsT abcdef"]) {
+    const text = sent(`Authorization: ${v} end`);
+    assert.equal(text, "Authorization: (secret) end", v);
+  }
+  // Chains of 60,000 characters: non-secret pairs, secret pairs, and unclosed quotes. Each is scrubbed well inside a second.
+  for (const chain of ["a=".repeat(30_000), "token=x ".repeat(7_500), 'password="'.repeat(6_000), "a: ".repeat(20_000)]) {
+    const t = Date.now();
+    scrub(chain);
+    assert.ok(Date.now() - t < 1000, `${chain.slice(0, 12)} took ${Date.now() - t} ms`);
+  }
+  assert.ok(!/x/.test(scrub("token=x ".repeat(3))));
 });
