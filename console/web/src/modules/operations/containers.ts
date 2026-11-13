@@ -1,9 +1,18 @@
 // The Containers page's facts (docs/foundation/M4.md, slice 5), from the old container image card's answer.
-// An image that could not be scanned (red), or that only one source found clean (blue), is never green. Rebuild stays on the old page.
+// An image that could not be scanned (red), or that only one source found clean (blue), is never green. M5, slice 4: Check now and a rebuild (a second look).
 import type { Containers } from '../../../../contract/operations.ts';
 import { provenImages } from '../../../../../app/src/core/containers.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
-import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row } from './facts.ts';
+import {
+  asked,
+  checkNow,
+  dueIn,
+  NOT_CHECKED,
+  type CardCommand,
+  type CardFacts,
+  type Fact,
+  type Row,
+} from './facts.ts';
 
 export function containersFacts(p: Containers, now = new Date()): CardFacts {
   const images = p.images ?? [];
@@ -105,4 +114,20 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
     ],
     running: !!p.job,
   };
+}
+
+/** The Containers buttons (M5, slice 4), as on the old card: Check now; a rebuild of the images the check offers,
+ * while the check is fresh. The bridge refuses it when the list changed since this page read it (`set`). */
+export function containersCommands(p: Containers): CardCommand[] {
+  const offers = p.offers ?? [];
+  return [
+    ...(p.checked && p.fresh && p.set && offers.length
+      ? [
+          asked('container-rebuild', `Ask to rebuild ${plural(offers.length, 'image')} on the newest base`, {
+            set: p.set,
+          }),
+        ]
+      : []),
+    checkNow('container-check'),
+  ];
 }

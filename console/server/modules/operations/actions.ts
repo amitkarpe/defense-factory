@@ -14,5 +14,9 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.rule-fix': ['ops', 'manager'],
   'operations.cost-check': ['ops', 'manager'],
   'operations.cost-tidy': ['ops', 'manager'],
+  'operations.container-check': ['ops', 'manager'],
+  'operations.container-rebuild': ['ops', 'manager'],
+  'operations.function-check': ['ops', 'manager'],
+  'operations.function-fix': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

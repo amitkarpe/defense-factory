@@ -30,6 +30,10 @@ export const BRIDGE_OPERATIONS = {
   'rule-fix': { path: '/api/rules/fix', readOnly: false },
   'cost-check': { path: '/api/costs/check', readOnly: true },
   'cost-tidy': { path: '/api/costs/tidy', readOnly: false },
+  'container-check': { path: '/api/containers/check', readOnly: true },
+  'container-rebuild': { path: '/api/containers/rebuild', readOnly: false },
+  'function-check': { path: '/api/functions/check', readOnly: true },
+  'function-fix': { path: '/api/functions/fix', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>

@@ -159,7 +159,7 @@ async function as(page: Page, name: string): Promise<void> {
 }
 
 // Last in this file: it changes the sample that the tests above read.
-test('M5: ops checks and asks (patching, image, costs); a manager who did not ask approves; the page follows the work', async ({
+test('M5: ops checks and asks (patching, image, costs, functions); a manager who did not ask approves; the page follows the work', async ({
   page,
   request,
 }) => {
@@ -249,4 +249,16 @@ test('M5: ops checks and asks (patching, image, costs); a manager who did not as
   await expect(note(page, 'Approved.')).toBeVisible();
   await page.goto('/costs');
   await expect(page.getByText('None. This project left nothing behind.')).toBeVisible({ timeout: 20_000 });
+
+  // Slice 4: a function check runs at once; after it, the fix is on offer (it waits for a manager, as above).
+  await page.goto('/functions');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(note(page, 'Check started.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /^Ask to fix \d+ functions?$/ })).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'functions-after-check-light');
 });

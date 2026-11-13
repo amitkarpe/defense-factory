@@ -2,7 +2,15 @@
 // LIVE: the one bridge route of the closed list, with the session of the person who decided; the bridge's words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Costs, Images, OperationRow, Patching, Rules } from '../../../contract/operations.ts';
+import type {
+  Containers,
+  Costs,
+  Functions,
+  Images,
+  OperationRow,
+  Patching,
+  Rules,
+} from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { operationsModule } from './index.ts';
@@ -180,6 +188,43 @@ test('MOCK: Rules and Costs — a check runs at once for the one who asks; a fix
   assert.deepEqual((await read<Costs>('/v1/operations/costs')).mine, []);
 });
 
+test('MOCK: Containers and Functions — a check runs at once; a rebuild or a fix waits for a manager', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const send = sender(s, (name): Record<string, string> => ({ 'x-df-person': encodeURIComponent(name) }));
+  const read = async <T>(path: string) => (await (await s.call(path)).json()) as T;
+  const follow = async (card: string, jobId: string) => {
+    let job: { state: string };
+    do job = await read<typeof job>(`/v1/operations/${card}/jobs/${jobId}`);
+    while (job.state === 'running');
+  };
+  for (const [card, check, change] of [
+    ['containers', 'container-check', 'container-rebuild'],
+    ['functions', 'function-check', 'function-fix'],
+  ] as const) {
+    const ran = await send(`/v1/operations/commands/${check}`, 'Ben Tan', { input: {} });
+    assert.equal(ran.data.command?.state, 'done', JSON.stringify(ran));
+    await follow(card, (ran.data.command!.result as { jobId: string }).jobId);
+    const before = await read<Containers | Functions>(`/v1/operations/${card}`);
+    assert.ok(before.fresh && before.set && before.offers!.length, card);
+    const asked = await send(`/v1/operations/commands/${change}`, 'Ben Tan', { input: { set: before.set } });
+    assert.equal(asked.data.command?.state, 'asked');
+    assert.equal(
+      (await send(`/v1/operations/approvals/${change}`, 'Ben Tan', { command: asked.data.command!.id }))
+        .status,
+      403,
+    );
+    const done = await send(`/v1/operations/approvals/${change}`, 'Mei Lin', {
+      command: asked.data.command!.id,
+    });
+    await follow(card, (done.data.command!.result as { jobId: string }).jobId);
+    assert.deepEqual(
+      (await read<Containers | Functions>(`/v1/operations/${card}`)).offers,
+      [],
+      `${card}: done`,
+    );
+  }
+});
+
 test('LIVE: each change posts its one bridge route with the decider’s session; a refusal keeps the bridge’s words', async () => {
   const PEOPLE: Record<string, () => Response> = {
     'ben-token': person('Ben Tan', 'ops'),
@@ -249,6 +294,8 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     ['image-delete', '/api/images/delete', {}],
     ['rule-fix', '/api/rules/fix', { set: 'digest-2', fixes: ['close-inbound'] }],
     ['cost-tidy', '/api/costs/tidy', { set: 'digest-3' }],
+    ['container-rebuild', '/api/containers/rebuild', { set: 'digest-4' }],
+    ['function-fix', '/api/functions/fix', { set: 'digest-5' }],
   ] as const) {
     const before = posts().length;
     const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
@@ -263,6 +310,8 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
   for (const [name, path] of [
     ['rule-check', '/api/rules/check'],
     ['cost-check', '/api/costs/check'],
+    ['container-check', '/api/containers/check'],
+    ['function-check', '/api/functions/check'],
   ] as const) {
     const ran = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input: {} });
     assert.equal(ran.data.command?.state, 'done', name);

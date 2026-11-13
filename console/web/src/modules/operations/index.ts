@@ -24,9 +24,9 @@ import {
 } from '../../kernel/ui/index.ts';
 import { cardView } from './Card.tsx';
 import { confirmed, type Answered } from './facts.ts';
-import { containersFacts } from './containers.ts';
+import { containersCommands, containersFacts } from './containers.ts';
 import { costsCommands, costsFacts } from './costs.ts';
-import { functionsFacts } from './functions.ts';
+import { functionsCommands, functionsFacts } from './functions.ts';
 import { imagesCommands, imagesFacts } from './images.ts';
 import { patchingCommands, patchingFacts } from './patching.ts';
 import { rulesCommands, rulesFacts } from './rules.ts';
@@ -135,7 +135,10 @@ export const operationsPages: PageModule = {
       title: 'Containers',
       icon: ContainerIcon,
       group: 'operations',
-      View: cardView<Containers>('containers', 'Containers', (a) => containersFacts(a)),
+      View: cardView<Containers>('containers', 'Containers', (a) => containersFacts(a), {
+        commands: containersCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     {
       kind: 'view',
@@ -143,7 +146,10 @@ export const operationsPages: PageModule = {
       title: 'Functions',
       icon: FunctionIcon,
       group: 'operations',
-      View: cardView<Functions>('functions', 'Functions', (a) => functionsFacts(a)),
+      View: cardView<Functions>('functions', 'Functions', (a) => functionsFacts(a), {
+        commands: functionsCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     {
       kind: 'view',
