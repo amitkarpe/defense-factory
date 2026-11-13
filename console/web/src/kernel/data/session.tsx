@@ -1,6 +1,6 @@
 // Who uses the page, and in which mode the server runs. The server says both (GET /v1/meta).
 // In MOCK the page may name a sample person. In LIVE it never names anyone.
-import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-query';
+import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
 import type { Door } from './door.ts';
 import type { Meta } from './providers.ts';
@@ -17,10 +17,7 @@ export const readMeta = (client: QueryClient, door: Door) => (): Promise<Meta> =
 export interface Session {
   meta: Meta;
   door: Door;
-  /**
-   * The person that the page names now (MOCK), or null. It changes at once, before the server has answered
-   * for that person: until then `meta` is still the answer for the person before.
-   */
+  /** The person that the page names now (MOCK), or null. `meta` is always the server's answer for this person. */
   person: string | null;
   /** MOCK only: names a sample person, or nobody (null). */
   setPerson(name: string | null): void;
@@ -44,12 +41,9 @@ export function SessionProvider(props: {
   const { door } = props;
   // The door holds the name. This state only makes the page ask again.
   const [person, setPersonState] = useState(door.person());
-  // While the answer for another person is on its way, the page stays as it is.
-  const meta = useQuery({
-    ...metaQuery(door),
-    queryKey: ['meta', person],
-    placeholderData: keepPreviousData,
-  });
+  // From the click until the server has answered for the new person, the page waits and shows no list and no
+  // button. So the person on the screen, the lists and the name on every request change together.
+  const meta = useQuery({ ...metaQuery(door), queryKey: ['meta', person] });
   const session = useMemo(
     (): Session | null =>
       meta.data
