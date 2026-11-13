@@ -5,6 +5,8 @@ export {
   Bandage as PatchIcon,
   CalendarClock as DueIcon,
   CircleDashed as NotCheckedIcon,
+  Disc3 as ImageIcon,
+  Archive as OldIcon,
   RotateCcw as RestartIcon,
   ShieldAlert as SecurityIcon,
   ArrowDownRight as DownRightIcon,

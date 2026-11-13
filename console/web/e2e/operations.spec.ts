@@ -24,3 +24,18 @@ for (const look of ['light', 'dark'] as const) {
     await shot(page, `patching-${look}`);
   });
 }
+
+test('Images: the servers, what Approve would do, and no image yet in the sample', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/images');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Images');
+  await expect(page.getByText('Newest image', { exact: true })).toBeVisible();
+  const servers = page.getByRole('region', { name: 'Servers' });
+  await expect(servers.getByText('Base image')).toHaveCount(2);
+  await expect(page.getByRole('region', { name: 'Lab images' })).toContainText('No image yet.');
+  await expect(page.getByRole('main').getByRole('button', { name: /make|replace|roll|delete/i })).toHaveCount(
+    0,
+  );
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'images-light');
+});

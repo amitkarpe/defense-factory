@@ -12,11 +12,13 @@ const steady = (answer: unknown) => ({ ...(answer as object), due: undefined });
 
 test('MOCK: each page equals the old card’s sample, for a reader, and the module has no command', async () => {
   const s = server('MOCK', undefined, undefined, [operationsModule()]);
-  const r = await s.call('/v1/operations/patching');
-  assert.equal(r.status, 200);
-  const answer = (await r.json()) as { due: { overdue: boolean } };
-  assert.deepEqual(steady(answer), steady(JSON.parse(JSON.stringify(sampleOps.patching()))));
-  assert.equal(answer.due.overdue, true);
+  for (const card of CARDS) {
+    const r = await s.call(`/v1/operations/${card}`);
+    assert.equal(r.status, 200, card);
+    const answer = (await r.json()) as { due: { overdue: boolean } };
+    assert.deepEqual(steady(answer), steady(JSON.parse(JSON.stringify(sampleOps[card]()))), card);
+    assert.equal(answer.due.overdue, true, card);
+  }
   assert.equal(operationsModule().commands, undefined);
 });
 

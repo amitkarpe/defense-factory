@@ -1,7 +1,10 @@
 // The Operations pages (docs/foundation/M4.md): the old Operations cards as read pages, under "Operations".
+import type { Images, Patching } from '../../../../contract/operations.ts';
 import type { PageModule } from '../../kernel/module.ts';
-import { PatchIcon } from '../../kernel/ui/index.ts';
-import { PatchingView } from './Patching.tsx';
+import { ImageIcon, PatchIcon } from '../../kernel/ui/index.ts';
+import { cardView } from './Card.tsx';
+import { imagesFacts } from './images.ts';
+import { patchingFacts } from './patching.ts';
 
 export const operationsPages: PageModule = {
   id: 'operations',
@@ -12,7 +15,15 @@ export const operationsPages: PageModule = {
       title: 'Patching',
       icon: PatchIcon,
       group: 'operations',
-      View: PatchingView,
+      View: cardView<Patching>('patching', 'Patching', (a) => patchingFacts(a)),
+    },
+    {
+      kind: 'view',
+      path: '/images',
+      title: 'Images',
+      icon: ImageIcon,
+      group: 'operations',
+      View: cardView<Images>('images', 'Images', (a) => imagesFacts(a)),
     },
   ],
 };
