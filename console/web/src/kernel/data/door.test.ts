@@ -24,11 +24,12 @@ test('a GET carries the sample person and nothing else; a POST carries the page 
   assert.equal(calls[0].url, 'http://127.0.0.1:4408/v1/meta');
   assert.deepEqual([calls[0].init.method, headers(calls[0])], ['GET', {}]);
 
-  door.setPerson('Ben Tan');
-  await door.get('/v1/meta');
+  // The person is fixed when the door is made: a page has one person for its whole life.
+  const named = createDoor({ base: 'http://127.0.0.1:4408', ask, person: 'Ben Tan' });
+  await named.get('/v1/meta');
   assert.deepEqual(headers(calls[1]), { 'x-df-person': 'Ben Tan' });
 
-  await door.post('/v1/lines/commands/edit', { input: 1 }, 'key-0123456789abcdef');
+  await named.post('/v1/lines/commands/edit', { input: 1 }, 'key-0123456789abcdef');
   assert.equal(calls[2].init.method, 'POST');
   assert.equal(calls[2].init.body, '{"input":1}');
   assert.deepEqual(headers(calls[2]), {

@@ -99,57 +99,33 @@ test('who uses the console: a button that the role may not use is not shown', as
   await expect(page.locator('[data-action="export"]')).toHaveCount(0);
 });
 
-test('a person switch: the page waits for the server, and no request goes out under the new name before', async ({
+test('a person switch loads the page again, and every request after it goes out as the new person', async ({
   page,
   request,
 }) => {
   await open(page);
   const who = page.locator('[data-part="person"]');
   const person = await personFor(request, 'lines.export');
-  const pick = async (name: string | RegExp) => {
-    await who.click();
-    await page.getByRole('menuitemradio', { name }).click();
-  };
   await row(page, 1).getByRole('checkbox').check();
-  await row(page, 2).getByRole('checkbox').check();
-  await expect(selection(page)).toContainText('2 lines selected');
+  await expect(selection(page)).toContainText('1 line selected');
 
-  // Every request under the new name, but the one that asks who that is.
-  const early: string[] = [];
+  // The name on every request of the page that the switch loads.
+  let again = false;
+  const names: (string | undefined)[] = [];
+  page.on('framenavigated', (frame) => {
+    if (frame === page.mainFrame()) again = true;
+  });
   page.on('request', (sent) => {
-    const path = sent.url().slice(SERVER.length);
-    if (sent.headers()['x-df-person'] === person && path !== '/v1/meta') early.push(path);
+    if (again && sent.url().startsWith(SERVER) && sent.method() !== 'OPTIONS')
+      names.push(sent.headers()['x-df-person']);
   });
-  // The server's answer for the new person is held back. Until it arrives the page shows no person, no list
-  // and no button: nothing can be read or done as one person under the name of the other.
-  let hold = true;
-  const held: (() => Promise<void>)[] = [];
-  await page.route(`${SERVER}/v1/meta`, async (route) => {
-    if (hold) held.push(() => route.continue());
-    else await route.continue();
-  });
-  await pick(new RegExp(`^${person}`));
-  await expect.poll(() => held.length).toBeGreaterThan(0);
-  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
-  await expect(who).toHaveCount(0);
-  await expect(page.getByRole('grid')).toHaveCount(0);
-  await expect(page.locator('[data-action]')).toHaveCount(0);
-  expect(early).toEqual([]);
-  hold = false;
-  for (const go of held.splice(0)) await go();
+  await who.click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${person}`) }).click();
   await expect(who).toContainText(person);
   await loaded(page, 5000);
-  expect(early.length).toBeGreaterThan(0);
-  // The new person starts with nothing selected.
   await expect(selection(page)).toContainText('No line selected');
-  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
-
-  // Back to the first person: the old selection does not return.
-  await pick('Nobody named');
-  await expect(who).toContainText('This Mac');
-  await loaded(page, 5000);
-  await expect(selection(page)).toContainText('No line selected');
-  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
+  expect(names.length).toBeGreaterThan(1);
+  expect([...new Set(names)]).toEqual([person]);
 });
 
 test('the mode shows on every page, and the address keeps the question', async ({ page }) => {

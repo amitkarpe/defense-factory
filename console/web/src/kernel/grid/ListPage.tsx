@@ -60,7 +60,7 @@ const filtersOf = (query: GridQuery): CrudFilter[] => [
 ];
 
 export function ListPage<T>({ page }: { page: ListDef<T> }) {
-  const { door, meta, person } = useSession();
+  const { door, meta } = useSession();
   const provider = useDataProvider()();
   const shape = useMemo(
     (): Shape => ({
@@ -91,8 +91,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const total = cache.total ?? 0;
 
   const narrow = useMemo(() => narrowOf(query), [query]);
-  // A selection belongs to one person: another person starts with nothing selected.
-  const picked = useSelection(narrow, person ?? '');
+  const picked = useSelection(narrow);
   const { selection } = picked;
   const [open, setOpen] = useState<T | null>(null);
   const frame = useRef<HTMLDivElement>(null);

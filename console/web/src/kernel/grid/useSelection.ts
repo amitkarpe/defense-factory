@@ -15,16 +15,10 @@ export interface SelectionState {
   clear(): void;
 }
 
-/**
- * `narrow`: the search and the filters of the grid, as the server's `select` reads them. `who`: the person who
- * acts. Another person starts with nothing selected: nobody acts on a selection that somebody else made.
- */
-export function useSelection(narrow: Record<string, string>, who: string): SelectionState {
-  const key = JSON.stringify([who, narrow]);
+/** `narrow`: the search and the filters of the grid, as the server's `select` reads them. */
+export function useSelection(narrow: Record<string, string>): SelectionState {
+  const key = JSON.stringify(narrow);
   const [state, setState] = useState<{ key: string; selection: Selection }>({ key, selection: NONE });
-  // Another question or another person: the selection is cleared, not hidden. It does not come back with
-  // the old question or the old person.
-  if (state.key !== key) setState({ key, selection: NONE });
   const selection = state.key === key ? state.selection : NONE;
   const change = useCallback(
     (next: (now: Selection) => Selection) =>
@@ -37,8 +31,7 @@ export function useSelection(narrow: Record<string, string>, who: string): Selec
       isSelected: (id) => isSelected(selection, id),
       count: (total) => count(selection, total),
       tick: (id, on) => change((now) => tick(now, id, on)),
-      selectAll: (rev) =>
-        change(() => allMatching((JSON.parse(key) as [string, Record<string, string>])[1], rev)),
+      selectAll: (rev) => change(() => allMatching(JSON.parse(key) as Record<string, string>, rev)),
       clear: () => change(() => NONE),
     }),
     [selection, change, key],
