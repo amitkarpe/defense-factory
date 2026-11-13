@@ -50,6 +50,10 @@ test("#73/1: a bad or unknown lab name is refused; an unknown name works with bo
   assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4400", DF_BRIDGE_PORT: "4405" }), /clash with the lab "worker1"/);
   assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4450", DF_BRIDGE_PORT: "4409" }), /clash with the lab "validator"/); // its spare 4410
   assert.throws(() => labFor(table, { DF_LAB_NAME: "validator", DF_BRIDGE_PORT: "4421" }), /clash with the lab "fixer"/);
+  // The ports of the new console (Foundation M1) are reserved too: another lab's, and this lab's own.
+  assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4417", DF_BRIDGE_PORT: "4450" }), /clash with the lab "validator"/);
+  assert.throws(() => labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4450", DF_BRIDGE_PORT: "4427" }), /clash with the lab "fixer"/); // its spare would be fixer's console server
+  assert.throws(() => labFor(table, { DF_BRIDGE_PORT: "4407" }), /clash with its own console ports/);
 });
 
 test("#73/1: a query keeps to this lab: its own servers, its own stack tag, its own Lab tag", () => {

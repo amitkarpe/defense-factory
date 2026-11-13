@@ -1,0 +1,35 @@
+// What a server module is (docs/foundation/M1.md, section 2).
+// Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
+// Slice 2a has reads. Slice 2b adds migrations and commands.
+import type { Context } from 'hono';
+import type { Actor, Policy } from './auth.ts';
+
+export type Env = { Variables: { actor: Actor } };
+export type Handler = (c: Context<Env>) => Response | Promise<Response>;
+
+/** One row of the server's own route table. `action` is null only for the kernel's own open routes. */
+export interface RouteRow {
+  method: 'GET' | 'POST';
+  path: string;
+  action: string | null;
+  module: string;
+}
+
+/**
+ * The only way for a module to add a route. Every route names its action, and the kernel puts the role check
+ * in front of the handler. A handler never reads a header to learn who acts: it reads c.var.actor.
+ */
+export interface Kit {
+  /** A read. */
+  get(path: string, action: string, handler: Handler): void;
+  /** A read that needs a body (a long selection, an export). It is a POST, and it changes nothing. */
+  query(path: string, action: string, handler: Handler): void;
+}
+
+export interface ServerModule {
+  /** Lower-case letters. Its routes live under /v1/<id>/ and its actions start with "<id>." */
+  id: string;
+  /** Its rows of the policy table, from its own actions.ts. */
+  actions?: Policy;
+  routes?: (kit: Kit) => void;
+}

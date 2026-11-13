@@ -9,7 +9,10 @@ export const LEGACY_STACK = "defense-factory-lab";
 /** A lab name: a small letter first, then small letters and digits, 2 to 12 in all. It goes into AWS names and tags. */
 export const LAB_NAME = /^[a-z][a-z0-9]{1,11}$/;
 
-export interface LabEntry { page: number; bridge: number }
+/** `console` and `consoleServer` are the ports of the new console (docs/foundation/M1.md). The old page and bridge do not use them; they are reserved. */
+export interface LabEntry { page: number; bridge: number; console?: number; consoleServer?: number }
+/** Every port that a lab's row holds: page, bridge, spare (the bridge + 1), and the two console ports when the row has them. */
+export const portsOf = (e: LabEntry): number[] => [e.page, e.bridge, e.bridge + 1, e.console, e.consoleServer].filter((p): p is number => p !== undefined);
 export interface LabTable { default: string; maxStacks: number; ttlHours: number; labs: Record<string, LabEntry> }
 
 /** The fixed Systems Manager commands of one stack. Each stack has its own, so two labs never share one. */
@@ -50,10 +53,13 @@ export function labFor(table: LabTable, env: Record<string, string | undefined>)
   const page = port(env.DF_PAGE_PORT) ?? known?.page, bridge = port(env.DF_BRIDGE_PORT) ?? known?.bridge;
   if (page === undefined || bridge === undefined) throw new Error(`The lab "${name}" is not in lab/labs.json. Add it there, or set DF_PAGE_PORT and DF_BRIDGE_PORT.`);
   if (new Set([page, bridge, bridge + 1]).size < 3) throw new Error("The page, the bridge and the spare port (the bridge + 1) need three different ports.");
+  // The console ports of this lab's own row are not for the page or the bridge.
+  const own = [known?.console, known?.consoleServer];
+  if ([page, bridge, bridge + 1].some((p) => own.includes(p))) throw new Error(`The ports of "${name}" clash with its own console ports (${own.join(", ")}).`);
   // A port of another lab in the table is that lab's, also when this lab sets its ports itself.
   for (const [other, e] of Object.entries(table.labs)) {
     if (other === name) continue;
-    const taken = [e.page, e.bridge, e.bridge + 1];
+    const taken = portsOf(e);
     if ([page, bridge, bridge + 1].some((p) => taken.includes(p))) throw new Error(`The ports of "${name}" clash with the lab "${other}" (${taken.join(", ")}).`);
   }
   const stack = `${STACK_PREFIX}${name}`;
