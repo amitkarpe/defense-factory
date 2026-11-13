@@ -13,6 +13,7 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { Provider } from '../../kernel/module.ts';
+import { MAIL_NAME } from '../../../contract/notice.ts';
 import { change, check, fields, text } from './kinds.ts';
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -102,6 +103,19 @@ export const noticeReplied = change(
   (input) => `notice:the reply for ${input.file} was sent`,
 );
 
+/** After a notice from mail is recorded: its mails move into "read". Only the bridge's mail folder changes. */
+export const mailDone = {
+  ...check('mail-done', 'mail:move into read'),
+  input: (raw: unknown) => {
+    const names = Array.isArray(fields(raw).names) ? (fields(raw).names as unknown[]) : [];
+    if (!names.length || names.length > 5 || !names.every((n) => typeof n === 'string' && MAIL_NAME.test(n)))
+      throw new Refusal(400, 'Name the mail files, 1 to 5.');
+    return { names: names as string[] };
+  },
+};
+/** New mail of the test mailbox, copied into the mail folder. Receive only. */
+export const mailPull = check('mail-pull', 'mail:get new mail');
+
 export const FIX_COMMANDS = [
   noticeDrop,
   fixRun,
@@ -111,6 +125,8 @@ export const FIX_COMMANDS = [
   noticeAnswer,
   fixRollback,
   noticeReplied,
+  mailDone,
+  mailPull,
 ];
 
 /** One run, as the bridge's GET /api/runs/<id> answers it. */
@@ -120,6 +136,7 @@ interface Run {
   proof?: Proof;
   error?: string;
 }
+const NO_MAIL = 'Sample data: the mail folder is on the lab Mac.';
 const LAB_ONLY = 'Sample data: this is for the lab only. Nothing changed on a server here.';
 
 /** MOCK: the old page's sample backend. It keeps the matches, the waiting critical fixes and the runs, as the bridge does. */
@@ -228,6 +245,8 @@ export function fixSample() {
     'notice-answer': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
     'fix-rollback': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
     'notice-replied': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
+    'mail-done': { apply: () => Promise.reject(new Error(NO_MAIL)) },
+    'mail-pull': { apply: () => Promise.reject(new Error(NO_MAIL)) },
   };
   return {
     provider,

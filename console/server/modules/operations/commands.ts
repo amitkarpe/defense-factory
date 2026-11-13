@@ -174,6 +174,8 @@ const NAMES: Record<string, string> = {
   'operations.notice-answer': 'Confirm: no action needed',
   'operations.fix-rollback': 'Roll back a fix',
   'operations.notice-replied': 'The reply was sent',
+  'operations.mail-done': 'Move mail into "read"',
+  'operations.mail-pull': 'Get new mail',
 };
 const STATES: Record<string, string> = {
   asked: 'Waits for a second person',

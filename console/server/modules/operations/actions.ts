@@ -26,5 +26,7 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.notice-answer': ['ops', 'manager'],
   'operations.fix-rollback': ['ops', 'manager'],
   'operations.notice-replied': ['ops', 'manager'],
+  'operations.mail-done': ['ops', 'manager'],
+  'operations.mail-pull': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

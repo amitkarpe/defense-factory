@@ -18,6 +18,14 @@ export interface Bridge {
   job(card: Card, id: string): Promise<unknown>;
   /** A fix run of a notice (/api/runs/<id>, M5 slice 5). It changes nothing. */
   run(id: string): Promise<unknown>;
+  /** The lab's example notice (M5 slice 6). */
+  example(): Promise<unknown>;
+  /** The mail folder on the bridge's Mac: the mail files that wait. */
+  inbox(): Promise<unknown>;
+  /** One mail file of the mail folder, as base64. It changes nothing. */
+  inboxRead(name: string): Promise<unknown>;
+  /** The text of a scanned PDF, read on the bridge's Mac. Nothing leaves the Mac. */
+  scan(name: string, data: string): Promise<unknown>;
 }
 const JOB_ID = /^[0-9a-f-]{36}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
@@ -37,6 +45,10 @@ export function bridgePort(options: {
       | `/api/${Card}`
       | `/api/${Card}/jobs/${string}`
       | `/api/runs/${string}`
+      | '/api/example'
+      | '/api/inbox'
+      | '/api/inbox/read'
+      | '/api/scan'
       | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
@@ -61,8 +73,8 @@ export function bridgePort(options: {
     if (answer.status === 200 && json && typeof json === 'object') return json;
     // The bridge's own refusal, in its own words. Anything else: it does not answer.
     const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
-    if (said && [400, 401, 403, 409, 413].includes(answer.status))
-      throw new Refusal(answer.status as 400 | 401 | 403 | 409 | 413, said);
+    if (said && [400, 401, 403, 404, 409, 413].includes(answer.status))
+      throw new Refusal(answer.status as 400 | 401 | 403 | 404 | 409 | 413, said);
     // The bridge answered but could not do it (an AWS read that failed): its words go to a signed-in person only
     // (they can hold a file path). A signed-out reader gets "does not answer"; the words stay in the server log.
     if (said && answer.status >= 500) {
@@ -84,5 +96,9 @@ export function bridgePort(options: {
       if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
       return call(`/api/runs/${id}`, undefined, token);
     },
+    example: () => call('/api/example', undefined, token),
+    inbox: () => call('/api/inbox', undefined, token),
+    inboxRead: (name) => call('/api/inbox/read', { name }, token),
+    scan: (name, data) => call('/api/scan', { name, data }, token),
   });
 }

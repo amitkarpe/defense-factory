@@ -33,6 +33,11 @@ const READS: Record<string, string> = {
   'GET /api/costs/jobs/:id': 'GET /v1/operations/costs/jobs/:id',
   'GET /api/runs/:id': 'GET /v1/operations/runs/:id',
   'GET /api/feeds': 'GET /v1/notice/sources',
+  // The notice's other inputs (slice 6): the example, the mail folder and a scanned PDF.
+  'GET /api/example': 'GET /v1/notice/example',
+  'GET /api/inbox': 'GET /v1/notice/mail',
+  'POST /api/inbox/read': 'POST /v1/notice/mail/read',
+  'POST /api/scan': 'POST /v1/notice/scan',
   // The ledger, the people list, the servers and the earned record: the console reads the same files (M2, M3).
   'GET /api/ledger': 'GET /v1/audit/entries',
   'GET /api/people': 'GET /v1/people/items',
@@ -53,16 +58,10 @@ const OPEN = [
   'POST /api/signin/enrol-challenge',
   'POST /api/signin/register',
   'GET /api/agent/events',
-  'GET /api/example',
   'GET /api/health',
-  'GET /api/inbox',
   'GET /api/memory/export',
   'GET /api/trail',
-  'POST /api/inbox/done',
-  'POST /api/inbox/pull',
-  'POST /api/inbox/read',
   'POST /api/memory/import',
-  'POST /api/scan',
 ];
 
 test('every bridge route has a console home, or is on the open list', () => {

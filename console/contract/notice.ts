@@ -40,3 +40,34 @@ export interface NoticeSources {
   alas: { fetchedAt: string | null; newestUpdated: string | null };
   inspector: { ok: boolean | null; at?: string };
 }
+
+/** The mail folder on the bridge's Mac (M5 slice 6): the mails that wait, by name. MOCK has none. */
+export interface MailFolder {
+  files: { name: string; bytes: number; at: string }[];
+  /** How many mails wait in all (the list shows the first 5). */
+  waiting: number;
+  /** Mails over 8 MB: a person reads them. */
+  tooBig: string[];
+  /** Whether a test mailbox is set up, so "Get new mail" can copy from it. */
+  mailbox: boolean;
+  /** Why there is no folder here, or "". */
+  words: string;
+}
+/** One readable part of a mail: its words, or one attachment as text. */
+export interface MailPart {
+  name: string;
+  text: string;
+}
+export interface MailRead {
+  name: string;
+  subject: string;
+  from: string;
+  date: string;
+  parts: MailPart[];
+  /** Attachments that are not read: pictures, archives, anything over a limit. */
+  skipped: string[];
+  problems: string[];
+}
+
+/** A mail file of the bridge's mail folder: a plain name that ends in .eml (the bridge's own rule). */
+export const MAIL_NAME = /^[^/\\\u0000-\u001f.][^/\\\u0000-\u001f]{0,149}\.eml$/i;
