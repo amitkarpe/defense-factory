@@ -77,3 +77,27 @@ test('the old card’s sample after its check: one old runtime, one vulnerable l
     ['python3.8 → python3.13', 'libraries: urllib3 1.26.4'],
   );
 });
+
+test('the tile counts each vulnerable library, not each function that holds one', () => {
+  const fn = {
+    runtime: 'python3.13',
+    status: 'supported',
+    codeSha: 'c',
+    lastModified: '2026-11-10T00:00:00.000Z',
+    scanned: true,
+    osvOk: true,
+  };
+  const lib = (name: string) => ({ name, installed: '1.0' });
+  const p = {
+    prefix: 'lab-',
+    checked: true,
+    due,
+    functions: [
+      { ...fn, name: 'a', libs: [lib('urllib3'), lib('requests'), lib('idna')] },
+      { ...fn, name: 'b', libs: [] },
+    ],
+  } as unknown as Functions;
+  const f = functionsFacts(p);
+  assert.equal(f.tiles.find((t) => t.id === 'libs')!.value, '3');
+  assert.equal(f.panels[0]!.rows[0]!.badge?.text, '3 vulnerable libraries');
+});

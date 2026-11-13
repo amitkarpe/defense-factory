@@ -23,7 +23,7 @@ test('MOCK: each page equals the old card’s sample, for a reader, and the modu
   assert.equal(operationsModule().commands, undefined);
 });
 
-test('LIVE: each page is the bridge’s read route, with the session; a bridge that does not answer is a 503', async () => {
+test('LIVE: each page is the bridge’s read route, with the session; a bridge that does not answer or whose read fails is a 503', async () => {
   // An answer as the bridge gives it: one server never scanned. The console passes it as it is.
   const fromLab = {
     servers: [{ server: 'lab-a', missing: 0, security: 0, installed: 0, restartPending: 0, failed: 0 }],
@@ -53,4 +53,21 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
   );
   down = true;
   assert.equal((await s.call('/v1/operations/patching')).status, 503);
+  // The bridge answers, but its AWS read failed: an error in the bridge's own words (M4.md, decision 4).
+  const failed = fakeBridge(() =>
+    failed.calls.at(-1)!.url.endsWith('/api/signin/me')
+      ? person('Mei Lin', 'manager')()
+      : Response.json({ error: 'AWS did not answer in time.' }, { status: 502 }),
+  );
+  const live = server('LIVE', failed.ask, undefined, [operationsModule()]);
+  const r = await live.call('/v1/operations/images', { 'x-df-session': 'mei-token' });
+  assert.equal(r.status, 503);
+  assert.equal(((await r.json()) as { error: string }).error, 'AWS did not answer in time.');
+  // A signed-out reader never sees the bridge's words (they can hold a file path): only "does not answer".
+  const unsigned = await live.call('/v1/operations/images');
+  assert.equal(unsigned.status, 503);
+  assert.equal(
+    ((await unsigned.json()) as { error: string }).error,
+    'The bridge on this Mac does not answer.',
+  );
 });
