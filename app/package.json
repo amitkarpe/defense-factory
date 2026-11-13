@@ -3,10 +3,10 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
+    "dev": "npm --prefix ../console run dev",
     "pilot": "vite --config vite.pilot.config.mjs",
     "bridge": "node ../bridge/server.ts",
-    "lab": "sh -c 'node ../bridge/server.ts & B=$!; trap \"kill $B\" EXIT INT TERM; VITE_DF_MODE=lab vite'",
+    "lab": "npm --prefix ../console run lab",
     "build": "tsc --noEmit && vite build",
     "test": "node --test src/core/*.test.ts pilot-inventory-plugin.test.mjs",
     "ci": "sh ../ci.sh"

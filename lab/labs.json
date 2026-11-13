@@ -1,5 +1,5 @@
 {
-  "about": "Goal 19 (Issue #73): one lab stack per worker. DF_LAB_NAME picks a row; worker1 is the default. Read by lab/tools/lab-name.ts, the bridge and the page. console and consoleServer are the ports of the new console (docs/foundation/M1.md): the page port + 7 and + 8.",
+  "about": "Goal 19 (Issue #73): one lab stack per worker. DF_LAB_NAME picks a row; worker1 is the default. Read by lab/tools/lab-name.ts, the bridge and the page. consoleServer is the console server's port (page port + 8); since M5 slice 7 the console page takes the page port. console (+ 7) is no longer read; slice 8 removes it.",
   "default": "worker1",
   "maxStacks": 4,
   "ttlHours": 3,

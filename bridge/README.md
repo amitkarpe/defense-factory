@@ -1,6 +1,6 @@
 # Bridge
 
-A small local server between the page and the personal lab. It starts with `npm run lab` in `app/`.
+A small local server between the page and the personal lab. It starts with `npm run lab` in `app/` (or `console/`), with the console.
 
 ```
 page (127.0.0.1:4400)  ->  bridge (127.0.0.1:4401)  ->  AWS lab, profile lab, Singapore
