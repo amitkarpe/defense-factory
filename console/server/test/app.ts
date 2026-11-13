@@ -2,6 +2,7 @@
 import { authFor, type AuthPort } from '../kernel/auth.ts';
 import { createApp } from '../kernel/http.ts';
 import type { Mode } from '../kernel/mode.ts';
+import type { ServerModule } from '../kernel/module.ts';
 import { demoModule, mockProvider } from './demo.ts';
 import { tempStore } from './store.ts';
 
@@ -26,15 +27,17 @@ export function fakeBridge(answer: () => Response | Promise<Response>) {
 }
 export const person = (name: string, role: string) => () => Response.json({ name, role, email: null });
 
-export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort) {
+/** `more`: other test modules for this server, beside the demo module. */
+export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: ServerModule[] = []) {
   const demo = demoModule();
   const config = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: 'http://127.0.0.1:4401' };
-  const store = tempStore(mode, [demo.module]);
+  const modules = [demo.module, ...more];
+  const store = tempStore(mode, modules);
   const mock = mockProvider();
   const built = createApp({
     mode,
     auth: auth ?? authFor(config, ask),
-    modules: [demo.module],
+    modules,
     hosts: [HOST, 'localhost:4408'],
     origins: [ORIGIN, 'http://localhost:4407'],
     store,
