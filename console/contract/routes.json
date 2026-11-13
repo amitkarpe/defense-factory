@@ -103,6 +103,7 @@
     { "method": "POST", "path": "/v1/notice/read", "owner": "console" },
     { "method": "POST", "path": "/v1/notice/match", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/sources", "owner": "console" },
+    { "method": "GET", "path": "/v1/operations/patching", "owner": "console" },
     { "method": "GET", "path": "/v1/overview/summary", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items/facets", "owner": "console" },

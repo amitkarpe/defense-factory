@@ -10,6 +10,7 @@ import { SAMPLE_PEOPLE } from './kernel/auth.ts';
 import { AUDIT_ACTIONS } from './modules/audit/actions.ts';
 import { AUTOMATION_ACTIONS } from './modules/automation/index.ts';
 import { NOTICE_ACTIONS } from './modules/notice/index.ts';
+import { OPERATIONS_ACTIONS } from './modules/operations/index.ts';
 import { OVERVIEW_ACTIONS } from './modules/overview/index.ts';
 import { PEOPLE_ACTIONS } from './modules/people/index.ts';
 import { estateModule } from './modules/estate/index.ts';
@@ -107,12 +108,13 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       ...AUDIT_ACTIONS,
       ...AUTOMATION_ACTIONS,
       ...NOTICE_ACTIONS,
+      ...OPERATIONS_ACTIONS,
       ...OVERVIEW_ACTIONS,
       ...PEOPLE_ACTIONS,
       ...viewsModule.actions,
       ...estateModule.actions,
     },
-    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
+    modules: ['audit', 'automation', 'notice', 'operations', 'overview', 'people', 'views', 'estate'],
     people: SAMPLE_PEOPLE,
     signedIn: false,
     followedAt: null,
@@ -226,12 +228,13 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
         ...AUDIT_ACTIONS,
         ...AUTOMATION_ACTIONS,
         ...NOTICE_ACTIONS,
+        ...OPERATIONS_ACTIONS,
         ...OVERVIEW_ACTIONS,
         ...PEOPLE_ACTIONS,
         ...viewsModule.actions,
         ...estateModule.actions,
       },
-      modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
+      modules: ['audit', 'automation', 'notice', 'operations', 'overview', 'people', 'views', 'estate'],
       people: [],
       signedIn: false,
       followedAt: 0,

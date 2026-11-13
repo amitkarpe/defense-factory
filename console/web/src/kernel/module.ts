@@ -74,8 +74,8 @@ export interface SelectionAction {
   mockOnly?: boolean;
 }
 
-/** Where a page sits in the menu: the main pages first, then the modules. */
-export type Group = 'main' | 'modules';
+/** Where a page sits in the menu: the main pages first, then the Operations pages (M4), then the modules. */
+export type Group = 'main' | 'operations' | 'modules';
 
 /** What the kernel hands a view page: reads only. */
 export interface ViewKit {
