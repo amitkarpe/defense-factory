@@ -55,9 +55,10 @@ const types: ListPage<FixTypeRow> = {
       title: 'Ask to promote',
       icon: AutomationIcon,
       action: 'automation.promote',
+      one: true,
+      mockOnly: true,
       run: async (selection, kit) => {
-        const ids = idsOf(selection);
-        for (const type of ids) await kit.post('/v1/automation/commands/promote', { input: { type } });
+        await kit.post('/v1/automation/commands/promote', { input: { type: idsOf(selection)[0] } });
         return `Asked. A second person decides, in Requests.`;
       },
     },
@@ -136,10 +137,11 @@ const requests: ListPage<PromoteRow> = {
       title: 'Approve',
       icon: CheckIcon,
       action: 'automation.decide',
+      one: true,
+      mockOnly: true,
       run: async (selection, kit) => {
-        const ids = idsOf(selection);
-        for (const command of ids) await kit.post('/v1/automation/approvals/promote', { command });
-        return ids.length === 1 ? 'Approved. The fix type is promoted.' : `Approved ${ids.length} requests.`;
+        await kit.post('/v1/automation/approvals/promote', { command: idsOf(selection)[0] });
+        return 'Approved. The fix type is promoted.';
       },
     },
   ],

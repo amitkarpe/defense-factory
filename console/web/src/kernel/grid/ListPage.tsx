@@ -300,9 +300,16 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
             Clear
           </Button>
         )}
-        {page.actions.map((action) => (
-          <ActionButton key={action.id} action={action} disabled={selectedCount === 0} onRun={run} />
-        ))}
+        {page.actions
+          .filter((action) => !action.mockOnly || meta.mode === 'MOCK')
+          .map((action) => (
+            <ActionButton
+              key={action.id}
+              action={action}
+              disabled={action.one ? selectedCount !== 1 : selectedCount === 0}
+              onRun={run}
+            />
+          ))}
       </div>
 
       {firstError ? (
