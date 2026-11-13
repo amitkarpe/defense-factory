@@ -25,11 +25,11 @@ import {
 import { cardView } from './Card.tsx';
 import { confirmed, type Answered } from './facts.ts';
 import { containersFacts } from './containers.ts';
-import { costsFacts } from './costs.ts';
+import { costsCommands, costsFacts } from './costs.ts';
 import { functionsFacts } from './functions.ts';
 import { imagesCommands, imagesFacts } from './images.ts';
 import { patchingCommands, patchingFacts } from './patching.ts';
-import { rulesFacts } from './rules.ts';
+import { rulesCommands, rulesFacts } from './rules.ts';
 
 const TONES: Record<string, Tone> = { asked: 'warn', done: 'ok', failed: 'danger', unknown: 'danger' };
 /** The one request of a selection: its command's name and its journal id (`patch-install.<id>`). */
@@ -124,7 +124,10 @@ export const operationsPages: PageModule = {
       title: 'Rules',
       icon: RulesIcon,
       group: 'operations',
-      View: cardView<Rules>('rules', 'Rules', (a) => rulesFacts(a)),
+      View: cardView<Rules>('rules', 'Rules', (a) => rulesFacts(a), {
+        commands: rulesCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     {
       kind: 'view',
@@ -148,7 +151,10 @@ export const operationsPages: PageModule = {
       title: 'Costs',
       icon: CostIcon,
       group: 'operations',
-      View: cardView<Costs>('costs', 'Costs', (a) => costsFacts(a)),
+      View: cardView<Costs>('costs', 'Costs', (a) => costsFacts(a), {
+        commands: costsCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     approvals,
   ],

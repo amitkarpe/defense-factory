@@ -26,6 +26,10 @@ export const BRIDGE_OPERATIONS = {
   'image-replace': { path: '/api/images/replace', readOnly: false },
   'image-rollback': { path: '/api/images/rollback', readOnly: false },
   'image-delete': { path: '/api/images/delete', readOnly: false },
+  'rule-check': { path: '/api/rules/check', readOnly: true },
+  'rule-fix': { path: '/api/rules/fix', readOnly: false },
+  'cost-check': { path: '/api/costs/check', readOnly: true },
+  'cost-tidy': { path: '/api/costs/tidy', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>

@@ -135,7 +135,7 @@ export function imagesCommands(p: Images): CardCommand[] {
     action: `operations.${id}`,
     input,
     said: ASKED,
-    waits: true,
+    ends: 'asked',
   });
   return [
     ...(p.newest && p.replace.length

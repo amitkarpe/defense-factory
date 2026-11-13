@@ -2,6 +2,7 @@
 // (the kernel's own provider, with the deciding person's session); in MOCK it runs the old card's sample.
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
 import type { BridgeOperation, OperationRow } from '../../../contract/operations.ts';
+import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { RequestView } from '../../kernel/journal.ts';
@@ -75,7 +76,53 @@ export const imageReplace = change(
 export const imageRollback = change('image-rollback', nothing, () => 'images:roll back');
 export const imageDelete = change('image-delete', nothing, () => 'images:delete old images');
 
-export const COMMANDS = [patchScan, patchInstall, imageMake, imageReplace, imageRollback, imageDelete];
+/** A check of the closed read-only list: the person who asks runs it at once (decision 2). */
+const check = (operation: BridgeOperation, target: string) =>
+  ({ ...change(operation, nothing, () => target), readOnly: true }) satisfies OperationCommand<object>;
+/** The exact list the person saw: the bridge (or the sample) refuses when it changed since. */
+const seen = (raw: unknown): string => {
+  const set = text(fields(raw).set, 20_000);
+  if (!set) throw new Refusal(400, 'Name the list that you saw.');
+  return set;
+};
+
+// Rules and Costs (slice 3): as the old cards. A fix names the fixes the person chose, from the fixed list.
+export const ruleCheck = check('rule-check', 'rules:check');
+export const ruleFix = change(
+  'rule-fix',
+  (raw) => {
+    const set = seen(raw);
+    const given = fields(raw).fixes;
+    const fixes = Array.isArray(given) ? [...new Set(given)] : [];
+    if (
+      !fixes.length ||
+      fixes.length > 20 ||
+      !fixes.every((f) => typeof f === 'string' && Object.hasOwn(FIX, f))
+    )
+      throw new Refusal(400, 'Choose fixes from the fixed list.');
+    return { set, fixes: fixes as FixId[] };
+  },
+  (input) => `rules:fix ${input.fixes.join(', ')}`,
+);
+export const costCheck = check('cost-check', 'costs:check');
+export const costTidy = change(
+  'cost-tidy',
+  (raw) => ({ set: seen(raw) }),
+  () => 'costs:delete this project’s leftovers',
+);
+
+export const COMMANDS = [
+  patchScan,
+  patchInstall,
+  imageMake,
+  imageReplace,
+  imageRollback,
+  imageDelete,
+  ruleCheck,
+  ruleFix,
+  costCheck,
+  costTidy,
+];
 
 /** MOCK: the old card's sample does the work, in this process only. */
 export const OPERATIONS_MOCK: Provider = {
@@ -92,6 +139,16 @@ export const OPERATIONS_MOCK: Provider = {
   },
   'image-rollback': { apply: () => Promise.resolve(sampleOps.imageRollback()) },
   'image-delete': { apply: () => Promise.resolve(sampleOps.imageDelete()) },
+  'rule-check': { apply: () => Promise.resolve(sampleOps.ruleCheck()) },
+  'rule-fix': {
+    apply: (input) => {
+      const i = input as { set: string; fixes: FixId[] };
+      return Promise.resolve(sampleOps.ruleFix(i.set, i.fixes));
+    },
+  },
+  // The cost check answers the card itself, at once (as the bridge does): no job to follow.
+  'cost-check': { apply: () => Promise.resolve(sampleOps.costCheck()) },
+  'cost-tidy': { apply: (input) => Promise.resolve(sampleOps.tidy((input as { set: string }).set)) },
 };
 
 const NAMES: Record<string, string> = {
@@ -101,6 +158,10 @@ const NAMES: Record<string, string> = {
   'operations.image-replace': 'Replace servers with the newest image',
   'operations.image-rollback': 'Roll back servers',
   'operations.image-delete': 'Delete old images',
+  'operations.rule-check': 'Check the rules',
+  'operations.rule-fix': 'Fix rule findings',
+  'operations.cost-check': 'Check the costs',
+  'operations.cost-tidy': 'Delete leftovers',
 };
 const STATES: Record<string, string> = {
   asked: 'Waits for a second person',

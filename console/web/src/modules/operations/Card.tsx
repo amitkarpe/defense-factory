@@ -136,7 +136,7 @@ export function cardView<A>(
         const answer = await kit.post<Answered>(`/v1/operations/commands/${c.action.split('.')[1]}`, {
           input: c.input,
         });
-        say(confirmed(answer, c.said, c.waits), 'ok');
+        say(confirmed(answer, c.said, c.ends), 'ok');
         setAsked((n) => n + 1);
       } catch (e) {
         say((e as Error).message, 'danger');
