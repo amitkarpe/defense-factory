@@ -2,6 +2,7 @@
 // when the server does not answer. Every page of every module sits inside it.
 import { useSyncExternalStore, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
+import { freshness } from '../data/providers.ts';
 import { useSession } from '../data/session.tsx';
 import type { PageModule } from '../module.ts';
 import {
@@ -19,6 +20,7 @@ import {
   MenuNote,
   NoContactIcon,
   Palette,
+  sgt,
 } from '../ui/index.ts';
 import { useDark } from './theme.ts';
 
@@ -30,6 +32,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const contact = useSyncExternalStore(door.subscribe, door.contact);
   const pages = props.modules.flatMap((module) => module.pages);
   const mock = meta.mode === 'MOCK';
+  // LIVE (M3 slice 3): the pages read the console's copy of the lab's log. Its time is always on screen.
+  const fresh = freshness(meta.followedAt, Date.now());
   const navigate = useNavigate();
   // The palette (⌘K) only moves the person to a page or changes the look. It never acts on data.
   const entries = [
@@ -118,6 +122,11 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             <Badge tone={mock ? 'warn' : 'ok'} className="uppercase">
               {mock ? 'Mock · sample data' : meta.mode}
             </Badge>
+            {!mock && (
+              <Badge tone={fresh === 'fresh' ? 'plain' : 'warn'}>
+                {meta.followedAt === null ? 'Log not read yet' : `Log as of ${sgt(meta.followedAt)}`}
+              </Badge>
+            )}
             <Button
               look="quiet"
               icon={dark ? LightIcon : DarkIcon}

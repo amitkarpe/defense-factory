@@ -78,4 +78,9 @@ export interface ServerModule {
   migrations?: readonly string[];
   /** The only way for a module to change something. */
   commands?: readonly Command[];
+  /**
+   * LIVE only (M3 slice 3): the kernel asks this every few seconds. The module takes what is new in a source it
+   * follows into its own tables, in one transaction of `commit`. It throws when the source cannot be read.
+   */
+  follow?: (commit: <T>(change: (tx: Tx) => T) => T) => void;
 }

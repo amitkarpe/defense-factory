@@ -44,6 +44,8 @@ export interface App {
   /** Every command of every module. */
   commands: Command[];
   journal: Journal;
+  /** LIVE: each module takes what is new in the source it follows. The time of the last full follow is in /v1/meta. */
+  follow(): void;
 }
 
 export function createApp(kernel: Kernel): App {
@@ -216,6 +218,23 @@ export function createApp(kernel: Kernel): App {
     decide('readbacks', command.action, journal.readBack);
   };
 
+  // M3 slice 3: the time of the last follow that read every source. The page shows it, so old data never looks current.
+  let followedAt: string | null = null;
+  const follow = (): void => {
+    if (kernel.mode !== 'LIVE') return;
+    try {
+      for (const m of kernel.modules) m.follow?.((change) => kernel.store.tx(change));
+      followedAt = new Date().toISOString();
+    } catch (error) {
+      // The code only: a path says where the home folder is.
+      const code = (error as NodeJS.ErrnoException).code;
+      console.error(
+        'Follow: a source could not be read:',
+        code ?? (error instanceof Error ? error.message : 'unknown'),
+      );
+    }
+  };
+
   routes.push({ method: 'GET', path: '/v1/meta', action: null, module: 'kernel', changes: false });
   app.get('/v1/meta', (c) =>
     c.json({
@@ -225,6 +244,8 @@ export function createApp(kernel: Kernel): App {
       modules: kernel.modules.map((m) => m.id),
       // MOCK: the sample people, for the page's person switch. LIVE: nobody, because the page never names anyone.
       people: kernel.mode === 'MOCK' ? (kernel.auth.people ?? []) : [],
+      // LIVE: the data on the pages is as of this time. MOCK: null, the sample data does not change.
+      followedAt,
     }),
   );
   for (const m of kernel.modules) {
@@ -250,5 +271,5 @@ export function createApp(kernel: Kernel): App {
     console.error('Console request failed:', error instanceof Error ? error.message : error);
     return c.json({ error: 'The server could not answer.' }, 500);
   });
-  return { app, routes, policy, commands, journal };
+  return { app, routes, policy, commands, journal, follow };
 }

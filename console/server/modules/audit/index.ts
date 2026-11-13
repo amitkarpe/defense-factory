@@ -1,14 +1,14 @@
 // The Audit module (docs/foundation/M1.md, section 5.1): the log of every drop and every decision, as a list.
 // It reads, and it has no command. The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
-import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
-import { LEDGER_SQL } from './ledger.ts';
+import { importLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
 import { mockExport, mockSource } from './mock.ts';
-import { fileSource, logFile, type Source } from './source.ts';
+import { fileSource, logFile, storedSource, type Source } from './source.ts';
 
 /**
  * The log as a list. Its rows are the fold's rows, newest first. The kernel breaks a tie of a sort by the
@@ -16,8 +16,8 @@ import { fileSource, logFile, type Source } from './source.ts';
  */
 export function auditList(source: Source): ListDef<LedgerEntry> {
   return {
-    rev: () => source.rev(),
-    rows: () => foldLog(source.text()),
+    rev: (read) => source.rev(read),
+    rows: (read) => source.entries(read),
     id: (entry) => entry.id,
     sorts: { at: (entry) => entry.at, kind: (entry) => entry.kind, who: (entry) => entry.who },
     defaultSort: { sort: 'at', order: 'desc' },
@@ -27,16 +27,28 @@ export function auditList(source: Source): ListDef<LedgerEntry> {
   };
 }
 
-/** `env`: DF_LEDGER_FILE and DF_LAB_NAME, read in LIVE only. A MOCK server never looks for the lab's log. */
+/**
+ * `env`: DF_LEDGER_FILE and DF_LAB_NAME, read in LIVE only. A MOCK server never looks for the lab's log.
+ * M3 slice 3: the LIVE console follows the log. The bridge stays its only writer; each new state of the file goes
+ * into the database with the slice 2 import, which is repeat-safe. The pages read the database.
+ */
 export function auditModule(env: Record<string, string | undefined> = process.env): ServerModule {
+  let seen = '';
   return {
     id: 'audit',
     actions: AUDIT_ACTIONS,
-    // M3 slice 2: the lab's log, imported by hand (cli.ts import). The list still reads the file until slice 3.
-    migrations: [LEDGER_SQL],
+    migrations: [LEDGER_SQL, LEDGER_REV_SQL],
+    follow: (commit) => {
+      const file = fileSource(logFile(env));
+      const rev = file.rev();
+      if (rev === seen) return;
+      const text = file.text();
+      commit((tx) => importLog(tx, text));
+      seen = rev;
+    },
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
-      const list = auditList(live ? fileSource(logFile(env)) : mockSource());
+      const list = auditList(live ? storedSource() : mockSource());
       listRoutes(kit, '/v1/audit/entries', 'audit.read', list);
       // The selected lines as one file. LIVE: the old page's own format. MOCK: a format that the old import refuses.
       kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {

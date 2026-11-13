@@ -18,3 +18,15 @@ export function clock(at: number | string): string {
   const date = new Date(at);
   return Number.isNaN(date.getTime()) ? String(at) : CLOCK.format(date);
 }
+
+const SGT = new Intl.DateTimeFormat('en-GB', {
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23',
+  timeZone: 'Asia/Singapore',
+});
+/** A time as Singapore time, hours and minutes: "21:43 SGT". The people of the console work in Singapore time. */
+export function sgt(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : `${SGT.format(at)} SGT`;
+}

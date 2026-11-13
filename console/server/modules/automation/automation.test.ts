@@ -11,6 +11,7 @@ import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
+import { auditModule } from '../audit/index.ts';
 import { mockText } from '../audit/mock.ts';
 import { automationModule, fleetRows, typeRows } from './index.ts';
 
@@ -29,8 +30,10 @@ const noBridge = () =>
     calls += 1;
     return Promise.reject(new Error('no bridge in this test'));
   });
-const live = () => server('LIVE', noBridge().ask, undefined, [automationModule({ DF_LEDGER_FILE: FILE })]);
-const mock = () => server('MOCK', undefined, undefined, [automationModule({ DF_LEDGER_FILE: FILE })]);
+// LIVE: the Audit module follows the log into the database, which the lists read (M3 slice 3).
+const ENV = { DF_LEDGER_FILE: FILE };
+const live = () => server('LIVE', noBridge().ask, undefined, [auditModule(ENV), automationModule()]);
+const mock = () => server('MOCK', undefined, undefined, [automationModule()]);
 type Lab = ReturnType<typeof live>;
 async function data<T>(s: Lab, path: string): Promise<T[]> {
   const r = await s.call(path);
@@ -119,9 +122,7 @@ test('the record follows the clock: an automatic run with no result ends its pro
   );
   const started = Date.parse((JSON.parse(run) as { entry: LedgerEntry }).entry.at);
   let clock = new Date(started + 3600_000);
-  const s = server('LIVE', noBridge().ask, undefined, [
-    automationModule({ DF_LEDGER_FILE: FILE }, () => clock),
-  ]);
+  const s = server('LIVE', noBridge().ask, undefined, [auditModule(ENV), automationModule(() => clock)]);
   const state = async () => (await data<FixTypeRow>(s, '/v1/automation/types'))[0];
   assert.equal((await state()).state, 'promoted');
   // The same log, four hours later: the old route says the promotion ended, and so does the new list.

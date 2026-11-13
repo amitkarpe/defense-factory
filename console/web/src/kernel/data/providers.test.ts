@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createDoor } from './door.ts';
-import { accessControl, allowed, dataProvider, listPath, type Meta } from './providers.ts';
+import { accessControl, allowed, dataProvider, freshness, listPath, type Meta } from './providers.ts';
 
 const META: Meta = {
   mode: 'MOCK',
@@ -10,6 +10,7 @@ const META: Meta = {
   policy: { 'lines.read': ['first', 'second'], 'lines.edit': ['third'] },
   modules: ['lines'],
   people: [],
+  followedAt: null,
 };
 
 test('a list page is asked for in the list contract', () => {
@@ -87,4 +88,12 @@ test('the permission question reads the server’s table, for the person who ask
   });
   now = { ...META, actor: { name: 'Mei Lin', role: 'third' } };
   assert.deepEqual(await access.can({ action: 'lines.edit' }), { can: true });
+});
+
+test('LIVE: the time of the data is fresh for a minute, then a warning', () => {
+  const at = '2026-11-13T13:00:00.000Z';
+  const now = Date.parse(at);
+  assert.equal(freshness(null, now), 'none');
+  assert.equal(freshness(at, now + 59_000), 'fresh');
+  assert.equal(freshness(at, now + 61_000), 'stale');
 });

@@ -9,7 +9,7 @@ import { readConfig } from './config.ts';
 import { backupFile, checkFile, restoreFile } from './kernel/backup.ts';
 import { openStore, storeFile } from './kernel/db.ts';
 import { migrate, stepsFor } from './kernel/migrate.ts';
-import { compareLog, importLog, logSource } from './modules/audit/api.ts';
+import { compareLog, fileSource, importLog, logFile } from './modules/audit/api.ts';
 import { MODULES } from './modules/index.ts';
 
 const [what, first, second] = process.argv.slice(2);
@@ -29,7 +29,7 @@ try {
   } else if (what === 'restore' && first && second) report(second, restoreFile(first, second, wanted));
   else if (what === 'import' && !first) {
     if (config.mode !== 'LIVE') throw new Error("The lab's log goes into the LIVE database only.");
-    const text = logSource('LIVE').text();
+    const text = fileSource(logFile(process.env)).text();
     const store = openStore({ dir: config.dir, mode: config.mode });
     migrate(store, wanted);
     const done = store.tx((tx) => importLog(tx, text));
@@ -37,7 +37,7 @@ try {
     store.close();
     if (problems.length) report(live, problems);
     console.log(
-      `ok: ${done.total} log lines in the database (${done.added} added, ${done.changed} changed). They equal the log.`,
+      `ok: ${done.total} log lines in the database (${done.added} added, ${done.changed} changed, ${done.removed} removed). They equal the log.`,
     );
   } else {
     console.error('Use: check [file] | backup <new file> | restore <backup> <new file> | import');

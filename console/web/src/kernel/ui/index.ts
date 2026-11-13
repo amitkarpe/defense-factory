@@ -6,7 +6,7 @@ export { Checkbox } from './checkbox.tsx';
 export { cx } from './cx.ts';
 export { Drawer, Fields } from './drawer.tsx';
 export { SearchField, TextArea, TextField, Form, FileField, SelectField } from './field.tsx';
-export { clock, count, countOf, time } from './format.ts';
+export { clock, count, countOf, sgt, time } from './format.ts';
 export * from './icons.ts';
 export { Menu, MenuCheck, MenuChoice, MenuNote } from './menu.tsx';
 export { BarList, ItemList, Lead, MeterList, Panel, Panels, Tile, Tiles, TrendChart } from './dashboard.tsx';

@@ -1,15 +1,40 @@
-// Where the Audit lines come from. LIVE: the lab's log, which the bridge writes and this module only reads.
-// MOCK: generated lines (mock.ts). Both are the text of a log file, and both go through the one fold.
+// Where the Audit lines come from. LIVE: the console's own database, which follows the lab's log (M3 slice 3).
+// The bridge writes the log; this module only reads it. MOCK: generated lines (mock.ts), through the same fold.
 import { readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { labDataDir, labFor, type LabTable } from '../../../../app/src/core/labname.ts';
 import { Refusal } from '../../kernel/auth.ts';
+import type { Reader } from '../../kernel/db.ts';
+import { storedLog, storedRev } from './ledger.ts';
 
+/** The lines that the pages read. */
 export interface Source {
-  /** Names one state of the log. It is asked on every request, so it is cheap. */
+  /** Names one state of the lines. It is asked on every request, so it is cheap. */
+  rev(read: Reader): string;
+  /** The lines, as the fold gives them: newest first. */
+  entries(read: Reader): LedgerEntry[];
+}
+
+/** LIVE: the lines in the console's database. They are read again only when an import changed them. */
+export function storedSource(): Source {
+  let kept = { rev: '', entries: [] as LedgerEntry[] };
+  return {
+    rev: (read) => String(storedRev(read)),
+    entries: (read) => {
+      const rev = String(storedRev(read));
+      if (kept.rev !== rev) kept = { rev, entries: storedLog(read) };
+      return kept.entries;
+    },
+  };
+}
+
+/** A log file on disk: the importer and the command line read it. */
+export interface LogFile {
+  /** Names one state of the file. Cheap: it reads no line. */
   rev(): string;
-  /** The text of the log. */
+  /** The text of the file. */
   text(): string;
 }
 
@@ -36,7 +61,7 @@ function unreadable(error: unknown): Refusal {
  * A log file. One that is not there yet is an empty log, as in the bridge. One that is there and cannot be
  * read is an error: "could not read" is never "nothing there".
  */
-export function fileSource(path: string): Source {
+export function fileSource(path: string): LogFile {
   return {
     rev: () => {
       try {

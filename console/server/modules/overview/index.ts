@@ -1,9 +1,9 @@
 // The Overview module: the console's home page, in one answer. It only reads, and it only uses what the other
 // modules give in their api.ts: the log (Audit), the record and the settings (Automation), the sample notices
-// (Notice), the sample resources (Estate) and the people (People). MOCK: their sample data. LIVE: the lab's log and people file, read-only.
+// (Notice), the sample resources (Estate) and the people (People). MOCK: their sample data. LIVE: the console's copy of the lab's log (M3 slice 3) and the people file, read-only.
 import type { Overview } from '../../../contract/overview.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
-import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { namedActions } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { logSource } from '../audit/api.ts';
@@ -138,14 +138,14 @@ export function overviewModule(
     actions: OVERVIEW_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
-      const source = logSource(kit.mode, env);
+      const source = logSource(kit.mode);
       // The log is folded once for each revision. MOCK keeps the whole answer for it (its dates are fixed); LIVE
       // works the answer out on each request, because its 7 and 30 days and the clean record follow the clock.
       let fold: { rev: string; entries: LedgerEntry[]; answer?: Overview } | undefined;
       kit.get('/v1/overview/summary', 'overview.read', (c) => {
-        const rev = source.rev();
+        const rev = source.rev(c.var.read);
         const people = peopleNow(kit.mode, env).length;
-        if (fold?.rev !== rev) fold = { rev, entries: foldLog(source.text()) };
+        if (fold?.rev !== rev) fold = { rev, entries: source.entries(c.var.read) };
         const answer = live
           ? overviewOf(fold.entries, true, people, now())
           : (fold.answer ??= overviewOf(fold.entries, false, people));

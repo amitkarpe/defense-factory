@@ -1,6 +1,7 @@
 // MOCK: 12,000 generated lines, as the text of a log file. They go through the same fold as the lab's log.
 // Every line says mode MOCK: nothing here can be taken for a lab line. Nothing is read from disk.
 import {
+  foldLog,
   NO_APPROVAL,
   type EntryKind,
   type LedgerEntry,
@@ -89,10 +90,10 @@ export function mockText(count = MOCK_LINES): string {
   return lines.map((line) => JSON.stringify(line)).join('\n') + '\n';
 }
 
-/** The mock log never changes, so it has one revision. */
+/** The mock log never changes, so it has one revision, and it is folded once. */
 export function mockSource(): Source {
-  let text: string | undefined;
-  return { rev: () => 'mock', text: () => (text ??= mockText()) };
+  let entries: LedgerEntry[] | undefined;
+  return { rev: () => 'mock', entries: () => (entries ??= foldLog(mockText())) };
 }
 
 export interface MockFile {
