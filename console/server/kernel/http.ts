@@ -5,7 +5,18 @@
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
-import { can, policyOf, Refusal, type AuthPort, type Policy } from './auth.ts';
+import { deleteCookie, setCookie } from 'hono/cookie';
+import {
+  can,
+  policyOf,
+  READER,
+  Refusal,
+  SESSION_COOKIE,
+  tokenOf,
+  type AuthPort,
+  type Policy,
+  type SignInStep,
+} from './auth.ts';
 import type { Store } from './db.ts';
 import { createJournal, type Journal, type Label } from './journal.ts';
 import { wrongMode, type Mode } from './mode.ts';
@@ -70,6 +81,8 @@ export function createApp(kernel: Kernel): App {
       origin: kernel.origins,
       allowMethods: ['GET', 'POST'],
       allowHeaders: ['content-type', PAGE_HEADER, 'x-df-session', 'x-df-person', 'idempotency-key'],
+      // The page sends the session cookie (M3 slice 1).
+      credentials: true,
     }),
   );
   app.use('*', async (c, next) => {
@@ -99,9 +112,10 @@ export function createApp(kernel: Kernel): App {
     await next();
   });
 
-  // 3. Who acts.
+  // 3. Who acts. The sign-in routes skip it, so that an old cookie never blocks a new sign-in.
   app.use('*', async (c, next) => {
-    c.set('actor', await kernel.auth.actor((name) => c.req.header(name)));
+    const signing = c.req.path.startsWith('/v1/session/');
+    c.set('actor', signing ? READER : await kernel.auth.actor((name) => c.req.header(name)));
     c.set('read', kernel.store.read);
     await next();
   });
@@ -227,6 +241,33 @@ export function createApp(kernel: Kernel): App {
       people: kernel.mode === 'MOCK' ? (kernel.auth.people ?? []) : [],
     }),
   );
+  // Sign-in (M3 slice 1). The bridge checks the password or the passkey; this server keeps the session token in an
+  // HttpOnly cookie, so the page never holds it. MOCK has the sample people instead.
+  const keep = { httpOnly: true, sameSite: 'Strict', path: '/' } as const;
+  const signIn = (step: SignInStep, fields: readonly string[]) => {
+    const path = `/v1/session/${step}`;
+    routes.push({ method: 'POST', path, action: null, module: 'kernel', changes: false });
+    app.post(path, async (c) => {
+      if (!kernel.auth.signIn) throw new Refusal(409, 'MOCK has no sign-in. Pick a sample person.');
+      const data = await body(c);
+      const sent = Object.fromEntries(fields.map((f) => [f, typeof data[f] === 'string' ? data[f] : '']));
+      const { token, ...answer } = await kernel.auth.signIn(step, sent);
+      if (step === 'challenge') return c.json(answer);
+      if (typeof token !== 'string' || !token) throw new Refusal(503, 'The sign-in service gave no session.');
+      setCookie(c, SESSION_COOKIE, token, { ...keep, maxAge: 8 * 3600 });
+      return c.json({ name: answer.name, role: answer.role, method: answer.method, until: answer.until });
+    });
+  };
+  signIn('password', ['email', 'password']);
+  signIn('challenge', ['name']);
+  signIn('verify', ['name', 'challenge', 'credentialId', 'clientDataJSON', 'authenticatorData', 'signature']);
+  routes.push({ method: 'POST', path: '/v1/session/out', action: null, module: 'kernel', changes: false });
+  app.post('/v1/session/out', async (c) => {
+    const token = tokenOf((name) => c.req.header(name));
+    if (token && kernel.auth.signOut) await kernel.auth.signOut(token);
+    deleteCookie(c, SESSION_COOKIE, keep);
+    return c.json({ out: true });
+  });
   for (const m of kernel.modules) {
     if (!MODULE_ID.test(m.id) || m.id === 'meta') throw new Error(`"${m.id}" cannot be a module id.`);
     m.routes?.({
@@ -246,7 +287,12 @@ export function createApp(kernel: Kernel): App {
 
   app.notFound((c) => c.json({ error: 'Not found.' }, 404));
   app.onError((error, c) => {
-    if (error instanceof Refusal) return c.json({ error: error.message }, error.status);
+    if (error instanceof Refusal) {
+      // A session that the bridge no longer knows: the cookie goes, so the next request is the reader again.
+      if (error.status === 401 && tokenOf((name) => c.req.header(name)))
+        deleteCookie(c, SESSION_COOKIE, keep);
+      return c.json({ error: error.message }, error.status);
+    }
     console.error('Console request failed:', error instanceof Error ? error.message : error);
     return c.json({ error: 'The server could not answer.' }, 500);
   });
