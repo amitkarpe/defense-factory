@@ -1,7 +1,6 @@
 // The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
 // The equality with the old cards is proven on the server, in operations.test.ts.
-import type { Page } from '@playwright/test';
-import { expect, findings, note, row, SERVER, shot, test } from './kit.ts';
+import { as, expect, findings, note, row, SERVER, shot, test } from './kit.ts';
 
 for (const look of ['light', 'dark'] as const) {
   test(`Patching: tiles, servers and missing patches, ${look}`, async ({ page }) => {
@@ -149,14 +148,6 @@ test('Functions: the old runtime, the vulnerable library, and what a fix would d
   expect(await findings(page)).toEqual([]);
   await shot(page, 'functions-light');
 });
-
-/** The MOCK person switch, as a person uses it. */
-async function as(page: Page, name: string): Promise<void> {
-  const who = page.locator('[data-part="person"]');
-  await who.click();
-  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
-  await expect(who).toContainText(name);
-}
 
 // Last in this file: it changes the sample that the tests above read.
 test('M5: ops checks and asks (patching, image, costs, functions); a manager who did not ask approves; the page follows the work', async ({

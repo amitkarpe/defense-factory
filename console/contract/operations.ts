@@ -43,6 +43,10 @@ export const BRIDGE_OPERATIONS = {
   'notice-answer': { path: '/api/answers', readOnly: false },
   'fix-rollback': { path: '/api/rollbacks', readOnly: false },
   'notice-replied': { path: '/api/replied', readOnly: false },
+  // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.
+  'earned-promote': { path: '/api/earned/promote', readOnly: false },
+  'earned-demote': { path: '/api/earned/demote', readOnly: false },
+  'fleet-set': { path: '/api/fleet', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>
