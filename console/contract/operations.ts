@@ -69,4 +69,6 @@ export interface OperationRow {
   jobId?: string;
   /** The words of a refusal: the bridge's own, or the sample's. */
   said?: string;
+  /** A fix outside the maintenance window: the reason that was asked with it. */
+  windowReason?: string;
 }

@@ -16,8 +16,8 @@ import type { Provider } from '../../kernel/module.ts';
 import { change, check, fields, text } from './kinds.ts';
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
-/** A group of a match: a package and its fixed version, for example "openssl@3.0.7". */
-const GROUP = /^[A-Za-z0-9@._+:~-]{1,200}$/;
+/** A group of a match: a package and its fixed version, for example "openssl@3.0.7" or "@scope/name@1.2.3". */
+const GROUP = /^[A-Za-z0-9@._+:~/-]{1,200}$/;
 const id = (raw: unknown, what: string): string => {
   if (typeof raw !== 'string' || !ID.test(raw)) throw new Refusal(400, `Name the ${what}.`);
   return raw;
@@ -29,6 +29,13 @@ const groups = (raw: unknown): string[] => {
   return list as string[];
 };
 const reason = (raw: unknown): string => text(raw, 80) || 'No reason';
+/** Why a fix that restarts a server may run outside the maintenance window. The bridge asks for it only then. */
+const windowOf = (raw: unknown): { windowReason?: string } => {
+  const w = text(raw, 200);
+  return w ? { windowReason: w } : {};
+};
+const outside = (input: { windowReason?: string }) =>
+  input.windowReason ? `, outside the window: ${input.windowReason}` : '';
 
 /** Record a notice and match it: the bridge writes the drop's log line and keeps the match for a fix. */
 export const noticeDrop = {
@@ -43,13 +50,18 @@ export const noticeDrop = {
 };
 export const fixRun = change(
   'fix-run',
-  (raw) => ({ matchId: id(fields(raw).matchId, 'notice'), groupIds: groups(fields(raw).groupIds) }),
-  (input) => `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}`,
+  (raw) => ({
+    matchId: id(fields(raw).matchId, 'notice'),
+    groupIds: groups(fields(raw).groupIds),
+    ...windowOf(fields(raw).windowReason),
+  }),
+  (input) =>
+    `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}${outside(input)}`,
 );
 export const fixSecond = change(
   'fix-second',
-  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
-  () => 'notice:the second approval of a critical fix',
+  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), ...windowOf(fields(raw).windowReason) }),
+  (input) => `notice:the second approval of a critical fix${outside(input)}`,
 );
 export const fixDeclineSecond = change(
   'fix-decline-second',
@@ -119,7 +131,8 @@ export function fixSample() {
     removeItem: (k) => void store.delete(k),
   });
   const drops = new Map<string, DropAnswer>();
-  const waiting = new Map<string, PendingFix>();
+  /** A critical fix after its first approval, with the manager who gave it. */
+  const waiting = new Map<string, PendingFix & { firstWho: string }>();
   const runs = new Map<string, Run>();
   let n = 0;
   const next = (kind: string) => `sample-${kind}-${++n}`;
@@ -145,7 +158,7 @@ export function fixSample() {
     drops.delete(input.matchId); // a list is decided once
     return { answer, chosen: picked };
   };
-  const pendingOf = (pendingId: string): PendingFix => {
+  const pendingOf = (pendingId: string) => {
     const p = waiting.get(pendingId);
     if (!p) throw new Error('This approval is not known any more. Drop the files again.');
     return p;
@@ -161,23 +174,36 @@ export function fixSample() {
       },
     },
     'fix-run': {
-      apply: async (input) => {
-        const { answer, chosen: picked } = chosen(input as { matchId: string; groupIds: string[] });
-        // A critical fix: this approval is the first one. Nothing runs; it waits for the Team leader.
+      apply: async (input, run) => {
+        const i = input as { matchId: string; groupIds: string[]; windowReason?: string };
+        const { answer, chosen: picked } = chosen(i);
+        // A critical fix: this approval is the first one. Nothing runs; it waits for a second manager.
         if (picked.some((g) => g.critical)) {
-          const pending = (await backend.approve(answer, picked, () => undefined)) as PendingFix;
-          waiting.set(pending.pendingId, pending);
+          const pending = (await backend.approve(
+            answer,
+            picked,
+            () => undefined,
+            i.windowReason,
+          )) as PendingFix;
+          waiting.set(pending.pendingId, { ...pending, firstWho: run.who ?? '' });
           return pending;
         }
-        return start((onUpdate) => backend.approve(answer, picked, onUpdate));
+        return start((onUpdate) => backend.approve(answer, picked, onUpdate, i.windowReason));
       },
     },
     'fix-second': {
-      apply: async (input) => {
-        const p = pendingOf((input as { pendingId: string }).pendingId);
+      apply: async (input, run) => {
+        const i = input as { pendingId: string; windowReason?: string };
+        const p = pendingOf(i.pendingId);
+        // The bridge's rule: the manager who gave the first approval cannot give the second one.
+        if (!run.who || run.who === p.firstWho)
+          throw new Error('The manager who gave the first approval cannot give the second one.');
         waiting.delete(p.pendingId);
-        // Sample data has one second approver: the Team leader (the old page's rule).
-        return start((onUpdate) => backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate));
+        // The old sample backend names one second approver, the Team leader; the proof says who decided here.
+        return start(async (onUpdate) => ({
+          ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, i.windowReason)),
+          secondApprover: run.who!,
+        }));
       },
     },
     'fix-decline-second': {

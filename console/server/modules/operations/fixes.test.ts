@@ -24,16 +24,15 @@ const NOTICE = { name: SAMPLE_FILE_NAME, text: SAMPLE_ADVISORY_CSV };
 test('MOCK: record a notice, then fix it with the second look; a critical fix needs a second approval first', async () => {
   const s = server('MOCK', undefined, undefined, [operationsModule()]);
   const send = sender(s, (name) => ({ 'x-df-person': encodeURIComponent(name) }));
-  /** Ben asks, Mei decides. */
-  const decide = async (name: string, input: unknown) => {
+  /** Ben asks, Mei decides (or another manager). */
+  const decide = async (name: string, input: unknown, manager = 'Mei Lin') => {
     const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
     assert.equal(asked.command?.state, 'asked', `${name}: ${JSON.stringify(asked)}`);
     assert.equal(
       (await send(`/v1/operations/approvals/${name}`, 'Ben Tan', { command: asked.command!.id })).status,
       403,
     );
-    return (await send(`/v1/operations/approvals/${name}`, 'Mei Lin', { command: asked.command!.id }))
-      .command!;
+    return (await send(`/v1/operations/approvals/${name}`, manager, { command: asked.command!.id })).command!;
   };
   const follow = async (runId: string) => {
     let run: { state: string; proof?: { secondApprover?: string }; error?: string };
@@ -80,6 +79,11 @@ test('MOCK: record a notice, then fix it with the second look; a critical fix ne
     ).status,
     400,
   );
+  // A group id may hold a slash: a scoped package (Codex P2 on #270).
+  const scoped = await send('/v1/operations/commands/fix-run', 'Ben Tan', {
+    input: { matchId: second.matchId, groupIds: ['@scope/name@1.2.3'] },
+  });
+  assert.equal(scoped.command?.state, 'asked', JSON.stringify(scoped));
   const ran = await decide('fix-run', { matchId: second.matchId, groupIds: plain });
   assert.equal(ran.state, 'done', JSON.stringify(ran));
   const run = await follow(String(ran.result!.runId));
@@ -95,9 +99,13 @@ test('MOCK: record a notice, then fix it with the second look; a critical fix ne
   assert.equal(waits.state, 'done', JSON.stringify(waits));
   const pendingId = String(waits.result!.pendingId);
   assert.ok(pendingId && !waits.result!.runId);
-  const done = await decide('fix-second', { pendingId });
+  // The bridge's rule, kept in MOCK too: the manager who gave the first approval cannot give the second one.
+  const same = await decide('fix-second', { pendingId });
+  assert.equal(same.state, 'failed');
+  assert.match(String(same.result!.error), /cannot give the second one/);
+  const done = await decide('fix-second', { pendingId }, 'Dev Kumar');
   const critical = await follow(String(done.result!.runId));
-  assert.equal(critical.proof?.secondApprover, 'Team leader', 'the sample’s second approver');
+  assert.equal(critical.proof?.secondApprover, 'Dev Kumar', 'the manager who decided');
 });
 
 test('LIVE: each step posts its one bridge route with the session of the person who decided', async () => {
@@ -126,8 +134,9 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     JSON.stringify({ files: [NOTICE], names: [NOTICE.name] }),
   ]);
   for (const [name, path, input] of [
-    ['fix-run', '/api/runs', { matchId: 'm-1', groupIds: ['curl@8.4.0'] }],
-    ['fix-second', '/api/runs/second', { pendingId: 'p-1' }],
+    // The window reason goes on to the bridge, which asks for it when a fix restarts a server outside the window.
+    ['fix-run', '/api/runs', { matchId: 'm-1', groupIds: ['@scope/name@1.2.3'], windowReason: 'Urgent' }],
+    ['fix-second', '/api/runs/second', { pendingId: 'p-1', windowReason: 'Urgent' }],
     ['fix-decline-second', '/api/runs/second/decline', { pendingId: 'p-1', reason: 'Not now' }],
     ['fix-decline', '/api/decline', { matchId: 'm-1', groupIds: ['curl@8.4.0'], reason: 'Not now' }],
     ['notice-answer', '/api/answers', { matchId: 'm-1', outcome: 'not-ours' }],

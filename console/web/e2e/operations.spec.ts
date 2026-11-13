@@ -287,6 +287,8 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
     meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
   const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
   const manager = may('operations.decide').find((n) => n !== ops)!;
+  // The bridge's rule: a critical fix's second approval is by another manager (Codex P1 on #270).
+  const second = may('operations.decide').find((n) => n !== ops && n !== manager)!;
 
   await page.goto('/notice');
   await as(page, ops);
@@ -317,10 +319,12 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await page.locator('[data-action="second"]').click();
   await expect(note(page, 'Asked. A manager who did not approve it first decides')).toBeVisible();
   await expect(row(page, 0)).toContainText('Second approval of a critical fix');
-  await as(page, manager);
+  await as(page, second);
   await row(page, 0).getByRole('checkbox').check();
   await page.locator('[data-action="approve"]').click();
-  await expect(note(page, 'Approved. The work started')).toBeVisible();
+  // The page follows the run to its end (Codex P1 on #270).
+  await expect(note(page, 'Approved. The fix runs; this page follows it')).toBeVisible();
+  await expect(note(page, /The fix ran: \d+ of \d+ servers fixed\./)).toBeVisible({ timeout: 60_000 });
   await expect(row(page, 0)).toContainText('Started on the bridge');
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);

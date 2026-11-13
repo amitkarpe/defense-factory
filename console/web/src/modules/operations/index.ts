@@ -20,6 +20,7 @@ import {
   ImageIcon,
   PatchIcon,
   RulesIcon,
+  say,
   time,
   WaitsIcon,
   type Tone,
@@ -42,15 +43,43 @@ const requestOf = (selection: SelectionBody): { name: string; command: string } 
   return { name: id.slice(0, dot), command: id.slice(dot + 1) };
 };
 
-/** The critical fix that waits behind one approved request, or a refusal in plain words. */
-const waiting = async (selection: SelectionBody, kit: ActionKit): Promise<string> => {
+/** The critical fix that waits behind one approved request (and its window reason), or a refusal in plain words. */
+const waiting = async (
+  selection: SelectionBody,
+  kit: ActionKit,
+): Promise<{ pendingId: string; windowReason?: string }> => {
   const { name, command } = requestOf(selection);
   const row = await kit.get<OperationRow>(
     `/v1/operations/requests/${encodeURIComponent(`${name}.${command}`)}`,
   );
   if (!row.pendingId) throw new Error('This request has no critical fix that waits for a second approval.');
-  return row.pendingId;
+  return { pendingId: row.pendingId, ...(row.windowReason ? { windowReason: row.windowReason } : {}) };
 };
+
+const RUN_EVERY_MS = 2_000;
+const RUN_READS = 900; // 30 minutes
+/** A fix run of a notice (Codex P1 on #270): read it until it ends, and say how it ended. */
+async function followRun(kit: ActionKit, runId: string): Promise<string> {
+  say('Approved. The fix runs; this page follows it to its end.', 'ok');
+  for (let i = 0; i < RUN_READS; i++) {
+    const run = await kit.get<{ state: string; results?: { status: string }[]; error?: unknown }>(
+      `/v1/operations/runs/${encodeURIComponent(runId)}`,
+    );
+    if (run.state !== 'running') {
+      if (typeof run.error === 'string' && run.error)
+        throw new Error(`The fix did not complete: ${run.error}`);
+      const results = run.results ?? [];
+      const fixed = results.filter((r) => r.status === 'fixed').length;
+      if (fixed < results.length)
+        throw new Error(
+          `The fix ended: ${fixed} of ${results.length} servers fixed. A person looks at the rest.`,
+        );
+      return `The fix ran: ${fixed} of ${results.length} servers fixed.`;
+    }
+    await new Promise((r) => setTimeout(r, RUN_EVERY_MS));
+  }
+  throw new Error('The fix still runs after 30 minutes. The bridge keeps following it.');
+}
 
 const approvals: ListPage<OperationRow> = {
   kind: 'list',
@@ -101,7 +130,9 @@ const approvals: ListPage<OperationRow> = {
         // A critical fix (slice 5): this approval is the first one. Nothing runs until a second manager approves.
         if (answer.command.state === 'done' && typeof answer.command.result?.pendingId === 'string')
           return 'Approved. A critical fix: nothing runs until a second manager approves. Ask for it here.';
-        return confirmed(answer, 'Approved. The work started; its page follows it.');
+        const said = confirmed(answer, 'Approved. The work started; its page follows it.');
+        const runId = answer.command.result?.runId;
+        return typeof runId === 'string' ? followRun(kit, runId) : said;
       },
     },
     {
@@ -111,9 +142,8 @@ const approvals: ListPage<OperationRow> = {
       action: 'operations.fix-second',
       one: true,
       run: async (selection, kit) => {
-        const pendingId = await waiting(selection, kit);
         const answer = await kit.post<Answered>('/v1/operations/commands/fix-second', {
-          input: { pendingId },
+          input: await waiting(selection, kit),
         });
         return confirmed(
           answer,
@@ -129,7 +159,7 @@ const approvals: ListPage<OperationRow> = {
       action: 'operations.fix-decline-second',
       one: true,
       run: async (selection, kit) => {
-        const pendingId = await waiting(selection, kit);
+        const { pendingId } = await waiting(selection, kit);
         const answer = await kit.post<Answered>('/v1/operations/commands/fix-decline-second', {
           input: { pendingId, reason: 'Declined in Approvals' },
         });

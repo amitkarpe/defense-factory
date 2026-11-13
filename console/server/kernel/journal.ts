@@ -83,6 +83,8 @@ export interface RequestView {
   decidedBy: string | null;
   /** What the provider answered (a job id), or the words of its failure. */
   result: unknown;
+  /** The checked input of the request, as the command's own normalizer kept it. */
+  input: unknown;
 }
 /** The requests of one action, newest first. A module reads the journal through this, never with its own SQL. */
 export const requestsOf = (read: Reader, action: string): RequestView[] =>
@@ -94,6 +96,7 @@ export const requestsOf = (read: Reader, action: string): RequestView[] =>
     askedAt: r.asked_at ?? '',
     decidedBy: r.approved_by,
     result: r.result === null ? null : JSON.parse(r.result),
+    input: JSON.parse(r.input),
   }));
 
 /** JSON with the keys in order, so the same body always has the same hash. */
@@ -284,7 +287,10 @@ export function createJournal(
       const input: unknown = JSON.parse(started.input);
       let end: { state: 'done' | 'failed'; result: unknown };
       try {
-        end = { state: 'done', result: (await provider.apply(input, { bridge: request.bridge })) ?? null };
+        end = {
+          state: 'done',
+          result: (await provider.apply(input, { bridge: request.bridge, who: request.actor.name })) ?? null,
+        };
       } catch (error) {
         end = {
           state: 'failed',

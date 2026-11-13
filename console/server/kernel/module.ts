@@ -73,6 +73,8 @@ export type Command = ChangeCommand | OperationCommand;
 /** Who runs the provider: in LIVE, the bridge with the session of the person who decided (M5). */
 export interface ProviderRun {
   bridge?: Bridge;
+  /** The name of the person who decided. MOCK keeps the bridge's rules with it (a critical fix's second manager). */
+  who?: string;
 }
 /** The part that does a change outside this Mac. MOCK: a mock one. LIVE: only the kernel's own, which posts the
  * contract's closed list of bridge routes (M5); a LIVE server is never given one. */
