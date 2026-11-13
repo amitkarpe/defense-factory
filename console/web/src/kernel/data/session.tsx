@@ -8,11 +8,24 @@ import type { Door } from './door.ts';
 import type { Meta } from './providers.ts';
 
 const CHOICE = 'df-console-person';
-/** The sample person that this tab chose (MOCK), or null. The page reads it once, when it starts. */
-export const chosenPerson = (): string | null => sessionStorage.getItem(CHOICE);
+/**
+ * The sample person that this tab chose (MOCK), or null. The page reads it once, when it starts.
+ * Where the browser blocks the tab's storage, the page starts as nobody.
+ */
+export function chosenPerson(): string | null {
+  try {
+    return sessionStorage.getItem(CHOICE);
+  } catch {
+    return null;
+  }
+}
 function choosePerson(name: string | null): void {
-  if (name === null) sessionStorage.removeItem(CHOICE);
-  else sessionStorage.setItem(CHOICE, name);
+  try {
+    if (name === null) sessionStorage.removeItem(CHOICE);
+    else sessionStorage.setItem(CHOICE, name);
+  } catch {
+    // The tab cannot keep a choice: the page loads again as nobody.
+  }
   location.reload();
 }
 
