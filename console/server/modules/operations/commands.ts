@@ -1,7 +1,7 @@
 // The fixed changes of the Operations cards (docs/foundation/M5.md). In LIVE each one posts its one bridge route
 // (the kernel's own provider, with the deciding person's session); in MOCK it runs the old card's sample.
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
-import type { OperationRow } from '../../../contract/operations.ts';
+import type { BridgeOperation, OperationRow } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { RequestView } from '../../kernel/journal.ts';
@@ -48,7 +48,34 @@ export const patchInstall: OperationCommand<InstallInput> = {
   target: (input) => (input.restart ? 'patching:install and restart' : 'patching:install'),
 };
 
-export const COMMANDS = [patchScan, patchInstall];
+/** A change of the closed list with a fixed input: the second look, then the one bridge route (or the sample). */
+const change = <I>(operation: BridgeOperation, input: (raw: unknown) => I, target: (input: I) => string) =>
+  ({
+    kind: 'operation',
+    action: `operations.${operation}`,
+    approve: DECIDE,
+    modes: ['MOCK', 'LIVE'],
+    operation,
+    input,
+    target,
+  }) satisfies OperationCommand<I>;
+const nothing = () => ({});
+
+// Images (slice 2): as the old card. The bridge refuses a replace when the newest image changed since the page read it.
+export const imageMake = change('image-make', nothing, () => 'images:make this month’s image');
+export const imageReplace = change(
+  'image-replace',
+  (raw) => {
+    const image = text(fields(raw).image, 200);
+    if (!image) throw new Refusal(400, 'Name the newest image that you saw.');
+    return { image };
+  },
+  (input) => `images:replace servers with ${input.image}`,
+);
+export const imageRollback = change('image-rollback', nothing, () => 'images:roll back');
+export const imageDelete = change('image-delete', nothing, () => 'images:delete old images');
+
+export const COMMANDS = [patchScan, patchInstall, imageMake, imageReplace, imageRollback, imageDelete];
 
 /** MOCK: the old card's sample does the work, in this process only. */
 export const OPERATIONS_MOCK: Provider = {
@@ -59,11 +86,21 @@ export const OPERATIONS_MOCK: Provider = {
       return Promise.resolve(sampleOps.patchInstall(i.set, i.restart));
     },
   },
+  'image-make': { apply: () => Promise.resolve(sampleOps.imageMake()) },
+  'image-replace': {
+    apply: (input) => Promise.resolve(sampleOps.imageReplace((input as { image: string }).image)),
+  },
+  'image-rollback': { apply: () => Promise.resolve(sampleOps.imageRollback()) },
+  'image-delete': { apply: () => Promise.resolve(sampleOps.imageDelete()) },
 };
 
 const NAMES: Record<string, string> = {
   'operations.patch-scan': 'Scan for missing patches',
   'operations.patch-install': 'Install the missing patches',
+  'operations.image-make': 'Make this month’s image',
+  'operations.image-replace': 'Replace servers with the newest image',
+  'operations.image-rollback': 'Roll back servers',
+  'operations.image-delete': 'Delete old images',
 };
 const STATES: Record<string, string> = {
   asked: 'Waits for a second person',

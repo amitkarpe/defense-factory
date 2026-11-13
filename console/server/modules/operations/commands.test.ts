@@ -2,7 +2,7 @@
 // LIVE: the one bridge route of the closed list, with the session of the person who decided; the bridge's words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { OperationRow, Patching } from '../../../contract/operations.ts';
+import type { Images, OperationRow, Patching } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { operationsModule } from './index.ts';
@@ -82,6 +82,60 @@ test('MOCK: one person scans at once; an install waits for a second person, and 
   assert.ok(rows.some((r) => r.jobId === installJob));
 });
 
+// After the test above: the sample's servers are patched, so an image can be made (the old card's own rule).
+test('MOCK: Images — make, replace, roll back and delete old, each with the second look; the sample does the work', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const send = sender(s, (name): Record<string, string> => ({ 'x-df-person': encodeURIComponent(name) }));
+  const card = async () => (await (await s.call('/v1/operations/images')).json()) as Images;
+  /** Ben asks, Mei decides, and the page follows the job to its end. */
+  const run = async (name: string, input: unknown) => {
+    const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
+    assert.equal(asked.data.command?.state, 'asked', JSON.stringify(asked));
+    const id = asked.data.command!.id;
+    assert.equal((await send(`/v1/operations/approvals/${name}`, 'Ben Tan', { command: id })).status, 403);
+    const done = await send(`/v1/operations/approvals/${name}`, 'Mei Lin', { command: id });
+    const jobId = (done.data.command?.result as { jobId?: string } | null)?.jobId;
+    assert.ok(jobId, JSON.stringify(done));
+    let job: { state: string; ok?: boolean };
+    do job = (await (await s.call(`/v1/operations/images/jobs/${jobId}`)).json()) as typeof job;
+    while (job.state === 'running');
+    return job;
+  };
+
+  assert.equal((await card()).cannotMake, '');
+  await run('image-make', {});
+  const made = await card();
+  assert.ok(made.newest);
+  assert.deepEqual(made.replace, ['sample-server-b', 'sample-server-a'], 'the old card’s order');
+  // A replace names the newest image the person saw; anything else is refused before it is asked.
+  assert.equal((await send('/v1/operations/commands/image-replace', 'Ben Tan', { input: {} })).status, 400);
+  await run('image-replace', { image: made.newest });
+  const replaced = await card();
+  assert.deepEqual(replaced.replace, []);
+  assert.equal(replaced.rollback.length, 2);
+  await run('image-rollback', {});
+  assert.deepEqual((await card()).rollback, []);
+  // A second image a second later: the first one is old, and no server runs from it.
+  await new Promise((r) => setTimeout(r, 1100));
+  await run('image-make', {});
+  assert.deepEqual((await card()).old, [made.newest]);
+  await run('image-delete', {});
+  assert.deepEqual((await card()).old, []);
+  const rows = ((await (await s.call('/v1/operations/requests')).json()) as { data: OperationRow[] }).data;
+  assert.deepEqual(
+    rows
+      .filter((r) => r.action.startsWith('operations.image-'))
+      .map((r) => [r.name, r.decidedBy, r.stateText]),
+    [
+      ['Delete old images', 'Mei Lin', 'Started on the bridge'],
+      ['Make this month’s image', 'Mei Lin', 'Started on the bridge'],
+      ['Roll back servers', 'Mei Lin', 'Started on the bridge'],
+      ['Replace servers with the newest image', 'Mei Lin', 'Started on the bridge'],
+      ['Make this month’s image', 'Mei Lin', 'Started on the bridge'],
+    ],
+  );
+});
+
 test('LIVE: each change posts its one bridge route with the decider’s session; a refusal keeps the bridge’s words', async () => {
   const PEOPLE: Record<string, () => Response> = {
     'ben-token': person('Ben Tan', 'ops'),
@@ -142,4 +196,29 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     '/api/patching/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40',
   );
   assert.equal((await s.call('/v1/operations/patching/jobs/x', { 'x-df-session': 'ben-token' })).status, 400);
+
+  // Images (slice 2): each change posts its one route with the decider's session and the exact input.
+  for (const [name, path, input] of [
+    ['image-make', '/api/images/make', {}],
+    ['image-replace', '/api/images/replace', { image: 'defense-factory-image-20261114-040000' }],
+    ['image-rollback', '/api/images/rollback', {}],
+    ['image-delete', '/api/images/delete', {}],
+  ] as const) {
+    const before = posts().length;
+    const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
+    assert.equal(posts().length, before, `asking ${name} posts nothing`);
+    const done = await send(`/v1/operations/approvals/${name}`, 'Mei Lin', {
+      command: asked.data.command!.id,
+    });
+    assert.equal(done.data.command?.state, 'done', name);
+    assert.deepEqual(posts().at(-1), [path, 'mei-token', JSON.stringify(input)]);
+  }
+  const imageJob = await s.call('/v1/operations/images/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40', {
+    'x-df-session': 'ben-token',
+  });
+  assert.equal(imageJob.status, 200);
+  assert.equal(
+    fb.calls.at(-1)!.url.replace(/^http:\/\/[^/]+/, ''),
+    '/api/images/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40',
+  );
 });
