@@ -60,8 +60,12 @@ export function bridgePort(options: {
     const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
     if (said && [400, 401, 403, 409, 413].includes(answer.status))
       throw new Refusal(answer.status as 400 | 401 | 403 | 409 | 413, said);
-    // The bridge answered but could not do it (an AWS read that failed): its words, never "does not answer".
-    if (said && answer.status >= 500) throw new Refusal(503, said);
+    // The bridge answered but could not do it (an AWS read that failed): its words go to a signed-in person only
+    // (they can hold a file path). A signed-out reader gets "does not answer"; the words stay in the server log.
+    if (said && answer.status >= 500) {
+      if (token) throw new Refusal(503, said);
+      console.error(`bridge ${answer.status}: ${said}`);
+    }
     throw new Refusal(503, NO_BRIDGE);
   };
   return (token) => ({
