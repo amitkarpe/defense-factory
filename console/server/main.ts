@@ -32,7 +32,8 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
       origins: config.origins,
       store,
       label: config.label,
-      provider: options.provider,
+      // A change outside this Mac: a mock provider in MOCK only. A LIVE server gets none (M1).
+      provider: config.mode === 'MOCK' ? options.provider : undefined,
     });
     // Only the holder of the lock gets here, so this runs once.
     const unknown = journal.recover();

@@ -209,6 +209,8 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const run = async (action: SelectionAction) => {
     try {
       say(await action.run(forServer(selection), kit), 'ok');
+      // A command may have changed the list (M3: Approve): look again, so the grid shows it now.
+      void cache.check();
     } catch (error) {
       say(error instanceof Error ? error.message : 'It failed.', 'danger');
       // A refusal for a changed list: look again now, so the grid shows the list as it is.
