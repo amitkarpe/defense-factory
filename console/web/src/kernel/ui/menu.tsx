@@ -79,6 +79,15 @@ export function MenuChoice(props: {
   );
 }
 
+/** One line that does one thing. */
+export function MenuItem(props: { onSelect(): void; children: ReactNode }) {
+  return (
+    <DropdownMenu.Item onSelect={props.onSelect} className={`relative ${ITEM}`}>
+      {props.children}
+    </DropdownMenu.Item>
+  );
+}
+
 export function MenuNote({ children }: { children: ReactNode }) {
   return <p className="px-3 py-1.5 text-xs text-muted-foreground">{children}</p>;
 }

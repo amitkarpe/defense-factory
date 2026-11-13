@@ -52,7 +52,8 @@ export function createDoor(options: {
     if (person) headers['x-df-person'] = person;
     let response: Response;
     try {
-      response = await ask(options.base + path, { ...init, headers });
+      // The session cookie (LIVE, M3) goes with each call. The page cannot read it.
+      response = await ask(options.base + path, { ...init, headers, credentials: 'include' });
     } catch {
       heard(false);
       throw new DoorError(0, NO_ANSWER);

@@ -8,7 +8,7 @@ export { Drawer, Fields } from './drawer.tsx';
 export { SearchField, TextArea, TextField, Form, FileField, SelectField } from './field.tsx';
 export { clock, count, countOf, time } from './format.ts';
 export * from './icons.ts';
-export { Menu, MenuCheck, MenuChoice, MenuNote } from './menu.tsx';
+export { Menu, MenuCheck, MenuChoice, MenuItem, MenuNote } from './menu.tsx';
 export { BarList, ItemList, Lead, MeterList, Panel, Panels, Tile, Tiles, TrendChart } from './dashboard.tsx';
 export { Notes, say } from './notes.tsx';
 export { Palette, type Entry } from './palette.tsx';

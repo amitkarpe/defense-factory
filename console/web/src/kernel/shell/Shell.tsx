@@ -1,8 +1,10 @@
 // The frame of the console: the menu, the page's title, the mode, who uses it, and the banner that shows
 // when the server does not answer. Every page of every module sits inside it.
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useSession } from '../data/session.tsx';
+import { signOut } from '../data/signin.ts';
 import type { PageModule } from '../module.ts';
 import {
   Badge,
@@ -16,10 +18,15 @@ import {
   LightIcon,
   Menu,
   MenuChoice,
+  MenuItem,
   MenuNote,
   NoContactIcon,
   Palette,
+  say,
+  SignInIcon,
+  SignOutIcon,
 } from '../ui/index.ts';
+import { SignIn } from './SignIn.tsx';
 import { useDark } from './theme.ts';
 
 const NOBODY = '';
@@ -31,6 +38,19 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const pages = props.modules.flatMap((module) => module.pages);
   const mock = meta.mode === 'MOCK';
   const navigate = useNavigate();
+  const [signing, setSigning] = useState(false);
+  const signedIn = meta.signedIn;
+  const client = useQueryClient();
+  // Signed out here in every case. When the sign-in service did not confirm it, the person reads why, and the
+  // header shows the reader again without a reload (the note would go with it).
+  const leave = () =>
+    void signOut(door).then(
+      () => location.reload(),
+      (e: Error) => {
+        say(e.message, 'warn');
+        void client.invalidateQueries({ queryKey: ['meta'] });
+      },
+    );
   // The palette (⌘K) only moves the person to a page or changes the look. It never acts on data.
   const entries = [
     ...pages.map((page) => ({
@@ -148,13 +168,36 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
                   ]}
                 />
               </Menu>
+            ) : signedIn ? (
+              <Menu
+                label="Who uses the console"
+                trigger={
+                  <Button look="quiet" data-part="person">
+                    {who}
+                    <DownIcon aria-hidden className="size-4" />
+                  </Button>
+                }
+              >
+                <MenuItem onSelect={leave}>
+                  <SignOutIcon aria-hidden className="absolute left-2 size-4" />
+                  Sign out
+                </MenuItem>
+              </Menu>
             ) : (
-              <span className="inline-flex items-center gap-2" data-part="person">
-                {who}
-              </span>
+              <>
+                <span className="inline-flex items-center gap-2" data-part="person">
+                  {who}
+                </span>
+                {!mock && (
+                  <Button look="primary" icon={SignInIcon} onClick={() => setSigning(true)}>
+                    Sign in
+                  </Button>
+                )}
+              </>
             )}
           </div>
         </header>
+        {!mock && <SignIn open={signing} onClose={() => setSigning(false)} />}
         {!contact.ok && (
           <Banner tone="warn" icon={NoContactIcon}>
             <span>The console server does not answer.</span>
