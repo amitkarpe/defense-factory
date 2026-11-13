@@ -46,7 +46,7 @@ test('Rules: the sample after its check, with fixes on offer and the rest of the
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/rules');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Rules');
-  await expect(page.getByText('Failed findings')).toBeVisible();
+  await expect(page.getByText('Failed findings', { exact: true })).toBeVisible();
   await expect(page.getByRole('region', { name: 'A person looks' })).toContainText(
     'EBS volumes are encrypted',
   );
