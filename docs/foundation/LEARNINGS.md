@@ -70,3 +70,11 @@ Astra ran the shared scripts again, read-only, and agreed with the structure (B,
 | "13 tabs and about 50 routes" was loose: the old app has 3 top-level tabs in 13 files | **Use the route list from the R0 discovery**, not a round number. |
 | Append-only triggers stop an ordinary UPDATE or DELETE, not a person with the file. The mock people header is not sign-in | **Write down what a control does not do**, next to what it does. |
 
+## Foundation M1 build (from 13 Nov 2026)
+
+One line for each slice, or more when the work teaches more: what was harder or easier than [M1.md](M1.md) said.
+
+| Slice | What happened | Learning |
+|---|---|---|
+| 1. Contracts | The R0 route list missed four routes that the code has (`GET` and `POST /api/fleet`, `POST /api/inbox/pull`, `POST /api/signin/password`). The list in Git was made from the code: 69 routes | **Make an inventory from the code, and let a test keep it true.** A list that a person or an agent copied is stale on the day it is written. |
+| 1. Contracts | A "must fail" check of the new test changed a file that was not yet in Git. `git checkout` restored nothing, and the changed list stayed until a `grep` showed it | **Commit before you break something on purpose.** Then undo with Git, and `grep` to confirm. |

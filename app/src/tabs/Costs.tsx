@@ -2,7 +2,7 @@
 // The page reads the lab account. It deletes only this project's own leftovers. The rest is a list for the owner.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste, opsMode, proofMode } from "../backend.ts";
+import { labCostCheck, labCostJob, labCosts, labTidy, type CostJob, type Costs, type ShownWaste, opsMode, proofMode, pollJob } from "../backend.ts";
 import { saved, tidyOutcome, usd, wasteLabel, type TidyProof, type TidyResult } from "../core/costs.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -28,31 +28,26 @@ export function CostTidy({ onLedger, onOpenProof }: { onLedger: () => void; onOp
   const [job, setJob] = useState<CostJob | null>(null);
   const [checking, setChecking] = useState(false);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labCosts().then((c) => { setNow(c); return c; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labCosts().then((c) => { if (alive.current) setNow(c); return c; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   /** Follows one tidy-up until it is done. The work goes on in the bridge even if the page loses it. */
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
-    let misses = 0;
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 2000));
-      try {
-        const j = await labCostJob(id);
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") break;
-      } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
-      }
-    }
+    const r = await pollJob(() => labCostJob(id), setJob, () => alive.current);
     following.current = "";
+    if (!r) return;
+    if ("lost" in r) setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${r.lost.message})`);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((c) => { if (c?.job) { setJob({ state: "running", results: [], entryId: "" }); void follow(c.job.id); } }); }, [load, follow]);
+  useEffect(() => { void load().then((c) => { if (alive.current && c?.job) { setJob({ state: "running", results: [], entryId: "" }); void follow(c.job.id); } }); }, [load, follow]);
 
   async function check() {
     setProblem(""); setChecking(true); setJob(null);

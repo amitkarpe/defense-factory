@@ -2,7 +2,7 @@
 // Same pattern as the rest: prepare (make the image), approve (replace the servers), proof.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images, opsMode, proofMode } from "../backend.ts";
+import { labImageDelete, labImageJob, labImageMake, labImageReplace, labImageRollback, labImages, type ImageJob, type Images, opsMode, proofMode, pollJob } from "../backend.ts";
 import { BASE, imageOutcome, type ImageProof, type ReplaceResult } from "../core/images.ts";
 import { Button, Card, PHONE, Pill, when } from "../ui.tsx";
 import { OriginPill } from "./Other.tsx";
@@ -30,31 +30,26 @@ export function MonthlyImage({ onLedger, onOpenProof, reload }: { onLedger: () =
   const [problem, setProblem] = useState("");
   const [job, setJob] = useState<ImageJob | null>(null);
   const following = useRef("");
+  /** False once this tab is gone: a follower stops reading then (the work goes on in the bridge) and a new tab starts its own. */
+  const alive = useRef(true);
+  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
 
-  const load = useCallback(() => labImages().then((i) => { setNow(i); return i; }, (e: Error) => { setProblem(e.message); return null; }), []);
+  const load = useCallback(() => labImages().then((i) => { if (alive.current) setNow(i); return i; }, (e: Error) => { if (alive.current) setProblem(e.message); return null; }), []);
 
   /** Follows one piece of image work until it is done. The work goes on in the bridge even if the page loses it. */
   const follow = useCallback(async (id: string) => {
     if (following.current === id) return;
     following.current = id;
-    let misses = 0;
-    for (;;) {
-      await new Promise((r) => setTimeout(r, 3000));
-      try {
-        const j = await labImageJob(id);
-        misses = 0;
-        setJob(j);
-        if (j.state === "done") break;
-      } catch (e) {
-        if (++misses >= 30) { setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${(e as Error).message})`); break; }
-      }
-    }
+    const r = await pollJob(() => labImageJob(id), setJob, () => alive.current, 3000);
     following.current = "";
+    if (!r) return;
+    if ("lost" in r) setProblem(`The page lost contact with the work. Look in Audit before doing anything else. (${r.lost.message})`);
     await load();
+    if (!alive.current) return;
     onLedger();
   }, [load, onLedger]);
 
-  useEffect(() => { void load().then((i) => { if (i?.job) { setJob({ kind: i.job.kind, state: "running", note: "", results: [], entryId: "" }); void follow(i.job.id); } }); }, [load, follow, reload]);
+  useEffect(() => { void load().then((i) => { if (alive.current && i?.job) { setJob({ kind: i.job.kind, state: "running", note: "", results: [], entryId: "" }); void follow(i.job.id); } }); }, [load, follow, reload]);
 
   async function start(kind: ImageJob["kind"]) {
     setProblem("");

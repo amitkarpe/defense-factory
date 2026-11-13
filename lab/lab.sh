@@ -266,8 +266,8 @@ ib_clear() {
     ami="$(aws imagebuilder get-image --image-build-version-arn "$build" --query 'image.outputResources.amis[0].image' --output text)"
     snaps=""
     if [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]]; then
-      # By image-id filter, so an image that is gone already gives an empty list, not an error (a second run after a failed one).
-      snaps="$(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=image-id,Values=$ami" --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text)"
+      # By image-id filter, so an image that is gone already gives an empty list, not an error (a second run after a failed one). --include-disabled: a disabled image is still registered.
+      snaps="$(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=image-id,Values=$ami" --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text)"
     fi
     if [ -n "$snaps" ]; then
       # Image Builder tags the image only, not its snapshots. They get this lab's tags first, so a run that stops half way leaves
@@ -293,7 +293,7 @@ ib_clear() {
     aws logs delete-log-group --log-group-name "$group"
   done
   left="$(aws imagebuilder list-images --owner Self --filters "name=name,values=$(ib_stack)" --query 'length(imageVersionList)' --output text)"
-  echo "Image Builder of lab $LAB: stack $(ib_state), image records left: $left, images left: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-ib-*" --query "length(Images${PICK})" --output text)"
+  echo "Image Builder of lab $LAB: stack $(ib_state), image records left: $left, images left: $(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-ib-*" --query "length(Images${PICK})" --output text)"
 }
 
 cmd_imagebuilder() {
@@ -337,7 +337,7 @@ cmd_imagebuilder() {
           AVAILABLE)
             ami="$(aws imagebuilder get-image --image-build-version-arn "$started" --query 'image.outputResources.amis[0].image' --output text)"
             [[ "$ami" =~ ^ami-[0-9a-f]{8,17}$ ]] || die "Read-back: no image came out of the build."
-            out="$(aws ec2 describe-images --owners self --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[0].[Name,State]' --output text)"
+            out="$(aws ec2 describe-images --owners self --include-disabled --image-ids "$ami" --filters "${IMAGE_FILTERS[@]}" --query 'Images[0].[Name,State]' --output text)"
             [ -n "$out" ] && [ "$out" != "None" ] || die "Read-back: the image $ami is not there with this lab's tags."
             record "image builder image available: $ami ($out)"; echo "Image: $out. The page lists it under Images."; return 0 ;;
           FAILED|CANCELLED|DEPRECATED|DELETED)
@@ -403,14 +403,14 @@ delete_before_fix() {
 
 cmd_images() {
   check_account
-  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "length(Images${PICK})" --output text)"
+  echo "Monthly images of this project: $(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "length(Images${PICK})" --output text)"
   echo "Their snapshots: $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "length(Snapshots${PICK})" --output text)"
 }
 
 # Runs after the stack is gone, so no server can run from these images.
 delete_images() {
   local id snap
-  for id in $(aws ec2 describe-images --owners self --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "Images${PICK}.ImageId" --output text); do
+  for id in $(aws ec2 describe-images --owners self --include-disabled --filters "${IMAGE_FILTERS[@]}" "Name=name,Values=defense-factory-image-*" --query "Images${PICK}.ImageId" --output text); do
     aws ec2 deregister-image --image-id "$id" > /dev/null
     record "image deregistered: $id"
   done
@@ -419,10 +419,10 @@ delete_images() {
   cmd_images
 }
 # Deletes this lab's tagged monthly-image snapshots that no registered image of the account still uses (what a stopped Image Builder clean-up left).
-# A snapshot of an image that is still there (a page-made one) stays: AWS would refuse it as in use, and "down" deregisters those images first.
+# A disabled image is still registered, so it counts too (--include-disabled). A snapshot of an image that is still there (a page-made one) stays: AWS would refuse it as in use, and "down" deregisters those images first.
 delete_orphan_snapshots() {
   local snap used
-  used=" $(aws ec2 describe-images --owners self --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --output text | tr -s '[:space:]' ' ') "
+  used=" $(aws ec2 describe-images --owners self --query 'Images[].BlockDeviceMappings[].Ebs.SnapshotId' --include-disabled --output text | tr -s '[:space:]' ' ') "
   for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${IMAGE_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
     case "$used" in *" $snap "*) continue ;; esac
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }

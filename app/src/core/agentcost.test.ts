@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { agentDollars, showAgentUse, showDollars } from "./agentcost.ts";
+import { agentDollars, showAgentUse, showDollars, splitTrace } from "./agentcost.ts";
 
 const NOVA = "global.amazon.nova-2-lite-v1:0";
 
@@ -25,4 +25,12 @@ test("very small and larger sums are shown in plain form", () => {
   assert.equal(showDollars(0.00002), "under USD 0.0001");
   assert.equal(showDollars(0.0038), "USD 0.0038");
   assert.equal(showDollars(0.5), "USD 0.50");
+});
+
+test("an Audit line may end with a trace id; only a plain 32-character id becomes an X-Ray link", () => {
+  const id = "6af5d822794265d2630187bf59875ec3";
+  const line = showAgentUse({ calls: 1, tokensIn: 900, tokensOut: 120 }, NOVA);
+  assert.deepEqual(splitTrace(`${line}. Trace ${id}`), { text: line, id, url: "https://ap-southeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-southeast-1#xray:traces/1-6af5d822-794265d2630187bf59875ec3" });
+  assert.deepEqual(splitTrace(line), { text: line });
+  assert.deepEqual(splitTrace(`${line}. Trace 6af5d8"><script>`), { text: `${line}. Trace 6af5d8"><script>` });
 });

@@ -59,11 +59,13 @@ case "$*" in
   "imagebuilder list-image-build-versions"*) echo arn:aws:imagebuilder:ap-southeast-1:111122223333:image/defense-factory-ib-fixer/1.0.0/1 ;;
   "imagebuilder get-image --image-build-version-arn"*outputResources*) echo ami-0bbbbbbbbbbbbbbb0 ;;
   "imagebuilder delete-image"*) /bin/rm -f "$DF_FAKE/ibimg" ;;
-  "ec2 describe-images --owners self --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=image-id,Values=ami-"*) echo snap-0cccccccccccccccc ;;
   "cloudformation describe-stacks --stack-name "*) echo "An error occurred (ValidationError): Stack does not exist" >&2; exit 255 ;;
   "ec2 describe-vpcs"*) echo vpc-0aaaaaaaaaaaaaaa0 ;;
   "ec2 describe-instance-type-offerings"*) printf 'ap-southeast-1a\tap-southeast-1b\n' ;;
   "ec2 describe-subnets"*) echo subnet-0aaaaaaaaaaaaaaa0 ;;
+  # A disabled page-made monthly image: AWS lists it only with --include-disabled (DF_FAKE_DISABLED=1 puts one there).
+  "ec2 describe-images --owners self --include-disabled --filters"*"Name=name,Values=defense-factory-image-"*"ImageId"*) [ -z "${DF_FAKE_DISABLED-}" ] || echo ami-0fffffffffffffff0 ;;
   "ec2 describe-images --owners self --query"*) echo "${DF_FAKE_USED-}" ;;
   "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=monthly-image"*) echo "${DF_FAKE_SNAPS-}" ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
@@ -425,7 +427,10 @@ d="$(line "imagebuilder delete-image")" tg="$(line "ec2 create-tags --resources 
 # Codex P2 on PR 201: the build record goes LAST, so a failed image or snapshot delete leaves it for the next run; the snapshots are tagged before the image goes.
 [ -n "$tg" ] && [ "$tg" -lt "$r" ] && [ "$r" -lt "$sn" ] && [ "$sn" -lt "$d" ] && [ "$d" -lt "$ds" ] || fail "down deleted in the wrong order (tags '$tg', deregister '$r', snapshot '$sn', delete-image '$d', delete-stack '$ds')"
 grep "ec2 create-tags --resources snap-0cccccccccccccccc" "$T/calls.log" | grep -q "Key=Lab,Value=fixer" || fail "the snapshot was not tagged with this lab before it was deleted"
-grep "ec2 describe-images --owners self --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+grep "ec2 describe-images --owners self --include-disabled --filters" "$T/calls.log" | grep "Name=image-id"  | grep -q "Name=tag:Lab,Values=fixer" || fail "the image was not checked for this lab's Lab tag before it was deregistered"
+# Codex P2 on PR 215: a disabled Image Builder image is still registered, so its lookup by image-id and the read-back both use --include-disabled.
+grep "Name=image-id,Values=ami-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the image lookup by id leaves out a disabled Image Builder image (it would stay registered)"
+grep "Name=name,Values=defense-factory-image-ib-" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the read-back of images left leaves out disabled images"
 grep -q "Image Builder of lab fixer: stack NONE, image records left: 0" "$T/ib.out" || fail "no read-back of 0: $(cat "$T/ib.out")"
 # "lab down" clears Image Builder too, also when the lab stack is already gone, and with nothing there it deregisters nothing.
 touch "$T/ib" "$T/ibimg"; : > "$T/calls.log"
@@ -438,6 +443,13 @@ grep -q "imagebuilder delete-image" "$T/calls.log" && grep -q "cloudformation de
 ( export DF_FAKE_SNAPS=$'snap-0ddddddddddddddd0\tsnap-0eeeeeeeeeeeeeee0' DF_FAKE_USED="snap-0ddddddddddddddd0"; run fixer imagebuilder down > "$T/ib.out" 2>&1 ) || fail "imagebuilder down failed with a page-made image: $(cat "$T/ib.out")"
 grep -q "ec2 delete-snapshot --snapshot-id snap-0eeeeeeeeeeeeeee0" "$T/calls.log" || fail "an orphan snapshot was not deleted"
 ! grep -q "snap-0ddddddddddddddd0" <(grep "delete-snapshot" "$T/calls.log") || fail "the snapshot of a registered image was deleted"
+grep "ec2 describe-images --owners self --query" "$T/calls.log" | grep -q -- "--include-disabled" || fail "the used-snapshot list leaves out disabled images (still registered, still holding snapshots)"
+# Codex P2 on PR 215 (round 2): delete_images and "images" list disabled monthly images too; with one there, "down" deregisters it (else its snapshot stays in use and the cleanup stops).
+: > "$T/calls.log"
+( export DF_FAKE_DISABLED=1; run fixer down > "$T/ib.out" 2>&1 ) || fail "down failed with a disabled page-made image: $(cat "$T/ib.out")"
+grep -q "ec2 deregister-image --image-id ami-0fffffffffffffff0" "$T/calls.log" || fail "down left a disabled page-made image registered"
+: > "$T/calls.log"; run fixer images > "$T/ib.out" 2>&1 || fail "images failed"
+grep "length(Images" "$T/calls.log" | grep "defense-factory-image-" | grep -q -- "--include-disabled" || fail "the images count leaves out disabled images"
 ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
 echo "lab.sh with a fake aws: all checks passed"

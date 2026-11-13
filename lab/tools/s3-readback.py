@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Goal 16: read the S3 sample buckets back from AWS, without the bridge and without Prowler.
 
-    s3-readback.py before <file>    writes the state of every bucket that is NOT a sample bucket of this lab, to compare later
+    s3-readback.py before <file>    writes the state of every bucket that is NOT a sample bucket of any lab of this project, to compare later
     s3-readback.py after <file>     checks this lab's sample buckets (all three settings on), and that other buckets are as they were
     s3-readback.py gone             checks that this lab has no sample bucket left
 
-Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names of this lab's sample buckets and counts only: nothing of other work.
+Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names of this lab's sample buckets and counts only: nothing of other work. Sample buckets of the other labs of this project are left out: they change when those labs run (Issue #213).
 """
 import hashlib, json, os, subprocess, sys, time
 
@@ -54,8 +54,17 @@ def buckets():
     return [b["Name"] for b in aws("s3api", "list-buckets")["Buckets"]]
 
 
+def other_lab(bucket, tag_of=None):
+    """A sample bucket of another worker's lab: a name defense-factory-<lab>-sample-... AND the tags project=defense-factory and a Lab tag that is not this lab's (the same tags that mark a real sample bucket).
+    That lab plants, fixes and clears it at any time (parallel labs), so it is not 'other work' to compare. A name alone proves nothing."""
+    if not (bucket.startswith("defense-factory-") and "-sample-" in bucket) or bucket.startswith(PREFIX):
+        return False
+    t = (tag_of or tags)(bucket)
+    return t.get("project") == "defense-factory" and bool(t.get("Lab")) and t.get("Lab") != LAB and bucket.startswith(f"defense-factory-{t['Lab']}-sample-")
+
+
 def others():
-    return {b: state(b) for b in buckets() if not is_sample(b)}
+    return {b: state(b) for b in buckets() if not is_sample(b) and not other_lab(b)}
 
 
 def main():
@@ -105,4 +114,5 @@ def main():
         sys.exit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

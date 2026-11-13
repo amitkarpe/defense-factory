@@ -29,6 +29,8 @@ import { sampleOps } from "./sampleOps.ts";
 import { plural } from "./core/plural.ts";
 import { isSampleProof, SAMPLE_DOER, SAMPLE_FIRST_APPROVED, SAMPLE_FIRST_DECLINED, SAMPLE_FIRST_ENDED, SAMPLE_FIRST_WAITS, SAMPLE_NO_AUTO, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
 import { criticalCves, criticalWhy } from "./core/critical.ts";
+import { lostContact, pollJob, pollWait } from "./core/polling.ts";
+export { lostContact, pollJob, pollWait };
 
 export interface FileInput { name: string; text: string }
 /** The mail folder: where it is, the mail files that the next click reads, how many wait in all, and files over 8 MB. */
@@ -57,11 +59,11 @@ export interface Backend {
   /** `names` are all the files that were dropped, also those the page could not open: the log names them. */
   drop(inputs: FileInput[], extraProblems: string[], names?: string[]): Promise<DropAnswer>;
   /** Lab with a people list, and sample data: a critical fix comes back as a PendingFix. It waits for a manager (on sample data: the Team leader), and nothing has run. */
-  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void, windowReason?: string): Promise<Proof | PendingFix>;
+  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal): Promise<Proof | PendingFix>;
   /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
-  followRun?(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof>;
+  followRun?(runId: string, onUpdate: (results: TargetResult[]) => void, signal?: AbortSignal): Promise<Proof>;
   /** The second approval of a critical fix, by the named manager (on sample data: the Team leader). Only then the fix runs. */
-  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void, windowReason?: string): Promise<Proof>;
+  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal): Promise<Proof>;
   /** Declines a critical fix that waits for the second approval. */
   declineSecond?(pending: PendingFix, reason: string): Promise<void>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
@@ -409,19 +411,27 @@ const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 const entryOf = (entries: LedgerEntry[], proof: Proof) => entries.find((e) => e.kind === "approved"
   && e.proof?.plan.digest === proof.plan.digest && e.proof.plan.createdAt === proof.plan.createdAt);
 
+/** Stops a follower when the page that started it is gone (`signal` aborted): the run itself goes on in the bridge, only the reads stop. */
+const left = (signal?: AbortSignal): void => { if (signal?.aborted) throw new DOMException("The page left this tab.", "AbortError"); };
+/** True for the stop that `left` throws: a page that is gone has nothing to show. */
+export const isLeft = (e: unknown): boolean => (e as Error)?.name === "AbortError";
+
 /** Follows a run in the bridge until its proof is there. */
-async function follow(runId: string, onUpdate: (results: TargetResult[]) => void): Promise<Proof> {
+async function follow(runId: string, onUpdate: (results: TargetResult[]) => void, signal?: AbortSignal): Promise<Proof> {
   let misses = 0;
   for (;;) {
-    await wait(2000);
+    await wait(pollWait(misses));
+    left(signal);
     try {
       const run = await call<{ state: string; results: TargetResult[]; proof?: Proof }>(`/api/runs/${runId}`);
+      left(signal);
       misses = 0;
       onUpdate(run.results);
       if (run.state === "done" && run.proof) return run.proof;
     } catch (e) {
+      left(signal);   // a read that fails after the page left is a stop, not an error to show
       // The run goes on in the bridge even if the page loses it. Never start it again from here.
-      if (++misses >= 30) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
+      if (lostContact(++misses)) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
     }
   }
 }
@@ -436,17 +446,17 @@ export function labBackend(): Backend {
       answer.problems.unshift(...extraProblems.filter((p) => !answer.problems.includes(p)));
       return answer;
     },
-    async approve(answer, chosen, onUpdate, windowReason) {
+    async approve(answer, chosen, onUpdate, windowReason, signal) {
       // The bridge builds the plan again from its own copy of the list. The page only names the groups.
       const r = await call<{ runId?: string } & Partial<PendingFix>>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), ...(windowReason ? { windowReason } : {}) });
       if (r.pendingId) return r as PendingFix; // a critical fix: it waits for the management approval
-      return follow(r.runId!, onUpdate);
+      return follow(r.runId!, onUpdate, signal);
     },
-    async second(pending, manager, onUpdate, windowReason) {
+    async second(pending, manager, onUpdate, windowReason, signal) {
       const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId, ...(windowReason ? { windowReason } : {}) }, manager);
-      return follow(runId, onUpdate);
+      return follow(runId, onUpdate, signal);
     },
-    followRun: (runId, onUpdate) => follow(runId, onUpdate),
+    followRun: (runId, onUpdate, signal) => follow(runId, onUpdate, signal),
     async declineSecond(pending, reason) { await call("/api/runs/second/decline", { pendingId: pending.pendingId, reason }); },
     async decline(answer, chosen, reason) {
       await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });

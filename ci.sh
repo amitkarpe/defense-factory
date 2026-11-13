@@ -19,11 +19,13 @@ OUT="${DF_CI_OUT:-$HOME/.AGENTS-temp/defense-factory/ci/$(date -u +%Y%m%dT%H%M%S
 mkdir -p "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }
 PAGE=""
+ESTATE=""
 SIGNIN_BRIDGE=""
 SIGNIN_PAGE=""
 FAKE_COGNITO=""
 EMU_DIR="$OUT/emulator"
 cleanup() {
+  [ -z "$ESTATE" ] || kill "$ESTATE" 2>/dev/null || true
   [ -z "$PAGE" ] || kill "$PAGE" 2>/dev/null || true
   [ -z "$SIGNIN_BRIDGE" ] || kill "$SIGNIN_BRIDGE" 2>/dev/null || true
   [ -z "$SIGNIN_PAGE" ] || kill "$SIGNIN_PAGE" 2>/dev/null || true
@@ -47,6 +49,8 @@ bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-tags.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-s3-readback.sh" | tee -a "$OUT/lab-sh.log"
+node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }
 
 [ -d "$ROOT/bridge/node_modules" ] || { say "    installing the bridge's packages (npm ci)"; (cd "$ROOT/bridge" && npm ci > "$OUT/npm-ci-bridge.log" 2>&1); }
 cd "$ROOT/app"
@@ -59,6 +63,9 @@ say "5/8 Unit tests"
 (cd "$ROOT/server" && { [ -d node_modules ] || npm ci; } && npm run check && npm test) > "$OUT/estate-unit.log" 2>&1 || { tail -40 "$OUT/estate-unit.log"; exit 1; }
 npm test > "$OUT/unit.log" 2>&1 || { tail -40 "$OUT/unit.log"; exit 1; }
 say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
+# Foundation M1 (docs/foundation/M1.md): the console's format check, type check, and contract and kernel tests.
+(cd "$ROOT/console" && { [ -d node_modules ] || npm ci; } && npm run ci) > "$OUT/console-unit.log" 2>&1 || { tail -40 "$OUT/console-unit.log"; exit 1; }
+say "    console: $(grep -E '^ℹ (pass|fail)' "$OUT/console-unit.log" | tr '\n' ' ')"
 
 say "6/8 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and the lesson set against a local fake AWS (no real AWS; skipped when there is no emulator)"
 if SKIP="$("$ROOT/lab/tools/emulator.sh" check 2>&1)"; then
@@ -74,10 +81,15 @@ else
 fi
 
 say "7/8 Build"
+export VITE_DF_ESTATE_URL="http://127.0.0.1:$((PORT + 6))"
 npm run build > "$OUT/build.log" 2>&1 || { tail -40 "$OUT/build.log"; exit 1; }
 
 if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "8/8 Skipped: browser tests"; say "Done. Evidence: $OUT"; exit 0; fi
 say "8/8 Browser tests, sample mode (page on $PORT, no bridge)"
+if curl -fs -o /dev/null "127.0.0.1:$((PORT + 6))/estate/health"; then echo "STOP: Estate port is in use." >&2; exit 1; fi
+(cd "$ROOT/server" && DF_ESTATE_PORT="$((PORT + 6))" DF_ESTATE_ORIGIN="http://127.0.0.1:$PORT" DF_ESTATE_DB="$OUT/estate.sqlite" exec node index.ts > "$OUT/estate.log" 2>&1) & ESTATE=$!
+for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$((PORT + 6))/estate/health" && break; sleep 1; done
+curl -fs -o /dev/null "127.0.0.1:$((PORT + 6))/estate/health" || { echo "STOP: Estate did not start." >&2; exit 1; }
 if curl -fs -o /dev/null "127.0.0.1:$PORT/"; then echo "STOP: port $PORT is in use. Set DF_CI_PORT." >&2; exit 1; fi
 DF_PAGE_PORT="$PORT" DF_BRIDGE_PORT="$((PORT + 1))" npx vite > "$OUT/page.log" 2>&1 & PAGE=$!
 for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$PORT/" && break; sleep 1; done

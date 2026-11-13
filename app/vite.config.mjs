@@ -10,6 +10,17 @@ const lab = labFor(JSON.parse(readFileSync(new URL("../lab/labs.json", import.me
 export default defineConfig({
   plugins: [tailwindcss()],
   // /api goes to the local bridge (also loopback only). Without the bridge the page runs on sample data.
-  server: { host: "127.0.0.1", port: lab.page, strictPort: true, proxy: { "/api": `http://127.0.0.1:${lab.bridge}` } },
+  server: { host: "127.0.0.1", port: lab.page, strictPort: true, proxy: {
+    "/api": {
+      target: `http://127.0.0.1:${lab.bridge}`,
+      // The page asks /api/health once at start to learn whether a bridge runs. With no bridge that answer is "no", not an error in the browser console (Issue #213).
+      configure: (proxy) => proxy.on("error", (_err, req, res) => {
+        if (!("writeHead" in res) || res.headersSent) return;
+        const probe = req.url?.split("?")[0] === "/api/health";
+        res.writeHead(probe ? 200 : 502, { "content-type": "application/json" });
+        res.end(probe ? '{"ok":false}' : '{"error":"The lab bridge does not answer. Is it running?"}');
+      }),
+    },
+  } },
   preview: { host: "127.0.0.1", port: lab.page, strictPort: true },
 });
