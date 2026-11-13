@@ -99,6 +99,49 @@ test('who uses the console: a button that the role may not use is not shown', as
   await expect(page.locator('[data-action="export"]')).toHaveCount(0);
 });
 
+test('a person switch empties the selection at once, and it does not come back', async ({
+  page,
+  request,
+}) => {
+  await open(page);
+  const who = page.locator('[data-part="person"]');
+  const person = await personFor(request, 'lines.export');
+  const pick = async (name: string | RegExp) => {
+    await who.click();
+    await page.getByRole('menuitemradio', { name }).click();
+  };
+  await row(page, 1).getByRole('checkbox').check();
+  await row(page, 2).getByRole('checkbox').check();
+  await expect(selection(page)).toContainText('2 lines selected');
+
+  // The server's answer for the new person is held back. The page still shows the person before, and the
+  // selection of that person is gone already: no request can carry it under the new name.
+  let hold = true;
+  const held: (() => Promise<void>)[] = [];
+  await page.route(`${SERVER}/v1/meta`, async (route) => {
+    if (hold) held.push(() => route.continue());
+    else await route.continue();
+  });
+  await pick(new RegExp(`^${person}`));
+  await expect.poll(() => held.length).toBeGreaterThan(0);
+  await expect(who).toContainText('This Mac');
+  await expect(selection(page)).toContainText('No line selected');
+  await expect(page.locator('[data-action="export"]')).toBeDisabled();
+  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
+  hold = false;
+  for (const go of held.splice(0)) await go();
+  await expect(who).toContainText(person);
+  await loaded(page, 5000);
+  await expect(selection(page)).toContainText('No line selected');
+
+  // Back to the first person, with nothing selected in between: the old selection does not return.
+  await pick('Nobody named');
+  await expect(who).toContainText('This Mac');
+  await loaded(page, 5000);
+  await expect(selection(page)).toContainText('No line selected');
+  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
+});
+
 test('the mode shows on every page, and the address keeps the question', async ({ page }) => {
   await page.goto('/lines?kind=patch&sort=who&order=desc&q=srv-1');
   await loaded(page, 5000);

@@ -17,6 +17,11 @@ export const readMeta = (client: QueryClient, door: Door) => (): Promise<Meta> =
 export interface Session {
   meta: Meta;
   door: Door;
+  /**
+   * The person that the page names now (MOCK), or null. It changes at once, before the server has answered
+   * for that person: until then `meta` is still the answer for the person before.
+   */
+  person: string | null;
   /** MOCK only: names a sample person, or nobody (null). */
   setPerson(name: string | null): void;
 }
@@ -51,13 +56,14 @@ export function SessionProvider(props: {
         ? {
             meta: meta.data,
             door,
+            person,
             setPerson: (name) => {
               door.setPerson(name);
               setPersonState(name);
             },
           }
         : null,
-    [meta.data, door],
+    [meta.data, door, person],
   );
   if (!session) {
     if (meta.error) return props.failed(meta.error.message, () => void meta.refetch());

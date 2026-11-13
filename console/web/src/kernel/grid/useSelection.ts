@@ -22,6 +22,9 @@ export interface SelectionState {
 export function useSelection(narrow: Record<string, string>, who: string): SelectionState {
   const key = JSON.stringify([who, narrow]);
   const [state, setState] = useState<{ key: string; selection: Selection }>({ key, selection: NONE });
+  // Another question or another person: the selection is cleared, not hidden. It does not come back with
+  // the old question or the old person.
+  if (state.key !== key) setState({ key, selection: NONE });
   const selection = state.key === key ? state.selection : NONE;
   const change = useCallback(
     (next: (now: Selection) => Selection) =>
