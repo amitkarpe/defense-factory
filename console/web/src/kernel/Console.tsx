@@ -6,9 +6,9 @@ import { useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
 import type { Door } from './data/door.ts';
 import { accessControl, dataProvider } from './data/providers.ts';
-import { readMeta, SessionProvider } from './data/session.tsx';
+import { readMeta, SessionProvider, useSession } from './data/session.tsx';
 import { ListPage } from './grid/ListPage.tsx';
-import type { PageModule } from './module.ts';
+import type { PageModule, ViewPage } from './module.ts';
 import { Shell } from './shell/Shell.tsx';
 import { Button, EmptyIcon, EmptyState, ErrorState, Notes, RefreshIcon, Skeleton } from './ui/index.ts';
 
@@ -53,7 +53,11 @@ export function Console({ modules, door }: { modules: readonly PageModule[]; doo
                 path={page.path}
                 element={
                   <Shell modules={modules} title={page.title}>
-                    <ListPage key={page.path} page={page} />
+                    {page.kind === 'view' ? (
+                      <ViewRoute key={page.path} page={page} door={door} />
+                    ) : (
+                      <ListPage key={page.path} page={page} />
+                    )}
                   </Shell>
                 }
               />
@@ -81,4 +85,11 @@ export function Console({ modules, door }: { modules: readonly PageModule[]; doo
       </Refine>
     </BrowserRouter>
   );
+}
+
+/** A view page gets reads through the door, and the mode. */
+function ViewRoute({ page, door }: { page: ViewPage; door: Door }) {
+  const { meta } = useSession();
+  const kit = useMemo(() => ({ get: door.get, mode: meta.mode }), [door, meta.mode]);
+  return <page.View kit={kit} />;
 }

@@ -2,6 +2,7 @@
 import type { ServerModule } from '../kernel/module.ts';
 import { auditModule } from './audit/index.ts';
 import { automationModule } from './automation/index.ts';
+import { overviewModule } from './overview/index.ts';
 import { noticeModule } from './notice/index.ts';
 import { peopleModule } from './people/index.ts';
 import { viewsModule } from './views/index.ts';
@@ -10,6 +11,7 @@ export const MODULES: ServerModule[] = [
   auditModule(),
   automationModule(),
   noticeModule(),
+  overviewModule(),
   peopleModule(),
   viewsModule,
 ];

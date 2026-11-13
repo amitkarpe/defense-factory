@@ -12,7 +12,8 @@ Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit,
 
 - [x] Slice 0: the plan, and M1 closed.
 - [x] 1 Automation and Fleet (#236, merged).
-- [ ] 2 People (#239) · 4 Notice, MOCK (#240) · 5 Palette, hash chain, #234 (#241) · 6 Second-look rule (this slice): in review.
+- [ ] 2 People (#239) · 4 Notice, MOCK (#240) · 5 Palette, hash chain, #234 (#241) · 6 Second-look rule (#242): in review.
+- [ ] 6b Overview home page and B's shell polish (this slice): in review.
 - [ ] 3 Estate (Codex, #238); then the old Estate tab and `server/` go, and PRs 210 to 212 close.
 - Moved to M3: the LIVE AI reader and Sources (with the console sign-in); a page for the second look (with the first real command).
 

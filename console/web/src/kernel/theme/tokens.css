@@ -51,6 +51,9 @@
   --ok-soft: oklch(0.955 0.04 155);
   --info: oklch(0.47 0.13 255);
   --info-soft: oklch(0.955 0.025 255);
+  /* The two lines of a chart. */
+  --chart-1: #315eea;
+  --chart-2: oklch(0.6 0.15 155);
 }
 
 .dark {
@@ -80,4 +83,6 @@
   --ok-soft: oklch(0.29 0.05 155);
   --info: oklch(0.78 0.11 250);
   --info-soft: oklch(0.29 0.05 255);
+  --chart-1: #8aa6ff;
+  --chart-2: oklch(0.78 0.14 155);
 }

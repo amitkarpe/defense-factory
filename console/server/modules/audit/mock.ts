@@ -35,12 +35,36 @@ const WORK: [kind: EntryKind, what: (n: number) => string, outcome: (n: number) 
   ['cost-check', () => 'Things that cost money for nothing', (n) => `Found: ${n % 3}.`],
 ];
 
+/**
+ * The kind of line n. Fixed, with no randomness, but not even: notices come in waves and grow over the weeks, and
+ * the fixes follow two days later, so the Overview's charts have a shape. Every kind still comes often.
+ */
+function pick(n: number): number {
+  const day = n / 206; // about 206 lines a day, one every 7 minutes
+  const weights = WORK.map(([kind]) =>
+    kind === 'drop'
+      ? 1 + day / 40 + 0.7 * Math.sin(day / 3)
+      : kind === 'approved' || kind === 'patched'
+        ? 1 + day / 50 + 0.6 * Math.sin((day - 2) / 3)
+        : kind === 'declined'
+          ? 0.5
+          : 1,
+  );
+  let r = (((n * 2654435761) >>> 0) % 10_000) / 10_000;
+  r *= weights.reduce((a, b) => a + b, 0);
+  for (const [i, w] of weights.entries()) {
+    if (r < w) return i;
+    r -= w;
+  }
+  return WORK.length - 1;
+}
+
 /** The lines as a log file has them. Every fifth entry has the time of the one before it, and some have a later change. */
 export function mockText(count = MOCK_LINES): string {
   const lines: LogLine[] = [];
   const start = Date.UTC(2026, 0, 1);
   for (let n = 1; n <= count; n += 1) {
-    const [kind, what, outcome] = WORK[(n * 3) % WORK.length];
+    const [kind, what, outcome] = WORK[pick(n)];
     const at = new Date(start + (n - (n % 5 === 0 ? 1 : 0)) * 420_000).toISOString();
     const entry: LedgerEntry = {
       id: `${at}-m${String(n).padStart(5, '0')}`,

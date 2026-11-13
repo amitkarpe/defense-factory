@@ -50,7 +50,28 @@ export function Palette(props: { entries: readonly Entry[] }) {
     event.preventDefault();
   };
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root
+      open={open}
+      onOpenChange={(next) => {
+        if (next) {
+          setTyped('');
+          setActive(0);
+        }
+        setOpen(next);
+      }}
+    >
+      {/* The search bar of the top of the page opens the palette too. */}
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          data-part="search"
+          className="flex h-control w-full max-w-md items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground hover:border-primary focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        >
+          <SearchIcon aria-hidden className="size-4" />
+          <span className="flex-1 truncate text-left">Search pages and commands</span>
+          <kbd className="rounded border bg-muted px-1.5 font-sans text-xs">⌘K</kbd>
+        </button>
+      </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
         <Dialog.Content

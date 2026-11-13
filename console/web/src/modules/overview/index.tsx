@@ -1,0 +1,154 @@
+// The Overview: the console's home page. One answer from the server (/v1/overview/summary), drawn with the
+// dashboard parts of kernel/ui. Every number leads to the list behind it.
+import { useEffect, useState } from 'react';
+import type { Overview } from '../../../../contract/overview.ts';
+import type { PageModule, ViewKit } from '../../kernel/module.ts';
+import {
+  BarList,
+  CleanIcon,
+  count,
+  DeclinedIcon,
+  ErrorState,
+  FixIcon,
+  ItemList,
+  Lead,
+  MeterList,
+  NoticeIcon,
+  OverviewIcon,
+  Panel,
+  Panels,
+  Skeleton,
+  Tile,
+  Tiles,
+  time,
+  TrendChart,
+  WaitsIcon,
+} from '../../kernel/ui/index.ts';
+
+const audit = (kinds: string) => `/audit?kind=${encodeURIComponent(kinds)}`;
+const week = (t: { value: number; before: number }) => ({
+  by: t.value - t.before,
+  text: 'vs the week before',
+});
+
+function OverviewView({ kit }: { kit: ViewKit }) {
+  const [answer, setAnswer] = useState<Overview | null>(null),
+    [error, setError] = useState('');
+  useEffect(() => {
+    let current = true;
+    kit.get<Overview>('/v1/overview/summary').then(
+      (o) => current && setAnswer(o),
+      (e: Error) => current && setError(e.message),
+    );
+    return () => {
+      current = false;
+    };
+  }, [kit]);
+  if (error) return <ErrorState title="The overview did not load" text={error} />;
+  if (!answer) return <Skeleton />;
+  const o = answer;
+  return (
+    <>
+      <Lead>
+        {count(o.lines)} log lines · {count(o.people)} people ·{' '}
+        {o.asOf ? `as of ${time(o.asOf)}` : 'no line yet'}
+      </Lead>
+      <Tiles>
+        <Tile
+          label="Notices read, 7 days"
+          value={count(o.tiles.read.value)}
+          icon={NoticeIcon}
+          tone="info"
+          to={audit('drop')}
+          change={{ ...week(o.tiles.read), better: 'down' }}
+        />
+        <Tile
+          label="Fixes done, 7 days"
+          value={count(o.tiles.fixed.value)}
+          icon={FixIcon}
+          tone="ok"
+          to={audit('approved,patched')}
+          change={{ ...week(o.tiles.fixed), better: 'up' }}
+        />
+        <Tile
+          label="Declined, 7 days"
+          value={count(o.tiles.declined.value)}
+          icon={DeclinedIcon}
+          tone="warn"
+          to={audit('declined')}
+          change={{ ...week(o.tiles.declined), better: 'down' }}
+        />
+        <Tile
+          label="Clean records"
+          value={`${o.tiles.clean.value} of ${o.tiles.clean.of}`}
+          icon={CleanIcon}
+          tone="ok"
+          to="/automation"
+          note="fix types that may run alone"
+        />
+        <Tile
+          label="Waits for a person"
+          value={count(o.tiles.person.value)}
+          icon={WaitsIcon}
+          tone={o.tiles.person.value ? 'danger' : 'plain'}
+          to={`/notice?state=${encodeURIComponent('A person reads it')}`}
+        />
+      </Tiles>
+      <Panels wide>
+        <Panel title="Notices read and fixes done per day" hint="last 30 days">
+          <TrendChart
+            names={['Notices read', 'Fixes done']}
+            points={o.trend.map((p) => ({ day: p.day, values: [p.read, p.fixed] as const }))}
+          />
+        </Panel>
+        <Panel title="Log lines by kind" hint="last 30 days · click a bar">
+          <BarList rows={o.byKind.map((k) => ({ label: k.label, value: k.n, to: audit(k.kind) }))} />
+        </Panel>
+      </Panels>
+      <Panels>
+        <Panel
+          title="Fix types on the way to a clean record"
+          link={{ to: '/automation', text: 'Automation' }}
+        >
+          <MeterList
+            rows={o.types.map((t) => ({
+              id: t.id,
+              label: t.name,
+              badge: t.stateText,
+              tone:
+                t.state === 'promoted' || t.state === 'ready' ? 'ok' : t.state === 'never' ? 'plain' : 'info',
+              value: t.streak,
+              of: t.needed,
+              to: '/automation',
+            }))}
+          />
+        </Panel>
+        <Panel title="Notices that wait for a person" link={{ to: '/notice', text: 'All notices' }}>
+          <ItemList
+            empty="Nothing waits for a person."
+            rows={o.waiting.slice(0, 5).map((w) => ({
+              id: w.id,
+              title: w.id,
+              text: w.why,
+              to: `/notice?q=${encodeURIComponent(w.id)}`,
+            }))}
+          />
+        </Panel>
+      </Panels>
+    </>
+  );
+}
+
+export const overviewPages: PageModule = {
+  id: 'overview',
+  pages: [
+    {
+      kind: 'view',
+      group: 'main',
+      path: '/overview',
+      title: 'Overview',
+      icon: OverviewIcon,
+      View: OverviewView,
+    },
+  ],
+};

@@ -2,6 +2,14 @@
 export type { LucideIcon as Icon } from 'lucide-react';
 export {
   ArrowDown as SortDownIcon,
+  ArrowDownRight as DownRightIcon,
+  ArrowRight as NextIcon,
+  ArrowUpRight as UpRightIcon,
+  Ban as DeclinedIcon,
+  CircleCheck as CleanIcon,
+  LayoutDashboard as OverviewIcon,
+  UserRoundSearch as WaitsIcon,
+  Wrench as FixIcon,
   ArrowUp as SortUpIcon,
   Check as CheckIcon,
   ChevronDown as DownIcon,

@@ -3,10 +3,12 @@ import type { PageModule } from '../kernel/module.ts';
 import { auditPages } from './audit/index.ts';
 import { automationPages } from './automation/index.ts';
 import { noticePages } from './notice/index.ts';
+import { overviewPages } from './overview/index.tsx';
 import { peoplePages } from './people/index.ts';
 import { withSavedViews } from './views/api.ts';
 
 export const MODULES: readonly PageModule[] = [
+  overviewPages,
   withSavedViews(auditPages),
   automationPages,
   noticePages,

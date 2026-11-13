@@ -1,0 +1,127 @@
+// The Overview module: the console's home page, in one answer. It only reads, and it only uses what the other
+// modules give in their api.ts: the log (Audit), the record and the settings (Automation), the sample notices
+// (Notice) and the people (People). MOCK: their sample data. LIVE: the lab's log and people file, read-only.
+import type { Overview } from '../../../contract/overview.ts';
+import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
+import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import { namedActions } from '../../kernel/auth.ts';
+import type { ServerModule } from '../../kernel/module.ts';
+import { logSource, type Source } from '../audit/api.ts';
+import { fleetRows, typeRows } from '../automation/api.ts';
+import { readNotice, sampleNotices } from '../notice/api.ts';
+import { peopleNow } from '../people/api.ts';
+
+export const OVERVIEW_ACTIONS = namedActions({ read: ['overview.read'], write: [] });
+
+const DAY = 24 * 3600_000;
+const FIXED = new Set(['approved', 'patched']);
+const LABELS: Record<string, string> = {
+  drop: 'Notices read',
+  approved: 'Fixes approved and run',
+  patched: 'Patches installed',
+  'patch-scan': 'Patch scans',
+  'rule-check': 'Rule checks',
+  'cost-check': 'Cost checks',
+  handled: 'Handled before',
+  declined: 'Declined',
+};
+/** The day of a time, in Singapore. */
+const sgDay = (ms: number): string => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
+
+/** The part of the answer that comes from the log. */
+export function fromLog(entries: LedgerEntry[], live: boolean) {
+  const times = entries.map((e) => Date.parse(e.at)).filter((t) => !Number.isNaN(t));
+  const end = times.length ? Math.max(...times) : 0;
+  const week = (kinds: (k: string) => boolean) => {
+    let value = 0;
+    let before = 0;
+    for (const e of entries) {
+      if (!kinds(e.kind)) continue;
+      const age = end - Date.parse(e.at);
+      if (age < 7 * DAY) value += 1;
+      else if (age < 14 * DAY) before += 1;
+    }
+    return { value, before };
+  };
+  const days = Array.from({ length: 30 }, (_, i) => sgDay(end - (29 - i) * DAY));
+  const trend = new Map(days.map((day) => [day, { day, read: 0, fixed: 0 }]));
+  const kinds = new Map<string, number>();
+  for (const e of entries) {
+    const at = Date.parse(e.at);
+    if (!(end - at < 30 * DAY)) continue;
+    kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
+    const point = trend.get(sgDay(at));
+    if (point && e.kind === 'drop') point.read += 1;
+    if (point && FIXED.has(e.kind)) point.fixed += 1;
+  }
+  const types = typeRows(entries, !live).map((t) => ({
+    id: t.id,
+    name: t.name,
+    state: t.state,
+    stateText: t.stateText,
+    streak: t.streak,
+    needed: CLEAN_FIXES,
+  }));
+  const [batch, window] = fleetRows(entries, live ? 'LAB' : 'MOCK');
+  return {
+    asOf: end ? new Date(end).toISOString() : '',
+    lines: entries.length,
+    read: week((k) => k === 'drop'),
+    fixed: week((k) => FIXED.has(k)),
+    declined: week((k) => k === 'declined'),
+    trend: [...trend.values()],
+    byKind: [...kinds]
+      .map(([kind, n]) => ({ kind, label: LABELS[kind] ?? kind, n }))
+      .sort((a, b) => b.n - a.n || a.kind.localeCompare(b.kind)),
+    types,
+    fleet: { batch: batch.value, window: window.value },
+  };
+}
+
+export function overviewOf(source: Source, live: boolean, people: number): Overview {
+  const log = fromLog(foldLog(source.text()), live);
+  const notices = live ? [] : sampleNotices().map((f) => readNotice(f.name, f.text));
+  const waiting = notices
+    .filter((n) => n.state === 'person')
+    .map((n) => ({ id: n.id, why: n.problems[0]?.replace(`${n.id}: `, '') ?? '' }));
+  const earning = log.types.filter((t) => t.state !== 'never');
+  return {
+    asOf: log.asOf,
+    lines: log.lines,
+    people,
+    tiles: {
+      read: log.read,
+      fixed: log.fixed,
+      declined: log.declined,
+      clean: {
+        value: earning.filter((t) => t.state === 'ready' || t.state === 'promoted').length,
+        of: earning.length,
+      },
+      person: { value: waiting.length },
+    },
+    trend: log.trend,
+    byKind: log.byKind,
+    types: log.types,
+    waiting,
+    fleet: log.fleet,
+  };
+}
+
+export function overviewModule(env: Record<string, string | undefined> = process.env): ServerModule {
+  return {
+    id: 'overview',
+    actions: OVERVIEW_ACTIONS,
+    routes: (kit) => {
+      const live = kit.mode === 'LIVE';
+      const source = logSource(kit.mode, env);
+      // The log part is kept for one revision of the log; the people are read on every request, as People does.
+      let kept: { rev: string; answer: Overview } | undefined;
+      kit.get('/v1/overview/summary', 'overview.read', (c) => {
+        const rev = source.rev();
+        const people = peopleNow(kit.mode, env).length;
+        if (kept?.rev !== rev) kept = { rev, answer: overviewOf(source, live, people) };
+        return c.json({ ...kept.answer, people });
+      });
+    },
+  };
+}

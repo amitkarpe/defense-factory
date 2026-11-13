@@ -1,0 +1,295 @@
+// The parts of a dashboard page (the Overview): number tiles, panels, a trend chart and bar lists.
+// A module gives data only; the look is here. The charts are plain SVG and HTML: no chart package.
+import type { ReactNode } from 'react';
+import { Link } from 'react-router';
+import { Badge, type Tone } from './badge.tsx';
+import { cx } from './cx.ts';
+import { count } from './format.ts';
+import { DownRightIcon, NextIcon, UpRightIcon, type Icon } from './icons.ts';
+
+const TEXT: Record<Tone, string> = {
+  plain: 'text-foreground',
+  info: 'text-primary',
+  ok: 'text-ok',
+  warn: 'text-warn',
+  danger: 'text-danger',
+};
+
+/** One line under the page's title. */
+export function Lead(props: { children: ReactNode }) {
+  return <p className="-mt-2 mb-4 text-muted-foreground md:-mt-3">{props.children}</p>;
+}
+
+/** A row of number tiles. */
+export function Tiles(props: { children: ReactNode }) {
+  return <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-5">{props.children}</div>;
+}
+
+/**
+ * One number, with what it is and where it leads. `change`: against the week before; `better` says which way is
+ * good, so the arrow is green or red. Without a change the tile says "See the list".
+ */
+export function Tile(props: {
+  label: string;
+  value: string;
+  icon: Icon;
+  tone?: Tone;
+  to: string;
+  change?: { by: number; better: 'up' | 'down'; text: string };
+  note?: string;
+}) {
+  const Mark = props.icon;
+  const tone = props.tone ?? 'plain';
+  const by = props.change?.by ?? 0;
+  const good = by === 0 ? null : by > 0 === (props.change?.better === 'up');
+  const Arrow = by > 0 ? UpRightIcon : DownRightIcon;
+  return (
+    <Link
+      to={props.to}
+      className="group flex flex-col gap-1 rounded-xl border bg-card p-4 transition hover:border-primary hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
+        {props.label}
+        <Mark aria-hidden className={cx('size-4 shrink-0', TEXT[tone])} />
+      </span>
+      <span className={cx('tabular text-4xl font-bold tracking-tight', TEXT[tone])}>{props.value}</span>
+      <span className="flex items-center gap-1 text-sm text-muted-foreground">
+        {props.change && by !== 0 ? (
+          <>
+            <span className={cx('inline-flex items-center font-semibold', good ? 'text-ok' : 'text-danger')}>
+              <Arrow aria-hidden className="size-4" />
+              {count(Math.abs(by))}
+            </span>
+            {props.change.text}
+          </>
+        ) : props.note ? (
+          props.note
+        ) : (
+          <span className="inline-flex items-center gap-1 group-hover:text-primary">
+            See the list
+            <NextIcon aria-hidden className="size-3.5" />
+          </span>
+        )}
+      </span>
+    </Link>
+  );
+}
+
+/** Two panels side by side on a wide screen. `wide`: the first one takes more room. */
+export function Panels(props: { children: ReactNode; wide?: boolean }) {
+  return (
+    <div className={cx('mb-4 grid gap-4', props.wide ? 'lg:grid-cols-[1.4fr_1fr]' : 'lg:grid-cols-2')}>
+      {props.children}
+    </div>
+  );
+}
+
+/** A titled box. `hint`: a few words, or a link, on the right of the title. */
+export function Panel(props: {
+  title: string;
+  hint?: string;
+  link?: { to: string; text: string };
+  children: ReactNode;
+}) {
+  return (
+    <section aria-label={props.title} className="flex min-w-0 flex-col rounded-xl border bg-card p-4">
+      <header className="mb-3 flex items-baseline justify-between gap-3">
+        <h2 className="font-semibold">{props.title}</h2>
+        {props.link ? (
+          <Link to={props.link.to} className="text-sm font-medium text-primary hover:underline">
+            {props.link.text}
+          </Link>
+        ) : (
+          props.hint && <span className="text-sm text-muted-foreground">{props.hint}</span>
+        )}
+      </header>
+      {props.children}
+    </section>
+  );
+}
+
+const SERIES = ['var(--chart-1)', 'var(--chart-2)'] as const;
+
+/** Two lines over time, with their area. `days` are ISO dates; each point has the two values. */
+export function TrendChart(props: {
+  points: readonly { day: string; values: readonly [number, number] }[];
+  names: readonly [string, string];
+}) {
+  const W = 600;
+  const H = 200;
+  const top = Math.max(1, ...props.points.flatMap((p) => p.values));
+  const step = niceStep(top);
+  const max = Math.ceil(top / step) * step;
+  const x = (i: number) => (props.points.length < 2 ? 0 : (i / (props.points.length - 1)) * W);
+  const y = (v: number) => H - (v / max) * H;
+  const line = (s: 0 | 1) => props.points.map((p, i) => `${i ? 'L' : 'M'}${x(i)},${y(p.values[s])}`).join('');
+  const ticks = Array.from({ length: Math.round(max / step) + 1 }, (_, i) => i * step);
+  const day = (iso: string) =>
+    new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', {
+      day: 'numeric',
+      month: 'short',
+      timeZone: 'UTC',
+    });
+  const labels = props.points.filter((_, i) => i % 7 === 0 || i === props.points.length - 1);
+  return (
+    <figure className="flex flex-col gap-2">
+      <div className="grid grid-cols-[auto_1fr] gap-2">
+        <div className="flex h-56 flex-col-reverse justify-between text-right text-xs text-muted-foreground tabular">
+          {ticks.map((t) => (
+            <span key={t} className="-my-2 leading-4">
+              {count(t)}
+            </span>
+          ))}
+        </div>
+        <svg
+          viewBox={`0 0 ${W} ${H}`}
+          preserveAspectRatio="none"
+          className="h-56 w-full overflow-visible"
+          role="img"
+          aria-label={`${props.names[0]} and ${props.names[1]} per day`}
+        >
+          {ticks.map((t) => (
+            <line
+              key={t}
+              x1={0}
+              x2={W}
+              y1={y(t)}
+              y2={y(t)}
+              stroke="var(--border)"
+              vectorEffect="non-scaling-stroke"
+            />
+          ))}
+          {([0, 1] as const).map((s) => (
+            <g key={s}>
+              <path d={`${line(s)}L${W},${H}L0,${H}Z`} fill={SERIES[s]} fillOpacity={0.14} />
+              <path
+                d={line(s)}
+                fill="none"
+                stroke={SERIES[s]}
+                strokeWidth={2}
+                vectorEffect="non-scaling-stroke"
+                strokeLinejoin="round"
+              />
+            </g>
+          ))}
+        </svg>
+        <span />
+        <div className="flex justify-between text-xs text-muted-foreground">
+          {labels.map((p) => (
+            <span key={p.day}>{day(p.day)}</span>
+          ))}
+        </div>
+      </div>
+      <figcaption className="flex justify-center gap-4 text-sm">
+        {props.names.map((name, s) => (
+          <span key={name} className="inline-flex items-center gap-1.5">
+            <span aria-hidden className="size-2.5 rounded-sm" style={{ background: SERIES[s] }} />
+            {name}
+          </span>
+        ))}
+      </figcaption>
+    </figure>
+  );
+}
+
+/** A step for the scale: 1, 2 or 5 times a power of ten, about four steps to the top. */
+function niceStep(top: number): number {
+  const rough = top / 4;
+  const power = 10 ** Math.floor(Math.log10(rough));
+  return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? power * 10;
+}
+
+/** Bars across, the longest first. A bar with `to` is a link. */
+export function BarList(props: { rows: readonly { label: string; value: number; to?: string }[] }) {
+  const max = Math.max(1, ...props.rows.map((r) => r.value));
+  return (
+    <ul className="flex flex-col gap-1">
+      {props.rows.map((r) => {
+        const body = (
+          <>
+            <span className="truncate text-sm">{r.label}</span>
+            <span className="h-3 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span
+                className="block h-full rounded-full bg-primary"
+                style={{ width: `${(r.value / max) * 100}%` }}
+              />
+            </span>
+            <span className="tabular text-right text-sm font-semibold">{count(r.value)}</span>
+          </>
+        );
+        const row = 'grid grid-cols-[10rem_1fr_3.5rem] items-center gap-3 rounded-md px-2 py-1';
+        return (
+          <li key={r.label}>
+            {r.to ? (
+              <Link to={r.to} className={cx(row, 'hover:bg-muted')}>
+                {body}
+              </Link>
+            ) : (
+              <span className={row}>{body}</span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** Progress toward a goal, one row each: a name, a state, a bar and "6 of 5". */
+export function MeterList(props: {
+  rows: readonly {
+    id: string;
+    label: string;
+    badge: string;
+    tone: Tone;
+    value: number;
+    of: number;
+    to: string;
+  }[];
+}) {
+  return (
+    <ul className="flex flex-col gap-1">
+      {props.rows.map((r) => (
+        <li key={r.id}>
+          <Link
+            to={r.to}
+            className="grid grid-cols-[1fr_12rem] items-center gap-x-3 gap-y-1.5 rounded-md px-2 py-1.5 hover:bg-muted"
+          >
+            <span className="truncate font-medium">{r.label}</span>
+            <span className="justify-self-end">
+              <Badge tone={r.tone}>{r.badge}</Badge>
+            </span>
+            <span className="h-2.5 overflow-hidden rounded-full bg-muted" aria-hidden>
+              <span
+                className={cx('block h-full rounded-full', r.tone === 'ok' ? 'bg-ok' : 'bg-primary')}
+                style={{ width: `${Math.min(1, r.value / Math.max(1, r.of)) * 100}%` }}
+              />
+            </span>
+            <span className="tabular text-right text-sm text-muted-foreground">
+              {Math.min(r.value, r.of)} of {r.of}
+            </span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** A short list of things, each a link with one line under it. */
+export function ItemList(props: {
+  rows: readonly { id: string; title: string; text: string; to: string }[];
+  empty: string;
+}) {
+  if (!props.rows.length) return <p className="py-6 text-center text-muted-foreground">{props.empty}</p>;
+  return (
+    <ul className="flex flex-col gap-1">
+      {props.rows.map((r) => (
+        <li key={r.id}>
+          <Link to={r.to} className="flex flex-col rounded-md px-2 py-1.5 hover:bg-muted">
+            <span className="truncate font-medium">{r.title}</span>
+            <span className="truncate text-sm text-muted-foreground">{r.text}</span>
+          </Link>
+        </li>
+      ))}
+    </ul>
+  );
+}
