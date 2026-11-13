@@ -149,11 +149,12 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
             disabled={c.opens}
             more={c.opens ? 'Opens the detail' : undefined}
             onChange={() => {
-              const columns = kit.state.columns.includes(c.id)
-                ? kit.state.columns.filter((id) => id !== c.id)
-                : kit.columns
-                    .filter((column) => kit.state.columns.includes(column.id) || column.id === c.id)
-                    .map((column) => column.id);
+              // The column that opens the detail always shows, also when the saved state leaves it out (#241).
+              const shown = (id: string) =>
+                kit.state.columns.includes(id) || kit.columns.some((col) => col.id === id && col.opens);
+              const columns = kit.columns
+                .filter((col) => (col.id === c.id ? !shown(col.id) : shown(col.id)))
+                .map((col) => col.id);
               if (columns.length) kit.apply({ ...kit.state, columns });
             }}
           >
