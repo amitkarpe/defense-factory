@@ -106,6 +106,29 @@ function OverviewView({ kit }: { kit: ViewKit }) {
         </Panel>
       </Panels>
       <Panels>
+        <Panel title="Accounts that need attention" hint="Estate · resources that need a fix">
+          <BarList
+            empty="The Estate has sample data only; nothing to show here."
+            rows={o.accounts.map((a) => ({
+              label: a.account,
+              value: a.n,
+              to: `/estate?account=${encodeURIComponent(a.account)}&finding=${encodeURIComponent('Needs fix')}`,
+            }))}
+          />
+        </Panel>
+        <Panel title="Notices that wait for a person" link={{ to: '/notice', text: 'All notices' }}>
+          <ItemList
+            empty="Nothing waits for a person."
+            rows={o.waiting.slice(0, 5).map((w) => ({
+              id: w.id,
+              title: w.id,
+              text: w.why,
+              to: `/notice?q=${encodeURIComponent(w.id)}`,
+            }))}
+          />
+        </Panel>
+      </Panels>
+      <Panels>
         <Panel
           title="Fix types on the way to a clean record"
           link={{ to: '/automation', text: 'Automation' }}
@@ -120,17 +143,6 @@ function OverviewView({ kit }: { kit: ViewKit }) {
               value: t.streak,
               of: t.needed,
               to: '/automation',
-            }))}
-          />
-        </Panel>
-        <Panel title="Notices that wait for a person" link={{ to: '/notice', text: 'All notices' }}>
-          <ItemList
-            empty="Nothing waits for a person."
-            rows={o.waiting.slice(0, 5).map((w) => ({
-              id: w.id,
-              title: w.id,
-              text: w.why,
-              to: `/notice?q=${encodeURIComponent(w.id)}`,
             }))}
           />
         </Panel>

@@ -24,6 +24,8 @@ export interface Overview {
   byKind: { kind: string; label: string; n: number }[];
   /** Each fix type, on its way to a clean record. */
   types: { id: string; name: string; state: string; stateText: string; streak: number; needed: number }[];
+  /** Estate (MOCK only): the accounts with the most resources that need a fix, the most first. */
+  accounts: { account: string; n: number }[];
   /** Notices that a person must read. */
   waiting: { id: string; why: string }[];
   fleet: { batch: string; window: string };

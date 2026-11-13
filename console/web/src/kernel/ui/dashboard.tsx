@@ -1,6 +1,6 @@
 // The parts of a dashboard page (the Overview): number tiles, panels, a trend chart and bar lists.
 // A module gives data only; the look is here. The charts are plain SVG and HTML: no chart package.
-import type { ReactNode } from 'react';
+import { Children, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge, type Tone } from './badge.tsx';
 import { cx } from './cx.ts';
@@ -75,10 +75,13 @@ export function Tile(props: {
   );
 }
 
-/** Two panels side by side on a wide screen. `wide`: the first one takes more room. */
+/** Panels side by side on a wide screen (one panel takes the full width). `wide`: the first one takes more room. */
 export function Panels(props: { children: ReactNode; wide?: boolean }) {
+  const two = Children.count(props.children) > 1;
   return (
-    <div className={cx('mb-4 grid gap-4', props.wide ? 'lg:grid-cols-[1.4fr_1fr]' : 'lg:grid-cols-2')}>
+    <div
+      className={cx('mb-4 grid gap-4', two && (props.wide ? 'lg:grid-cols-[1.4fr_1fr]' : 'lg:grid-cols-2'))}
+    >
       {props.children}
     </div>
   );
@@ -199,8 +202,12 @@ function niceStep(top: number): number {
   return [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? power * 10;
 }
 
-/** Bars across, the longest first. A bar with `to` is a link. */
-export function BarList(props: { rows: readonly { label: string; value: number; to?: string }[] }) {
+/** Bars across, the longest first. A bar with `to` is a link. `empty`: what to say when there is no row. */
+export function BarList(props: {
+  rows: readonly { label: string; value: number; to?: string }[];
+  empty?: string;
+}) {
+  if (!props.rows.length) return <p className="py-6 text-center text-muted-foreground">{props.empty}</p>;
   const max = Math.max(1, ...props.rows.map((r) => r.value));
   return (
     <ul className="flex flex-col gap-1">

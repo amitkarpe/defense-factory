@@ -12,6 +12,7 @@ import { AUTOMATION_ACTIONS } from './modules/automation/index.ts';
 import { NOTICE_ACTIONS } from './modules/notice/index.ts';
 import { OVERVIEW_ACTIONS } from './modules/overview/index.ts';
 import { PEOPLE_ACTIONS } from './modules/people/index.ts';
+import { estateModule } from './modules/estate/index.ts';
 import { viewsModule } from './modules/views/index.ts';
 import { tempFolder } from './test/store.ts';
 import { exitWithin, freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
@@ -109,8 +110,9 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       ...OVERVIEW_ACTIONS,
       ...PEOPLE_ACTIONS,
       ...viewsModule.actions,
+      ...estateModule.actions,
     },
-    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views'],
+    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: SAMPLE_PEOPLE,
   });
   assert.equal(
@@ -222,8 +224,9 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
       ...OVERVIEW_ACTIONS,
       ...PEOPLE_ACTIONS,
       ...viewsModule.actions,
+      ...estateModule.actions,
     },
-    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views'],
+    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: [],
   });
   const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });

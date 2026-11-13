@@ -11,6 +11,9 @@ for (const look of ['light', 'dark'] as const) {
     await expect(page.getByRole('link', { name: /Notices read, 7 days/ })).toBeVisible();
     await expect(page.getByRole('img', { name: /Notices read and Fixes done per day/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Log lines by kind' }).getByRole('link')).toHaveCount(8);
+    await expect(
+      page.getByRole('region', { name: 'Accounts that need attention' }).getByRole('link'),
+    ).toHaveCount(5);
     expect(await findings(page)).toEqual([]);
     await shot(page, `overview-${look}`);
     await open(page, '/audit');
@@ -26,6 +29,10 @@ test('Overview: a tile leads to its list; the menu has its groups; the search ba
   await expect(nav.getByText('Modules', { exact: true })).toBeVisible();
   await page.getByRole('link', { name: /Declined, 7 days/ }).click();
   await expect(page).toHaveURL(/\/audit\?kind=declined/);
+  await page.goto('/overview');
+  await page.getByRole('region', { name: 'Accounts that need attention' }).getByRole('link').first().click();
+  await expect(page).toHaveURL(/\/estate\?account=Account(\+|%20)\d+&finding=Needs(\+|%20)fix/);
+  await expect(page.getByText(/resources?/).first()).toBeVisible();
   await page.locator('[data-part="search"]').click();
   await expect(page.getByRole('combobox', { name: 'Go to a page or run a command' })).toBeFocused();
 });

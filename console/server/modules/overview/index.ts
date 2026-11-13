@@ -1,6 +1,6 @@
 // The Overview module: the console's home page, in one answer. It only reads, and it only uses what the other
 // modules give in their api.ts: the log (Audit), the record and the settings (Automation), the sample notices
-// (Notice) and the people (People). MOCK: their sample data. LIVE: the lab's log and people file, read-only.
+// (Notice), the sample resources (Estate) and the people (People). MOCK: their sample data. LIVE: the lab's log and people file, read-only.
 import type { Overview } from '../../../contract/overview.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
 import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
@@ -8,6 +8,7 @@ import { namedActions } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { logSource, type Source } from '../audit/api.ts';
 import { fleetRows, typeRows } from '../automation/api.ts';
+import { estateSample } from '../estate/api.ts';
 import { readNotice, sampleNotices } from '../notice/api.ts';
 import { peopleNow } from '../people/api.ts';
 
@@ -48,11 +49,11 @@ export function fromLog(entries: LedgerEntry[], live: boolean) {
   const kinds = new Map<string, number>();
   for (const e of entries) {
     const at = Date.parse(e.at);
-    if (!(end - at < 30 * DAY)) continue;
+    const point = Number.isNaN(at) ? undefined : trend.get(sgDay(at));
+    if (!point) continue; // the bars count the same 30 days as the chart
     kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
-    const point = trend.get(sgDay(at));
-    if (point && e.kind === 'drop') point.read += 1;
-    if (point && FIXED.has(e.kind)) point.fixed += 1;
+    if (e.kind === 'drop') point.read += 1;
+    if (FIXED.has(e.kind)) point.fixed += 1;
   }
   const types = typeRows(entries, !live).map((t) => ({
     id: t.id,
@@ -84,6 +85,13 @@ export function overviewOf(source: Source, live: boolean, people: number): Overv
   const waiting = notices
     .filter((n) => n.state === 'person')
     .map((n) => ({ id: n.id, why: n.problems[0]?.replace(`${n.id}: `, '') ?? '' }));
+  const need = new Map<string, number>();
+  for (const r of live ? [] : estateSample())
+    if (r.finding !== 'Compliant') need.set(r.account, (need.get(r.account) ?? 0) + 1);
+  const accounts = [...need]
+    .map(([account, n]) => ({ account, n }))
+    .sort((a, b) => b.n - a.n || a.account.localeCompare(b.account))
+    .slice(0, 5);
   const earning = log.types.filter((t) => t.state !== 'never');
   return {
     asOf: log.asOf,
@@ -102,6 +110,7 @@ export function overviewOf(source: Source, live: boolean, people: number): Overv
     trend: log.trend,
     byKind: log.byKind,
     types: log.types,
+    accounts,
     waiting,
     fleet: log.fleet,
   };
