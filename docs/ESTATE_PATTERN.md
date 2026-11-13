@@ -1,5 +1,9 @@
 # Estate pattern: add a resource type, a filter, a screen and a test
 
+> **Retired (Goal 40 M2).** The Goal 39 Estate tab and `server/` are gone. Estate is now the console module
+> `console/server/modules/estate/` and `console/web/src/modules/estate/`; add a page as `docs/foundation/MODULE.md` says.
+> This page is kept as history.
+
 One page. The Estate tab has three layers, and each job touches one place.
 
 ```

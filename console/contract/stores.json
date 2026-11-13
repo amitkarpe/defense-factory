@@ -26,14 +26,6 @@
       "what": "The public key of each person's passkey"
     },
     {
-      "id": "estate",
-      "file": "estate.sqlite",
-      "env": "DF_ESTATE_DB",
-      "writer": "estate",
-      "console": "none",
-      "what": "The mock cache of Goal 39"
-    },
-    {
       "id": "console",
       "file": "console-mock.sqlite, console-live.sqlite",
       "env": "DF_CONSOLE_DIR",
