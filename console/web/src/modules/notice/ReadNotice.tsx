@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
@@ -25,17 +25,28 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<NoticeRow | null>(null),
     [error, setError] = useState('');
+  // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
+  const round = useRef(0);
   if (kit.mode !== 'MOCK') return null;
+  const change = (next: string) => {
+    round.current += 1;
+    setText(next);
+    setAnswer(null);
+    setError('');
+    setBusy(false);
+  };
   const read = async () => {
+    const mine = ++round.current;
     setBusy(true);
     setError('');
     setAnswer(null);
     try {
-      setAnswer(await kit.post<NoticeRow>('/v1/notice/read', { name: 'pasted.csv', text }));
+      const found = await kit.post<NoticeRow>('/v1/notice/read', { name: 'pasted.csv', text });
+      if (mine === round.current) setAnswer(found);
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'The notice could not be read.');
+      if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
     } finally {
-      setBusy(false);
+      if (mine === round.current) setBusy(false);
     }
   };
   return (
@@ -59,9 +70,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             label="The notice"
             value={text}
             autoFocus
-            onChange={(event) => setText(event.target.value)}
+            onChange={(event) => change(event.target.value)}
           />
-          <Button type="button" onClick={() => setText(SAMPLE_ADVISORY_CSV)}>
+          <Button type="button" onClick={() => change(SAMPLE_ADVISORY_CSV)}>
             Use the example
           </Button>
           <Button type="submit" look="primary" disabled={busy || !text.trim()}>
