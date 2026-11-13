@@ -22,7 +22,7 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
     const config = readConfig();
     const store = openStore({ dir: config.dir, mode: config.mode });
     const applied = migrate(store, stepsFor(options.modules));
-    const { app, journal } = createApp({
+    const { app, journal, follow } = createApp({
       mode: config.mode,
       auth: authFor(config.auth),
       modules: options.modules,
@@ -38,6 +38,9 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
     if (applied) console.log(`Database: ${applied} new step${applied === 1 ? '' : 's'} applied.`);
     if (unknown)
       console.log(`Recovery: ${unknown} request${unknown === 1 ? ' has' : 's have'} an unknown result now.`);
+    // LIVE: the first follow before the listener, then one every 5 seconds (M3 slice 3).
+    follow();
+    if (config.mode === 'LIVE') setInterval(follow, 5000).unref();
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: config.port }, () =>
       console.log(`Console server ready on 127.0.0.1:${config.port} (${config.mode})`),
     );

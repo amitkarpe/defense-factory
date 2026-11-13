@@ -33,6 +33,8 @@ export const metaQuery = (door: Door) => ({
   queryKey: ['meta', door.person()],
   queryFn: () => door.get<Meta>('/v1/meta'),
   staleTime: 10_000,
+  // LIVE: the time of the data on the pages moves on, so the shell asks again.
+  refetchInterval: 30_000,
 });
 /** For the permission provider: the newest answer for the person who asks now. */
 export const readMeta = (client: QueryClient, door: Door) => (): Promise<Meta> =>

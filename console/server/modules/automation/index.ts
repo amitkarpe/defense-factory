@@ -13,7 +13,7 @@ import {
   type TypeRecord,
 } from '../../../../app/src/core/earned.ts';
 import { fleetSettings, windowText } from '../../../../app/src/core/fleet.ts';
-import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { plural } from '../../../../app/src/core/plural.ts';
 import { learnedTiming, timingLine } from '../../../../app/src/core/timing.ts';
 import { Refusal } from '../../kernel/auth.ts';
@@ -117,23 +117,19 @@ export function fleetRows(entries: LedgerEntry[], mode: LedgerEntry['mode']): Fl
  * counts the runs that are still open: when one passes its three hours, the count changes, and the rows are new.
  */
 export function automationLists(source: Source, live: boolean, now: () => Date = () => new Date()) {
-  let folded = { rev: '', entries: [] as LedgerEntry[] };
-  const entries = () => {
-    const rev = source.rev();
-    if (folded.rev !== rev || !rev) folded = { rev, entries: foldLog(source.text()) };
-    return folded.entries;
-  };
+  const entries = (read: Reader) => source.entries(read);
   const types: ListDef<FixTypeRow> = {
-    rev: () => (live ? `${source.rev()}:${openAutoRuns(entries(), now()).length}` : source.rev()),
-    rows: () => typeRows(entries(), !live, now()),
+    rev: (read) =>
+      live ? `${source.rev(read)}:${openAutoRuns(entries(read), now()).length}` : source.rev(read),
+    rows: (read) => typeRows(entries(read), !live, now()),
     id: (row) => row.id,
     sorts: { order: (row) => row.order, name: (row) => row.name, streak: (row) => row.streak },
     defaultSort: { sort: 'order', order: 'asc' },
     filters: { state: (row) => row.stateText },
   };
   const fleet: ListDef<FleetRow> = {
-    rev: () => source.rev(),
-    rows: () => fleetRows(entries(), live ? 'LAB' : 'MOCK'),
+    rev: (read) => source.rev(read),
+    rows: (read) => fleetRows(entries(read), live ? 'LAB' : 'MOCK'),
     id: (row) => row.id,
     sorts: { order: (row) => row.order },
     defaultSort: { sort: 'order', order: 'asc' },
@@ -199,18 +195,15 @@ function withPromotions(rows: FixTypeRow[], done: PromoteRow[]): FixTypeRow[] {
   });
 }
 
-/** `env`: where the lab's log is, read in LIVE only, as in the Audit module. `now`: the clock, for a test. */
-export function automationModule(
-  env: Record<string, string | undefined> = process.env,
-  now?: () => Date,
-): ServerModule {
+/** LIVE: the lines that the Audit module keeps in the database (M3 slice 3). `now`: the clock, for a test. */
+export function automationModule(now?: () => Date): ServerModule {
   return {
     id: 'automation',
     actions: AUTOMATION_ACTIONS,
     commands: [promote],
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
-      const { types, fleet } = automationLists(logSource(kit.mode, env), live, now);
+      const { types, fleet } = automationLists(logSource(kit.mode), live, now);
       const asked = (read: Reader) => promoteRows(kit.requests(read, ASK));
       const revOf = (rows: PromoteRow[]) => rows.map((r) => `${r.id}.${r.state}`).join();
       // MOCK: a promotion by the second look shows on its type. LIVE has no command yet, so no request.

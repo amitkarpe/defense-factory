@@ -45,8 +45,11 @@ export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: Se
     label: 'TEST',
     provider: mode === 'MOCK' ? { ...mock.provider, ...MOCK_PROVIDER } : undefined,
   });
-  const call = async (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) =>
-    built.app.request(`http://${HOST}${path}`, { ...init, headers: { host: HOST, ...headers } });
+  // LIVE: the server follows its sources every few seconds. Here, before each request, so a test sees what it wrote.
+  const call = async (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) => (
+    built.follow(),
+    built.app.request(`http://${HOST}${path}`, { ...init, headers: { host: HOST, ...headers } })
+  );
   return { ...built, call, ran: demo.ran, store, applied: mock.calls };
 }
 export const post = (body = '{}'): RequestInit => ({ method: 'POST', body });

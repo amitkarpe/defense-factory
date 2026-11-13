@@ -7,7 +7,8 @@ import type { Overview } from '../../../contract/overview.ts';
 import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { fakeBridge, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
-import { mockSource } from '../audit/mock.ts';
+import { auditModule } from '../audit/index.ts';
+import { mockText } from '../audit/mock.ts';
 import { fromLog, overviewModule, overviewOf } from './index.ts';
 
 const DAY = 24 * 3600_000;
@@ -24,7 +25,7 @@ const entry = (n: number, at: number, more: Partial<LedgerEntry>): LedgerEntry =
 });
 
 test('the overview on the mock log: the tiles, the trend and the bars agree with the log', () => {
-  const entries = foldLog(mockSource().text());
+  const entries = foldLog(mockText());
   const o = overviewOf(entries, false, 4);
   assert.equal(o.lines, entries.length);
   assert.equal(o.trend.length, 30);
@@ -101,6 +102,8 @@ test('LIVE: the clean record follows the clock with no new line (#243)', async (
   let clock = new Date(started + 3600_000);
   const env = { DF_LEDGER_FILE: file, DF_PEOPLE_FILE: join(tempFolder(), 'none.json') };
   const s = server('LIVE', fakeBridge(() => Promise.reject(new Error('no bridge'))).ask, undefined, [
+    // The Audit module follows the log into the database, which the overview reads.
+    auditModule(env),
     overviewModule(env, () => clock),
   ]);
   const state = async () => {

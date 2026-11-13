@@ -115,6 +115,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
     modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: SAMPLE_PEOPLE,
     signedIn: false,
+    followedAt: null,
   });
   assert.equal(
     (await raw(s.port, { path: '/v1/meta', headers: { host: `localhost:${s.port}` } })).status,
@@ -215,22 +216,27 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
     port,
   );
   const meta = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-person': 'Mei Lin' } });
-  assert.deepEqual(await meta.json(), {
-    mode: 'LIVE',
-    actor: { name: 'This Mac', role: 'reader' },
-    policy: {
-      ...AUDIT_ACTIONS,
-      ...AUTOMATION_ACTIONS,
-      ...NOTICE_ACTIONS,
-      ...OVERVIEW_ACTIONS,
-      ...PEOPLE_ACTIONS,
-      ...viewsModule.actions,
-      ...estateModule.actions,
+  // The time of the last follow depends on the lab's log on this Mac: it is checked in the Audit tests.
+  assert.deepEqual(
+    { ...(await meta.json()), followedAt: 0 },
+    {
+      mode: 'LIVE',
+      actor: { name: 'This Mac', role: 'reader' },
+      policy: {
+        ...AUDIT_ACTIONS,
+        ...AUTOMATION_ACTIONS,
+        ...NOTICE_ACTIONS,
+        ...OVERVIEW_ACTIONS,
+        ...PEOPLE_ACTIONS,
+        ...viewsModule.actions,
+        ...estateModule.actions,
+      },
+      modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
+      people: [],
+      signedIn: false,
+      followedAt: 0,
     },
-    modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
-    people: [],
-    signedIn: false,
-  });
+  );
   const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });
   assert.equal(signed.status, 503);
   assert.match(((await signed.json()) as { error: string }).error, /^Cannot check who you are/);

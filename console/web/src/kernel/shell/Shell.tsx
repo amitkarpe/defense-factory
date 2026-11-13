@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
+import { freshness } from '../data/providers.ts';
 import { useSession } from '../data/session.tsx';
 import { signOut } from '../data/signin.ts';
 import type { PageModule } from '../module.ts';
@@ -25,6 +26,7 @@ import {
   say,
   SignInIcon,
   SignOutIcon,
+  sgt,
 } from '../ui/index.ts';
 import { SignIn } from './SignIn.tsx';
 import { useDark } from './theme.ts';
@@ -37,6 +39,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const contact = useSyncExternalStore(door.subscribe, door.contact);
   const pages = props.modules.flatMap((module) => module.pages);
   const mock = meta.mode === 'MOCK';
+  // LIVE (M3 slice 3): the pages read the console's copy of the lab's log. Its time is always on screen.
+  const fresh = freshness(meta.followedAt, Date.now());
   const navigate = useNavigate();
   const [signing, setSigning] = useState(false);
   const signedIn = meta.signedIn;
@@ -138,6 +142,11 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             <Badge tone={mock ? 'warn' : 'ok'} className="uppercase">
               {mock ? 'Mock · sample data' : meta.mode}
             </Badge>
+            {!mock && (
+              <Badge tone={fresh === 'fresh' ? 'plain' : 'warn'}>
+                {meta.followedAt === null ? 'Log not read yet' : `Log as of ${sgt(meta.followedAt)}`}
+              </Badge>
+            )}
             <Button
               look="quiet"
               icon={dark ? LightIcon : DarkIcon}

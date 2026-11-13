@@ -133,7 +133,6 @@ const text = (entries: LedgerEntry[]): string => entries.map(entryLine).join('\n
 // ---------- P1 ----------
 
 test('P1: the new default list is the old fold, line for line, on every kind of log', async () => {
-  const s = live();
   const logs: [name: string, write: () => void, count: number][] = [
     ['a log that is not there yet', gone, 0],
     ['an empty log', () => put(''), 0],
@@ -141,9 +140,13 @@ test('P1: the new default list is the old fold, line for line, on every kind of 
     ['12,000 lines', () => put(mockText().replaceAll('"mode":"MOCK"', '"mode":"LAB"')), 12_000],
     ['damaged lines, changes, one id twice, one time twice', () => put(TRICKY), 6],
   ];
-  const revs = new Set<string>();
+  let last = { rev: '', ids: '' };
+  let s = live();
   for (const [name, write, count] of logs) {
     write();
+    // A log with a damaged line removes nothing from the copy (that line may be a row's last good copy). So the
+    // damaged log is the first log of a new console here, and the other logs replace each other on one console.
+    if (name.startsWith('damaged')) s = live();
     const old = bridge.readStrict();
     assert.equal(old.length, count, name);
     const now = await everything(s);
@@ -154,8 +157,11 @@ test('P1: the new default list is the old fold, line for line, on every kind of 
       `${name}: the same ids in the same order`,
     );
     assert.deepEqual(now.lines, old, `${name}: the same fields`);
-    assert.ok(!revs.has(now.rev), `${name}: another log is another revision`);
-    revs.add(now.rev);
+    // Other lines are another revision. A log that is not there and an empty log have the same lines: none.
+    const ids = JSON.stringify(now.lines);
+    if (ids !== last.ids && !name.startsWith('damaged'))
+      assert.notEqual(now.rev, last.rev, `${name}: another log is another revision`);
+    last = { rev: now.rev, ids };
 
     // Oldest first: the times the other way round, and lines with the same time still in the order of the file.
     const oldestFirst = [...old].sort((a, b) => a.at.localeCompare(b.at));
@@ -240,41 +246,65 @@ test('P2: 20 seeded pairs of filter and search give what the old two functions g
 
 // ---------- P4 ----------
 
-test('P4: a log that is there and cannot be read is an error, never an empty list', async () => {
+test('P4: a log that is there and cannot be read is never an empty list: the last lines stay, with their time', async () => {
   const s = live();
   put(text([entry(1), entry(2)]));
   assert.equal((await everything(s)).total, 2);
-  const rev = (await everything(s)).rev;
+  const at = async () => ((await (await s.call('/v1/meta')).json()) as { followedAt: string }).followedAt;
+  const before = await at();
+  assert.ok(before, 'LIVE: the time of the last follow');
 
   const cases: [name: string, breakIt: () => void, mend: () => void][] = [
     ['no permission to read', () => chmodSync(FILE, 0o000), () => chmodSync(FILE, 0o600)],
     [
       'a folder in its place',
       () => (gone(), mkdirSync(FILE)),
-      () => (rmSync(FILE, { recursive: true }), put(text([entry(1), entry(2)]))),
+      () => (rmSync(FILE, { recursive: true }), put(text([entry(1), entry(2), entry(3)]))),
     ],
   ];
   for (const [name, breakIt, mend] of cases) {
+    const kept = (await everything(s)).total;
+    const was = await at();
     breakIt();
     try {
       assert.throws(() => bridge.readStrict(), `${name}: the old strict read throws`);
       assert.deepEqual(bridge.readAll(), [], `${name}: the old route shows an empty list (the difference)`);
-      for (const r of [
-        await s.call(LIST),
-        await s.call(`${LIST}/facets`),
-        await exported(s, { ids: ['id-1'] }),
-        await exported(s, { all: true, query: {}, except: [], rev }),
-      ]) {
-        assert.equal(r.status, 503, name);
-        assert.equal(await error(r), 'The audit log could not be read.', name);
-      }
+      // The new list keeps the lines of the last import, and the time on the page does not move on.
+      assert.equal((await everything(s)).total, kept, name);
+      assert.equal(await at(), was, `${name}: the time stays at the last good follow`);
       // A MOCK server with the same setting never looks at that path.
       assert.equal((await ask<Page<LedgerEntry>>(mock(), LIST)).total, MOCK_LINES, name);
     } finally {
       mend();
     }
-    assert.equal((await everything(s)).total, 2, `${name}: the list is back when the log can be read`);
+    await new Promise((r) => setTimeout(r, 5));
+    assert.notEqual(await at(), was, `${name}: the time moves again when the log can be read`);
   }
+  assert.equal((await everything(s)).total, 3, 'the new line is there');
+});
+
+test('the copy keeps its rows: a log that goes away, and a damaged last line', async () => {
+  const s = live();
+  put(text([entry(1), entry(2), entry(3)]));
+  assert.equal((await everything(s)).total, 3);
+  const at = async () => ((await (await s.call('/v1/meta')).json()) as { followedAt: string }).followedAt;
+  const was = await at();
+  // The log is moved away: a failed read, not an empty log. The rows stay, and the time stops.
+  gone();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await everything(s)).total, 3, 'a missing log keeps the rows');
+  assert.equal(await at(), was, 'the time stays at the last good follow');
+  // The log is back, with its last line cut off half-way: that line keeps its row.
+  const lines = text([entry(1), entry(2), entry(3)])
+    .trimEnd()
+    .split('\n');
+  put([...lines.slice(0, 2), lines[2].slice(0, 30)].join('\n'));
+  assert.deepEqual(
+    (await everything(s)).lines.map((l) => l.id),
+    ['id-3', 'id-2', 'id-1'],
+    'a damaged line keeps its row',
+  );
+  assert.notEqual(await at(), was, 'the log could be read again');
 });
 
 // ---------- P5 ----------

@@ -14,7 +14,15 @@ export interface Meta {
   people: { name: string; role: string }[];
   /** LIVE only: a person signed in to this page (M3 slice 1). */
   signedIn: boolean;
+  /** LIVE: the time the server last read the lab's log into its database (M3 slice 3). MOCK: null. */
+  followedAt: string | null;
 }
+
+/** LIVE: older than this, the time of the data shows as a warning. The server reads the log every 5 seconds. */
+export const STALE_MS = 60_000;
+/** LIVE: how old the data on the pages is. `at` is null before the server could read the lab's log. */
+export const freshness = (at: string | null, now: number): 'none' | 'fresh' | 'stale' =>
+  at === null ? 'none' : now - Date.parse(at) > STALE_MS ? 'stale' : 'fresh';
 
 /** The same question as the server's `can`. The server asks it again for every request. */
 export const allowed = (meta: Meta, action: string): boolean =>
