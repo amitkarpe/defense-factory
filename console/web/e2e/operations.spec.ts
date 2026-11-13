@@ -39,3 +39,24 @@ test('Images: the servers, what Approve would do, and no image yet in the sample
   expect(await findings(page)).toEqual([]);
   await shot(page, 'images-light');
 });
+
+test('a page reads its card again while work runs on the old page, and stops when it is done', async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route('**/v1/operations/images', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    reads += 1;
+    await route.fulfill({
+      response,
+      json: reads === 1 ? { ...body, job: { id: 'j-1', kind: 'make' } } : body,
+    });
+  });
+  await page.goto('/images');
+  const banner = page.getByText('Work is running on the old page.');
+  await expect(banner).toBeVisible();
+  await expect(banner).toBeHidden({ timeout: 8000 });
+  await page.waitForTimeout(6000);
+  expect(reads).toBe(2);
+});
