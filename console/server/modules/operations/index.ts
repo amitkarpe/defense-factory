@@ -1,13 +1,25 @@
-// The Operations module (docs/foundation/M4.md): the old Operations cards as read pages. It changes nothing.
+// The Operations module (docs/foundation/M4.md): the old Operations cards as read pages.
+// M5: their fixed changes, in commands.ts. A change has the second look; the bridge does the work in LIVE.
 // MOCK: the old cards' own sample, from a fresh start (app/src/sampleOps.ts, its read functions only).
 // LIVE: the bridge's read route of the card, with the person's session. The bridge reads AWS; the console does not.
 import { CARDS, type Card } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
+import { listRoutes } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
+import type { Reader } from '../../kernel/db.ts';
+import { COMMANDS, operationRows } from './commands.ts';
 import { OPERATIONS_ACTIONS } from './actions.ts';
 
 export { OPERATIONS_ACTIONS };
+export { OPERATIONS_MOCK } from './commands.ts';
+
+/** A job of a card, by its id. MOCK: the sample's own job, which moves on when it is read, as on the old card. */
+const JOBS: Partial<Record<Card, (id: string) => unknown>> = {
+  patching: (id) => sampleOps.patchJob(id),
+};
+/** A job id: the sample's short ones in MOCK; the bridge seam checks the LIVE ones again. */
+const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
 
 /** The old card's sample answer. Only the read functions: nothing of the sample changes. */
 const SAMPLE: Record<Card, () => unknown> = {
@@ -47,6 +59,7 @@ export function operationsModule(): ServerModule {
   return {
     id: 'operations',
     actions: OPERATIONS_ACTIONS,
+    commands: COMMANDS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
       if (!live) checkSample();
@@ -57,6 +70,37 @@ export function operationsModule(): ServerModule {
           return c.json(await c.var.bridge.card(card));
         });
       }
+      for (const [card, job] of Object.entries(JOBS) as [Card, (id: string) => unknown][]) {
+        kit.get(`/v1/operations/${card}/jobs/:id`, 'operations.read', async (c) => {
+          const id = c.req.param('id') ?? '';
+          if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
+          if (!live) {
+            try {
+              return c.json(job(id));
+            } catch {
+              throw new Refusal(404, 'No such job.');
+            }
+          }
+          if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+          return c.json(await c.var.bridge.job(card, id));
+        });
+      }
+      // Every request of every Operations command, newest first: the second person decides in Requests.
+      const asked = (read: Reader) =>
+        COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action))).sort((a, b) =>
+          b.askedAt.localeCompare(a.askedAt),
+        );
+      listRoutes(kit, '/v1/operations/requests', 'operations.read', {
+        rev: (read) =>
+          asked(read)
+            .map((r) => `${r.id}.${r.state}`)
+            .join(),
+        rows: asked,
+        id: (row) => row.id,
+        sorts: { askedAt: (row) => row.askedAt, name: (row) => row.name },
+        defaultSort: { sort: 'askedAt', order: 'desc' },
+        filters: { state: (row) => row.stateText },
+      });
     },
   };
 }

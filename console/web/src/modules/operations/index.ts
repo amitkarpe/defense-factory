@@ -1,28 +1,97 @@
-// The Operations pages (docs/foundation/M4.md): the old Operations cards as read pages, under "Operations".
+// The Operations pages (docs/foundation/M4.md): the old Operations cards, under "Operations".
+// M5: their fixed commands as buttons, and Approvals, where a manager who did not ask decides a change.
 import type {
   Containers,
   Costs,
   Functions,
   Images,
+  OperationRow,
   Patching,
   Rules,
 } from '../../../../contract/operations.ts';
-import type { PageModule } from '../../kernel/module.ts';
+import type { ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
 import {
+  CheckIcon,
   ContainerIcon,
   CostIcon,
   FunctionIcon,
   ImageIcon,
   PatchIcon,
   RulesIcon,
+  time,
+  WaitsIcon,
+  type Tone,
 } from '../../kernel/ui/index.ts';
 import { cardView } from './Card.tsx';
+import { confirmed, type Answered } from './facts.ts';
 import { containersFacts } from './containers.ts';
 import { costsFacts } from './costs.ts';
 import { functionsFacts } from './functions.ts';
 import { imagesFacts } from './images.ts';
-import { patchingFacts } from './patching.ts';
+import { patchingCommands, patchingFacts } from './patching.ts';
 import { rulesFacts } from './rules.ts';
+
+const TONES: Record<string, Tone> = { asked: 'warn', done: 'ok', failed: 'danger', unknown: 'danger' };
+/** The one request of a selection: its command's name and its journal id (`patch-install.<id>`). */
+const requestOf = (selection: SelectionBody): { name: string; command: string } => {
+  if (!('ids' in selection) || selection.ids.length !== 1) throw new Error('Pick one request.');
+  const id = selection.ids[0];
+  const dot = id.indexOf('.');
+  return { name: id.slice(0, dot), command: id.slice(dot + 1) };
+};
+
+const approvals: ListPage<OperationRow> = {
+  kind: 'list',
+  path: '/approvals',
+  title: 'Approvals',
+  icon: WaitsIcon,
+  group: 'operations',
+  source: '/v1/operations/requests',
+  noun: ['request', 'requests'],
+  id: (r) => r.id,
+  columns: [
+    { id: 'name', title: 'Change', width: 'wide', value: (r) => r.name, opens: true, sort: 'name' },
+    {
+      id: 'state',
+      title: 'State',
+      width: 'medium',
+      value: (r) => r.stateText,
+      kind: 'badge',
+      tone: (r) => TONES[r.state] ?? 'plain',
+    },
+    { id: 'asked', title: 'Asked by', width: 'medium', value: (r) => r.askedBy },
+    { id: 'decided', title: 'Decided by', width: 'medium', value: (r) => r.decidedBy || '—' },
+    { id: 'at', title: 'Asked', width: 'medium', value: (r) => r.askedAt, kind: 'time', sort: 'askedAt' },
+  ],
+  defaultSort: { sort: 'askedAt', order: 'desc' },
+  filters: [{ id: 'state', title: 'State' }],
+  detail: (r) => ({
+    title: r.name,
+    about: r.said ?? r.stateText,
+    fields: [
+      { label: 'What', value: r.target },
+      { label: 'Asked by', value: r.askedBy },
+      { label: 'Asked', value: time(r.askedAt) },
+      { label: 'Decided by', value: r.decidedBy || 'Nobody yet. A manager who did not ask decides.' },
+      ...(r.jobId ? [{ label: 'Job on the bridge', value: r.jobId }] : []),
+    ],
+  }),
+  actions: [
+    {
+      id: 'approve',
+      title: 'Approve',
+      icon: CheckIcon,
+      action: 'operations.decide',
+      one: true,
+      run: async (selection, kit) => {
+        const { name, command } = requestOf(selection);
+        const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, { command });
+        return confirmed(answer, 'Approved. The work started; its page follows it.');
+      },
+    },
+  ],
+  empty: { title: 'No request', text: 'A change asked for on an Operations page waits here for a manager.' },
+};
 
 export const operationsPages: PageModule = {
   id: 'operations',
@@ -33,7 +102,10 @@ export const operationsPages: PageModule = {
       title: 'Patching',
       icon: PatchIcon,
       group: 'operations',
-      View: cardView<Patching>('patching', 'Patching', (a) => patchingFacts(a)),
+      View: cardView<Patching>('patching', 'Patching', (a) => patchingFacts(a), {
+        commands: patchingCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     {
       kind: 'view',
@@ -75,5 +147,6 @@ export const operationsPages: PageModule = {
       group: 'operations',
       View: cardView<Costs>('costs', 'Costs', (a) => costsFacts(a)),
     },
+    approvals,
   ],
 };

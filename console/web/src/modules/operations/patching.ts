@@ -3,7 +3,16 @@
 import type { Patching } from '../../../../contract/operations.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
-import { dueIn, NOT_CHECKED, timeRow, type CardFacts, type Fact, type Row, type Tone } from './facts.ts';
+import {
+  dueIn,
+  NOT_CHECKED,
+  timeRow,
+  type CardCommand,
+  type CardFacts,
+  type Fact,
+  type Row,
+  type Tone,
+} from './facts.ts';
 
 export { NOT_CHECKED };
 
@@ -137,4 +146,27 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
     running: !!p.job,
     ...(p.servers.length ? {} : { empty: 'No lab server is running. Nothing to patch.' }),
   };
+}
+
+/** The Patching buttons (M5, slice 1). A scan only reads. An install waits for a manager who did not ask, and the
+ * bridge refuses it when the list of patches changed since this page read it (`set`). */
+export function patchingCommands(p: Patching): CardCommand[] {
+  if (!p.servers.length) return [];
+  const scan: CardCommand = {
+    id: 'patch-scan',
+    title: 'Scan now',
+    action: 'operations.patch-scan',
+    input: {},
+    said: 'Scan started. This page follows it.',
+  };
+  if (!p.servers.every((s) => s.operation) || !p.patches) return [scan];
+  const install = (restart: boolean): CardCommand => ({
+    id: restart ? 'patch-install-restart' : 'patch-install',
+    title: restart ? 'Ask to install and restart' : 'Ask to install',
+    action: 'operations.patch-install',
+    input: { set: p.set, restart },
+    said: 'Asked. A manager who did not ask decides, in Approvals.',
+    waits: true,
+  });
+  return [scan, install(false), install(true)];
 }

@@ -13,3 +13,37 @@ export type {
 /** The cards that the console reads, each by the bridge's read route of the same name (/api/<card>). */
 export const CARDS = ['patching', 'images', 'rules', 'containers', 'functions', 'costs'] as const;
 export type Card = (typeof CARDS)[number];
+
+/**
+ * The fixed changes that the console may ask of the bridge (docs/foundation/M5.md, decision 1). A closed list:
+ * each name posts one bridge route, and nothing else can be posted. `readOnly`: a check that only reads AWS,
+ * which one person may run without a second look (decision 2).
+ */
+export const BRIDGE_OPERATIONS = {
+  'patch-scan': { path: '/api/patching/scan', readOnly: true },
+  'patch-install': { path: '/api/patching/install', readOnly: false },
+} as const;
+export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
+export const isBridgeOperation = (name: string): name is BridgeOperation =>
+  Object.hasOwn(BRIDGE_OPERATIONS, name);
+
+/** One request of an Operations command, as the Requests list shows it (M5). */
+export interface OperationRow {
+  /** `<command name>.<journal id>`, for example "patch-install.4f…": one list row, and the route to decide it. */
+  id: string;
+  /** The request's id in the kernel's journal. */
+  command: string;
+  /** The command's action, for example "operations.patch-install". */
+  action: string;
+  name: string;
+  target: string;
+  askedBy: string;
+  askedAt: string;
+  state: string;
+  stateText: string;
+  decidedBy: string;
+  /** The bridge's job, once the change started. */
+  jobId?: string;
+  /** The words of a refusal: the bridge's own, or the sample's. */
+  said?: string;
+}

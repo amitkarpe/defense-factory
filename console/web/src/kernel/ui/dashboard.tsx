@@ -20,6 +20,11 @@ export function Lead(props: { children: ReactNode }) {
   return <p className="-mt-2 mb-4 text-muted-foreground md:-mt-3">{props.children}</p>;
 }
 
+/** A row of buttons under the lead: the page's commands (M5). */
+export function Actions(props: { children: ReactNode }) {
+  return <div className="mb-4 flex flex-wrap items-center gap-2">{props.children}</div>;
+}
+
 /** A row of number tiles. */
 export function Tiles(props: { children: ReactNode }) {
   return <div className="mb-4 grid grid-cols-2 gap-4 lg:grid-cols-5">{props.children}</div>;

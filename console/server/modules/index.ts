@@ -2,10 +2,10 @@
 import type { ServerModule } from '../kernel/module.ts';
 import { auditModule } from './audit/index.ts';
 import { automationModule } from './automation/index.ts';
-export { MOCK_PROVIDER } from './automation/index.ts';
+import { MOCK_PROVIDER as AUTOMATION_MOCK } from './automation/index.ts';
 import { overviewModule } from './overview/index.ts';
 import { noticeModule } from './notice/index.ts';
-import { operationsModule } from './operations/index.ts';
+import { OPERATIONS_MOCK, operationsModule } from './operations/index.ts';
 import { peopleModule } from './people/index.ts';
 import { estateModule } from './estate/index.ts';
 import { viewsModule } from './views/index.ts';
@@ -20,3 +20,6 @@ export const MODULES: ServerModule[] = [
   viewsModule,
   estateModule,
 ];
+
+/** MOCK: the modules' providers. Each changes nothing outside this process. */
+export const MOCK_PROVIDER = { ...AUTOMATION_MOCK, ...OPERATIONS_MOCK };

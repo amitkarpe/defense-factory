@@ -4,7 +4,7 @@ import { Refine } from '@refinedev/core';
 import { QueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router';
-import type { Door } from './data/door.ts';
+import { newKey, type Door } from './data/door.ts';
 import { accessControl, dataProvider } from './data/providers.ts';
 import { readMeta, SessionProvider, useSession } from './data/session.tsx';
 import { ListPage } from './grid/ListPage.tsx';
@@ -87,9 +87,17 @@ export function Console({ modules, door }: { modules: readonly PageModule[]; doo
   );
 }
 
-/** A view page gets reads through the door, and the mode. */
+/** A view page gets reads and commands through the door, the mode, and what the person may do. */
 function ViewRoute({ page, door }: { page: ViewPage; door: Door }) {
   const { meta } = useSession();
-  const kit = useMemo(() => ({ get: door.get, mode: meta.mode }), [door, meta.mode]);
+  const kit = useMemo(
+    () => ({
+      get: door.get,
+      mode: meta.mode,
+      post: <A,>(path: string, body: unknown) => door.post<A>(path, body, newKey()),
+      may: (action: string) => (meta.policy[action] ?? []).includes(meta.actor.role),
+    }),
+    [door, meta],
+  );
   return <page.View kit={kit} />;
 }

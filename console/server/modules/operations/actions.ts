@@ -1,7 +1,10 @@
-// The Operations module's rows of the policy table (docs/foundation/M4.md). Read pages only: everyone reads.
-// The fixed commands (scan, install, make, fix, tidy) come in M5.
+// The Operations module's rows of the policy table (docs/foundation/M4.md, M5.md). Everyone reads.
+// M5: ops or a manager asks for a change, or runs a read-only check; a manager decides, never the one who asked.
 import type { Policy } from '../../kernel/auth.ts';
 
 export const OPERATIONS_ACTIONS: Policy = {
   'operations.read': ['reader', 'ops', 'manager'],
+  'operations.patch-scan': ['ops', 'manager'],
+  'operations.patch-install': ['ops', 'manager'],
+  'operations.decide': ['manager'],
 };
