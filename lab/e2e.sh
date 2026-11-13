@@ -74,8 +74,9 @@ LAB_NAMES="$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 eval "$LAB_NAMES"
 export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
 PAGE="127.0.0.1:$PAGE_PORT"
-OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "$OUT"
+# One folder per run, made atomically (no -p): two runs of one lab never share a log, so one run's "Creating" line is never read by another.
+OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(date -u +%Y%m%dT%H%M%SZ)-$$"
+mkdir -p "$(dirname "$OUT")"; mkdir "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
 STARTED=()
 TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"

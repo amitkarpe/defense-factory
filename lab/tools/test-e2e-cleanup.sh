@@ -37,4 +37,11 @@ run created
 [ "$(grep -c "^lab.sh down" "$T/lab.log")" = 1 ] || fail "the trap did not run down once for the stack this run created: $(cat "$T/lab.log")"
 ok "up created the stack and then failed: the trap runs down once and keeps exit 1"
 
+# Two runs of one lab right after each other (the same second, the same evidence folder): the refused one must not see the other's "Creating" line.
+run created; run refused
+[ "$rc" = 1 ] || fail "a refused up after a created one did not end with exit 1 (exit $rc): $(cat "$T/run.out")"
+! grep -q "^lab.sh down" "$T/lab.log" || fail "the refused run ran down on the stack of the run before it: $(cat "$T/lab.log")"
+[ "$(find "$T/out" -maxdepth 1 -name 'e2e-*' | wc -l | tr -d ' ')" -ge 3 ] || fail "each run did not get its own folder"
+ok "a refused up after a run that created the stack: its own folder, no Creating line, no down call"
+
 echo "e2e cleanup with a fake lab.sh: all checks passed"
