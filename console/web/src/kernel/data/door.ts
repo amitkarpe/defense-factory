@@ -21,9 +21,8 @@ export interface Door {
   get<T>(path: string): Promise<T>;
   /** A POST with a JSON body. `key` is the idempotency key of a command: one for each click. */
   post<T>(path: string, body: unknown, key?: string): Promise<T>;
-  /** MOCK only: the sample person who asks. The server ignores it in LIVE. */
+  /** MOCK only: the sample person who asks, fixed when the page starts. The server ignores it in LIVE. */
   person(): string | null;
-  setPerson(name: string | null): void;
   contact(): Contact;
   /** Tells a listener when `contact().ok` changes. It returns the way to stop listening. */
   subscribe(listener: () => void): () => void;
@@ -40,7 +39,7 @@ export function createDoor(options: {
   const ask = options.ask ?? ((...args: Parameters<typeof fetch>) => fetch(...args));
   const now = options.now ?? (() => Date.now());
   const listeners = new Set<() => void>();
-  let person = options.person ?? null;
+  const person = options.person ?? null;
   let contact: Contact = { ok: true, last: null };
   const heard = (ok: boolean): void => {
     const changed = contact.ok !== ok;
@@ -83,9 +82,6 @@ export function createDoor(options: {
         body: JSON.stringify(body),
       }),
     person: () => person,
-    setPerson: (name) => {
-      person = name;
-    },
     contact: () => contact,
     subscribe: (listener) => {
       listeners.add(listener);

@@ -1,9 +1,20 @@
 // Who uses the page, and in which mode the server runs. The server says both (GET /v1/meta).
-// In MOCK the page may name a sample person. In LIVE it never names anyone.
+// In MOCK the page may name a sample person; the page offers that in MOCK only, and a LIVE server ignores a name.
+// A page has one person for its whole life: a switch stores the choice and loads the page again, so nothing of
+// the person before (a selection, a list, a request on its way) lives on under the new name.
 import { useQuery, type QueryClient } from '@tanstack/react-query';
-import { createContext, useContext, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useContext, useMemo, type ReactNode } from 'react';
 import type { Door } from './door.ts';
 import type { Meta } from './providers.ts';
+
+const CHOICE = 'df-console-person';
+/** The sample person that this tab chose (MOCK), or null. The page reads it once, when it starts. */
+export const chosenPerson = (): string | null => sessionStorage.getItem(CHOICE);
+function choosePerson(name: string | null): void {
+  if (name === null) sessionStorage.removeItem(CHOICE);
+  else sessionStorage.setItem(CHOICE, name);
+  location.reload();
+}
 
 export const metaQuery = (door: Door) => ({
   queryKey: ['meta', door.person()],
@@ -17,9 +28,7 @@ export const readMeta = (client: QueryClient, door: Door) => (): Promise<Meta> =
 export interface Session {
   meta: Meta;
   door: Door;
-  /** The person that the page names now (MOCK), or null. `meta` is always the server's answer for this person. */
-  person: string | null;
-  /** MOCK only: names a sample person, or nobody (null). */
+  /** MOCK only: names a sample person, or nobody (null), and loads the page again. */
   setPerson(name: string | null): void;
 }
 const SessionContext = createContext<Session | null>(null);
@@ -39,28 +48,17 @@ export function SessionProvider(props: {
   children: ReactNode;
 }) {
   const { door } = props;
-  // The door holds the name. This state only makes the page ask again.
-  const [person, setPersonState] = useState(door.person());
-  // From the click until the server has answered for the new person, the page waits and shows no list and no
-  // button. So the person on the screen, the lists and the name on every request change together.
-  const meta = useQuery({ ...metaQuery(door), queryKey: ['meta', person] });
+  const meta = useQuery(metaQuery(door));
   const session = useMemo(
-    (): Session | null =>
-      meta.data
-        ? {
-            meta: meta.data,
-            door,
-            person,
-            setPerson: (name) => {
-              door.setPerson(name);
-              setPersonState(name);
-            },
-          }
-        : null,
-    [meta.data, door, person],
+    (): Session | null => (meta.data ? { meta: meta.data, door, setPerson: choosePerson } : null),
+    [meta.data, door],
   );
   if (!session) {
-    if (meta.error) return props.failed(meta.error.message, () => void meta.refetch());
+    // With a stored name the next try starts as nobody: a name that the server no longer knows cannot lock the tab.
+    if (meta.error)
+      return props.failed(meta.error.message, () =>
+        door.person() ? choosePerson(null) : void meta.refetch(),
+      );
     return props.waiting;
   }
   return <SessionContext.Provider value={session}>{props.children}</SessionContext.Provider>;
