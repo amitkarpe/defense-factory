@@ -70,9 +70,30 @@ export interface SelectionAction {
   run(selection: SelectionBody, kit: ActionKit): Promise<string>;
 }
 
+/** Where a page sits in the menu: the main pages first, then the modules. */
+export type Group = 'main' | 'modules';
+
+/** What the kernel hands a view page: reads only. */
+export interface ViewKit {
+  get<A>(path: string): Promise<A>;
+  mode: string;
+}
+
+/** A page that is not a list, such as the Overview. It draws with the parts of kernel/ui only. */
+export interface ViewPage {
+  kind: 'view';
+  path: string;
+  title: string;
+  icon: Icon;
+  group?: Group;
+  View: ComponentType<{ kit: ViewKit }>;
+}
+
 /** One list page: a grid on a list of the server, with a detail drawer. */
 export interface ListPage<T> {
   kind: 'list';
+  /** Default: "modules". */
+  group?: Group;
   Tools?: ComponentType<{ kit: ListToolsKit }>;
   /** The page's address, for example "/audit". */
   path: string;
@@ -106,5 +127,5 @@ export interface PageModule {
   /** The same id as the server module. */
   id: string;
   /** Its pages. Each one is an entry of the menu. */
-  pages: readonly ListPage<never>[];
+  pages: readonly (ListPage<never> | ViewPage)[];
 }

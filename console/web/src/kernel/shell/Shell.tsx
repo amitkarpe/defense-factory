@@ -19,7 +19,6 @@ import {
   MenuNote,
   NoContactIcon,
   Palette,
-  PersonIcon,
 } from '../ui/index.ts';
 import { useDark } from './theme.ts';
 
@@ -48,42 +47,77 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
     },
   ];
 
+  const link = (page: (typeof pages)[number]) => (
+    <NavLink
+      key={page.path}
+      to={page.path}
+      className={({ isActive }) =>
+        cx(
+          'flex h-control items-center gap-3 rounded-lg px-3 text-sm font-medium md:h-10 md:text-base',
+          isActive
+            ? 'bg-sidebar-accent text-sidebar-foreground'
+            : 'text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground',
+        )
+      }
+    >
+      <page.icon aria-hidden className="size-4 shrink-0 md:size-5" />
+      {page.title}
+    </NavLink>
+  );
+  const main = pages.filter((page) => page.group === 'main');
+  const rest = pages.filter((page) => page.group !== 'main');
+  const initials = meta.actor.name
+    .split(/\s+/)
+    .map((word) => word[0] ?? '')
+    .join('')
+    .slice(0, 2)
+    .toUpperCase();
+  const who = (
+    <>
+      <span
+        aria-hidden
+        className="grid size-8 place-items-center rounded-full bg-accent text-xs font-bold text-accent-foreground"
+      >
+        {initials}
+      </span>
+      <span className="flex flex-col text-left leading-tight">
+        <span className="text-sm font-semibold">{meta.actor.name}</span>
+        <span className="text-xs text-muted-foreground capitalize">{meta.actor.role}</span>
+      </span>
+    </>
+  );
+
   return (
     <div className="flex min-h-dvh flex-col md:h-dvh md:flex-row">
       <nav
         aria-label="Console"
         className="flex shrink-0 flex-wrap items-center gap-1 bg-sidebar p-2 text-sidebar-foreground md:w-menu md:flex-col md:flex-nowrap md:items-stretch md:p-3"
       >
-        <div className="flex items-center gap-2 px-2 py-1 font-semibold md:mb-3">
-          <BrandIcon aria-hidden className="size-5" />
-          Defense Factory
+        <div className="flex items-center gap-3 px-2 py-1 md:mb-5">
+          <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
+            <BrandIcon aria-hidden className="size-5" />
+          </span>
+          <span className="flex flex-col leading-tight">
+            <span className="font-bold">Defense Factory</span>
+            <span className="text-xs text-sidebar-muted">AWS operations console</span>
+          </span>
         </div>
-        {pages.map((page) => (
-          <NavLink
-            key={page.path}
-            to={page.path}
-            className={({ isActive }) =>
-              cx(
-                'flex h-control items-center gap-2 rounded-md px-3 text-sm font-medium',
-                isActive
-                  ? 'bg-sidebar-accent text-sidebar-foreground'
-                  : 'text-sidebar-muted hover:bg-sidebar-accent',
-              )
-            }
-          >
-            <page.icon aria-hidden className="size-4 shrink-0" />
-            {page.title}
-          </NavLink>
-        ))}
+        {main.map(link)}
+        {rest.length > 0 && (
+          <p className="hidden px-3 pt-5 pb-1 text-xs font-semibold tracking-wider text-sidebar-muted uppercase md:block">
+            Modules
+          </p>
+        )}
+        {rest.map(link)}
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-2 md:px-page md:py-4">
-          <h1 className="text-lg font-semibold md:text-title md:tracking-title">{props.title}</h1>
-          <Badge tone={mock ? 'warn' : 'ok'} className="uppercase">
-            {mock ? 'Mock · sample data' : meta.mode}
-          </Badge>
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-2 md:px-page">
+          <Palette entries={entries} />
           <div className="flex flex-1 flex-wrap items-center justify-end gap-2">
+            <Badge tone={mock ? 'warn' : 'ok'} className="uppercase">
+              {mock ? 'Mock · sample data' : meta.mode}
+            </Badge>
             <Button
               look="quiet"
               icon={dark ? LightIcon : DarkIcon}
@@ -94,8 +128,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
               <Menu
                 label="Who uses the console"
                 trigger={
-                  <Button icon={PersonIcon} data-part="person">
-                    {meta.actor.name} · {meta.actor.role}
+                  <Button look="quiet" data-part="person">
+                    {who}
                     <DownIcon aria-hidden className="size-4" />
                   </Button>
                 }
@@ -115,12 +149,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
                 />
               </Menu>
             ) : (
-              <span
-                className="inline-flex items-center gap-2 text-sm text-muted-foreground"
-                data-part="person"
-              >
-                <PersonIcon aria-hidden className="size-4" />
-                {meta.actor.name} · {meta.actor.role}
+              <span className="inline-flex items-center gap-2" data-part="person">
+                {who}
               </span>
             )}
           </div>
@@ -134,8 +164,10 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             </span>
           </Banner>
         )}
-        <main className="flex min-h-0 flex-1 flex-col p-4 md:px-page md:py-5">{props.children}</main>
-        <Palette entries={entries} />
+        <main className="flex min-h-0 flex-1 flex-col p-4 md:px-page md:py-5">
+          <h1 className="mb-4 text-2xl font-bold tracking-title md:text-3xl">{props.title}</h1>
+          {props.children}
+        </main>
       </div>
     </div>
   );

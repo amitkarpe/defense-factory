@@ -96,6 +96,7 @@
     { "method": "GET", "path": "/v1/notice/samples", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/samples/facets", "owner": "console" },
     { "method": "POST", "path": "/v1/notice/read", "owner": "console" },
+    { "method": "GET", "path": "/v1/overview/summary", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items/facets", "owner": "console" },
     { "method": "GET", "path": "/v1/views/items", "owner": "console" },

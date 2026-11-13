@@ -32,6 +32,7 @@ interface ExportFile {
 
 const audit: ListPage<LedgerEntry> = {
   kind: 'list',
+  group: 'main',
   path: '/audit',
   title: 'Audit',
   icon: LogIcon,
