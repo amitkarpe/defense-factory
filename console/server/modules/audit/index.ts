@@ -6,6 +6,7 @@ import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfe
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
+import { LEDGER_SQL } from './ledger.ts';
 import { mockExport, mockSource } from './mock.ts';
 import { fileSource, logFile, type Source } from './source.ts';
 
@@ -31,6 +32,8 @@ export function auditModule(env: Record<string, string | undefined> = process.en
   return {
     id: 'audit',
     actions: AUDIT_ACTIONS,
+    // M3 slice 2: the lab's log, imported by hand (cli.ts import). The list still reads the file until slice 3.
+    migrations: [LEDGER_SQL],
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
       const list = auditList(live ? fileSource(logFile(env)) : mockSource());
