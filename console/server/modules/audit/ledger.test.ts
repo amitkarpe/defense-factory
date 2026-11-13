@@ -8,7 +8,7 @@ import { foldLog, type LedgerEntry, type LogLine } from '../../../../app/src/cor
 import { ROOT } from '../../../contract/source.ts';
 import { tempFolder, tempStore } from '../../test/store.ts';
 import { auditModule } from './index.ts';
-import { compareLog, importLog, storedLog } from './ledger.ts';
+import { compareLog, followLog, importLog, storedLog, storedRev } from './ledger.ts';
 import { mockText } from './mock.ts';
 
 const entry = (n: number, at: string, more: Partial<LedgerEntry> = {}): LogLine => ({
@@ -66,7 +66,7 @@ for (const [name, log] of Object.entries(FIXTURES)) {
     // A second import of the same log adds and changes nothing.
     assert.deepEqual(
       s.tx((tx) => importLog(tx, log)),
-      { added: 0, changed: 0, removed: 0, total: first.total },
+      { added: 0, changed: 0, removed: 0, damaged: first.damaged, total: first.total },
     );
   });
 }
@@ -80,7 +80,7 @@ test('a log that grows: new lines are added, a patched line is changed, and the 
     text([entry(3, T(5)), { type: 'patch', id: 'l-1', patch: { outcome: 'Fixed.' } }, entry(4, T(2))]);
   assert.deepEqual(
     s.tx((tx) => importLog(tx, after)),
-    { added: 2, changed: 1, removed: 0, total: 4 },
+    { added: 2, changed: 1, removed: 0, damaged: 0, total: 4 },
   );
   assert.deepEqual(compareLog(s.read, after), []);
   // A database that differs from the log is named.
@@ -88,9 +88,34 @@ test('a log that grows: new lines are added, a patched line is changed, and the 
   // Another log in its place (slice 3): the database follows it. Two lines go, and line 1 loses its patch.
   assert.deepEqual(
     s.tx((tx) => importLog(tx, before)),
-    { added: 0, changed: 1, removed: 2, total: 2 },
+    { added: 0, changed: 1, removed: 2, damaged: 0, total: 2 },
   );
   assert.deepEqual(compareLog(s.read, before), []);
+});
+
+test('slice 3: a damaged line removes nothing; a missing log is an error once there are rows; ties follow a new order', () => {
+  const s = store();
+  const log = text([entry(1, T(1)), entry(2, T(5)), entry(3, T(5))]);
+  s.tx((tx) => importLog(tx, log));
+  // The last line cut off: 2 lines fold, 1 is damaged, and its row stays.
+  const cut = log.trimEnd().split('\n');
+  const damaged = [...cut.slice(0, 2), cut[2].slice(0, 20)].join('\n');
+  assert.deepEqual(
+    s.tx((tx) => importLog(tx, damaged)),
+    { added: 0, changed: 0, removed: 0, damaged: 1, total: 3 },
+  );
+  // No log, with rows: an error, and nothing changes. No log, with no rows: an empty log.
+  assert.throws(
+    () => s.tx((tx) => followLog(tx, null)),
+    /The log is not there. The database keeps its 3 lines/,
+  );
+  assert.equal(store().tx((tx) => followLog(tx, null)).total, 0);
+  // The same lines, the tie in the other order: the copy takes the new order, and the revision moves.
+  const rev = storedRev(s.read);
+  const swapped = text([entry(1, T(1)), entry(3, T(5)), entry(2, T(5))]);
+  s.tx((tx) => importLog(tx, swapped));
+  assert.deepEqual(compareLog(s.read, swapped), []);
+  assert.notEqual(storedRev(s.read), rev);
 });
 
 test('cli.ts import: LIVE only, the log is read and not written, and a second run adds nothing', () => {

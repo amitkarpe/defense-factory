@@ -6,7 +6,7 @@ import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfe
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
-import { importLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
+import { followLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
 import { mockExport, mockSource } from './mock.ts';
 import { fileSource, logFile, storedSource, type Source } from './source.ts';
 
@@ -42,8 +42,11 @@ export function auditModule(env: Record<string, string | undefined> = process.en
       const file = fileSource(logFile(env));
       const rev = file.rev();
       if (rev === seen) return;
-      const text = file.text();
-      commit((tx) => importLog(tx, text));
+      const text = rev === 'none' ? null : file.text();
+      const done = commit((tx) => followLog(tx, text));
+      // The count only: a line of the log may name a person.
+      if (done.damaged)
+        console.error(`Audit: ${done.damaged} damaged lines in the log. Nothing was removed.`);
       seen = rev;
     },
     routes: (kit) => {

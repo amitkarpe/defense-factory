@@ -20,46 +20,90 @@ export interface Imported {
   changed: number;
   /** Lines that are no longer in the log: another log was put in its place. */
   removed: number;
+  /** Lines of the log that are not JSON. While there are any, nothing is removed. */
+  damaged: number;
   /** Lines in the database after the import. */
   total: number;
 }
 
+/** Lines of the text that the fold skips because they are not JSON: a damaged or half-written line. */
+const damagedLines = (text: string): number =>
+  text.split('\n').filter((raw) => {
+    if (!raw.trim()) return false;
+    try {
+      JSON.parse(raw);
+      return false;
+    } catch {
+      return true;
+    }
+  }).length;
+
 /**
  * Takes the text of the log into the database, in one transaction. The fold's order is newest first, with ties in
  * the order of the file; a new line goes in after every line before it, so `seq` keeps the file's order of ties.
+ * The database is a copy of the log (M3 slice 3): a line that left the log goes, and a new order of ties is taken.
+ * A text with a damaged line removes nothing: that line may be the last good copy of a row.
  */
 export function importLog(tx: Tx, text: string): Imported {
   const entries = foldLog(text);
+  const damaged = damagedLines(text);
   let added = 0;
   let changed = 0;
-  // Oldest first, and a tie in reverse, so that the rows are added in the order of the file.
-  for (let i = entries.length - 1; i >= 0;) {
-    let j = i;
-    while (j > 0 && entries[j - 1].at === entries[i].at) j -= 1;
-    for (let k = j; k <= i; k += 1) {
-      const entry = entries[k];
-      const json = JSON.stringify(entry);
-      const was = tx.get<{ entry: string }>('SELECT entry FROM audit_ledger WHERE id = ?', entry.id);
-      if (!was) {
-        tx.run('INSERT INTO audit_ledger (id, at, entry) VALUES (?, ?, ?)', entry.id, entry.at, json);
-        added += 1;
-      } else if (was.entry !== json) {
-        tx.run('UPDATE audit_ledger SET at = ?, entry = ? WHERE id = ?', entry.at, json, entry.id);
-        changed += 1;
+  /** Oldest first, and a tie in reverse, so that the rows are added in the order of the file. */
+  const put = (): void => {
+    for (let i = entries.length - 1; i >= 0;) {
+      let j = i;
+      while (j > 0 && entries[j - 1].at === entries[i].at) j -= 1;
+      for (let k = j; k <= i; k += 1) {
+        const entry = entries[k];
+        const json = JSON.stringify(entry);
+        const was = tx.get<{ entry: string }>('SELECT entry FROM audit_ledger WHERE id = ?', entry.id);
+        if (!was) {
+          tx.run('INSERT INTO audit_ledger (id, at, entry) VALUES (?, ?, ?)', entry.id, entry.at, json);
+          added += 1;
+        } else if (was.entry !== json) {
+          tx.run('UPDATE audit_ledger SET at = ?, entry = ? WHERE id = ?', entry.at, json, entry.id);
+          changed += 1;
+        }
       }
+      i = j - 1;
     }
-    i = j - 1;
-  }
-  const ids = new Set(entries.map((entry) => entry.id));
+  };
+  put();
   let removed = 0;
-  for (const { id } of tx.all<{ id: string }>('SELECT id FROM audit_ledger')) {
-    if (ids.has(id)) continue;
-    tx.run('DELETE FROM audit_ledger WHERE id = ?', id);
-    removed += 1;
+  let reordered = false;
+  if (!damaged) {
+    const ids = new Set(entries.map((entry) => entry.id));
+    for (const { id } of tx.all<{ id: string }>('SELECT id FROM audit_ledger')) {
+      if (ids.has(id)) continue;
+      tx.run('DELETE FROM audit_ledger WHERE id = ?', id);
+      removed += 1;
+    }
+    // Another log with the same lines and another order of ties: the rows are put in again, in its order.
+    if (compareLog(tx, text).length) {
+      tx.run('DELETE FROM audit_ledger');
+      const before = added;
+      put();
+      added = before;
+      reordered = true;
+    }
   }
-  if (added + changed + removed > 0) tx.run('UPDATE audit_ledger_rev SET rev = rev + 1');
+  if (added + changed + removed > 0 || reordered) tx.run('UPDATE audit_ledger_rev SET rev = rev + 1');
   const total = tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_ledger')?.n ?? 0;
-  return { added, changed, removed, total };
+  return { added, changed, removed, damaged, total };
+}
+
+/**
+ * The follow and the command line: `text` is null when the log is not there. That is an empty log only while the
+ * database is empty too; once it has lines, a missing log is a failed read, and the rows stay.
+ */
+export function followLog(tx: Tx, text: string | null): Imported {
+  const stored = tx.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_ledger')?.n ?? 0;
+  if (text === null && stored > 0)
+    throw Object.assign(new Error(`The log is not there. The database keeps its ${stored} lines.`), {
+      code: 'ENOENT',
+    });
+  return importLog(tx, text ?? '');
 }
 
 /** The number of the last import that changed the lines. */

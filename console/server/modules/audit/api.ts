@@ -3,7 +3,7 @@ import { mockSource } from './mock.ts';
 import { storedSource, type Source } from './source.ts';
 
 export type { Source };
-export { compareLog, importLog } from './ledger.ts';
+export { compareLog, followLog, importLog } from './ledger.ts';
 export { fileSource, logFile } from './source.ts';
 
 /** LIVE: the lines in the console's database, which follows the lab's log (M3 slice 3). MOCK: the generated lines. */

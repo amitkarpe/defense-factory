@@ -9,7 +9,7 @@ import { readConfig } from './config.ts';
 import { backupFile, checkFile, restoreFile } from './kernel/backup.ts';
 import { openStore, storeFile } from './kernel/db.ts';
 import { migrate, stepsFor } from './kernel/migrate.ts';
-import { compareLog, fileSource, importLog, logFile } from './modules/audit/api.ts';
+import { compareLog, fileSource, followLog, logFile } from './modules/audit/api.ts';
 import { MODULES } from './modules/index.ts';
 
 const [what, first, second] = process.argv.slice(2);
@@ -29,11 +29,12 @@ try {
   } else if (what === 'restore' && first && second) report(second, restoreFile(first, second, wanted));
   else if (what === 'import' && !first) {
     if (config.mode !== 'LIVE') throw new Error("The lab's log goes into the LIVE database only.");
-    const text = fileSource(logFile(process.env)).text();
+    const file = fileSource(logFile(process.env));
+    const text = file.rev() === 'none' ? null : file.text();
     const store = openStore({ dir: config.dir, mode: config.mode });
     migrate(store, wanted);
-    const done = store.tx((tx) => importLog(tx, text));
-    const problems = compareLog(store.read, text);
+    const done = store.tx((tx) => followLog(tx, text));
+    const problems = compareLog(store.read, text ?? '');
     store.close();
     if (problems.length) report(live, problems);
     console.log(

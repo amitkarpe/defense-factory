@@ -77,6 +77,7 @@ DF_CONSOLE_MODE=LIVE node console/server/cli.ts import   # M3: the lab's log int
 LIVE (M3 slice 3): the console follows the lab's log. The bridge stays its only writer. At start and every 5
 seconds the server takes a new state of the file into its database with the same import, and the pages read the
 database. The header shows "Log as of HH:MM SGT", and a warning colour when that time is over a minute old.
+A line that left the log leaves the copy; a missing log (once the copy has lines) or a damaged line removes nothing.
 
 A module adds a list with one call, `listRoutes(kit, path, action, definition)`. The definition names the
 sorts, the filters and the search. An unknown filter or sort is refused, not ignored. A filter's values are one

@@ -133,7 +133,6 @@ const text = (entries: LedgerEntry[]): string => entries.map(entryLine).join('\n
 // ---------- P1 ----------
 
 test('P1: the new default list is the old fold, line for line, on every kind of log', async () => {
-  const s = live();
   const logs: [name: string, write: () => void, count: number][] = [
     ['a log that is not there yet', gone, 0],
     ['an empty log', () => put(''), 0],
@@ -142,8 +141,12 @@ test('P1: the new default list is the old fold, line for line, on every kind of 
     ['damaged lines, changes, one id twice, one time twice', () => put(TRICKY), 6],
   ];
   let last = { rev: '', ids: '' };
+  let s = live();
   for (const [name, write, count] of logs) {
     write();
+    // A log with a damaged line removes nothing from the copy (that line may be a row's last good copy). So the
+    // damaged log is the first log of a new console here, and the other logs replace each other on one console.
+    if (name.startsWith('damaged')) s = live();
     const old = bridge.readStrict();
     assert.equal(old.length, count, name);
     const now = await everything(s);
@@ -156,7 +159,8 @@ test('P1: the new default list is the old fold, line for line, on every kind of 
     assert.deepEqual(now.lines, old, `${name}: the same fields`);
     // Other lines are another revision. A log that is not there and an empty log have the same lines: none.
     const ids = JSON.stringify(now.lines);
-    if (ids !== last.ids) assert.notEqual(now.rev, last.rev, `${name}: another log is another revision`);
+    if (ids !== last.ids && !name.startsWith('damaged'))
+      assert.notEqual(now.rev, last.rev, `${name}: another log is another revision`);
     last = { rev: now.rev, ids };
 
     // Oldest first: the times the other way round, and lines with the same time still in the order of the file.
@@ -277,6 +281,30 @@ test('P4: a log that is there and cannot be read is never an empty list: the las
     assert.notEqual(await at(), was, `${name}: the time moves again when the log can be read`);
   }
   assert.equal((await everything(s)).total, 3, 'the new line is there');
+});
+
+test('the copy keeps its rows: a log that goes away, and a damaged last line', async () => {
+  const s = live();
+  put(text([entry(1), entry(2), entry(3)]));
+  assert.equal((await everything(s)).total, 3);
+  const at = async () => ((await (await s.call('/v1/meta')).json()) as { followedAt: string }).followedAt;
+  const was = await at();
+  // The log is moved away: a failed read, not an empty log. The rows stay, and the time stops.
+  gone();
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal((await everything(s)).total, 3, 'a missing log keeps the rows');
+  assert.equal(await at(), was, 'the time stays at the last good follow');
+  // The log is back, with its last line cut off half-way: that line keeps its row.
+  const lines = text([entry(1), entry(2), entry(3)])
+    .trimEnd()
+    .split('\n');
+  put([...lines.slice(0, 2), lines[2].slice(0, 30)].join('\n'));
+  assert.deepEqual(
+    (await everything(s)).lines.map((l) => l.id),
+    ['id-3', 'id-2', 'id-1'],
+    'a damaged line keeps its row',
+  );
+  assert.notEqual(await at(), was, 'the log could be read again');
 });
 
 // ---------- P5 ----------
