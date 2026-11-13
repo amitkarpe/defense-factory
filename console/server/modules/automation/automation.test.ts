@@ -4,12 +4,12 @@ import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { FixTypeRow, FleetRow } from '../../../contract/automation.ts';
+import type { FixTypeRow, FleetRow, PromoteRow } from '../../../contract/automation.ts';
 import { earnedRecord } from '../../../../app/src/core/earned.ts';
 import { fleetSettings, windowText } from '../../../../app/src/core/fleet.ts';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import type { Page } from '../../kernel/list.ts';
-import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
+import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { auditModule } from '../audit/index.ts';
 import { mockText } from '../audit/mock.ts';
@@ -163,10 +163,77 @@ test("MOCK: the old card's sample record, and the settings of the generated line
   ]);
 });
 
-test('the lists only read: no command, and a filter or sort the list does not have is refused', async () => {
+test('the lists only read: one command (promote), and a filter or sort the list does not have is refused', async () => {
   const s = mock();
   assert.equal((await s.call('/v1/automation/types?state=Earning')).status, 200);
   assert.equal((await s.call('/v1/automation/types?kind=x')).status, 400);
   assert.equal((await s.call('/v1/automation/fleet?sort=who')).status, 400);
-  assert.equal((await s.call('/v1/automation/commands/promote', PAGE, post('{}'))).status, 404);
+  assert.equal((await s.call('/v1/automation/commands/demote', PAGE, post('{}'))).status, 404);
+  // LIVE: the promote command is not open; the old page still promotes in the lab.
+  const live = server('LIVE', fakeBridge(person('Ben Tan', 'ops')).ask, undefined, [automationModule()]);
+  const headers = { ...PAGE, 'x-df-session': 'ben-token', 'idempotency-key': 'promote-key-live-0001' };
+  const r = await live.call('/v1/automation/commands/promote', headers, post('{"input":{"type":"package"}}'));
+  assert.equal(r.status, 409);
+});
+
+test('MOCK: promote a fix type. One person asks, a second person decides, and the type shows it', async () => {
+  const s = server('MOCK', undefined, undefined, [automationModule()]);
+  let n = 0;
+  const as = (name: string) => ({
+    ...PAGE,
+    'x-df-person': encodeURIComponent(name),
+    'idempotency-key': `promote-key-${String(++n).padStart(4, '0')}`,
+  });
+  const send = async (path: string, who: string, body: unknown) => {
+    const r = await s.call(path, as(who), post(JSON.stringify(body)));
+    return {
+      status: r.status,
+      data: (await r.json()) as { command?: { id: string; state: string }; error?: string },
+    };
+  };
+  const ask = (who: string, type: string) =>
+    send('/v1/automation/commands/promote', who, { input: { type } });
+  const decide = (who: string, id: string) => send('/v1/automation/approvals/promote', who, { command: id });
+  const typeState = async () =>
+    ((await (await s.call('/v1/automation/types?limit=200')).json()) as Page<FixTypeRow>).data.find(
+      (t) => t.id === 'package',
+    );
+
+  assert.equal(
+    (
+      await s.call(
+        '/v1/automation/commands/promote',
+        { ...PAGE, 'idempotency-key': 'promote-key-reader' },
+        post('{"input":{"type":"package"}}'),
+      )
+    ).status,
+    403,
+    'the reader may not ask',
+  );
+  assert.equal((await ask('Ben Tan', 'package-restart')).status, 400, 'a type that always waits');
+  assert.equal((await ask('Ben Tan', 'weekly-patch')).status, 400, 'a type with no clean record');
+  const asked = await ask('Ben Tan', 'package');
+  assert.equal(asked.data.command?.state, 'asked');
+  const id = asked.data.command!.id;
+  assert.equal((await typeState())?.state, 'ready', 'asking changes nothing');
+  assert.equal((await decide('Asha Rao', id)).status, 403, 'ops may not decide');
+  // A manager who asks cannot decide her own request either.
+  const own = await ask('Mei Lin', 'package');
+  assert.equal((await decide('Mei Lin', own.data.command!.id)).status, 403);
+  const done = await decide('Dev Kumar', id);
+  assert.equal(done.status, 200);
+  assert.equal(done.data.command?.state, 'done');
+  const row = await typeState();
+  assert.equal(row?.state, 'promoted');
+  assert.equal(row?.promoted, 'Promoted by a second look: Ben Tan asked, Dev Kumar decided.');
+  const requests = ((await (await s.call('/v1/automation/requests')).json()) as Page<PromoteRow>).data;
+  assert.deepEqual(requests.map((r) => [r.askedBy, r.stateText, r.decidedBy]).sort(), [
+    ['Ben Tan', 'Promoted', 'Dev Kumar'],
+    ['Mei Lin', 'Waits for a second person', ''],
+  ]);
+  assert.equal(
+    (await decide('Dev Kumar', id)).data.command?.state,
+    'done',
+    'the same approval again only reads',
+  );
 });
