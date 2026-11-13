@@ -50,6 +50,8 @@ export function bridgePort(options: {
     const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
     if (said && [400, 401, 403, 409, 413].includes(answer.status))
       throw new Refusal(answer.status as 400 | 401 | 403 | 409 | 413, said);
+    // The bridge answered but could not do it (an AWS read that failed): its words, never "does not answer".
+    if (said && answer.status >= 500) throw new Refusal(503, said);
     throw new Refusal(503, NO_BRIDGE);
   };
   return (token) => ({

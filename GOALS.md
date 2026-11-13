@@ -10,7 +10,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 **Current: Goal 40, M4 — the Operations cards as read pages** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
 Plan: [`docs/foundation/M4.md`](docs/foundation/M4.md) (chief's order after M3, under Amit's approval for Goal 40). Seven slices, one pull request each.
 
-- [ ] 0 Plan · 1 Patching · 2 Images · 3 Rules · 4 Costs · 5 Containers and functions · 6 M4 close-out.
+- [x] 0 Plan (#255) · 1 Patching (#256) · 2 Images (#257) · 3 Rules (#258) · 4 Costs (#259) · 5 Containers and functions (#260, onto main by #261) · 6 M4 close-out (14 Nov 2026, 02:35 SGT LIVE look). Next: M5, the fixed commands; the console becomes the default page and the old app retires.
 - Small review notes: [#245](https://github.com/amitkarpe/defense-factory/issues/245).
 
 **Done: Goal 40, M3 — sign-in, one store, and the AI reader in LIVE** (PRs 246 to 252, merged 13 Nov 2026, last at 23:11 SGT; close-out #254). Plan: [`docs/foundation/M3.md`](docs/foundation/M3.md).
