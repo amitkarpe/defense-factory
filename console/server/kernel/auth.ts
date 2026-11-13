@@ -32,7 +32,8 @@ export interface AuthPort {
   signOut?(token: string): Promise<boolean>;
 }
 
-export type SignInStep = 'password' | 'challenge' | 'verify';
+/** The steps of the bridge's sign-in. `enrol-challenge` and `register`: a new passkey, with a one-time code. */
+export type SignInStep = 'password' | 'challenge' | 'verify' | 'enrol-challenge' | 'register';
 /** The bridge's session token of a request. The console's cookie holds only its own id; http.ts maps it. */
 export const tokenOf = (header: (name: string) => string | undefined): string | undefined =>
   header('x-df-session') || undefined;

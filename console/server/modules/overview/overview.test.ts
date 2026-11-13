@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Overview } from '../../../contract/overview.ts';
+import type { LabNow, Overview } from '../../../contract/overview.ts';
 import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { fakeBridge, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
@@ -113,4 +113,51 @@ test('LIVE: the clean record follows the clock with no new line (#243)', async (
   assert.equal(await state(), 'promoted');
   clock = new Date(started + 4 * 3600_000); // the same log, three hours after the run began
   assert.equal(await state(), 'earning');
+});
+
+test('the lab and its AI agent: MOCK says why there is none; LIVE folds the bridge’s recent steps', async () => {
+  const mock = server('MOCK', undefined, undefined, [overviewModule({})]);
+  assert.deepEqual(await (await mock.call('/v1/overview/lab')).json(), {
+    health: null,
+    steps: [],
+    words: 'Sample data: no lab and no AI agent here.',
+  });
+  const run = { threadId: 't-1', runId: 'r-1' };
+  const events = [
+    { type: 'RUN_STARTED', ...run, timestamp: 1000, what: 'notice.txt' },
+    { type: 'STEP_STARTED', ...run, timestamp: 1000, stepName: 'EXTRACT' },
+    { type: 'STEP_FINISHED', ...run, timestamp: 3000, stepName: 'EXTRACT' },
+  ];
+  const fb = fakeBridge(() =>
+    fb.calls.at(-1)!.url.endsWith('/api/health')
+      ? Response.json({
+          ok: true,
+          mode: 'LAB',
+          region: 'ap-southeast-1',
+          role: 'df-bridge',
+          approval: 'A',
+          approver: 'B',
+          commandsSent: 3,
+        })
+      : new Response(
+          `retry: 3000\n\n${events.map((e, i) => `id: ${i + 1}\ndata: ${JSON.stringify(e)}\n\n`).join('')}`,
+          {
+            headers: { 'content-type': 'text/event-stream' },
+          },
+        ),
+  );
+  const live = server('LIVE', fb.ask, undefined, [overviewModule({})]);
+  const lab = (await (await live.call('/v1/overview/lab')).json()) as LabNow;
+  assert.deepEqual(lab.health, {
+    region: 'ap-southeast-1',
+    role: 'df-bridge',
+    approval: 'A',
+    approver: 'B',
+    commandsSent: 3,
+  });
+  assert.deepEqual(
+    lab.steps.map((s) => [s.what, s.step, s.state, s.seconds]),
+    [['notice.txt', 'Reading the notice', 'done', 2]],
+  );
+  assert.equal(fb.calls.at(-1)!.url, 'http://127.0.0.1:4401/api/agent/events');
 });

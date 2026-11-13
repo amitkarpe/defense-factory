@@ -47,22 +47,21 @@ const READS: Record<string, string> = {
   // The memory file (slice 6): the Audit export writes the same format, of the lines a person selects (all of them).
   'GET /api/memory/export': 'POST /v1/audit/entries/export',
   'GET /api/trail': 'GET /v1/audit/entries/:id/trail',
+  // The bridge's health and the AI agent's recent steps, on the Overview.
+  'GET /api/health': 'GET /v1/overview/lab',
+  'GET /api/agent/events': 'GET /v1/overview/lab',
   // Sign-in (M3): the console's own session asks the bridge.
   'POST /api/signin/me': 'GET /v1/meta',
   'POST /api/signin/password': 'POST /v1/session/password',
   'POST /api/signin/challenge': 'POST /v1/session/challenge',
   'POST /api/signin/verify': 'POST /v1/session/verify',
+  'POST /api/signin/enrol-challenge': 'POST /v1/session/enrol-challenge',
+  'POST /api/signin/register': 'POST /v1/session/register',
   'POST /api/signin/out': 'POST /v1/session/out',
 };
 
-/** Not done yet (slice 6). Each line leaves this list in the pull request that gives it a home. */
-const OPEN = [
-  // A new passkey: the old page's enrolment.
-  'POST /api/signin/enrol-challenge',
-  'POST /api/signin/register',
-  'GET /api/agent/events',
-  'GET /api/health',
-];
+/** Not done yet. Empty since slice 6: every route of the bridge has a home, so the old page can retire (slice 8). */
+const OPEN: string[] = [];
 
 test('every bridge route has a console home, or is on the open list', () => {
   const homeless = routes

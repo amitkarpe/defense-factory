@@ -28,6 +28,10 @@ export interface Bridge {
   scan(name: string, data: string): Promise<unknown>;
   /** AWS's own record (CloudTrail) of one line of the log. The bridge reads it; nothing is created. */
   trail(entryId: string): Promise<unknown>;
+  /** The bridge's health: its mode, region, role name and how many commands it sent. */
+  health(): Promise<unknown>;
+  /** The AI agent's recent steps: what the bridge's event stream sends first, read for a moment, then closed. */
+  agentEvents(): Promise<unknown[]>;
 }
 const JOB_ID = /^[0-9a-f-]{36}$/;
 /** A line of the log: its time and a short random part, for example "2026-11-14T01:00:00.000Z-ab12cd". */
@@ -35,6 +39,10 @@ const ENTRY_ID = /^[\w:.-]{1,80}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
 
 const NO_BRIDGE = 'The bridge on this Mac does not answer.';
+/** How long the console listens to the agent's event stream: the recent steps come at once. */
+const EVENTS_MS = 1000;
+/** The most text of the stream that is read. */
+const EVENTS_MAX = 512 * 1024;
 
 export function bridgePort(options: {
   bridgeUrl: string;
@@ -54,6 +62,7 @@ export function bridgePort(options: {
       | '/api/inbox/read'
       | '/api/scan'
       | `/api/trail?entry=${string}`
+      | '/api/health'
       | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
@@ -108,6 +117,42 @@ export function bridgePort(options: {
     trail: (entryId) => {
       if (!ENTRY_ID.test(entryId)) throw new Refusal(400, 'Name a line of the log.');
       return call(`/api/trail?entry=${encodeURIComponent(entryId)}`, undefined, token);
+    },
+    health: () => call('/api/health', undefined, token),
+    agentEvents: async () => {
+      let answer: Response;
+      try {
+        answer = await ask(`${options.bridgeUrl}/api/agent/events`, {
+          headers: { 'x-defense-factory': 'page', ...(token ? { 'x-df-session': token } : {}) },
+          signal: AbortSignal.timeout(EVENTS_MS),
+        });
+      } catch {
+        throw new Refusal(503, NO_BRIDGE);
+      }
+      if (answer.status !== 200 || !answer.body) throw new Refusal(503, NO_BRIDGE);
+      const reader = answer.body.getReader();
+      const words = new TextDecoder();
+      let text = '';
+      try {
+        while (text.length < EVENTS_MAX) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          text += words.decode(value, { stream: true });
+        }
+      } catch {
+        // The time is over: what came is the recent steps.
+      }
+      void reader.cancel().catch(() => undefined);
+      return text
+        .split('\n')
+        .filter((line) => line.startsWith('data: '))
+        .flatMap((line) => {
+          try {
+            return [JSON.parse(line.slice(6)) as unknown];
+          } catch {
+            return [];
+          }
+        });
     },
   });
 }

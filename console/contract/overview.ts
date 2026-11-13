@@ -31,3 +31,17 @@ export interface Overview {
   waiting: { id: string; why: string }[];
   fleet: { batch: string; window: string };
 }
+
+/** The lab and its AI agent (M5 slice 6), for the Overview. MOCK: none, with the words why. */
+export interface LabNow {
+  health: { region: string; role: string; approval: string; approver: string; commandsSent: number } | null;
+  /** The AI agent's recent steps, newest last, in the old sidebar's words. */
+  steps: {
+    what: string;
+    step: string;
+    state: 'running' | 'done' | 'failed';
+    seconds: number | null;
+    note: string;
+  }[];
+  words: string;
+}

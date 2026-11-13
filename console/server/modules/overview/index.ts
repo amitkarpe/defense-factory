@@ -1,7 +1,8 @@
 // The Overview module: the console's home page, in one answer. It only reads, and it only uses what the other
 // modules give in their api.ts: the log (Audit), the record and the settings (Automation), the sample notices
 // (Notice), the sample resources (Estate) and the people (People). MOCK: their sample data. LIVE: the console's copy of the lab's log (M3 slice 3) and the people file, read-only.
-import type { Overview } from '../../../contract/overview.ts';
+import type { LabNow, Overview } from '../../../contract/overview.ts';
+import { foldSteps, type AgentEvent } from '../../../../app/src/core/agentsteps.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { namedActions } from '../../kernel/auth.ts';
@@ -150,6 +151,37 @@ export function overviewModule(
           ? overviewOf(fold.entries, true, people, now())
           : (fold.answer ??= overviewOf(fold.entries, false, people));
         return c.json({ ...answer, people });
+      });
+      // The lab and its AI agent (M5 slice 6): the bridge's health and the agent's recent steps. It reads only.
+      kit.get('/v1/overview/lab', 'overview.read', async (c) => {
+        if (!live || !c.var.bridge)
+          return c.json({
+            health: null,
+            steps: [],
+            words: 'Sample data: no lab and no AI agent here.',
+          } satisfies LabNow);
+        const h = (await c.var.bridge.health().catch(() => null)) as Record<string, unknown> | null;
+        const events = await c.var.bridge.agentEvents().catch(() => []);
+        const word = (v: unknown) => (typeof v === 'string' ? v : '');
+        return c.json({
+          health: h
+            ? {
+                region: word(h.region),
+                role: word(h.role),
+                approval: word(h.approval),
+                approver: word(h.approver),
+                commandsSent: Number(h.commandsSent) || 0,
+              }
+            : null,
+          steps: foldSteps(events as AgentEvent[]).map((r) => ({
+            what: r.what,
+            step: r.step,
+            state: r.state,
+            seconds: r.seconds ?? null,
+            note: r.note,
+          })),
+          words: h ? '' : 'The bridge on this Mac does not answer.',
+        } satisfies LabNow);
       });
     },
   };
