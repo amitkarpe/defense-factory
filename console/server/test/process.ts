@@ -1,6 +1,9 @@
 // Helpers for the tests that start a real program: a free port, a child process, and a wait for its ready line.
 import { spawn, type ChildProcess } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { ROOT } from '../../contract/source.ts';
 
 /** A port that is free now, on this Mac only. */
@@ -18,6 +21,10 @@ export function freePort(): Promise<number> {
 /** A port number for a page that no test starts. It is only a name in an Origin, and it is not the port beside it. */
 export const pagePortFor = (port: number): number => (port > 60000 ? port - 7 : port + 7);
 
+/** The home folder of every program that a test starts: a temporary one. Nothing is written to the real home. */
+const HOME = mkdtempSync(join(tmpdir(), 'df-console-home-'));
+process.on('exit', () => rmSync(HOME, { recursive: true, force: true }));
+
 export interface Program {
   child: ChildProcess;
   /** Everything the program printed, on both streams. */
@@ -28,13 +35,13 @@ export interface Program {
 }
 
 /**
- * Starts `node <file>` from the repository root. The environment is only what the test gives, plus PATH:
- * nothing from the shell that runs the tests reaches the program.
+ * Starts `node <file>` from the repository root. The environment is only what the test gives, plus PATH and
+ * a temporary HOME: nothing from the shell that runs the tests reaches the program, and it writes nothing to the real home.
  */
-export function start(file: string, env: Record<string, string>): Program {
-  const child = spawn(process.execPath, [file], {
+export function start(file: string, env: Record<string, string>, args: string[] = []): Program {
+  const child = spawn(process.execPath, [file, ...args], {
     cwd: ROOT,
-    env: { PATH: process.env.PATH ?? '', ...env },
+    env: { PATH: process.env.PATH ?? '', HOME, ...env },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
   let text = '';

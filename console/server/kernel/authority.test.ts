@@ -1,66 +1,22 @@
 // The authority boundary (docs/foundation/M1.md, section 3.4). Each case must be refused.
-// Slice 2a has the tests that need no database: A2, A3, A4, A5, A7, A8 and A11 (requests).
-// A1, A6, A9 and A12 need commands or a database, and come with slice 2b.
+// Here: A2, A3, A4, A5, A7, A8 and A11 (requests). A1, A9 and A12 are in commands.test.ts, A6 in store.test.ts.
 import { serve } from '@hono/node-server';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { connect, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
-import { demoModule } from '../test/demo.ts';
+import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../test/app.ts';
+import { DEMO_ACTIONS } from '../test/demo.ts';
+import { tempStore } from '../test/store.ts';
 import { authFor, can, policyOf, ROLES, type AuthPort, type Role } from './auth.ts';
 import { createApp, MAX_BODY } from './http.ts';
-import type { Mode } from './mode.ts';
-
-const HOST = '127.0.0.1:4408';
-const ORIGIN = 'http://127.0.0.1:4407';
-
-interface Call {
-  url: string;
-  headers: Record<string, string>;
-  method?: string;
-  body?: string;
-}
-/** A stand-in for the bridge: it records each call and answers with what the test gives. */
-function fakeBridge(answer: () => Response | Promise<Response>) {
-  const calls: Call[] = [];
-  const ask = (async (url: string | URL | Request, init?: RequestInit) => {
-    const headers = Object.fromEntries(new Headers(init?.headers).entries());
-    calls.push({ url: String(url), headers, method: init?.method, body: init?.body as string });
-    return answer();
-  }) as typeof fetch;
-  return { ask, calls };
-}
-const person = (name: string, role: string) => () => Response.json({ name, role, email: null });
-
-function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort) {
-  const demo = demoModule();
-  const config = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: 'http://127.0.0.1:4401' };
-  const built = createApp({
-    mode,
-    auth: auth ?? authFor(config, ask),
-    modules: [demo.module],
-    hosts: [HOST, 'localhost:4408'],
-    origins: [ORIGIN, 'http://localhost:4407'],
-  });
-  const call = async (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) =>
-    built.app.request(`http://${HOST}${path}`, { ...init, headers: { host: HOST, ...headers } });
-  return { ...built, call, ran: demo.ran };
-}
-const post = (body = '{}'): RequestInit => ({ method: 'POST', body });
-const PAGE = { 'x-df-console': 'page', 'content-type': 'application/json' };
-const error = async (r: Response): Promise<string> => ((await r.json()) as { error: string }).error;
 
 test('meta says the mode, the actor and the one policy table', async () => {
   const s = server('MOCK');
   const meta = (await (await s.call('/v1/meta')).json()) as Record<string, unknown>;
   assert.deepEqual(meta.actor, { name: 'This Mac', role: 'reader' });
   assert.equal(meta.mode, 'MOCK');
-  assert.deepEqual(Object.keys(meta.policy as object).sort(), [
-    'demo.export',
-    'demo.manage',
-    'demo.read',
-    'demo.work',
-  ]);
+  assert.deepEqual(Object.keys(meta.policy as object).sort(), Object.keys(DEMO_ACTIONS).sort());
   assert.deepEqual(meta.modules, ['demo']);
 });
 
@@ -171,13 +127,26 @@ test('A7: each action with each role, through plain HTTP: the matrix of the poli
       const before = s.ran();
       const r = await s.call(route.path, headers, init);
       const may = can(s.policy, role, route.action);
-      assert.equal(r.status, may ? 200 : 403, `${role} ${route.method} ${route.path}`);
-      assert.equal(s.ran() - before, may ? 1 : 0, `${role} ${route.path}: the handler ran only when allowed`);
+      const what = `${role} ${route.method} ${route.path}`;
+      if (route.changes) {
+        // A command with an empty body: an allowed role gets past the role check to the input check (400).
+        assert.equal(r.status, may ? 400 : 403, what);
+      } else {
+        assert.equal(r.status, may ? 200 : 403, what);
+        assert.equal(s.ran() - before, may ? 1 : 0, `${what}: the handler ran only when allowed`);
+      }
       if (may) allowed += 1;
       else refused += 1;
     }
   }
-  assert.deepEqual([allowed, refused], [7, 5], 'the test module has 4 actions and 3 roles');
+  // 4 reads, 1 export and 4 command routes, each with 3 roles.
+  assert.equal(allowed + refused, s.routes.filter((r) => r.action !== null).length * ROLES.length);
+  assert.deepEqual([allowed, refused], [15, 12]);
+  assert.equal(
+    s.store.read.get<{ n: number }>('SELECT COUNT(*) AS n FROM commands')!.n,
+    0,
+    'nothing was written',
+  );
 });
 
 test('A8: the HTTP guards refuse before who-acts and before any handler', async () => {
@@ -359,6 +328,8 @@ test('a module that breaks the route rules stops the start', () => {
       auth: authFor({ mode: 'MOCK' }),
       hosts: [HOST],
       origins: [ORIGIN],
+      store: tempStore(),
+      label: 'TEST',
       modules: [
         {
           id,

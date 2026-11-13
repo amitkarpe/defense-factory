@@ -1,7 +1,11 @@
 // One owner for each route (docs/foundation/M1.md, section 1). This test reads the old servers' source and
-// compares it with routes.json, in both directions. Run: node --test console/contract/*.test.ts
+// the console server's route table, and compares them with routes.json, in both directions. Run: node --test console/contract/*.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { authFor } from '../server/kernel/auth.ts';
+import { createApp } from '../server/kernel/http.ts';
+import { MODULES } from '../server/modules/index.ts';
+import { tempStore } from '../server/test/store.ts';
 import { codeFiles, read, readJson } from './source.ts';
 
 interface Route {
@@ -89,6 +93,20 @@ test('the Estate routes of Goal 39 are listed', () => {
     .map((m) => `${m[1].toUpperCase()} ${m[2]}`)
     .sort();
   assert.deepEqual(found, listed('estate'));
+});
+
+test('every route of the console server is listed, and every listed console route is in the server', () => {
+  // The real server's own route table, with the modules it starts with. No source search is needed here.
+  const { routes } = createApp({
+    mode: 'MOCK',
+    auth: authFor({ mode: 'MOCK' }),
+    modules: MODULES,
+    hosts: [],
+    origins: [],
+    store: tempStore('MOCK', MODULES),
+    label: 'TEST',
+  });
+  assert.deepEqual(routes.map(key).sort(), listed('console'));
 });
 
 test('a route has one owner, and each owner has its own prefix', () => {

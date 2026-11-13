@@ -3,7 +3,10 @@ import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
 import { networkInterfaces } from 'node:os';
+import { statSync } from 'node:fs';
+import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { tempFolder } from './test/store.ts';
 import { exitWithin, freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
 
 const INDEX = 'console/server/index.ts';
@@ -15,7 +18,11 @@ after(async () => {
 async function boot(env: Record<string, string> = {}, at?: number) {
   const port = at ?? (await freePort());
   const page = pagePortFor(port);
-  const ports = { DF_CONSOLE_SERVER_PORT: String(port), DF_CONSOLE_PORT: String(page) };
+  const ports = {
+    DF_CONSOLE_SERVER_PORT: String(port),
+    DF_CONSOLE_PORT: String(page),
+    DF_CONSOLE_DIR: join(tempFolder(), 'data'),
+  };
   const program = start(INDEX, { ...ports, ...env });
   running.push(program);
   await printed(program, /Console server ready on 127\.0\.0\.1:\d+ \((MOCK|LIVE)\)/);
@@ -165,4 +172,35 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
   assert.equal(signed.status, 503);
   assert.match(((await signed.json()) as { error: string }).error, /^Cannot check who you are/);
   assert.equal((await fetch(`${s.url}/v1/meta?mode=MOCK`)).status, 400);
+});
+
+test('backup, check and restore by hand, while the server runs', async () => {
+  const s = await boot();
+  const env = { DF_CONSOLE_DIR: s.ports.DF_CONSOLE_DIR };
+  const cli = async (...args: string[]) => {
+    const program = start('console/server/cli.ts', env, args);
+    running.push(program);
+    return { code: await exitWithin(program), text: program.output() };
+  };
+  const out = join(tempFolder(), 'backups', 'monday.backup');
+  const restored = join(tempFolder(), 'restored.sqlite');
+
+  const live = join(env.DF_CONSOLE_DIR, 'console-mock.sqlite');
+  assert.deepEqual(await cli('check'), { code: 0, text: `ok: ${live} passed the check.\n` });
+  const backup = await cli('backup', out);
+  assert.equal(backup.code, 0, backup.text);
+  assert.equal(statSync(out).mode & 0o777, 0o600);
+  const restore = await cli('restore', out, restored);
+  assert.deepEqual(restore, { code: 0, text: `ok: ${restored} passed the check.\n` });
+
+  // A second backup to the same name, a file that is not a database, and a wrong word: each stops with a reason.
+  const twice = await cli('backup', out);
+  assert.equal(twice.code, 1);
+  assert.match(twice.text, /^STOP: .*exists already/m);
+  const wrong = await cli('check', 'console/package.json');
+  assert.equal(wrong.code, 1);
+  assert.match(wrong.text, /^STOP: .*cannot be read as a console database/m);
+  assert.equal((await cli('delete')).code, 2);
+  // The server went on through all of it.
+  assert.equal((await fetch(`${s.url}/v1/meta`)).status, 200);
 });

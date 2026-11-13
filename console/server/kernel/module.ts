@@ -1,10 +1,13 @@
 // What a server module is (docs/foundation/M1.md, section 2).
 // Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
-// Slice 2a has reads. Slice 2b adds migrations and commands.
+// A module reads through its routes and changes only through the commands it declares.
 import type { Context } from 'hono';
 import type { Actor, Policy } from './auth.ts';
+import type { Reader, Tx } from './db.ts';
+import type { Mode } from './mode.ts';
 
-export type Env = { Variables: { actor: Actor } };
+/** What the kernel hands a handler: who acts, and a read-only door to the database. */
+export type Env = { Variables: { actor: Actor; read: Reader } };
 export type Handler = (c: Context<Env>) => Response | Promise<Response>;
 
 /** One row of the server's own route table. `action` is null only for the kernel's own open routes. */
@@ -13,6 +16,8 @@ export interface RouteRow {
   path: string;
   action: string | null;
   module: string;
+  /** True for a route of a command. A route that is false never changes the database. */
+  changes: boolean;
 }
 
 /**
@@ -26,10 +31,49 @@ export interface Kit {
   query(path: string, action: string, handler: Handler): void;
 }
 
+interface CommandBase<I> {
+  /** The action of the person who asks, for example "views.save". Its last part names the route. */
+  action: string;
+  /** The modes it may run in. In M1 every command is MOCK only. */
+  modes: readonly Mode[];
+  /** Checks the body's `input`. It throws a Refusal (400) for a wrong one, and returns only what the command uses. */
+  input(raw: unknown): I;
+  /** What it changes, for the journal and the audit line: "view:7". */
+  target(input: I): string;
+  /** The revision of the target now. When given, the request must name the revision that the person saw. */
+  revision?(read: Reader, input: I): number;
+}
+/** A change inside this database. It runs in the kernel's transaction, with its journal line and its audit line. */
+export interface ChangeCommand<I = unknown> extends CommandBase<I> {
+  kind: 'change';
+  change(tx: Tx, input: I, actor: Actor): unknown;
+}
+/** A change that leaves this Mac: a provider operation with a fixed name, after an approval. */
+export interface OperationCommand<I = unknown> extends CommandBase<I> {
+  kind: 'operation';
+  /** The action of the person who approves, for example "demo.decide". */
+  approve: string;
+  /** The fixed name of the provider operation. */
+  operation: string;
+  /** Records the provider's result in this database, in the same transaction as the end state. */
+  applied?(tx: Tx, input: I, result: unknown): void;
+}
+export type Command = ChangeCommand | OperationCommand;
+
+/** The part that does a change outside this Mac. M1 has a mock one only, and no LIVE server gets one. */
+export type Provider = Record<
+  string,
+  { apply(input: unknown): Promise<unknown>; check?(input: unknown): Promise<unknown> }
+>;
+
 export interface ServerModule {
   /** Lower-case letters. Its routes live under /v1/<id>/ and its actions start with "<id>." */
   id: string;
   /** Its rows of the policy table, from its own actions.ts. */
   actions?: Policy;
   routes?: (kit: Kit) => void;
+  /** SQL steps for its own tables, named "<id>_...". The list is only ever added to. */
+  migrations?: readonly string[];
+  /** The only way for a module to change something. */
+  commands?: readonly Command[];
 }
