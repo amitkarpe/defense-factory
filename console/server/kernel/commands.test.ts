@@ -247,6 +247,34 @@ test('started is on disk before the provider is called; after a stop the result 
   assert.equal(events(s, asked.id).length, 5);
 });
 
+test('the provider answered and the end state cannot be stored: the request is unknown, not stuck at started', async () => {
+  // "unstorable": the module's own write breaks after the provider answered. "odd": the result is not JSON.
+  for (const value of ['unstorable', 'odd']) {
+    const s = server('MOCK');
+    const asked = await command(
+      await send(s, '/v1/demo/commands/ask', BEN, { input: { id: 'a', value }, rev: 1 }),
+    );
+    const answer = await send(s, '/v1/demo/approvals/ask', MEI, { command: asked.id });
+    assert.equal(answer.status, 200, value);
+    assert.equal((await command(answer)).state, 'unknown', value);
+    assert.deepEqual(states(s, asked.id), ['asked', 'approved', 'started', 'unknown'], value);
+    const last = events(s, asked.id).at(-1)!;
+    assert.deepEqual([last.actor, last.role], ['Console server', 'system']);
+    assert.match((JSON.parse(last.detail) as { why: string }).why, /could not be stored/);
+    // Nothing of the broken step is stored, and the provider ran once.
+    assert.deepEqual(thing(s, 'a'), { value: 'first', rev: 1 }, value);
+    assert.deepEqual(s.applied(), [`a=${value}`]);
+
+    // Without a restart: the approval again only reads, and a read-back works.
+    const again = await command(await send(s, '/v1/demo/approvals/ask', MEI, { command: asked.id }));
+    assert.equal(again.state, 'unknown');
+    const seen = await command(await send(s, '/v1/demo/readbacks/ask', BEN, { command: asked.id }));
+    assert.deepEqual([seen.state, seen.seen], ['unknown', { applied: 1, last: value }]);
+    assert.deepEqual(s.applied(), [`a=${value}`], 'never applied again');
+    assert.equal(s.journal.recover(), 0, 'nothing is left for the next start');
+  }
+});
+
 test('a request that stopped at approved never reached the provider: its approver can let it go on, once', async () => {
   const s = server('MOCK');
   const asked = await command(

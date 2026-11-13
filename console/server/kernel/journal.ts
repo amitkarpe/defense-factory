@@ -94,6 +94,8 @@ export interface Request {
 const SERVER = { name: 'Console server', role: 'system' };
 const UNKNOWN = 'The server stopped while this ran. The result is not known, and it is not tried again.';
 const STALE = 'This changed after you looked at it. Load it again, then decide.';
+const UNSTORED =
+  'The change ran, and its end state could not be stored. The result is not known, and it is not tried again.';
 
 export function createJournal(
   store: Store,
@@ -259,12 +261,27 @@ export function createJournal(
       }
 
       // Step 4: the end state, the result and the audit line, in one transaction.
-      return store.tx((tx) => {
-        const row = must(tx, command, request.id);
-        if (row.state !== 'started') throw new Error(`The command ${row.id} is ${row.state}, not started.`);
-        if (end.state === 'done') command.applied?.(tx, input, end.result);
-        return view(move(tx, row, end.state, request.actor, { result: JSON.stringify(end.result) }));
-      });
+      try {
+        return store.tx((tx) => {
+          const row = must(tx, command, request.id);
+          if (row.state !== 'started') throw new Error(`The command ${row.id} is ${row.state}, not started.`);
+          if (end.state === 'done') command.applied?.(tx, input, end.result);
+          return view(move(tx, row, end.state, request.actor, { result: JSON.stringify(end.result) }));
+        });
+      } catch (error) {
+        // The provider has answered, and step 4 failed: the module's own write broke, or the result cannot
+        // be written. Nothing of step 4 is stored. The command must not stay `started`, where nobody can
+        // read it back until the next start. It becomes `unknown`, as after a stop, and is never applied again.
+        console.error(
+          'A command could not store its end state:',
+          error instanceof Error ? error.message : error,
+        );
+        return store.tx((tx) => {
+          const row = must(tx, command, request.id);
+          if (row.state !== 'started') throw error;
+          return view(move(tx, row, 'unknown', SERVER, {}, { why: UNSTORED }));
+        });
+      }
     },
 
     /** For an unknown result only: asks the provider what it sees, and records that. It never applies again. */

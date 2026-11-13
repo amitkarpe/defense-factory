@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {
   chmodSync,
   existsSync,
+  linkSync,
   mkdirSync,
   readdirSync,
   renameSync,
@@ -17,7 +18,7 @@ import { ROOT } from '../../contract/source.ts';
 import { tempFolder, tempStore } from '../test/store.ts';
 import { append, eventProblems } from './audit.ts';
 import { backupFile, checkFile, restoreFile } from './backup.ts';
-import { openFiles, openReadOnly, openStore, privateFolder, storeFile } from './db.ts';
+import { openFiles, openReadOnly, openStore, privateFolder, realPath, storeFile } from './db.ts';
 import { checksum, migrate, stepsFor, type Steps } from './migrate.ts';
 
 const line = (n: number) => ({
@@ -252,6 +253,80 @@ test('D11: the folder is outside the checkout and private; the mode is tightened
   assert.equal(statSync(storeFile(open, 'MOCK')).mode & 0o777, 0o600);
 });
 
+test('D3 and D11: a file of the store is a plain file with one name: no symbolic link, no hard link', () => {
+  const folder = (): string => {
+    const dir = join(tempFolder(), 'data');
+    mkdirSync(dir, { mode: 0o700 });
+    return dir;
+  };
+  // The database file as a link that leads into the checkout: refused, and nothing is made there.
+  const inside = join(ROOT, 'console', 'data-test-refused.sqlite');
+  try {
+    const dir = folder();
+    symlinkSync(inside, join(dir, 'console-mock.sqlite'));
+    assert.throws(() => openStore({ dir, mode: 'MOCK' }), /is a symbolic link/);
+    assert.equal(existsSync(inside), false);
+    assert.deepEqual(readdirSync(dir), ['console-mock.sqlite'], 'not even a lock file was made');
+  } finally {
+    for (const end of ['', '-wal', '-shm', '-journal']) rmSync(inside + end, { force: true });
+  }
+
+  // Two folders, one database: each folder would hold its own lock, and two writers would run.
+  const real = folder();
+  const first = openStore({ dir: real, mode: 'MOCK' });
+  migrate(first, stepsFor([]));
+  const linked = folder();
+  symlinkSync(first.path, join(linked, 'console-mock.sqlite'));
+  assert.throws(() => openStore({ dir: linked, mode: 'MOCK' }), /is a symbolic link/);
+  const named = folder();
+  linkSync(first.path, join(named, 'console-mock.sqlite'));
+  assert.throws(() => openStore({ dir: named, mode: 'MOCK' }), /has a second name/);
+  // The first server goes on. After a stop, its own file is refused too, until the second name is removed.
+  first.tx((tx) => append(tx, line(1)));
+  first.close();
+  assert.throws(() => openStore({ dir: real, mode: 'MOCK' }), /has a second name/);
+  rmSync(join(named, 'console-mock.sqlite'));
+  openStore({ dir: real, mode: 'MOCK' }).close();
+
+  // The lock file and SQLite's sidecar files are held to the same rule.
+  for (const name of [
+    'console-mock.lock',
+    'console-mock.sqlite-wal',
+    'console-mock.sqlite-shm',
+    'console-mock.lock-journal',
+  ]) {
+    const dir = folder();
+    symlinkSync(join(tempFolder(), 'elsewhere'), join(dir, name));
+    assert.throws(() => openStore({ dir, mode: 'MOCK' }), /is a symbolic link/, name);
+    assert.deepEqual(readdirSync(dir), [name], `${name}: nothing else was made`);
+  }
+  // Something that is not a file.
+  const dir = folder();
+  mkdirSync(join(dir, 'console-mock.sqlite'));
+  assert.throws(() => openStore({ dir, mode: 'MOCK' }), /is not a plain file/);
+});
+
+test('D11: a relative folder that does not exist yet keeps its whole name', () => {
+  const home = process.cwd();
+  const outside = tempFolder();
+  try {
+    process.chdir(outside);
+    assert.equal(realPath('new-relative-cache'), join(outside, 'new-relative-cache'));
+    assert.equal(realPath('a/b/c'), join(outside, 'a', 'b', 'c'));
+    assert.equal(realPath('./x/../new-relative-cache'), join(outside, 'new-relative-cache'));
+    assert.equal(privateFolder('new-relative-cache'), join(outside, 'new-relative-cache'));
+    assert.deepEqual(readdirSync(outside), ['new-relative-cache']);
+    const store = openStore({ dir: 'new-relative-cache/data', mode: 'MOCK' });
+    assert.equal(store.path, join(outside, 'new-relative-cache', 'data', 'console-mock.sqlite'));
+    store.close();
+    // A link that leads nowhere is not a missing folder.
+    symlinkSync(join(outside, 'nowhere'), join(outside, 'dangling'));
+    assert.throws(() => privateFolder('dangling/data'), /leads nowhere/);
+  } finally {
+    process.chdir(home);
+  }
+});
+
 test('D10: a backup that runs while a writer adds lines is one snapshot with no gap', async () => {
   const wanted = stepsFor([]);
   const store = tempStore();
@@ -289,6 +364,17 @@ test('D10: a backup that runs while a writer adds lines is one snapshot with no 
   // A backup or a restore never writes over a file.
   await assert.rejects(backupFile(store.path, out), /exists already/);
   assert.throws(() => restoreFile(out, restored, wanted), /exists already/);
+  // A symbolic link that leads nowhere is in the way too: the file would be made where the link points.
+  const inside = join(ROOT, 'console', 'backup-test-refused');
+  const link = join(tempFolder(), 'link.backup');
+  symlinkSync(inside, link);
+  try {
+    await assert.rejects(backupFile(store.path, link), /exists already/);
+    assert.throws(() => restoreFile(out, link, wanted), /exists already/);
+    assert.equal(existsSync(inside), false);
+  } finally {
+    rmSync(inside, { force: true });
+  }
   // The restored file starts as a server's database.
   const again = openStore({ dir: join(restored, '..'), mode: 'MOCK' });
   assert.equal(migrate(again, wanted), 0);

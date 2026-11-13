@@ -62,12 +62,14 @@ const ask: OperationCommand<Thing> = {
   operation: 'demo-set',
   applied: (tx, input) => {
     tx.run('UPDATE demo_things SET value = ?, rev = rev + 1 WHERE id = ?', input.value, input.id);
+    if (input.value === 'unstorable') throw new Error('The module broke after its write.');
   },
 };
 
 /**
  * The mock provider. Each `apply` is counted, in memory and (for a test that kills the process) in a file.
- * The value steers it: "slow" does not end, "fail" is refused by the provider,
+ * The value steers it: "slow" does not end, "fail" is refused by the provider, "odd" gives a result that
+ * cannot be written as JSON ("unstorable" breaks the module's own write after the provider answered),
  * "die-after" ends the process after `apply` has returned and before the caller can go on.
  */
 export function mockProvider(callsFile?: string): { provider: Provider; calls: () => string[] } {
@@ -86,6 +88,8 @@ export function mockProvider(callsFile?: string): { provider: Provider; calls: (
         else memory.push(`${input.id}=${input.value}`);
         if (input.value === 'slow') return new Promise(() => {}); // it never ends
         if (input.value === 'fail') return Promise.reject(new Error('The provider refused it.'));
+        // A result that cannot be written as JSON.
+        if (input.value === 'odd') return Promise.resolve({ big: 10n });
         if (input.value === 'die-after') {
           // The result is handed over, and the process ends before the caller's next line runs.
           const dying = {

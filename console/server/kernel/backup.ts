@@ -1,8 +1,8 @@
 // Backup, restore and check (docs/foundation/M1.md, section 4.1). These only read the database, so they need no lock.
 // A backup is one consistent snapshot: every line committed before it began is in it.
 // A line committed while it runs may or may not be.
-import { constants, copyFileSync, chmodSync, existsSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { constants, copyFileSync, chmodSync, existsSync, lstatSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { eventProblems } from './audit.ts';
 import { openReadOnly, privateFolder } from './db.ts';
 import { missingSteps, recordedProblems, type Steps } from './migrate.ts';
@@ -34,30 +34,36 @@ export function checkFile(path: string, wanted: Steps[]): string[] {
   }
 }
 
-const newPrivateFile = (path: string): void => {
-  if (existsSync(path))
+/**
+ * The real place of a new file, in a private folder outside the checkout. Anything that has this name already
+ * is in the way, also a symbolic link that leads nowhere: writing "to" it would make a file somewhere else.
+ */
+const newPrivateFile = (path: string): string => {
+  const real = join(privateFolder(dirname(path)), basename(path));
+  if (lstatSync(real, { throwIfNoEntry: false })) {
     throw new Error(`${path} exists already. A backup or a restore never writes over a file.`);
-  privateFolder(dirname(path));
+  }
+  return real;
 };
 
 /** Writes a snapshot of the database to a new file, with SQLite's own backup. */
 export async function backupFile(from: string, out: string): Promise<void> {
-  newPrivateFile(out);
+  const real = newPrivateFile(out);
   const db = openReadOnly(from);
   try {
-    await db.backupTo(out);
+    await db.backupTo(real);
   } finally {
     db.close();
   }
-  chmodSync(out, 0o600);
+  chmodSync(real, 0o600);
 }
 
 /** Copies a backup to a new file and checks it. The server is started on the new file by hand, after the check passed. */
 export function restoreFile(backup: string, to: string, wanted: Steps[]): string[] {
   const before = checkFile(backup, wanted);
   if (before.length) return before;
-  newPrivateFile(to);
-  copyFileSync(backup, to, constants.COPYFILE_EXCL);
-  chmodSync(to, 0o600);
-  return checkFile(to, wanted);
+  const real = newPrivateFile(to);
+  copyFileSync(backup, real, constants.COPYFILE_EXCL);
+  chmodSync(real, 0o600);
+  return checkFile(real, wanted);
 }

@@ -1,8 +1,18 @@
 // The kernel's only door to SQLite: no other console file names node:sqlite
 // (docs/foundation/M1.md, section 2, rule 3).
 // It has the runtime check, the database with its one writer and its lock, and tx().
-import { chmodSync, closeSync, existsSync, mkdirSync, openSync, realpathSync, statSync } from 'node:fs';
-import { dirname, join, sep } from 'node:path';
+import {
+  chmodSync,
+  closeSync,
+  constants,
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  openSync,
+  realpathSync,
+  statSync,
+} from 'node:fs';
+import { basename, dirname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { DatabaseSync, SQLInputValue } from 'node:sqlite';
 import type { Mode } from './mode.ts';
@@ -107,12 +117,24 @@ export const storeFile = (dir: string, mode: Mode): string =>
   join(dir, `console-${mode.toLowerCase()}.sqlite`);
 const lockFile = (dir: string, mode: Mode): string => join(dir, `console-${mode.toLowerCase()}.lock`);
 
+/** What is at this path, without following a symbolic link. Nothing there: undefined. */
+function entryAt(path: string): ReturnType<typeof lstatSync> | undefined {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  }
+}
+
 /** The real path of a path whose last parts may not exist yet. Symbolic links are followed. */
-function realPath(path: string): string {
-  let known = path;
+export function realPath(path: string): string {
+  // Absolute first: the parts of a relative path are then plain names, never ".".
+  let known = resolve(path);
   const rest: string[] = [];
   while (!existsSync(known)) {
-    rest.unshift(known.slice(dirname(known).length + 1));
+    if (entryAt(known)) throw new Error(`${known} is a symbolic link that leads nowhere.`);
+    rest.unshift(basename(known));
     const up = dirname(known);
     if (up === known) break;
     known = up;
@@ -134,21 +156,38 @@ export function privateFolder(dir: string, checkout: string = CHECKOUT): string 
   return real;
 }
 
+/**
+ * A file of the store is a plain file with one name, or it is not there yet. Through a symbolic link or a
+ * second name (a hard link), the database could lie inside the checkout, or two folders could share one
+ * database and hold two different locks: two writers.
+ */
+function plainFile(path: string): void {
+  const entry = entryAt(path);
+  if (!entry) return;
+  if (entry.isSymbolicLink()) {
+    throw new Error(`${path} is a symbolic link. A file of the console database must be a plain file.`);
+  }
+  if (!entry.isFile()) throw new Error(`${path} is not a plain file.`);
+  if (entry.nlink > 1) {
+    throw new Error(`${path} has a second name (a hard link). A file of the console database has one name.`);
+  }
+}
+
 /** Makes a file for this user only before SQLite opens it, so its sidecar files get the same mode. */
 function privateFile(path: string): void {
-  closeSync(openSync(path, 'a', 0o600));
+  // O_NOFOLLOW: a symbolic link that appears after the check above is not followed either.
+  const flags = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
+  closeSync(openSync(path, flags, 0o600));
   if (statSync(path).mode & 0o077) chmodSync(path, 0o600);
 }
 
+/** Every file that a store has or can have: the database, the lock, and SQLite's sidecar files. */
+const fileNames = (dir: string, mode: Mode): string[] =>
+  [storeFile(dir, mode), lockFile(dir, mode)].flatMap((f) => [f, `${f}-wal`, `${f}-shm`, `${f}-journal`]);
+
 /** The files of a store that exist now and are open to another user. An empty list is the pass. */
 export function openFiles(dir: string, mode: Mode): string[] {
-  const names = [storeFile(dir, mode), lockFile(dir, mode)].flatMap((f) => [
-    f,
-    `${f}-wal`,
-    `${f}-shm`,
-    `${f}-journal`,
-  ]);
-  return names.filter((f) => existsSync(f) && (statSync(f).mode & 0o077) !== 0);
+  return fileNames(dir, mode).filter((f) => existsSync(f) && (statSync(f).mode & 0o077) !== 0);
 }
 
 /**
@@ -160,6 +199,8 @@ export function openStore(options: { dir: string; mode: Mode; checkout?: string 
   const { DatabaseSync } = sqlite();
   const dir = privateFolder(options.dir, options.checkout);
   const path = storeFile(dir, options.mode);
+  // Before anything is opened, and so before the lock: the lock is only as good as the names it stands for.
+  for (const file of fileNames(dir, options.mode)) plainFile(file);
 
   privateFile(lockFile(dir, options.mode));
   const lock = new DatabaseSync(lockFile(dir, options.mode));
@@ -229,6 +270,8 @@ export function openStore(options: { dir: string; mode: Mode; checkout?: string 
 
     readOnly = new DatabaseSync(path, { readOnly: true });
     readOnly.exec('PRAGMA busy_timeout = 2000');
+    // Again, now that SQLite has made its sidecar files.
+    for (const file of fileNames(dir, options.mode)) plainFile(file);
     const open = openFiles(dir, options.mode);
     if (open.length) throw new Error(`These files are open to other users: ${open.join(', ')}.`);
     return {
