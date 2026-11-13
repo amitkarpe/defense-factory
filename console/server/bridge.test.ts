@@ -138,10 +138,9 @@ test('LIVE asks the real bridge who the session is', async () => {
   assert.match(set, /^df_console_session=[^;]+; Max-Age=28800; Path=\/; HttpOnly; SameSite=Strict$/);
   const cookie = set.split(';')[0];
   const meta = async (c: string) => app.request(`http://${host}/v1/meta`, { headers: { host, cookie: c } });
-  assert.deepEqual(((await (await meta(cookie)).json()) as { actor: unknown }).actor, {
-    name: 'Mei Tan',
-    role: 'manager',
-  });
+  const signedMeta = (await (await meta(cookie)).json()) as { actor: unknown; signedIn: boolean };
+  assert.deepEqual(signedMeta.actor, { name: 'Mei Tan', role: 'manager' });
+  assert.equal(signedMeta.signedIn, true);
   // Signing out ends the bridge's session: the old cookie is then refused and cleared.
   const out = await send('/v1/session/out', {}, cookie);
   assert.equal(out.status, 200);

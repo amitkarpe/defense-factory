@@ -38,7 +38,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const mock = meta.mode === 'MOCK';
   const navigate = useNavigate();
   const [signing, setSigning] = useState(false);
-  const signedIn = !mock && meta.actor.role !== 'reader';
+  const signedIn = meta.signedIn;
   const leave = () =>
     void signOut(door).then(
       () => location.reload(),

@@ -239,6 +239,8 @@ export function createApp(kernel: Kernel): App {
       modules: kernel.modules.map((m) => m.id),
       // MOCK: the sample people, for the page's person switch. LIVE: nobody, because the page never names anyone.
       people: kernel.mode === 'MOCK' ? (kernel.auth.people ?? []) : [],
+      // LIVE: a session of the bridge named this person (the who-acts check passed with a token).
+      signedIn: kernel.mode === 'LIVE' && Boolean(tokenOf((name) => c.req.header(name))),
     }),
   );
   // Sign-in (M3 slice 1). The bridge checks the password or the passkey; this server keeps the session token in an
