@@ -69,6 +69,7 @@ Amit, 10 Nov 2026: ten more goals, phase by phase. Each is one Issue with five m
 | 28 | [Issue #166](https://github.com/amitkarpe/defense-factory/issues/166) | Page, lab | Other people sign in: e-mail and password through an Amazon Cognito user pool in the lab account, a profile page, passkeys kept | in review (the pull request is linked in the Issue) |
 | 29 | [Issue #167](https://github.com/amitkarpe/defense-factory/issues/167) | Lab | An open-source scanner for the lab servers (Trivy, through Systems Manager) where Amazon Inspector is not in the account, so `lab/e2e.sh` passes in the free lab account | in review (the pull request is linked in the Issue) |
 | 36 | [Issue #173](https://github.com/amitkarpe/defense-factory/issues/173) | Page | Mailbox intake: new mail in an AgentMail test inbox is copied into the mail folder (receive only), then read with one click | in review |
+| 33 | [Issue #171](https://github.com/amitkarpe/defense-factory/issues/171) | Lab, page | Bigger fleets: 2 to 8 servers with a vCPU quota check, a batch size, a restart window with a manager override, and a monthly image made by EC2 Image Builder and tested before use | in review (M1 to M3 merged; M4 and M5 are pull requests linked in the Issue) |
 
 **What's next:** the roadmap is done. Only Amit's items 21 to 23 of `docs/FUTURE.md` are left, and they stay his decisions.
 

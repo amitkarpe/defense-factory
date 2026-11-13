@@ -173,6 +173,14 @@ FAKE_ENV="DF_FAKE_FAIL_CREATE=1" run main up > /dev/null 2>&1 && fail "up of a f
 [ ! -e "$T/locks/main.lock" ] || fail "a failed up left the lock of main"
 ok "a failed up frees its lock"
 
+# 7b. The stack is accepted, then the local record cannot be written: up still says "Creating <stack>." first, so e2e.sh knows it owns the stack.
+stacks "[]"; command rm -f "$T/evidence/record.log"; mkdir "$T/evidence/record.log"   # a folder where the file belongs: every append to it fails
+out="$(run main up 2>&1)" && fail "up went on although its record could not be written"
+echo "$out" | grep -q "^Creating defense-factory-lab-main\. " || fail "up did not say Creating before the record that failed: $out"
+grep -q "create-stack --stack-name defense-factory-lab-main " "$T/calls.log" || fail "up did not create the stack"
+rmdir "$T/evidence/record.log"
+ok "up says Creating <stack>. right after the stack was accepted, before the record that can fail"
+
 # 8. Sample buckets (Goal 16): clear deletes only a bucket that has this project's tag AND this lab's Lab tag (checked on the bucket), and down clears them.
 : > "$T/calls.log"
 run fixer buckets clear > /dev/null 2>&1 || fail "buckets clear did not run"

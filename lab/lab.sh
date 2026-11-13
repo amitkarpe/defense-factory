@@ -173,8 +173,9 @@ cmd_up() {
       Key=created,Value="$created" Key=ttl,Value="$ttl" Key=cleanup,Value=delete \
       Key=Owner,Value="$OWNER" Key=Lab,Value="$LAB" Key=TTL,Value="$lab_ttl" Key=Name,Value="$STACK" \
     --on-failure DELETE --query StackId --output text > /dev/null || die "The stack was not created."
-  record "up requested: stack $STACK, lab $LAB, owner $OWNER, TTL $lab_ttl, servers end by $ttl"
+  # Said first: e2e.sh owns the stack from this line on, so nothing that can fail (the record below) may come before it.
   echo "Creating $STACK. Waiting until it is ready..."
+  record "up requested: stack $STACK, lab $LAB, owner $OWNER, TTL $lab_ttl, servers end by $ttl"
   aws cloudformation wait stack-create-complete --stack-name "$STACK"
   trap - EXIT
   record "up complete: $(aws cloudformation describe-stack-resources --stack-name "$STACK" --query 'StackResources[].[ResourceType,PhysicalResourceId]' --output text | tr '\n' ';')"
