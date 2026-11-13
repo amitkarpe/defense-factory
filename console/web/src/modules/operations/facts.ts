@@ -99,3 +99,21 @@ export function confirmed(answer: Answered, said: string, ends: Ends = 'job'): s
       : 'The work did not start.',
   );
 }
+
+/** A change's button: it waits for a manager who did not ask. `id` is the command's name. */
+export const asked = (id: string, title: string, input: unknown): CardCommand => ({
+  id,
+  title,
+  action: `operations.${id}`,
+  input,
+  said: 'Asked. A manager who did not ask decides, in Approvals.',
+  ends: 'asked',
+});
+/** A check's button: it runs at once and starts a job that the page follows. */
+export const checkNow = (id: string): CardCommand => ({
+  id,
+  title: 'Check now',
+  action: `operations.${id}`,
+  input: {},
+  said: 'Check started. This page follows it.',
+});

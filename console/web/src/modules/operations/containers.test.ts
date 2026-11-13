@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Containers } from '../../../../contract/operations.ts';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
-import { containersFacts } from './containers.ts';
+import { containersCommands, containersFacts } from './containers.ts';
 import { NOT_CHECKED } from './facts.ts';
 
 const due = { at: '2026-11-13T01:00:00.000Z', overdue: true };
@@ -72,4 +72,29 @@ test('the old card’s sample after its check: two images, one with 34 known, on
   });
   assert.match(f.panels[1]!.rows[0]!.title, /^sample-a-old → sample-a-old-on-/);
   assert.equal(f.running, false);
+});
+
+test('the buttons (M5, slice 4): Check now always; the rebuild only for a fresh check with offers, after a manager', () => {
+  const fresh = sampleOps.containers();
+  assert.deepEqual(
+    containersCommands({ ...fresh, checked: false }).map((c) => c.action),
+    ['operations.container-check'],
+  );
+  const offered = {
+    ...fresh,
+    checked: true,
+    fresh: true,
+    set: 'digest-1',
+    offers: [{}, {}],
+  } as unknown as typeof fresh;
+  const c = containersCommands(offered);
+  assert.deepEqual(
+    c.map((x) => [x.action, x.title, x.ends]),
+    [
+      ['operations.container-rebuild', 'Ask to rebuild 2 images on the newest base', 'asked'],
+      ['operations.container-check', 'Check now', undefined],
+    ],
+  );
+  assert.deepEqual(c[0].input, { set: 'digest-1' });
+  assert.equal(containersCommands({ ...offered, fresh: false }).length, 1, 'an old check offers no change');
 });
