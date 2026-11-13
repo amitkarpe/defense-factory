@@ -14,11 +14,13 @@ const SAMPLE: Record<Card, () => unknown> = {
   patching: () => sampleOps.patching(),
   images: () => sampleOps.images(),
   rules: () => sampleOps.rules(),
+  containers: () => sampleOps.containers(),
+  functions: () => sampleOps.functions(),
   costs: () => sampleOps.costs(),
 };
 
 /**
- * A fresh sample has no rule or cost check yet. As a person presses "Check" on the old card, the server runs the sample's
+ * A fresh sample has no rule, container, function or cost check yet. As a person presses "Check" on the old card, the server runs the sample's
  * own check once, on its own copy of the sample: nothing outside this process changes (M4.md, decision 2).
  */
 function checkSample(): void {
@@ -29,6 +31,16 @@ function checkSample(): void {
     sampleOps.ruleJob(jobId);
   }
   if (!sampleOps.costs().checked) sampleOps.costCheck();
+  if (!sampleOps.containers().checked) {
+    const { jobId } = sampleOps.containerCheck();
+    sampleOps.containerJob(jobId);
+    sampleOps.containerJob(jobId);
+  }
+  if (!sampleOps.functions().checked) {
+    const { jobId } = sampleOps.functionCheck();
+    sampleOps.functionJob(jobId);
+    sampleOps.functionJob(jobId);
+  }
 }
 
 export function operationsModule(): ServerModule {

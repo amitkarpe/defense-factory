@@ -12,3 +12,8 @@ test("words that end in s, x, z, ch or sh take es; other words take s; one keeps
   assert.deepEqual(["server", "leftover", "old image", "roll-back", "CVE", "time"].map((w) => plural(3, w)),
     ["3 servers", "3 leftovers", "3 old images", "3 roll-backs", "3 CVEs", "3 times"]);
 });
+
+test("a consonant and y take ies; a vowel and y take s", () => {
+  assert.deepEqual(["vulnerable library", "known vulnerability", "day", "key"].map(plurals),
+    ["vulnerable libraries", "known vulnerabilities", "days", "keys"]);
+});
