@@ -31,7 +31,7 @@ test('Images: the servers, what Approve would do, and no image yet in the sample
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Images');
   await expect(page.getByText('Newest image', { exact: true })).toBeVisible();
   const servers = page.getByRole('region', { name: 'Servers' });
-  await expect(servers.getByText('Base image')).toHaveCount(2);
+  await expect(servers.getByText('Base image', { exact: true })).toHaveCount(2);
   await expect(page.getByRole('region', { name: 'Lab images' })).toContainText('No image yet.');
   await expect(page.getByRole('main').getByRole('button', { name: /make|replace|roll|delete/i })).toHaveCount(
     0,
