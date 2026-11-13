@@ -117,7 +117,7 @@ test('who uses the console: a button that the role may not use is not shown', as
   await expect(page.locator('[data-action="export"]')).toHaveCount(0);
 });
 
-test('a person switch empties the selection at once, and it does not come back', async ({
+test('a person switch: the page waits for the server, and no request goes out under the new name before', async ({
   page,
   request,
 }) => {
@@ -132,8 +132,14 @@ test('a person switch empties the selection at once, and it does not come back',
   await row(page, 2).getByRole('checkbox').check();
   await expect(selection(page)).toContainText('2 lines selected');
 
-  // The server's answer for the new person is held back. The page still shows the person before, and the
-  // selection of that person is gone already: no request can carry it under the new name.
+  // Every request under the new name, but the one that asks who that is.
+  const early: string[] = [];
+  page.on('request', (sent) => {
+    const path = sent.url().slice(SERVER.length);
+    if (sent.headers()['x-df-person'] === person && path !== '/v1/meta') early.push(path);
+  });
+  // The server's answer for the new person is held back. Until it arrives the page shows no person, no list
+  // and no button: nothing can be read or done as one person under the name of the other.
   let hold = true;
   const held: (() => Promise<void>)[] = [];
   await page.route(`${SERVER}/v1/meta`, async (route) => {
@@ -142,17 +148,21 @@ test('a person switch empties the selection at once, and it does not come back',
   });
   await pick(new RegExp(`^${person}`));
   await expect.poll(() => held.length).toBeGreaterThan(0);
-  await expect(who).toContainText('This Mac');
-  await expect(selection(page)).toContainText('No line selected');
-  await expect(page.locator('[data-action="export"]')).toBeDisabled();
-  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
+  await expect(page.getByRole('status', { name: 'Loading' })).toBeVisible();
+  await expect(who).toHaveCount(0);
+  await expect(page.getByRole('grid')).toHaveCount(0);
+  await expect(page.locator('[data-action]')).toHaveCount(0);
+  expect(early).toEqual([]);
   hold = false;
   for (const go of held.splice(0)) await go();
   await expect(who).toContainText(person);
   await loaded(page, 5000);
+  expect(early.length).toBeGreaterThan(0);
+  // The new person starts with nothing selected.
   await expect(selection(page)).toContainText('No line selected');
+  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
 
-  // Back to the first person, with nothing selected in between: the old selection does not return.
+  // Back to the first person: the old selection does not return.
   await pick('Nobody named');
   await expect(who).toContainText('This Mac');
   await loaded(page, 5000);

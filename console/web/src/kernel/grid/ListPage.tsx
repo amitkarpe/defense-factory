@@ -91,8 +91,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const total = cache.total ?? 0;
 
   const narrow = useMemo(() => narrowOf(query), [query]);
-  // The person whom the door names now, not the person of the last answer: a switch empties the selection
-  // at once, also while the server's answer for the new person is still on its way.
+  // A selection belongs to one person: another person starts with nothing selected.
   const picked = useSelection(narrow, person ?? '');
   const { selection } = picked;
   const [open, setOpen] = useState<T | null>(null);
