@@ -148,7 +148,7 @@ export function createApp(kernel: Kernel): App {
     const signing = c.req.path.startsWith('/v1/session/');
     c.set('actor', signing ? READER : await kernel.auth.actor(headersOf(c)));
     c.set('read', kernel.store.read);
-    if (kernel.bridge) c.set('bridge', kernel.bridge(tokenOf((name) => c.req.header(name))));
+    if (kernel.bridge) c.set('bridge', kernel.bridge(tokenOf(headersOf(c))));
     await next();
   });
 

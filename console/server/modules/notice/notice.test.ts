@@ -11,7 +11,7 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
-import { IN_LIVE, noticeModule, readNotice, sampleNotices } from './index.ts';
+import { fromBridge, IN_LIVE, noticeModule, readNotice, sampleNotices } from './index.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -140,4 +140,25 @@ test('LIVE: the bridge reads it read-only, for the signed-in person, and the row
     (await m.call('/v1/notice/match', { ...PAGE, 'x-df-person': 'Mei%20Lin' }, post('{"text":"x"}'))).status,
     409,
   );
+});
+
+test('LIVE: every outcome of the bridge that needs a person is on the row, as the old page leaves it open', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 3,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [{ server: 'srv-1', pkg: 'kernel', cves: ['CVE-1'], reason: 'It needs a restart.' }],
+      register: [
+        { outcome: 'person', name: 'openssl', cves: ['CVE-2'], reason: 'Two products have this name.' },
+      ],
+      unchecked: ['curl (CVE-3)'],
+    },
+  });
+  assert.equal(row.state, 'person');
+  assert.deepEqual(row.person, [
+    'srv-1: kernel. It needs a restart.',
+    'openssl. Two products have this name.',
+    'curl (CVE-3). Could not be checked, because no lab server answered.',
+  ]);
 });

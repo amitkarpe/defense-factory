@@ -14,6 +14,7 @@ import {
   TEXT_IN_LAB,
 } from '../../../../app/src/core/advisory.ts';
 import { criticalCves, criticalWhy } from '../../../../app/src/core/critical.ts';
+import { leftOutOf } from '../../../../app/src/core/ledger.ts';
 import {
   countServers,
   matchAdvisory,
@@ -47,7 +48,7 @@ const rowOf = (
   groups: FixGroup[],
   notHere: string[],
   problems: string[],
-  needsPerson: MatchResult['needsPerson'],
+  person: string[],
   critical: (g: FixGroup) => string,
 ): NoticeRow => {
   const fixes: NoticeFix[] = groups.map((g) => ({
@@ -58,7 +59,6 @@ const rowOf = (
     cves: g.cves.join(', '),
     critical: critical(g),
   }));
-  const person = needsPerson.map((p) => `${p.server}: ${p.pkg}. ${p.reason}`);
   const state: NoticeState =
     (!items && problems.length) || (!fixes.length && person.length)
       ? 'person'
@@ -79,6 +79,15 @@ const rowOf = (
   };
 };
 
+/**
+ * What a person must check, as the old page's own list of what a fix leaves open: a server's package, a register
+ * row that needs a person, and a row that no server answered for.
+ */
+const personOf = (match: MatchResult): string[] =>
+  leftOutOf(match, [], [], '')
+    .filter((left) => left.kind === 'person')
+    .map((left) => `${left.servers.length ? `${left.servers.join(', ')}: ` : ''}${left.what}. ${left.note}`);
+
 /** LIVE: the bridge's answer (read-only /api/match) as a row. A server that a person must check is a problem to read. */
 export function fromBridge(name: string, answer: unknown): NoticeRow {
   const a = answer as { itemCount?: number; problems?: string[]; match?: MatchResult; agent?: string };
@@ -90,7 +99,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     match.groups,
     match.notHere,
     a.problems ?? [],
-    match.needsPerson,
+    personOf(match),
     (g) => g.critical ?? '',
   );
   return { ...row, ...(a.agent ? { agent: a.agent } : {}) };
@@ -119,7 +128,7 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
     found.groups,
     found.notHere,
     result.problems,
-    found.needsPerson,
+    personOf(found),
     (g) => criticalWhy(g.cves, critical),
   );
 }
