@@ -378,7 +378,7 @@ test('a selection with a wrong shape is refused, and an export changes nothing',
 });
 
 test('a list is registered with its rules: a filter cannot take a name of the contract', () => {
-  const kit = { mode: 'MOCK' as const, get: () => {}, query: () => {} };
+  const kit = { mode: 'MOCK' as const, get: () => {}, query: () => {}, requests: () => [] };
   for (const name of ['limit', 'offset', 'sort', 'order', 'q', 'mode', 'Kind', 'a b']) {
     const def = { ...linesList, filters: { [name]: (l: Line) => l.kind } };
     assert.throws(() => listRoutes(kit, '/v1/lines/x', 'lines.read', def), /cannot be a filter/, name);

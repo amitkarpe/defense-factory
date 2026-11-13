@@ -7,7 +7,7 @@ import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { can, policyOf, Refusal, type AuthPort, type Policy } from './auth.ts';
 import type { Store } from './db.ts';
-import { createJournal, type Journal, type Label } from './journal.ts';
+import { createJournal, requestsOf, type Journal, type Label } from './journal.ts';
 import { wrongMode, type Mode } from './mode.ts';
 import type { Command, Env, Handler, OperationCommand, Provider, RouteRow, ServerModule } from './module.ts';
 
@@ -231,6 +231,10 @@ export function createApp(kernel: Kernel): App {
     if (!MODULE_ID.test(m.id) || m.id === 'meta') throw new Error(`"${m.id}" cannot be a module id.`);
     m.routes?.({
       mode: kernel.mode,
+      requests: (read, action) => {
+        if (!action.startsWith(`${m.id}.`)) throw new Error(`${m.id}: it may list only its own requests.`);
+        return requestsOf(read, action);
+      },
       get: (path, action, run) => add(m, 'GET', path, action, run),
       query: (path, action, run, maxBody) => {
         if (maxBody !== undefined) {
