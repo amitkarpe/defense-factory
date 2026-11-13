@@ -5,7 +5,7 @@
 | Step | Do this |
 |---|---|
 | Contract | Put shared types in `console/contract/`; no packages. A saved view is `{id, owner, list, name, state, revision}`; state is `{q, filters, sort, order, columns}`. Store filter values as arrays, including commas in names. Never save a selection, person, mode, header or full URL. |
-| Server | Add `console/server/modules/<id>/index.ts`, exporting `ServerModule`; register it in `server/modules/index.ts`. Give it a stable lower-case id. |
+| Server | Add `console/server/modules/<id>/index.ts`, exporting `ServerModule`; register it in `server/modules/index.ts`. Give it a stable lower-case id. List its HTTP routes in `contract/routes.json`; update integration expectations for module metadata and migration count. |
 | Actions | Name actions, never roles. `namedActions({read: [...], write: [...]})` gets their policy rows from `kernel/auth.ts`: reads are open to this Mac; personal writes require a named person. Do not inspect a role or identity header in a module. |
 | Reads | `routes(kit)` uses `kit.get('/v1/<id>/…', action, handler)`. The kernel checks HTTP, mode, identity and action first. Use `c.var.actor` and `c.var.read`; a GET changes nothing. |
 | Changes | Declare a MOCK-only `kind: 'change'` command with `action`, `input`, `target`, optional `revision`, and `change(tx,input,actor)`. Add SQL migrations only at the end; tables start `<id>_`. Use the supplied transaction, never open a store. The journal commits the change and audit line together. |

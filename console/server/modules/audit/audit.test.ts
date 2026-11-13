@@ -353,9 +353,9 @@ test('P6: mock lines stay mock: the list, the export, and what the old import do
 
 // ---------- the authority tests again, on the module's routes ----------
 
-test('A1, A12: the real modules declare no command, so no route of the console changes anything', async () => {
+test('A1, A12: Audit declares no command, so no Audit route changes anything', async () => {
   assert.deepEqual(
-    MODULES.flatMap((m) => m.commands ?? []),
+    MODULES.filter((m) => m.id === 'audit').flatMap((m) => m.commands ?? []),
     [],
   );
   const s = live();

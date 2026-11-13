@@ -2,6 +2,8 @@
 // Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
 // A module is data and small functions. It imports its icons and parts from kernel/ui only, and it writes no
 // colour, no font size and no pixel spacing of its own (rule 4): the kernel draws.
+import type { ComponentType } from 'react';
+import type { SavedGridState } from '../../../contract/views.ts';
 import type { Order } from './grid/query.ts';
 import type { Icon, Tone } from './ui/index.ts';
 
@@ -45,6 +47,17 @@ export interface ActionKit {
   save(name: string, data: unknown): void;
 }
 
+/** Optional list tools receive capabilities and data, not a session, router, kit or role. */
+export interface ListToolsKit extends ActionKit {
+  source: string;
+  mode: string;
+  state: SavedGridState;
+  columns: readonly { id: string; title: string }[];
+  get<A>(path: string): Promise<A>;
+  may(action: string): boolean;
+  apply(state: SavedGridState): void;
+}
+
 /** A button of the selection bar. */
 export interface SelectionAction {
   id: string;
@@ -59,6 +72,7 @@ export interface SelectionAction {
 /** One list page: a grid on a list of the server, with a detail drawer. */
 export interface ListPage<T> {
   kind: 'list';
+  Tools?: ComponentType<{ kit: ListToolsKit }>;
   /** The page's address, for example "/audit". */
   path: string;
   title: string;

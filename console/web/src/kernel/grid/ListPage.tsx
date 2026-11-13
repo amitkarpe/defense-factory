@@ -5,10 +5,10 @@ import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { DoorError, newKey } from '../data/door.ts';
 import { useMay } from '../data/may.ts';
-import { SEARCH } from '../data/providers.ts';
+import { SEARCH, allowed } from '../data/providers.ts';
 import { saveFile } from '../data/save.ts';
 import { useSession } from '../data/session.tsx';
-import type { ActionKit, Column, ListPage as ListDef, SelectionAction } from '../module.ts';
+import type { ActionKit, Column, ListToolsKit, ListPage as ListDef, SelectionAction } from '../module.ts';
 import {
   Badge,
   Button,
@@ -36,7 +36,9 @@ import {
   narrowOf,
   nextSort,
   queryKey,
+  readQuery,
   toggleFilter,
+  writeQuery,
   type GridQuery,
   type Shape,
 } from './query.ts';
@@ -67,6 +69,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
       sorts: page.columns.flatMap((column) => (column.sort ? [column.sort] : [])),
       filters: page.filters.map((filter) => filter.id),
       defaultSort: page.defaultSort,
+      columns: page.columns.map((column) => column.id),
     }),
     [page],
   );
@@ -185,6 +188,23 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     () => ({ post: (path, body) => door.post(path, body, newKey()), save: saveFile }),
     [door],
   );
+  const tools: ListToolsKit = {
+    ...kit,
+    source: page.source,
+    mode: meta.mode,
+    state: { ...query, columns: query.columns?.length ? query.columns : page.columns.map((c) => c.id) },
+    columns: page.columns.map(({ id, title }) => ({ id, title })),
+    get: door.get,
+    may: (action) => allowed(meta, action),
+    apply: (state) => {
+      setOpen(null);
+      setQuery(readQuery(writeQuery(state, shape), shape));
+    },
+  };
+  const Tools = page.Tools;
+  const visible = query.columns?.length
+    ? page.columns.filter((c) => query.columns!.includes(c.id))
+    : page.columns;
   const run = async (action: SelectionAction) => {
     try {
       say(await action.run(forServer(selection), kit), 'ok');
@@ -199,6 +219,11 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 
   return (
     <div ref={frame} className="flex min-h-0 flex-1 flex-col gap-3">
+      {Tools && (
+        <div className="flex flex-wrap items-center gap-2">
+          <Tools kit={tools} />
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         {page.search && (
           <SearchField
@@ -304,7 +329,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
       ) : (
         <GridView
           label={page.title}
-          columns={page.columns}
+          columns={visible}
           cache={cache}
           rowId={page.id}
           sort={query}
