@@ -15,6 +15,8 @@ export type IconName =
   | 'fix'
   | 'clean'
   | 'cost'
+  | 'container'
+  | 'fn'
   | 'notChecked';
 /** One number tile. `at`: a time the page writes after the note. */
 export interface Fact {

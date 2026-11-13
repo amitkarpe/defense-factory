@@ -9,6 +9,8 @@ export {
   Archive as OldIcon,
   ListChecks as RulesIcon,
   CircleDollarSign as CostIcon,
+  Container as ContainerIcon,
+  SquareFunction as FunctionIcon,
   RotateCcw as RestartIcon,
   ShieldAlert as SecurityIcon,
   ArrowDownRight as DownRightIcon,
