@@ -1,0 +1,76 @@
+/*
+ * The look of the console, in one file (docs/foundation/M1.md, section 5.4). Colours, sizes, spacing and the
+ * row height live here and nowhere else. Light and dark are the same names with other values.
+ * A part in kernel/ui uses these names. A module uses the parts, and never a colour or a size of its own.
+ */
+:root {
+  /* Sizes and spacing. One step of spacing is --spacing; the parts use whole steps of it. */
+  --spacing: 0.25rem;
+  --radius: 0.625rem;
+  --df-row: 2.5rem; /* the height of one grid row */
+  --df-control: 2.25rem; /* the height of a button or a field */
+  --df-menu: 14rem; /* the width of the side menu */
+  --df-drawer: 30rem; /* the width of the detail drawer */
+  --df-col-check: 2.75rem; /* the column of the tick boxes */
+  --df-col-narrow: 7rem;
+  --df-col-medium: 11rem;
+  --df-col-wide: 16rem;
+
+  /* Colours. */
+  --background: oklch(0.984 0.003 230);
+  --foreground: oklch(0.21 0.025 245);
+  --card: oklch(1 0 0);
+  --popover: oklch(1 0 0);
+  --primary: oklch(0.47 0.09 188);
+  --primary-foreground: oklch(0.99 0 0);
+  --muted: oklch(0.962 0.006 230);
+  --muted-foreground: oklch(0.43 0.02 245);
+  --accent: oklch(0.955 0.02 195);
+  --accent-foreground: oklch(0.3 0.06 195);
+  --destructive: oklch(0.5 0.2 27);
+  --border: oklch(0.9 0.008 230);
+  --input: oklch(0.6 0.02 230);
+  --ring: oklch(0.5 0.1 188);
+  --sidebar: oklch(0.225 0.035 235);
+  --sidebar-foreground: oklch(0.95 0.01 230);
+  --sidebar-muted: oklch(0.78 0.02 230);
+  --sidebar-accent: oklch(0.32 0.045 225);
+  /* States. Red means a real problem only. */
+  --danger: oklch(0.5 0.2 27);
+  --danger-soft: oklch(0.955 0.03 25);
+  --warn: oklch(0.47 0.11 70);
+  --warn-soft: oklch(0.955 0.06 90);
+  --ok: oklch(0.45 0.12 155);
+  --ok-soft: oklch(0.955 0.04 155);
+  --info: oklch(0.47 0.13 255);
+  --info-soft: oklch(0.955 0.025 255);
+}
+
+.dark {
+  --background: oklch(0.165 0.018 245);
+  --foreground: oklch(0.94 0.008 230);
+  --card: oklch(0.205 0.02 245);
+  --popover: oklch(0.225 0.022 245);
+  --primary: oklch(0.74 0.11 185);
+  --primary-foreground: oklch(0.17 0.03 200);
+  --muted: oklch(0.245 0.02 245);
+  --muted-foreground: oklch(0.76 0.02 240);
+  --accent: oklch(0.28 0.04 200);
+  --accent-foreground: oklch(0.9 0.05 190);
+  --destructive: oklch(0.74 0.17 24);
+  --border: oklch(0.32 0.02 245);
+  --input: oklch(0.55 0.02 245);
+  --ring: oklch(0.7 0.1 188);
+  --sidebar: oklch(0.14 0.018 245);
+  --sidebar-foreground: oklch(0.95 0.01 230);
+  --sidebar-muted: oklch(0.76 0.02 230);
+  --sidebar-accent: oklch(0.27 0.035 225);
+  --danger: oklch(0.76 0.15 24);
+  --danger-soft: oklch(0.3 0.07 24);
+  --warn: oklch(0.83 0.13 85);
+  --warn-soft: oklch(0.31 0.05 85);
+  --ok: oklch(0.78 0.14 155);
+  --ok-soft: oklch(0.29 0.05 155);
+  --info: oklch(0.78 0.11 250);
+  --info-soft: oklch(0.29 0.05 255);
+}

@@ -8,7 +8,16 @@ import { test } from 'node:test';
 import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../test/app.ts';
 import { DEMO_ACTIONS } from '../test/demo.ts';
 import { tempStore } from '../test/store.ts';
-import { authFor, can, policyOf, ROLES, type AuthPort, type Role } from './auth.ts';
+import {
+  authFor,
+  can,
+  policyOf,
+  ROLES,
+  SAMPLE_PEOPLE,
+  samplePeople,
+  type AuthPort,
+  type Role,
+} from './auth.ts';
 import { createApp, MAX_BODY } from './http.ts';
 
 test('meta says the mode, the actor and the one policy table', async () => {
@@ -18,6 +27,17 @@ test('meta says the mode, the actor and the one policy table', async () => {
   assert.equal(meta.mode, 'MOCK');
   assert.deepEqual(Object.keys(meta.policy as object).sort(), Object.keys(DEMO_ACTIONS).sort());
   assert.deepEqual(meta.modules, ['demo']);
+  // MOCK only: the sample people, for the page's person switch.
+  assert.deepEqual(meta.people, SAMPLE_PEOPLE);
+});
+
+test('a LIVE server lists no sample people, also when it is handed the sample port by mistake', async () => {
+  const bridge = fakeBridge(person('Mei Tan', 'manager'));
+  for (const s of [server('LIVE', bridge.ask), server('LIVE', bridge.ask, samplePeople())]) {
+    const meta = (await (await s.call('/v1/meta')).json()) as Record<string, unknown>;
+    assert.equal(meta.mode, 'LIVE');
+    assert.deepEqual(meta.people, []);
+  }
 });
 
 test('A2: LIVE ignores x-df-person. With no session token the actor is the reader', async () => {

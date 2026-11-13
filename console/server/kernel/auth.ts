@@ -24,6 +24,8 @@ export const READER: Actor = { name: 'This Mac', role: 'reader' };
 /** The one door for "who acts". It gets the request's headers and nothing else. */
 export interface AuthPort {
   actor(header: (name: string) => string | undefined): Promise<Actor>;
+  /** MOCK only: the sample people that the page may name. A LIVE server has none. */
+  people?: readonly Actor[];
 }
 
 // ---------- MOCK: sample people ----------
@@ -41,6 +43,7 @@ export function samplePeople(people: Actor[] = SAMPLE_PEOPLE): AuthPort {
   // A Map: a name like "constructor" must not read the prototype.
   const byName = new Map(people.map((p) => [p.name, p]));
   return {
+    people,
     actor: async (header) => {
       const raw = header('x-df-person');
       if (raw === undefined || raw === '') return READER;

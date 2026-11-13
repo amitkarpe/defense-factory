@@ -8,6 +8,14 @@ import { consoleSource, read } from './source.ts';
 const KERNEL = 'console/server/kernel/';
 const MODULE = /^console\/server\/modules\/([^/]+)\//;
 const ACTIONS = /^console\/server\/modules\/[^/]+\/actions\.ts$/;
+// The page. A page module is a folder under modules/, or the test module in test/.
+const WEB = 'console/web/src/';
+const WEB_KERNEL = `${WEB}kernel/`;
+const PAGE_MODULE = /^console\/web\/src\/(modules\/[^/]+|test)\//;
+/** The grid's logic: the pure files and the hooks. GridView.tsx and ListPage.tsx draw. */
+const GRID_LOGIC = /^console\/web\/src\/kernel\/grid\/[A-Za-z]+\.ts$/;
+const KIT = /^(radix-ui|@radix-ui\/|lucide-react)/;
+const VIRTUAL = '@tanstack/react-virtual';
 
 /** The paths that a file imports, from the root. A package keeps its own name. */
 function imports(file: string, text: string): string[] {
@@ -75,6 +83,52 @@ const RULES: Record<string, Rule> = {
     !file.startsWith(KERNEL) &&
     /x-df-person|x-df-session|\.req\.header\(|\.req\.raw\b|\bauthorization\b/i.test(text) &&
     'reads a header that says who acts',
+
+  // Rule 4: a page module takes its parts and icons from kernel/ui, and its shape from kernel/module.ts.
+  'page module imports': (file, text) => {
+    const own = PAGE_MODULE.exec(file)?.[1];
+    if (!own) return false;
+    const allowed = (path: string): boolean =>
+      path === 'react' ||
+      path.startsWith(`${WEB}${own}/`) ||
+      path === `${WEB_KERNEL}module.ts` ||
+      path === `${WEB_KERNEL}ui/index.ts` ||
+      path.startsWith('console/contract/') ||
+      path.startsWith('app/src/core/') ||
+      /^console\/web\/src\/modules\/[^/]+\/api\.ts$/.test(path);
+    const bad = imports(file, text).filter((path) => !allowed(path));
+    return bad.length > 0 && `imports ${bad.join(', ')}`;
+  },
+
+  // Rule 4: a page module writes no colour, no size and no class of its own. The look is in theme/ and ui/.
+  'a page module writes no look': (file, text) =>
+    PAGE_MODULE.test(file) &&
+    /\bclassName\b|\bstyle\s*[=:]|['"`]#[0-9a-fA-F]{3,8}['"`]|\b(rgba?|hsla?|oklch)\(|\b\d+(\.\d+)?(px|rem|em)\b/.test(
+      text,
+    ) &&
+    'writes a class, a colour or a size of its own',
+
+  // Section 5.3: the grid's logic has no kit code in it, so another kit changes GridView and kernel/ui only.
+  'the grid logic has no kit code': (file, text) =>
+    GRID_LOGIC.test(file) &&
+    imports(file, text).some((p) => KIT.test(p) || p === VIRTUAL || p.startsWith(`${WEB_KERNEL}ui/`)) &&
+    'the grid logic imports the kit',
+
+  // Section 5.4: the kit is behind kernel/ui. Only GridView also knows the part that draws many rows.
+  'the kit stays behind kernel/ui': (file, text) =>
+    file.startsWith(WEB) &&
+    !file.startsWith(`${WEB_KERNEL}ui/`) &&
+    imports(file, text).some(
+      (p) => KIT.test(p) || (p === VIRTUAL && file !== `${WEB_KERNEL}grid/GridView.tsx`),
+    ) &&
+    'imports the kit outside kernel/ui',
+
+  // The page's one call out is the door to the console server.
+  'one door from the page': (file, text) =>
+    file.startsWith(WEB) &&
+    file !== `${WEB_KERNEL}data/door.ts` &&
+    /(?<![.\w])fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/.test(text) &&
+    'calls a server outside kernel/data/door.ts',
 };
 
 const problems = (file: string, text: string): string[] =>
@@ -117,6 +171,55 @@ test('each rule sees a file that breaks it', () => {
       `const t = c.req.raw.headers.get('X-DF-Session');`,
     ],
     ['who acts is the kernel’s question', 'console/server/index.ts', `headers['authorization']`],
+    ['page module imports', `${WEB}modules/audit/index.ts`, `import { Dialog } from 'radix-ui';`],
+    [
+      'page module imports',
+      `${WEB}modules/audit/index.ts`,
+      `import { Button } from '../../kernel/ui/button.tsx';`,
+    ],
+    ['page module imports', `${WEB}modules/audit/index.ts`, `import { saved } from '../views/store.ts';`],
+    [
+      'page module imports',
+      `${WEB}modules/audit/index.ts`,
+      `import { createDoor } from '../../kernel/data/door.ts';`,
+    ],
+    [
+      'page module imports',
+      `${WEB}test/lines.ts`,
+      `import { useVirtualizer } from '@tanstack/react-virtual';`,
+    ],
+    ['a page module writes no look', `${WEB}modules/audit/List.tsx`, `<p className="text-red-600">x</p>`],
+    ['a page module writes no look', `${WEB}modules/audit/List.tsx`, `<p style={{ margin: 0 }}>x</p>`],
+    ['a page module writes no look', `${WEB}modules/audit/index.ts`, `const tone = '#b91c1c';`],
+    ['a page module writes no look', `${WEB}modules/audit/index.ts`, `const gap = '12px';`],
+    ['a page module writes no look', `${WEB}test/lines.ts`, `const c = 'oklch(0.5 0.2 27)';`],
+    [
+      'the grid logic has no kit code',
+      `${WEB_KERNEL}grid/useGridKeys.ts`,
+      `import { cx } from '../ui/index.ts';`,
+    ],
+    [
+      'the grid logic has no kit code',
+      `${WEB_KERNEL}grid/cache.ts`,
+      `import { x } from '@tanstack/react-virtual';`,
+    ],
+    [
+      'the kit stays behind kernel/ui',
+      `${WEB_KERNEL}shell/Shell.tsx`,
+      `import { Moon } from 'lucide-react';`,
+    ],
+    [
+      'the kit stays behind kernel/ui',
+      `${WEB_KERNEL}grid/ListPage.tsx`,
+      `import { Dialog } from 'radix-ui';`,
+    ],
+    [
+      'the kit stays behind kernel/ui',
+      `${WEB_KERNEL}grid/ListPage.tsx`,
+      `import { x } from '@tanstack/react-virtual';`,
+    ],
+    ['one door from the page', `${WEB_KERNEL}grid/ListPage.tsx`, `const r = await fetch('/v1/meta');`],
+    ['one door from the page', `${WEB}modules/audit/index.ts`, `navigator.sendBeacon('/x');`],
   ];
   for (const [rule, file, text] of breaks) {
     assert.ok(Object.hasOwn(RULES, rule), rule);
@@ -147,6 +250,17 @@ test('each rule lets the allowed form pass', () => {
     [`${audit}index.ts`, `import { saved } from '../views/api.ts';\nconst who = c.var.actor.name;`],
     [`${audit}index.ts`, `import type { Route } from '../../../contract/routes.ts';`],
     ['console/server/modules/index.ts', `import { audit } from './audit/index.ts';`],
+    [
+      `${WEB}modules/audit/index.ts`,
+      `import type { ListPage } from '../../kernel/module.ts';\nimport { LogIcon } from '../../kernel/ui/index.ts';\nimport { fields } from './detail.ts';`,
+    ],
+    [`${WEB}modules/audit/index.ts`, `import { filterLog } from '../../../../../app/src/core/transfer.ts';`],
+    [`${WEB}modules/audit/index.ts`, `const text = 'Issue #214, 12 lines, 3 em dashes';`],
+    [`${WEB}modules/index.ts`, `import { audit } from './audit/index.ts';`],
+    [`${WEB_KERNEL}data/door.ts`, `const ask = options.ask ?? ((...a) => fetch(...a));`],
+    [`${WEB_KERNEL}grid/GridView.tsx`, `import { useVirtualizer } from '@tanstack/react-virtual';`],
+    [`${WEB_KERNEL}ui/drawer.tsx`, `import { Dialog } from 'radix-ui';`],
+    [`${WEB_KERNEL}grid/useGridQuery.ts`, `import { useSearchParams } from 'react-router';`],
   ];
   for (const [file, text] of fine) assert.deepEqual(problems(file, text), [], text);
 });
@@ -155,6 +269,8 @@ test('the console’s own source breaks no rule', () => {
   const files = consoleSource();
   assert.ok(files.includes('console/server/kernel/http.ts'), 'the source list has the kernel');
   assert.ok(files.includes('console/server/index.ts'));
+  assert.ok(files.includes('console/web/src/kernel/grid/GridView.tsx'), 'the source list has the page');
+  assert.ok(files.includes('console/web/src/test/lines.ts'), 'and the page half of the test module');
   assert.deepEqual(
     files.flatMap((file) => problems(file, read(file))),
     [],

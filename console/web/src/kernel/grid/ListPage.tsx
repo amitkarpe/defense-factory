@@ -1,0 +1,357 @@
+// One list page: search, filters, the selection bar, the grid and the detail drawer. A module gives the
+// definition (kernel/module.ts) and this part does the rest, the same way for every module.
+import { useDataProvider, type CrudFilter } from '@refinedev/core';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { DoorError, newKey } from '../data/door.ts';
+import { useMay } from '../data/may.ts';
+import { SEARCH } from '../data/providers.ts';
+import { saveFile } from '../data/save.ts';
+import { useSession } from '../data/session.tsx';
+import type { ActionKit, Column, ListPage as ListDef, SelectionAction } from '../module.ts';
+import {
+  Badge,
+  Button,
+  clock,
+  count,
+  countOf,
+  DownIcon,
+  Drawer,
+  EmptyState,
+  EmptyIcon,
+  ErrorState,
+  Fields,
+  FilterIcon,
+  Menu,
+  MenuCheck,
+  MenuNote,
+  RefreshIcon,
+  say,
+  SearchField,
+} from '../ui/index.ts';
+import type { Answer, Load } from './cache.ts';
+import { GridView } from './GridView.tsx';
+import {
+  isNarrowed,
+  narrowOf,
+  nextSort,
+  queryKey,
+  toggleFilter,
+  type GridQuery,
+  type Shape,
+} from './query.ts';
+import { forServer } from './selection.ts';
+import { useGridKeys } from './useGridKeys.ts';
+import { useGridQuery } from './useGridQuery.ts';
+import { useGridRange } from './useGridRange.ts';
+import { useSelection } from './useSelection.ts';
+
+/** The same words as the server's refusal (409), for a selection that the page drops by itself. */
+const CHANGED = 'The list changed since you selected. Look again, then select.';
+const TYPING_MS = 250;
+
+interface FacetAnswer {
+  facets: Record<string, { value: string; count: number }[]>;
+}
+
+const filtersOf = (query: GridQuery): CrudFilter[] => [
+  { field: SEARCH, operator: 'contains', value: query.q },
+  ...Object.entries(query.filters).map(([field, value]): CrudFilter => ({ field, operator: 'in', value })),
+];
+
+export function ListPage<T>({ page }: { page: ListDef<T> }) {
+  const { door, meta } = useSession();
+  const provider = useDataProvider()();
+  const shape = useMemo(
+    (): Shape => ({
+      sorts: page.columns.flatMap((column) => (column.sort ? [column.sort] : [])),
+      filters: page.filters.map((filter) => filter.id),
+      defaultSort: page.defaultSort,
+    }),
+    [page],
+  );
+  const [query, setQuery] = useGridQuery(shape);
+
+  // One cache for one question of one person. Another question is another cache.
+  const question = `${meta.actor.name} ${page.source} ${queryKey(query)}`;
+  const asked = useRef(query);
+  asked.current = query;
+  const load = useMemo<Load<T>>(
+    () => (pageNumber, size) =>
+      provider.getList({
+        resource: page.source,
+        pagination: { currentPage: pageNumber + 1, pageSize: size },
+        sorters: [{ field: asked.current.sort, order: asked.current.order }],
+        filters: filtersOf(asked.current),
+      }) as unknown as Promise<Answer<T>>,
+    // `question` names everything that the load reads.
+    [question, provider],
+  );
+  const cache = useGridRange(load);
+  const total = cache.total ?? 0;
+
+  const narrow = useMemo(() => narrowOf(query), [query]);
+  const picked = useSelection(narrow);
+  const { selection } = picked;
+  const [open, setOpen] = useState<T | null>(null);
+  const frame = useRef<HTMLDivElement>(null);
+
+  const row = useCallback(
+    (index: number): T | null => {
+      const cell = cache.cell(index);
+      return cell.state === 'ready' ? cell.row : null;
+    },
+    [cache],
+  );
+  const keys = useGridKeys({
+    total,
+    onTick: useCallback(
+      (index: number) => {
+        const line = row(index);
+        if (line) picked.tick(page.id(line));
+        else cache.retry();
+      },
+      [row, picked, page, cache],
+    ),
+    onOpen: useCallback(
+      (index: number) => {
+        const line = row(index);
+        if (line) setOpen(() => line);
+        else cache.retry();
+      },
+      [row, cache],
+    ),
+    // Shift with a move selects every loaded row on the way. A row that is not loaded has no id yet.
+    onExtend: useCallback(
+      (from: number, to: number) => {
+        for (let index = Math.min(from, to); index <= Math.max(from, to); index += 1) {
+          const line = row(index);
+          if (line) picked.tick(page.id(line), true);
+        }
+      },
+      [row, picked, page],
+    ),
+  });
+  const { setActive } = keys;
+  useEffect(() => setActive(0), [cache, setActive]);
+
+  // The source changed while the grid was open: say so, once for each change.
+  const updates = cache.updates;
+  useEffect(() => {
+    if (updates > 0) say('Updated. The list changed, and it was loaded again.', 'info');
+  }, [cache, updates]);
+  // "All matching" belongs to one revision. At another one the page drops it, as the server would refuse it.
+  const rev = cache.rev;
+  const clear = picked.clear;
+  useEffect(() => {
+    if (selection.all && ((rev !== null && rev !== selection.rev) || updates > 0)) {
+      clear();
+      say(CHANGED, 'warn');
+    }
+  }, [selection, rev, updates, clear]);
+
+  // The server answers again: ask again for what failed while it was away.
+  const contact = useSyncExternalStore(door.subscribe, door.contact);
+  useEffect(() => {
+    if (contact.ok) cache.retry();
+  }, [contact.ok, cache]);
+
+  // The search field: the address changes when the typing stops.
+  const [typed, setTyped] = useState(query.q);
+  const urlText = useRef(query.q);
+  if (urlText.current !== query.q) {
+    urlText.current = query.q;
+    if (typed !== query.q) setTyped(query.q);
+  }
+  useEffect(() => {
+    if (typed === asked.current.q) return;
+    const timer = setTimeout(() => setQuery({ ...asked.current, q: typed }), TYPING_MS);
+    return () => clearTimeout(timer);
+  }, [typed, setQuery]);
+
+  const facets = useQuery({
+    queryKey: ['facets', meta.actor.name, page.source, narrow, rev],
+    queryFn: async () =>
+      (await provider.custom!({ url: `${page.source}/facets`, method: 'get', filters: filtersOf(query) }))
+        .data as unknown as FacetAnswer,
+    enabled: page.filters.length > 0 && rev !== null,
+    placeholderData: keepPreviousData,
+  });
+
+  const selectedCount = picked.count(total);
+  const all = selection.all && selection.except.size === 0 ? 'all' : selectedCount > 0 ? 'some' : 'none';
+  const kit = useMemo<ActionKit>(
+    () => ({ post: (path, body) => door.post(path, body, newKey()), save: saveFile }),
+    [door],
+  );
+  const run = async (action: SelectionAction) => {
+    try {
+      say(await action.run(forServer(selection), kit), 'ok');
+    } catch (error) {
+      say(error instanceof Error ? error.message : 'It failed.', 'danger');
+      // A refusal for a changed list: look again now, so the grid shows the list as it is.
+      if (error instanceof DoorError && error.status === 409) void cache.check();
+    }
+  };
+  const detail = open ? page.detail(open) : null;
+  const firstError = cache.firstError();
+
+  return (
+    <div ref={frame} className="flex min-h-0 flex-1 flex-col gap-3">
+      <div className="flex flex-wrap items-center gap-2">
+        {page.search && (
+          <SearchField
+            label={page.search}
+            value={typed}
+            onChange={(event) => setTyped(event.target.value)}
+            className="w-72 max-w-full"
+          />
+        )}
+        {page.filters.map((filter) => {
+          const ticked = query.filters[filter.id] ?? [];
+          const values = facets.data?.facets[filter.id] ?? [];
+          return (
+            <Menu
+              key={filter.id}
+              label={filter.title}
+              trigger={
+                <Button icon={FilterIcon} data-filter={filter.id}>
+                  {filter.title}
+                  {ticked.length > 0 && <Badge tone="info">{ticked.length}</Badge>}
+                  <DownIcon aria-hidden className="size-4" />
+                </Button>
+              }
+            >
+              {values.map((entry) => (
+                <MenuCheck
+                  key={entry.value}
+                  checked={ticked.includes(entry.value)}
+                  onChange={() => setQuery(toggleFilter(query, filter.id, entry.value))}
+                  more={count(entry.count)}
+                >
+                  {entry.value}
+                </MenuCheck>
+              ))}
+              {values.length === 0 && (
+                <MenuNote>{facets.isError ? 'Could not load the values.' : 'Loading'}</MenuNote>
+              )}
+            </Menu>
+          );
+        })}
+        {isNarrowed(query) && (
+          <Button look="quiet" onClick={() => setQuery({ ...query, q: '', filters: {} })}>
+            Clear the filter
+          </Button>
+        )}
+        <div className="flex flex-1 flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">
+          {!contact.ok && <Badge tone="warn">Old data</Badge>}
+          <span data-part="total" className="tabular">
+            {cache.total === null ? 'Loading' : countOf(total, page.noun)}
+          </span>
+          {cache.asOf && <span className="tabular">as of {clock(cache.asOf)}</span>}
+          <Button
+            look="quiet"
+            icon={RefreshIcon}
+            label="Look for changes"
+            onClick={() => void cache.check()}
+          />
+        </div>
+      </div>
+
+      <div className="flex min-h-control flex-wrap items-center gap-2 text-sm" data-part="selection">
+        <span className="tabular font-medium">
+          {selectedCount === 0
+            ? `No ${page.noun[0]} selected`
+            : selection.all
+              ? `${count(selectedCount)} of ${countOf(total, page.noun)} selected`
+              : `${countOf(selectedCount, page.noun)} selected`}
+        </span>
+        {selectedCount > 0 && (
+          <Button look="quiet" onClick={picked.clear}>
+            Clear
+          </Button>
+        )}
+        {page.actions.map((action) => (
+          <ActionButton key={action.id} action={action} disabled={selectedCount === 0} onRun={run} />
+        ))}
+      </div>
+
+      {firstError ? (
+        <ErrorState
+          title={`Could not load the ${page.noun[1]}`}
+          text={firstError}
+          className="rounded-lg border"
+        >
+          <Button icon={RefreshIcon} onClick={() => cache.retry()}>
+            Try again
+          </Button>
+        </ErrorState>
+      ) : cache.total === 0 ? (
+        <div className="flex min-h-64 flex-1 rounded-lg border bg-card">
+          {isNarrowed(query) ? (
+            <EmptyState
+              icon={FilterIcon}
+              title={`No ${page.noun[0]} matches`}
+              text="Nothing matches this search and these filters."
+            >
+              <Button onClick={() => setQuery({ ...query, q: '', filters: {} })}>Clear the filter</Button>
+            </EmptyState>
+          ) : (
+            <EmptyState icon={EmptyIcon} title={page.empty.title} text={page.empty.text} />
+          )}
+        </div>
+      ) : (
+        <GridView
+          label={page.title}
+          columns={page.columns}
+          cache={cache}
+          rowId={page.id}
+          sort={query}
+          onSort={(column: Column<T>) => column.sort && setQuery(nextSort(query, column.sort, column.first))}
+          isSelected={picked.isSelected}
+          all={all}
+          allLabel={`Select all ${countOf(total, page.noun)} that match`}
+          onAll={() => (all === 'all' ? picked.clear() : rev !== null && picked.selectAll(rev))}
+          onTick={(line) => picked.tick(page.id(line))}
+          onOpen={(line: T) => setOpen(() => line)}
+          keys={keys}
+        />
+      )}
+
+      <Drawer
+        open={detail !== null}
+        onClose={() => setOpen(null)}
+        title={detail?.title ?? ''}
+        about={detail?.about}
+        returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
+      >
+        {detail && <Fields fields={detail.fields} />}
+      </Drawer>
+    </div>
+  );
+}
+
+/** A button of the selection bar. It shows only when the person's role has the action. */
+function ActionButton(props: {
+  action: SelectionAction;
+  disabled: boolean;
+  onRun(action: SelectionAction): Promise<void>;
+}) {
+  const may = useMay(props.action.action);
+  const [busy, setBusy] = useState(false);
+  if (!may) return null;
+  return (
+    <Button
+      look="primary"
+      icon={props.action.icon}
+      disabled={props.disabled || busy}
+      data-action={props.action.id}
+      onClick={() => {
+        setBusy(true);
+        void props.onRun(props.action).finally(() => setBusy(false));
+      }}
+    >
+      {props.action.title}
+    </Button>
+  );
+}

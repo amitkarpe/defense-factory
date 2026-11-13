@@ -218,7 +218,14 @@ export function createApp(kernel: Kernel): App {
 
   routes.push({ method: 'GET', path: '/v1/meta', action: null, module: 'kernel', changes: false });
   app.get('/v1/meta', (c) =>
-    c.json({ mode: kernel.mode, actor: c.var.actor, policy, modules: kernel.modules.map((m) => m.id) }),
+    c.json({
+      mode: kernel.mode,
+      actor: c.var.actor,
+      policy,
+      modules: kernel.modules.map((m) => m.id),
+      // MOCK: the sample people, for the page's person switch. LIVE: nobody, because the page never names anyone.
+      people: kernel.mode === 'MOCK' ? (kernel.auth.people ?? []) : [],
+    }),
   );
   for (const m of kernel.modules) {
     if (!MODULE_ID.test(m.id) || m.id === 'meta') throw new Error(`"${m.id}" cannot be a module id.`);

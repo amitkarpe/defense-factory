@@ -3,7 +3,8 @@
 #
 #   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, Floci emulator tests (skipped with one line
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
-#   DF_CI_PORT=4490         the page port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4492 to 4494 are the sign-in test's page, bridge and fake Cognito)
+#   DF_CI_PORT=4490         the page port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4492 to 4494 are the sign-in test's page, bridge and fake Cognito;
+#                           4496 is the Estate server; 4497 and 4498 are the console page and the console server of Foundation M1)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #
 # The repository is private. The owner's rule for private repositories is to reuse an approved CodeBuild runner path and
@@ -68,6 +69,9 @@ say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
 # Its packages are installed again when package-lock.json is newer than the installed set (a slice may add one).
 (cd "$ROOT/console" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-unit.log" 2>&1 || { tail -40 "$OUT/console-unit.log"; exit 1; }
 say "    console: $(grep -E '^ℹ (pass|fail)' "$OUT/console-unit.log" | tr '\n' ' ')"
+# The console page (slice 3b): type check, the unit tests of the grid logic and the data seams, and the real build.
+(cd "$ROOT/console/web" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-web.log" 2>&1 || { tail -40 "$OUT/console-web.log"; exit 1; }
+say "    console page: $(grep -E '^ℹ (pass|fail)' "$OUT/console-web.log" | tr '\n' ' ')"
 
 say "6/8 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and the lesson set against a local fake AWS (no real AWS; skipped when there is no emulator)"
 if SKIP="$("$ROOT/lab/tools/emulator.sh" check 2>&1)"; then
@@ -118,4 +122,16 @@ curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" || { e
 DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" DF_E2E_SIGNIN=1 DF_E2E_URL="http://localhost:$SP" DF_E2E_OUT="$OUT/playwright-signin" npx playwright test e2e/signin.spec.ts e2e/signin-password.spec.ts > "$OUT/browser-signin.log" 2>&1 || { tail -60 "$OUT/browser-signin.log"; exit 1; }
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-signin.log" | tr -s ' ' | tr '\n' ' ')"
 unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE DF_COGNITO_FILE DF_COGNITO_ENDPOINT DF_FAKE_COGNITO_CLIENT
+
+# Foundation M1 (docs/foundation/M1.md, G1 to G13): the console page as a production build with the test module, against the real
+# console server in MOCK with a new database. Playwright starts and stops both. Test A10: a fake `aws` is first on the path for the
+# server, the page and the tests, and it must count no call.
+CP="$((PORT + 7))"; CS="$((PORT + 8))"
+say "8c/8 Browser tests of the console page (page on $CP, console server on $CS, mock only, a fake aws first on the path)"
+for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
+FAKE_AWS="$OUT/console-fake-aws"; mkdir -p "$FAKE_AWS/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\nexit 1\n' "$FAKE_AWS" > "$FAKE_AWS/bin/aws"; chmod +x "$FAKE_AWS/bin/aws"
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test) > "$OUT/browser-console.log" 2>&1 || { tail -60 "$OUT/browser-console.log"; exit 1; }
+if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
+say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
 say "Done. Every check passed. Evidence: $OUT"

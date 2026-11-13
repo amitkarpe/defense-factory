@@ -1,0 +1,95 @@
+// What a page module is (docs/foundation/M1.md, section 2).
+// Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
+// A module is data and small functions. It imports its icons and parts from kernel/ui only, and it writes no
+// colour, no font size and no pixel spacing of its own (rule 4): the kernel draws.
+import type { Order } from './grid/query.ts';
+import type { Icon, Tone } from './ui/index.ts';
+
+/** How wide a column is. The sizes behind the names are in theme/tokens.css. `fill` takes what is left. */
+export type Width = 'narrow' | 'medium' | 'wide' | 'fill';
+
+export interface Column<T> {
+  id: string;
+  title: string;
+  width: Width;
+  /** The text of the cell. */
+  value(row: T): string;
+  /** `time`: the value is a time of the server. `code`: an id or a name of a thing. `badge`: a short state. */
+  kind?: 'text' | 'time' | 'code' | 'badge';
+  /** For a badge: its tone. Red means a real problem only. */
+  tone?(row: T): Tone;
+  /** The server's name of the sort for this column. Without it the column cannot be sorted. */
+  sort?: string;
+  /** The order of the first click on the title. A time starts with the newest. */
+  first?: Order;
+  /** A click on this cell opens the detail. */
+  opens?: boolean;
+}
+
+/** A filter of the list. Its values and their counts come from the server (`<source>/facets`). */
+export interface Filter {
+  /** The server's name of the filter. */
+  id: string;
+  title: string;
+}
+
+/** "These lines", as the server's `select` reads it. */
+export type SelectionBody =
+  { ids: string[] } | { all: true; query: Record<string, string>; except: string[]; rev: string };
+
+/** What the kernel hands an action. */
+export interface ActionKit {
+  /** A read with a body, or a command. Every command gets its own idempotency key. */
+  post<A>(path: string, body: unknown): Promise<A>;
+  /** Gives the person a JSON file to save. */
+  save(name: string, data: unknown): void;
+}
+
+/** A button of the selection bar. */
+export interface SelectionAction {
+  id: string;
+  title: string;
+  icon: Icon;
+  /** The action of the policy table, for example "audit.export". The button shows only for a role that has it. */
+  action: string;
+  /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on. */
+  run(selection: SelectionBody, kit: ActionKit): Promise<string>;
+}
+
+/** One list page: a grid on a list of the server, with a detail drawer. */
+export interface ListPage<T> {
+  kind: 'list';
+  /** The page's address, for example "/audit". */
+  path: string;
+  title: string;
+  icon: Icon;
+  /** The server's list, for example "/v1/audit/entries". */
+  source: string;
+  /** The one and the many of a row: ["line", "lines"]. */
+  noun: readonly [string, string];
+  id(row: T): string;
+  /** The columns as one list. */
+  columns: readonly Column<T>[];
+  defaultSort: { sort: string; order: Order };
+  /** The filters as one list. */
+  filters: readonly Filter[];
+  /** The words in the empty search field. Without it the list has no search. */
+  search?: string;
+  /** The read-only detail of one row. */
+  detail(row: T): {
+    title: string;
+    about?: string;
+    fields: readonly { label: string; value: string; code?: boolean }[];
+  };
+  /** The buttons of the selection bar. */
+  actions: readonly SelectionAction[];
+  /** What to say when the list has no row at all. */
+  empty: { title: string; text: string };
+}
+
+export interface PageModule {
+  /** The same id as the server module. */
+  id: string;
+  /** Its pages. Each one is an entry of the menu. */
+  pages: readonly ListPage<never>[];
+}
