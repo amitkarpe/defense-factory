@@ -80,7 +80,7 @@ const RULES: Record<string, Rule> = {
   // A module's actions.ts is a table, not code.
   'actions.ts is data': (file, text) =>
     ACTIONS.test(file) &&
-    (/=>|\bfunction\b|\bimport\s+(?!type\b)/.test(text) ||
+    (/=>|\bfunction\s*[\w$*(]|\bimport\s+(?!type\b)/.test(text) ||
       imports(file, text).some((p) => p !== `${KERNEL}auth.ts`)) &&
     'has code, or imports more than the Policy type',
 
@@ -181,6 +181,7 @@ test('each rule sees a file that breaks it', () => {
     ['roles in the policy table only', 'console/web/src/modules/audit/List.tsx', `role === "reader"`],
     ['actions.ts is data', `${audit}actions.ts`, `export const A = { 'audit.read': roles.map((r) => r) };`],
     ['actions.ts is data', `${audit}actions.ts`, `import { ROLES } from '../../kernel/auth.ts';`],
+    ['actions.ts is data', `${audit}actions.ts`, `export function rows() { return {}; }`],
     ['a module opens no database', `${audit}index.ts`, `import { openStore } from '../../kernel/db.ts';`],
     [
       'a module opens no database',

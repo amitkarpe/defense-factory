@@ -111,6 +111,20 @@ export const costTidy = change(
   () => 'costs:delete this project’s leftovers',
 );
 
+// Containers and Functions (slice 4): as the old cards. The rebuild or fix covers the list the person saw.
+export const containerCheck = check('container-check', 'containers:check');
+export const containerRebuild = change(
+  'container-rebuild',
+  (raw) => ({ set: seen(raw) }),
+  () => 'containers:rebuild on the newest base',
+);
+export const functionCheck = check('function-check', 'functions:check');
+export const functionFix = change(
+  'function-fix',
+  (raw) => ({ set: seen(raw) }),
+  () => 'functions:fix',
+);
+
 export const COMMANDS = [
   patchScan,
   patchInstall,
@@ -122,6 +136,10 @@ export const COMMANDS = [
   ruleFix,
   costCheck,
   costTidy,
+  containerCheck,
+  containerRebuild,
+  functionCheck,
+  functionFix,
 ];
 
 /** MOCK: the old card's sample does the work, in this process only. */
@@ -149,6 +167,14 @@ export const OPERATIONS_MOCK: Provider = {
   // The cost check answers the card itself, at once (as the bridge does): no job to follow.
   'cost-check': { apply: () => Promise.resolve(sampleOps.costCheck()) },
   'cost-tidy': { apply: (input) => Promise.resolve(sampleOps.tidy((input as { set: string }).set)) },
+  'container-check': { apply: () => Promise.resolve(sampleOps.containerCheck()) },
+  'container-rebuild': {
+    apply: (input) => Promise.resolve(sampleOps.containerRebuild((input as { set: string }).set)),
+  },
+  'function-check': { apply: () => Promise.resolve(sampleOps.functionCheck()) },
+  'function-fix': {
+    apply: (input) => Promise.resolve(sampleOps.functionFix((input as { set: string }).set)),
+  },
 };
 
 const NAMES: Record<string, string> = {
@@ -162,6 +188,10 @@ const NAMES: Record<string, string> = {
   'operations.rule-fix': 'Fix rule findings',
   'operations.cost-check': 'Check the costs',
   'operations.cost-tidy': 'Delete leftovers',
+  'operations.container-check': 'Check the container images',
+  'operations.container-rebuild': 'Rebuild container images',
+  'operations.function-check': 'Check the functions',
+  'operations.function-fix': 'Fix functions',
 };
 const STATES: Record<string, string> = {
   asked: 'Waits for a second person',

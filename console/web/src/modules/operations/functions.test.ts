@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import type { Functions } from '../../../../contract/operations.ts';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
 import { NOT_CHECKED } from './facts.ts';
-import { functionsFacts } from './functions.ts';
+import { functionsCommands, functionsFacts } from './functions.ts';
 
 const due = { at: '2026-11-13T01:00:00.000Z', overdue: true };
 
@@ -100,4 +100,29 @@ test('the tile counts each vulnerable library, not each function that holds one'
   const f = functionsFacts(p);
   assert.equal(f.tiles.find((t) => t.id === 'libs')!.value, '3');
   assert.equal(f.panels[0]!.rows[0]!.badge?.text, '3 vulnerable libraries');
+});
+
+test('the buttons (M5, slice 4): Check now always; the fix only for a fresh check with offers, after a manager', () => {
+  const fresh = sampleOps.functions();
+  assert.deepEqual(
+    functionsCommands({ ...fresh, checked: false }).map((c) => c.action),
+    ['operations.function-check'],
+  );
+  const offered = {
+    ...fresh,
+    checked: true,
+    fresh: true,
+    set: 'digest-1',
+    offers: [{}, {}],
+  } as unknown as typeof fresh;
+  const c = functionsCommands(offered);
+  assert.deepEqual(
+    c.map((x) => [x.action, x.title, x.ends]),
+    [
+      ['operations.function-fix', 'Ask to fix 2 functions', 'asked'],
+      ['operations.function-check', 'Check now', undefined],
+    ],
+  );
+  assert.deepEqual(c[0].input, { set: 'digest-1' });
+  assert.equal(functionsCommands({ ...offered, fresh: false }).length, 1, 'an old check offers no change');
 });

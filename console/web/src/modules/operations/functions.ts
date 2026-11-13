@@ -2,7 +2,16 @@
 // A function that could not be scanned (red), or was not judged (OSV did not answer, an unknown runtime, a layer), is never green.
 import type { Functions } from '../../../../contract/operations.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
-import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row } from './facts.ts';
+import {
+  asked,
+  checkNow,
+  dueIn,
+  NOT_CHECKED,
+  type CardCommand,
+  type CardFacts,
+  type Fact,
+  type Row,
+} from './facts.ts';
 
 export function functionsFacts(p: Functions, now = new Date()): CardFacts {
   const fns = p.functions ?? [];
@@ -109,4 +118,16 @@ export function functionsFacts(p: Functions, now = new Date()): CardFacts {
     ],
     running: !!p.job,
   };
+}
+
+/** The Functions buttons (M5, slice 4), as on the old card: Check now; a fix of the functions the check offers,
+ * while the check is fresh. The bridge refuses it when the list changed since this page read it (`set`). */
+export function functionsCommands(p: Functions): CardCommand[] {
+  const offers = p.offers ?? [];
+  return [
+    ...(p.checked && p.fresh && p.set && offers.length
+      ? [asked('function-fix', `Ask to fix ${plural(offers.length, 'function')}`, { set: p.set })]
+      : []),
+    checkNow('function-check'),
+  ];
 }
