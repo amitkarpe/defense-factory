@@ -1,12 +1,16 @@
 // The Notice module (docs/foundation/M2.md, slice 4). The old side is the old page's own sample-mode drop
 // (app/src/backend.ts, sampleBackend), on every sample notice. Then the pasted notice, and LIVE.
 import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import type { NoticeRow } from '../../../contract/notice.ts';
 import { sampleBackend } from '../../../../app/src/backend.ts';
 import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
+import { tempFolder } from '../../test/store.ts';
 import { IN_THE_LAB, noticeModule, sampleNotices } from './index.ts';
 
 const memory = () => {
@@ -80,4 +84,14 @@ test('LIVE: no sample notice, and the reader says where it is', async () => {
   assert.equal(r.status, 409);
   assert.match(await r.text(), new RegExp(IN_THE_LAB.slice(0, 30)));
   assert.equal(calls, 0, 'a reader asks no bridge');
+});
+
+test('the sample notices are found in a checkout whose path has a space', () => {
+  const folder = join(tempFolder(), 'Defense Factory', 'scenarios');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'demo-notice.csv'), 'package,fixed\ncurl,8.4.0\n');
+  writeFileSync(join(folder, 'other.csv'), 'not a notice');
+  const files = sampleNotices(pathToFileURL(folder + '/'));
+  assert.ok(pathToFileURL(folder + '/').href.includes('Defense%20Factory'));
+  assert.deepEqual(files.map((f) => f.name).slice(1), ['demo-notice.csv']);
 });
