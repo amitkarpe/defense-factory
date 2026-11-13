@@ -170,6 +170,43 @@ test('facets: the values and counts that the other filters and the search leave'
   assert.equal(narrowed.rev, open.rev);
 });
 
+test('a filter whose row has several values: one match is enough, and each value is counted once for a row', () => {
+  // A line names who wrote it and who approved it. Both find it.
+  type Row = { id: string; people: string[] };
+  const rows: Row[] = [
+    { id: 'a', people: ['Ben Tan'] },
+    { id: 'b', people: ['Asha Rao', 'Ben Tan'] },
+    { id: 'c', people: ['Asha Rao', 'Asha Rao'] },
+    { id: 'd', people: [] },
+  ];
+  const def: ListDef<Row> = {
+    rev: () => 'r1',
+    rows: () => rows,
+    id: (row) => row.id,
+    sorts: { id: (row) => row.id },
+    defaultSort: { sort: 'id', order: 'asc' },
+    filters: { who: (row) => row.people },
+  };
+  const read = tempStore().read;
+  const found = (who: string): string[] => page(def, read, { who: [who] }).data.map((row) => row.id);
+  assert.deepEqual(found('Ben Tan'), ['a', 'b']);
+  assert.deepEqual(found('Asha Rao'), ['b', 'c']);
+  assert.deepEqual(found('Asha Rao,Ben Tan'), ['a', 'b', 'c']);
+  assert.deepEqual(found('Mei Lin'), []);
+  // A name with a comma is one value (contract/values.ts).
+  rows.push({ id: 'e', people: ['Defense Factory, by itself'] });
+  const withComma = { ...def, rev: () => 'r2' };
+  const ask = (who: string): string[] => page(withComma, read, { who: [who] }).data.map((row) => row.id);
+  assert.deepEqual(ask('Defense Factory\\, by itself'), ['e']);
+  assert.deepEqual(ask('Defense Factory\\, by itself,Ben Tan'), ['a', 'b', 'e']);
+  assert.deepEqual(ask('Defense Factory, by itself'), [], 'without the mark it is two other values');
+  rows.pop();
+  assert.deepEqual(facets(def, read, {}).facets.who, [
+    { value: 'Asha Rao', count: 2 },
+    { value: 'Ben Tan', count: 2 },
+  ]);
+});
+
 test('the revision stays for a read, and moves with a change; a page after the change has the new rows', async () => {
   const s = lab();
   const before = await get(s, '?kind=export&sort=place&order=asc');
@@ -341,7 +378,7 @@ test('a selection with a wrong shape is refused, and an export changes nothing',
 });
 
 test('a list is registered with its rules: a filter cannot take a name of the contract', () => {
-  const kit = { get: () => {}, query: () => {} };
+  const kit = { mode: 'MOCK' as const, get: () => {}, query: () => {} };
   for (const name of ['limit', 'offset', 'sort', 'order', 'q', 'mode', 'Kind', 'a b']) {
     const def = { ...linesList, filters: { [name]: (l: Line) => l.kind } };
     assert.throws(() => listRoutes(kit, '/v1/lines/x', 'lines.read', def), /cannot be a filter/, name);

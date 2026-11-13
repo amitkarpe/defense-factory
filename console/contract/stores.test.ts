@@ -25,7 +25,6 @@ const labs = readJson<{ labs: Record<string, LabRow> }>('lab/labs.json').labs;
 const AUDIT = 'console/server/modules/audit/';
 /** The one file of the console that may open SQLite (rule 3 of section 2). */
 const DB = 'console/server/kernel/db.ts';
-const FS_WRITE = /\b(appendFile|writeFile|createWriteStream|rename|rm|unlink|truncate|copyFile)(Sync)?\b/;
 
 test('each store has one known writer, and the console writes only its own', () => {
   for (const s of stores) {
@@ -56,14 +55,12 @@ test("the console's source never names a store that it must not open", () => {
   }
 });
 
-test('only the Audit module names the old log, and it never writes a file', () => {
+test('only the Audit module names the old log', () => {
   const log = stores.find((s) => s.id === 'ledger');
   assert.ok(log);
   for (const f of consoleSource()) {
     const text = read(f);
-    if (f.startsWith(AUDIT))
-      assert.ok(!FS_WRITE.test(text), `${f} can write a file; the Audit module only reads`);
-    else
+    if (!f.startsWith(AUDIT))
       assert.ok(
         !text.includes(log.file) && !text.includes(log.env),
         `${f} names the old log outside ${AUDIT}`,

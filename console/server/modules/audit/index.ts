@@ -1,0 +1,45 @@
+// The Audit module (docs/foundation/M1.md, section 5.1): the log of every drop and every decision, as a list.
+// It reads, and it has no command. The old Audit tab and the bridge's route stay as they are.
+// The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
+import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
+import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
+import type { ServerModule } from '../../kernel/module.ts';
+import { AUDIT_ACTIONS } from './actions.ts';
+import { mockExport, mockSource } from './mock.ts';
+import { fileSource, logFile, type Source } from './source.ts';
+
+/**
+ * The log as a list. Its rows are the fold's rows, newest first. The kernel breaks a tie of a sort by the
+ * row's place in the source, so lines with the same time stay in the order of the file, as in the old page.
+ */
+export function auditList(source: Source): ListDef<LedgerEntry> {
+  return {
+    rev: () => source.rev(),
+    rows: () => foldLog(source.text()),
+    id: (entry) => entry.id,
+    sorts: { at: (entry) => entry.at, kind: (entry) => entry.kind, who: (entry) => entry.who },
+    defaultSort: { sort: 'at', order: 'desc' },
+    // `who`: the person who wrote the line and the people who approved it. Each of them finds it.
+    filters: { kind: (entry) => entry.kind, who: namesOn },
+    search: (rows, q) => searchLog(rows as LedgerEntry[], q),
+  };
+}
+
+/** `env`: DF_LEDGER_FILE and DF_LAB_NAME, read in LIVE only. A MOCK server never looks for the lab's log. */
+export function auditModule(env: Record<string, string | undefined> = process.env): ServerModule {
+  return {
+    id: 'audit',
+    actions: AUDIT_ACTIONS,
+    routes: (kit) => {
+      const live = kit.mode === 'LIVE';
+      const list = auditList(live ? fileSource(logFile(env)) : mockSource());
+      listRoutes(kit, '/v1/audit/entries', 'audit.read', list);
+      // The selected lines as one file. LIVE: the old page's own format. MOCK: a format that the old import refuses.
+      kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {
+        const { rows } = await selected(c, list);
+        return c.json(live ? makeExport(rows) : mockExport(rows));
+      });
+    },
+  };
+}

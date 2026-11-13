@@ -4,7 +4,7 @@
 import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname } from "node:path";
-import type { LedgerEntry } from "../app/src/core/ledger.ts";
+import { foldLog, type LedgerEntry, type LogLine } from "../app/src/core/ledger.ts";
 import { beganForLog, sessionForLog } from "./identity.ts";
 import { labDataDir } from "../app/src/core/labname.ts";
 import { DEFAULT_LAB, LAB } from "./lab.ts";
@@ -12,13 +12,11 @@ import { DEFAULT_LAB, LAB } from "./lab.ts";
 // Goal 19: the default lab keeps the owner's log; another lab's bridge keeps its own (labs/<name>/ledger.jsonl).
 export const LEDGER_FILE = process.env.DF_LEDGER_FILE ?? `${labDataDir(LAB, { default: DEFAULT_LAB }, `${homedir()}/.local/share/defense-factory`)}/ledger.jsonl`;
 
-type Line = { type: "entry"; entry: LedgerEntry } | { type: "patch"; id: string; patch: Partial<LedgerEntry> };
-
 let afterWrite: (() => void) | undefined;
 /** Something to do after every line (team memory sends it on). */
 export function onWrite(fn: () => void): void { afterWrite = fn; }
 
-function write(line: Line): void {
+function write(line: LogLine): void {
   mkdirSync(dirname(LEDGER_FILE), { recursive: true, mode: 0o700 });
   appendFileSync(LEDGER_FILE, `${JSON.stringify(line)}\n`, { mode: 0o600 });
   afterWrite?.();
@@ -58,17 +56,5 @@ export function readAll(): LedgerEntry[] {
 export function readStrict(): LedgerEntry[] {
   let text = "";
   try { text = readFileSync(LEDGER_FILE, "utf8"); } catch (e) { if ((e as NodeJS.ErrnoException).code === "ENOENT") return []; throw e; }
-  const byId = new Map<string, LedgerEntry>();
-  for (const raw of text.split("\n")) {
-    if (!raw.trim()) continue;
-    try {
-      const line = JSON.parse(raw) as Line;
-      if (line.type === "entry") byId.set(line.entry.id, line.entry);
-      else if (line.type === "patch" && byId.has(line.id)) {
-        const now = byId.get(line.id)!;
-        byId.set(line.id, { ...now, ...line.patch, ...(now.ended ? { ended: now.ended } : {}) }); // the first `ended` stays
-      }
-    } catch { /* skip */ }
-  }
-  return [...byId.values()].sort((a, b) => b.at.localeCompare(a.at));
+  return foldLog(text);
 }

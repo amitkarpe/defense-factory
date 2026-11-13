@@ -1,6 +1,9 @@
 // What the browser tests share: the test server's address, a few questions to the grid on screen, and a way
 // to change the source through the server's own command (as a person of the mock mode).
+import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
 
 export const PAGE = `http://127.0.0.1:${process.env.DF_CONSOLE_PORT ?? '4477'}`;
@@ -159,6 +162,22 @@ export const total = (page: Page) => page.locator('[data-part="total"]');
 export const selection = (page: Page) => page.locator('[data-part="selection"]');
 export const note = (page: Page, text: string | RegExp) => page.locator('[data-tone]', { hasText: text });
 
+/** Set by a run that wants the pictures for a pull request. */
+const SHOTS = process.env.DF_CONSOLE_SHOTS;
+export async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  mkdirSync(SHOTS, { recursive: true });
+  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
+}
+
+/** The accessibility findings that matter: serious and critical (G11). */
+export async function findings(page: Page): Promise<string[]> {
+  const result = await new AxeBuilder({ page }).analyze();
+  return result.violations
+    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+    .map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]?.target.join(' ')}`);
+}
+
 /** Ticks a value of a filter, through the menu, as a person does. */
 export async function tickFilter(page: Page, filter: string, value: string): Promise<void> {
   await page.locator(`[data-filter="${filter}"]`).click();
@@ -168,6 +187,10 @@ export async function tickFilter(page: Page, filter: string, value: string): Pro
 
 /** Clicks the export button and reads the file that the page saves. */
 export async function exported(page: Page): Promise<{ lines: Line[]; rev: string; format: string }> {
+  return (await saved(page)).file as { lines: Line[]; rev: string; format: string };
+}
+/** The same, with the name that the page gave the file. */
+export async function saved(page: Page): Promise<{ name: string; file: unknown }> {
   const [download] = await Promise.all([
     page.waitForEvent('download'),
     page.locator('[data-action="export"]').click(),
@@ -175,5 +198,5 @@ export async function exported(page: Page): Promise<{ lines: Line[]; rev: string
   const stream = await download.createReadStream();
   const parts: Buffer[] = [];
   for await (const part of stream) parts.push(part as Buffer);
-  return JSON.parse(Buffer.concat(parts).toString('utf8')) as { lines: Line[]; rev: string; format: string };
+  return { name: download.suggestedFilename(), file: JSON.parse(Buffer.concat(parts).toString('utf8')) };
 }

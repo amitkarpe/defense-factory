@@ -1,26 +1,8 @@
 // G11: the accessibility check on the list and on the detail, light and dark, and at 200% zoom.
 // Also here: who uses the console (the MOCK person switch) and a button that the role may not use.
-import AxeBuilder from '@axe-core/playwright';
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import type { Page } from '@playwright/test';
-import { expect, loaded, open, personFor, row, selection, SERVER, test } from './kit.ts';
+import { expect, findings, loaded, open, personFor, row, selection, SERVER, shot, test } from './kit.ts';
 
-/** Set by a run that wants the pictures for a pull request. */
-const SHOTS = process.env.DF_CONSOLE_SHOTS;
-async function shot(page: Page, name: string): Promise<void> {
-  if (!SHOTS) return;
-  mkdirSync(SHOTS, { recursive: true });
-  await page.screenshot({ path: join(SHOTS, `${name}.png`) });
-}
-
-/** The findings that matter: serious and critical. */
-async function findings(page: Page): Promise<string[]> {
-  const result = await new AxeBuilder({ page }).analyze();
-  return result.violations
-    .filter((v) => v.impact === 'serious' || v.impact === 'critical')
-    .map((v) => `${v.id}: ${v.help} (${v.nodes.length}) ${v.nodes[0]?.target.join(' ')}`);
-}
 const sideways = (page: Page): Promise<number> =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 

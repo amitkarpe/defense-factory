@@ -1,4 +1,5 @@
-// One line for each module. The first real module (Audit) comes in slice 4.
+// One line for each module.
 import type { ServerModule } from '../kernel/module.ts';
+import { auditModule } from './audit/index.ts';
 
-export const MODULES: ServerModule[] = [];
+export const MODULES: ServerModule[] = [auditModule()];

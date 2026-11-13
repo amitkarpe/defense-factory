@@ -121,16 +121,21 @@ for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SP/" && curl -fs -o /
 curl -fs -o /dev/null -H "host: localhost:$SB" "127.0.0.1:$SB/api/people" || { echo "STOP: the sign-in test bridge did not start." >&2; tail -20 "$OUT/signin-bridge.log" >&2; exit 1; }
 DF_PAGE_PORT="$SP" DF_BRIDGE_PORT="$SB" DF_E2E_SIGNIN=1 DF_E2E_URL="http://localhost:$SP" DF_E2E_OUT="$OUT/playwright-signin" npx playwright test e2e/signin.spec.ts e2e/signin-password.spec.ts > "$OUT/browser-signin.log" 2>&1 || { tail -60 "$OUT/browser-signin.log"; exit 1; }
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-signin.log" | tr -s ' ' | tr '\n' ' ')"
+# Foundation M1, test P3 (docs/foundation/M1.md, section 5.1): this lane's real bridge and a real console server in LIVE read one log
+# of 1,200 lines. The old route's 1,000 lines must equal the first 1,000 of the new list. The script writes this lane's own log.
+CP="$((PORT + 7))"; CS="$((PORT + 8))"
+for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
+FAKE_AWS="$OUT/console-fake-aws"; mkdir -p "$FAKE_AWS/bin"
+printf '#!/bin/sh\necho "$*" >> "%s/calls"\nexit 1\n' "$FAKE_AWS" > "$FAKE_AWS/bin/aws"; chmod +x "$FAKE_AWS/bin/aws"
+(cd "$ROOT" && PATH="$FAKE_AWS/bin:$PATH" DF_BRIDGE_PORT="$SB" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-p3" node console/server/test/p3.ts) > "$OUT/console-p3.log" 2>&1 || { tail -40 "$OUT/console-p3.log"; exit 1; }
+say "    $(tail -1 "$OUT/console-p3.log")"
 unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE DF_COGNITO_FILE DF_COGNITO_ENDPOINT DF_FAKE_COGNITO_CLIENT
 
 # Foundation M1 (docs/foundation/M1.md, G1 to G13): the console page as a production build with the test module, against the real
 # console server in MOCK with a new database. Playwright starts and stops both. Test A10: a fake `aws` is first on the path for the
-# server, the page and the tests, and it must count no call.
-CP="$((PORT + 7))"; CS="$((PORT + 8))"
+# server, the page and the tests, and for the console server of P3 above, and it must count no call.
 say "8c/8 Browser tests of the console page (page on $CP, console server on $CS, mock only, a fake aws first on the path)"
 for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
-FAKE_AWS="$OUT/console-fake-aws"; mkdir -p "$FAKE_AWS/bin"
-printf '#!/bin/sh\necho "$*" >> "%s/calls"\nexit 1\n' "$FAKE_AWS" > "$FAKE_AWS/bin/aws"; chmod +x "$FAKE_AWS/bin/aws"
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test) > "$OUT/browser-console.log" 2>&1 || { tail -60 "$OUT/browser-console.log"; exit 1; }
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"

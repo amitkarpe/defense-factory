@@ -25,6 +25,8 @@ export interface RouteRow {
  * in front of the handler. A handler never reads a header to learn who acts: it reads c.var.actor.
  */
 export interface Kit {
+  /** The mode of this server, fixed at start. A module picks its source by it, once, and never per request. */
+  mode: Mode;
   /** A read. */
   get(path: string, action: string, handler: Handler): void;
   /** A read that needs a body (a long selection, an export). It is a POST, and it changes nothing. */

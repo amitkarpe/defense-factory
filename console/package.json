@@ -6,7 +6,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "tsc --noEmit",
-    "test": "node --test contract/*.test.ts server/*.test.ts server/kernel/*.test.ts",
+    "test": "node --test contract/*.test.ts server/*.test.ts server/kernel/*.test.ts server/modules/*/*.test.ts",
     "ci": "npm run format:check && npm run check && npm test"
   },
   "devDependencies": {

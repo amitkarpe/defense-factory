@@ -249,6 +249,30 @@ export interface LedgerEntry {
   imported?: string;
 }
 
+/** One line of the log file: a new entry, or a change of an earlier one. */
+export type LogLine = { type: "entry"; entry: LedgerEntry } | { type: "patch"; id: string; patch: Partial<LedgerEntry> };
+
+/**
+ * The text of the log file as its entries, newest first. A damaged line is skipped, not fatal. A change for an id that is
+ * not there is dropped, and the first `ended` of a line stays. Lines with the same time keep the order of the file.
+ * The bridge and the console server read the log through this one function (Foundation M1), so they cannot disagree.
+ */
+export function foldLog(text: string): LedgerEntry[] {
+  const byId = new Map<string, LedgerEntry>();
+  for (const raw of text.split("\n")) {
+    if (!raw.trim()) continue;
+    try {
+      const line = JSON.parse(raw) as LogLine;
+      if (line.type === "entry") byId.set(line.entry.id, line.entry);
+      else if (line.type === "patch" && byId.has(line.id)) {
+        const now = byId.get(line.id)!;
+        byId.set(line.id, { ...now, ...line.patch, ...(now.ended ? { ended: now.ended } : {}) }); // the first `ended` stays
+      }
+    } catch { /* skip */ }
+  }
+  return [...byId.values()].sort((a, b) => b.at.localeCompare(a.at));
+}
+
 export interface Store { getItem(key: string): string | null; setItem(key: string, value: string): void; removeItem(key: string): void }
 
 const KEY = "defense-factory.ledger.v1";

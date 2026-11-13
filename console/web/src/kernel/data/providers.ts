@@ -1,6 +1,7 @@
 // The two seams that Refine gives the page: where data comes from, and what the person may do.
 // Both sit on the one door (door.ts). No part and no module knows an address rule or a role.
 import type { AccessControlProvider, DataProvider, GetListParams } from '@refinedev/core';
+import { joinValues } from '../../../../contract/values.ts';
 import type { Door } from './door.ts';
 
 /** What GET /v1/meta answers. The page reads the policy table only to hide what the server would refuse. */
@@ -43,7 +44,7 @@ export function narrowing(filters: GetListParams['filters']): [string, string][]
     if (filter.field === SEARCH && filter.operator === 'contains') {
       if (filter.value) out.push([SEARCH, String(filter.value)]);
     } else if (filter.operator === 'in' && Array.isArray(filter.value)) {
-      if (filter.value.length) out.push([filter.field, filter.value.join(',')]);
+      if (filter.value.length) out.push([filter.field, joinValues(filter.value.map(String))]);
     } else {
       throw new Error(`The list contract has no "${filter.operator}" filter.`);
     }

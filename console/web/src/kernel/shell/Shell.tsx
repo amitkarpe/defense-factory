@@ -61,8 +61,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-2">
-          <h1 className="text-lg font-semibold">{props.title}</h1>
+        <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b bg-card px-4 py-2 md:px-page md:py-4">
+          <h1 className="text-lg font-semibold md:text-title md:tracking-title">{props.title}</h1>
           <Badge tone={mock ? 'warn' : 'ok'} className="uppercase">
             {mock ? 'Mock · sample data' : meta.mode}
           </Badge>
@@ -117,7 +117,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             </span>
           </Banner>
         )}
-        <main className="flex min-h-0 flex-1 flex-col p-4">{props.children}</main>
+        <main className="flex min-h-0 flex-1 flex-col p-4 md:px-page md:py-5">{props.children}</main>
       </div>
     </div>
   );

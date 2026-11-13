@@ -16,25 +16,31 @@
   --df-col-medium: 11rem;
   --df-col-wide: 16rem;
 
-  /* Colours. */
-  --background: oklch(0.984 0.003 230);
-  --foreground: oklch(0.21 0.025 245);
-  --card: oklch(1 0 0);
-  --popover: oklch(1 0 0);
-  --primary: oklch(0.47 0.09 188);
-  --primary-foreground: oklch(0.99 0 0);
-  --muted: oklch(0.962 0.006 230);
-  --muted-foreground: oklch(0.43 0.02 245);
-  --accent: oklch(0.955 0.02 195);
-  --accent-foreground: oklch(0.3 0.06 195);
+  /* Headings and page spacing, on a screen that is wide enough. */
+  --df-title: 1.375rem; /* the page's title */
+  --df-title-tracking: -0.02em;
+  --df-page: 1.75rem; /* the space left and right of the content */
+
+  /* Colours: the blue look that Amit chose ("B + blue theme", Issue #214). The blue, the page, the lines and
+     the dark side menu are prototype C's values. The grey text is darker than C's, for contrast. */
+  --background: #f4f6fb;
+  --foreground: #16213a;
+  --card: #ffffff;
+  --popover: #ffffff;
+  --primary: #315eea;
+  --primary-foreground: #ffffff;
+  --muted: #eef2f9;
+  --muted-foreground: #56637a;
+  --accent: #e9efff;
+  --accent-foreground: #1c3a9e;
   --destructive: oklch(0.5 0.2 27);
-  --border: oklch(0.9 0.008 230);
-  --input: oklch(0.6 0.02 230);
-  --ring: oklch(0.5 0.1 188);
-  --sidebar: oklch(0.225 0.035 235);
-  --sidebar-foreground: oklch(0.95 0.01 230);
-  --sidebar-muted: oklch(0.78 0.02 230);
-  --sidebar-accent: oklch(0.32 0.045 225);
+  --border: #e1e6ef;
+  --input: #8590a6;
+  --ring: #315eea;
+  --sidebar: #101d38;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #c4d0e6;
+  --sidebar-accent: #253b69;
   /* States. Red means a real problem only. */
   --danger: oklch(0.5 0.2 27);
   --danger-soft: oklch(0.955 0.03 25);
@@ -47,24 +53,24 @@
 }
 
 .dark {
-  --background: oklch(0.165 0.018 245);
-  --foreground: oklch(0.94 0.008 230);
-  --card: oklch(0.205 0.02 245);
-  --popover: oklch(0.225 0.022 245);
-  --primary: oklch(0.74 0.11 185);
-  --primary-foreground: oklch(0.17 0.03 200);
-  --muted: oklch(0.245 0.02 245);
-  --muted-foreground: oklch(0.76 0.02 240);
-  --accent: oklch(0.28 0.04 200);
-  --accent-foreground: oklch(0.9 0.05 190);
+  --background: #0d1320;
+  --foreground: #e8edf7;
+  --card: #141c2d;
+  --popover: #1a2437;
+  --primary: #8aa6ff;
+  --primary-foreground: #0b1226;
+  --muted: #1a263b;
+  --muted-foreground: #a9b5cb;
+  --accent: #1f2f58;
+  --accent-foreground: #d5dfff;
   --destructive: oklch(0.74 0.17 24);
-  --border: oklch(0.32 0.02 245);
-  --input: oklch(0.55 0.02 245);
-  --ring: oklch(0.7 0.1 188);
-  --sidebar: oklch(0.14 0.018 245);
-  --sidebar-foreground: oklch(0.95 0.01 230);
-  --sidebar-muted: oklch(0.76 0.02 230);
-  --sidebar-accent: oklch(0.27 0.035 225);
+  --border: #27334b;
+  --input: #6f7c95;
+  --ring: #8aa6ff;
+  --sidebar: #101726;
+  --sidebar-foreground: #ffffff;
+  --sidebar-muted: #c4d0e6;
+  --sidebar-accent: #253b69;
   --danger: oklch(0.76 0.15 24);
   --danger-soft: oklch(0.3 0.07 24);
   --warn: oklch(0.83 0.13 85);
