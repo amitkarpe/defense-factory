@@ -23,6 +23,7 @@ import {
   type Tone,
 } from '../../kernel/ui/index.ts';
 import { cardView } from './Card.tsx';
+import { confirmed, type Answered } from './facts.ts';
 import { containersFacts } from './containers.ts';
 import { costsFacts } from './costs.ts';
 import { functionsFacts } from './functions.ts';
@@ -84,8 +85,8 @@ const approvals: ListPage<OperationRow> = {
       one: true,
       run: async (selection, kit) => {
         const { name, command } = requestOf(selection);
-        await kit.post(`/v1/operations/approvals/${name}`, { command });
-        return 'Approved. The work started; its page follows it.';
+        const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, { command });
+        return confirmed(answer, 'Approved. The work started; its page follows it.');
       },
     },
   ],

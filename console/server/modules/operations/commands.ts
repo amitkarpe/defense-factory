@@ -29,9 +29,9 @@ export interface InstallInput {
   /** The list of missing patches that the person saw. The bridge refuses when it changed since. */
   set: string;
   restart: boolean;
-  /** A restart outside the window needs a reason (the bridge checks the window). */
-  windowReason?: string;
 }
+// No window override here: the bridge refuses a restart outside the window, and the page shows its words. A reason
+// to override must come from the approving manager, never from the person who asks (#264); see docs/FUTURE.md, row 40.
 export const patchInstall: OperationCommand<InstallInput> = {
   kind: 'operation',
   action: 'operations.patch-install',
@@ -43,8 +43,7 @@ export const patchInstall: OperationCommand<InstallInput> = {
     const set = text(f.set, 20_000);
     if (!set) throw new Refusal(400, 'Name the list of patches that you saw.');
     if (typeof f.restart !== 'boolean') throw new Refusal(400, 'Say whether the servers restart.');
-    const why = text(f.windowReason, 200);
-    return { set, restart: f.restart, ...(why ? { windowReason: why } : {}) };
+    return { set, restart: f.restart };
   },
   target: (input) => (input.restart ? 'patching:install and restart' : 'patching:install'),
 };
@@ -57,7 +56,7 @@ export const OPERATIONS_MOCK: Provider = {
   'patch-install': {
     apply: (input) => {
       const i = input as InstallInput;
-      return Promise.resolve(sampleOps.patchInstall(i.set, i.restart, i.windowReason));
+      return Promise.resolve(sampleOps.patchInstall(i.set, i.restart));
     },
   },
 };

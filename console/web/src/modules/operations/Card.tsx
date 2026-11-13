@@ -35,7 +35,15 @@ import {
   WaitsIcon,
   type Icon,
 } from '../../kernel/ui/index.ts';
-import type { CardCommand, CardFacts, IconName, PanelFacts, Row } from './facts.ts';
+import {
+  confirmed,
+  type Answered,
+  type CardCommand,
+  type CardFacts,
+  type IconName,
+  type PanelFacts,
+  type Row,
+} from './facts.ts';
 
 const ICONS: Record<IconName, Icon> = {
   servers: FleetIcon,
@@ -125,8 +133,10 @@ export function cardView<A>(
     const run = async (c: CardCommand) => {
       setBusy(c.id);
       try {
-        await kit.post(`/v1/operations/commands/${c.action.split('.')[1]}`, { input: c.input });
-        say(c.said, 'ok');
+        const answer = await kit.post<Answered>(`/v1/operations/commands/${c.action.split('.')[1]}`, {
+          input: c.input,
+        });
+        say(confirmed(answer, c.said, c.waits), 'ok');
         setAsked((n) => n + 1);
       } catch (e) {
         say((e as Error).message, 'danger');

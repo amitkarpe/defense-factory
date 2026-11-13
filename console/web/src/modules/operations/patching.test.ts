@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
+import { confirmed } from './facts.ts';
 import { NOT_CHECKED, patchingCommands, patchingFacts } from './patching.ts';
 
 test('the old card’s sample: both servers behind, ten patches, the first one critical', () => {
@@ -125,4 +126,24 @@ test('the buttons (M5): a scan always; an install only when every server was sca
     ['patch-scan'],
   );
   assert.deepEqual(ids({ ...p, servers: [] }), []);
+});
+
+test('a start is announced only when the server confirms it; a refused or silent bridge shows its words (#264)', () => {
+  const said = 'Scan started.';
+  const answer = (state: string, result?: object) => ({ command: { state, result } });
+  assert.equal(confirmed(answer('done', { jobId: 'job-1' }), said), said);
+  assert.equal(confirmed(answer('asked'), 'Asked.', true), 'Asked.');
+  // The journal answers 200 with "failed" when the bridge refused or did not answer.
+  assert.throws(() => confirmed(answer('failed', { error: 'The list of patches changed.' }), said), {
+    message: 'The list of patches changed.',
+  });
+  assert.throws(
+    () => confirmed(answer('failed', { error: 'The bridge on this Mac does not answer.' }), said),
+    {
+      message: 'The bridge on this Mac does not answer.',
+    },
+  );
+  assert.throws(() => confirmed(answer('unknown'), said), /did not say whether/);
+  assert.throws(() => confirmed(answer('done', {}), said), /did not start/);
+  assert.throws(() => confirmed(answer('asked'), said), /did not start/);
 });

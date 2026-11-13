@@ -77,4 +77,22 @@ export interface CardCommand {
   input: unknown;
   /** What the page says when the server took it. */
   said: string;
+  /** A change waits for a second person: the server answers "asked". A check starts at once: "done" with a job. */
+  waits?: true;
+}
+/** The server's answer to an ask or an approval: the journal's request. */
+export interface Answered {
+  command: { state: string; result?: { jobId?: unknown; error?: unknown } | null };
+}
+/** `said` only when the answer confirms it: asked (a change), or done with a job (a start). Otherwise the
+ * refusal's words: the journal answers 200 with "failed" when the bridge refused or did not answer. */
+export function confirmed(answer: Answered, said: string, waits = false): string {
+  const { state, result } = answer.command;
+  if (waits ? state === 'asked' : state === 'done' && typeof result?.jobId === 'string') return said;
+  if (typeof result?.error === 'string' && result.error) throw new Error(result.error);
+  throw new Error(
+    state === 'unknown'
+      ? 'The bridge did not say whether the work started. Its page shows it.'
+      : 'The work did not start.',
+  );
 }

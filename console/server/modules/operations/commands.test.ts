@@ -107,6 +107,7 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
 
   const scan = await send('/v1/operations/commands/patch-scan', 'Ben Tan', { input: {} });
   assert.equal(scan.data.command?.state, 'done', JSON.stringify(scan));
+  // A window reason from the person who asks is dropped: only the approving manager may give one (#264).
   const input = { set: 'digest-1', restart: true, windowReason: 'Urgent fix' };
   const asked = await send('/v1/operations/commands/patch-install', 'Ben Tan', { input });
   assert.equal(asked.data.command?.state, 'asked');
@@ -115,7 +116,11 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     command: asked.data.command!.id,
   });
   assert.equal(done.data.command?.state, 'done');
-  assert.deepEqual(posts().at(-1), ['/api/patching/install', 'mei-token', JSON.stringify(input)]);
+  assert.deepEqual(posts().at(-1), [
+    '/api/patching/install',
+    'mei-token',
+    JSON.stringify({ set: 'digest-1', restart: true }),
+  ]);
 
   refuse = true;
   const again = await send('/v1/operations/commands/patch-install', 'Ben Tan', { input });
