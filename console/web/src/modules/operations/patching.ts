@@ -3,31 +3,13 @@
 import type { Patching } from '../../../../contract/operations.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
+import { dueIn, NOT_CHECKED, timeRow, type CardFacts, type Fact, type Row, type Tone } from './facts.ts';
 
-export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
-/** One number tile. `at`: a time the page writes after the note. */
-export interface Fact {
-  id: string;
-  label: string;
-  value: string;
-  tone: Tone;
-  note: string;
-  at?: string;
-}
-/** One row of a panel. `at`: a time the page writes after the text. */
-export interface Row {
-  id: string;
-  title: string;
-  text: string;
-  badge?: { text: string; tone: Tone };
-  at?: string;
-}
+export { NOT_CHECKED };
 
-export const NOT_CHECKED = 'Not checked';
-const DAY = 86_400_000;
 const SEVERITY: Record<string, Tone> = { Critical: 'danger', Important: 'warn' };
 
-export function patchingFacts(p: Patching, now = new Date()) {
+export function patchingFacts(p: Patching, now = new Date()): CardFacts & { checked: boolean } {
   const scanned = p.servers.filter((s) => s.operation);
   // Some scanned, some not: the scanned ones count, but nothing is green until every server was scanned.
   const unscanned = p.servers.length - scanned.length;
@@ -43,6 +25,7 @@ export function patchingFacts(p: Patching, now = new Date()) {
     {
       id: 'behind',
       label: 'Servers behind',
+      icon: checked ? 'servers' : 'notChecked',
       value: checked ? `${behind} of ${p.servers.length}` : '—',
       tone: checked ? tone(behind > 0) : 'plain',
       note: !checked
@@ -56,6 +39,7 @@ export function patchingFacts(p: Patching, now = new Date()) {
     {
       id: 'missing',
       label: 'Patches missing',
+      icon: checked ? 'patch' : 'notChecked',
       value: checked ? String(p.patches) : '—',
       tone: checked ? tone(p.patches > 0) : 'plain',
       note: !checked ? NOT_CHECKED : `Up to ${plural(security, 'security patch')} on one server${rest}`,
@@ -63,6 +47,7 @@ export function patchingFacts(p: Patching, now = new Date()) {
     {
       id: 'restart',
       label: 'Restart pending',
+      icon: checked ? 'restart' : 'notChecked',
       value: checked ? String(restart) : '—',
       tone: checked ? tone(restart + failed > 0) : 'plain',
       note: !checked
@@ -76,9 +61,8 @@ export function patchingFacts(p: Patching, now = new Date()) {
     {
       id: 'due',
       label: 'Next install',
-      value: p.due.overdue
-        ? 'Now'
-        : `In ${plural(Math.max(1, Math.ceil((Date.parse(p.due.at) - now.getTime()) / DAY)), 'day')}`,
+      icon: 'due',
+      value: dueIn(p.due, now),
       tone: p.due.overdue ? 'warn' : 'plain',
       note: p.lastInstallAt ? 'Last install' : 'No install yet',
       ...(p.lastInstallAt ? { at: p.lastInstallAt } : {}),
@@ -119,18 +103,8 @@ export function patchingFacts(p: Patching, now = new Date()) {
       text: 'The old page installs all of them.',
     });
   const rhythm: Row[] = [
-    {
-      id: 'scan',
-      title: 'Last scan',
-      text: p.lastScanAt ? '' : 'None yet',
-      ...(p.lastScanAt ? { at: p.lastScanAt } : {}),
-    },
-    {
-      id: 'install',
-      title: 'Last install',
-      text: p.lastInstallAt ? '' : 'None yet',
-      ...(p.lastInstallAt ? { at: p.lastInstallAt } : {}),
-    },
+    timeRow('scan', 'Last scan', p.lastScanAt),
+    timeRow('install', 'Last install', p.lastInstallAt),
     {
       id: 'schedule',
       title: 'Schedule',
@@ -139,15 +113,25 @@ export function patchingFacts(p: Patching, now = new Date()) {
         : 'No weekly scan in the lab.',
     },
   ];
-  const missingEmpty = all
-    ? 'Every approved patch is installed.'
-    : checked
-      ? `Nothing missing on the scanned servers;${rest.replace(' ·', '')}.`
-      : 'Not checked: no server was scanned.';
-  const missingHint = all
-    ? `${p.patches} in all`
-    : checked
-      ? `${p.patches} on the scanned servers`
-      : NOT_CHECKED;
-  return { checked: all, tiles, servers, patches, rhythm, missingEmpty, missingHint, running: !!p.job };
+  return {
+    checked: all,
+    summary: `AWS Patch Manager, the approved patches of the AWS default list. ${p.summary}`,
+    tiles,
+    panels: [
+      { title: 'Servers', hint: `${p.servers.length} in the lab`, rows: servers, empty: 'No server.' },
+      { title: 'Rhythm', hint: 'Read only', rows: rhythm, empty: '' },
+      {
+        title: 'Missing patches',
+        hint: all ? `${p.patches} in all` : checked ? `${p.patches} on the scanned servers` : NOT_CHECKED,
+        rows: patches,
+        empty: all
+          ? 'Every approved patch is installed.'
+          : checked
+            ? `Nothing missing on the scanned servers;${rest.replace(' ·', '')}.`
+            : 'Not checked: no server was scanned.',
+      },
+    ],
+    running: !!p.job,
+    ...(p.servers.length ? {} : { empty: 'No lab server is running. Nothing to patch.' }),
+  };
 }

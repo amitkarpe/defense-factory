@@ -1,0 +1,56 @@
+// What every Operations page shows (docs/foundation/M4.md): number tiles and panels of rows, from the old card's
+// answer. Pure: the card files make these facts, and Card.tsx draws them. No page counts again.
+import { plural } from '../../../../../app/src/core/plural.ts';
+
+export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
+/** The icons a fact may name. Card.tsx maps them to the kit's icons. */
+export type IconName = 'servers' | 'patch' | 'restart' | 'due' | 'image' | 'old' | 'notChecked';
+/** One number tile. `at`: a time the page writes after the note. */
+export interface Fact {
+  id: string;
+  label: string;
+  value: string;
+  tone: Tone;
+  note: string;
+  icon: IconName;
+  at?: string;
+}
+/** One row of a panel. `at`: a time the page writes after the text. */
+export interface Row {
+  id: string;
+  title: string;
+  text: string;
+  badge?: { text: string; tone: Tone };
+  at?: string;
+}
+export interface PanelFacts {
+  title: string;
+  hint: string;
+  rows: Row[];
+  empty: string;
+}
+/** One page. `empty`: nothing to show at all (no server runs), said in place of the tiles. */
+export interface CardFacts {
+  summary: string;
+  tiles: Fact[];
+  panels: PanelFacts[];
+  running: boolean;
+  empty?: string;
+}
+
+export const NOT_CHECKED = 'Not checked';
+const DAY = 86_400_000;
+
+/** When the next run is due: "Now", or "In 3 days". */
+export const dueIn = (due: { at: string; overdue: boolean }, now: Date): string =>
+  due.overdue
+    ? 'Now'
+    : `In ${plural(Math.max(1, Math.ceil((Date.parse(due.at) - now.getTime()) / DAY)), 'day')}`;
+
+/** A row with a time, or the words for "none". */
+export const timeRow = (id: string, title: string, at: string | undefined, none = 'None yet'): Row => ({
+  id,
+  title,
+  text: at ? '' : none,
+  ...(at ? { at } : {}),
+});

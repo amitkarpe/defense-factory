@@ -12,6 +12,7 @@ export { OPERATIONS_ACTIONS };
 /** The old card's sample answer. Only the read functions: nothing of the sample changes. */
 const SAMPLE: Record<Card, () => unknown> = {
   patching: () => sampleOps.patching(),
+  images: () => sampleOps.images(),
 };
 
 export function operationsModule(): ServerModule {

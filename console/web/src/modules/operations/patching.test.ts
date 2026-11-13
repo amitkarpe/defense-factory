@@ -17,12 +17,12 @@ test('the old card’s sample: both servers behind, ten patches, the first one c
     ],
   );
   assert.deepEqual(
-    f.servers.map((s) => s.badge?.text),
+    f.panels[0].rows.map((s) => s.badge?.text),
     ['10 patches missing · 6 security', '8 patches missing · 6 security'],
   );
-  assert.deepEqual(f.patches[0].badge, { text: 'Critical', tone: 'danger' });
-  assert.equal(f.patches[0].text, 'sample-server-a, sample-server-b · SAMPLE-CVE-1');
-  assert.match(f.rhythm[2].text, /^Scan only, every Monday at 10:00 SGT\./);
+  assert.deepEqual(f.panels[2].rows[0].badge, { text: 'Critical', tone: 'danger' });
+  assert.equal(f.panels[2].rows[0].text, 'sample-server-a, sample-server-b · SAMPLE-CVE-1');
+  assert.match(f.panels[1].rows[2].text, /^Scan only, every Monday at 10:00 SGT\./);
 });
 
 test('a lab never scanned is "Not checked", and nothing on the page is green', () => {
@@ -44,8 +44,8 @@ test('a lab never scanned is "Not checked", and nothing on the page is green', (
       ['—', NOT_CHECKED],
     ],
   );
-  assert.deepEqual(f.servers[0].badge, { text: NOT_CHECKED, tone: 'plain' });
-  const tones = [...f.tiles.map((t) => t.tone), ...f.servers.map((s) => s.badge?.tone)];
+  assert.deepEqual(f.panels[0].rows[0].badge, { text: NOT_CHECKED, tone: 'plain' });
+  const tones = [...f.tiles.map((t) => t.tone), ...f.panels[0].rows.map((s) => s.badge?.tone)];
   assert.ok(!tones.includes('ok'), `no green: ${tones.join(', ')}`);
 });
 
@@ -81,9 +81,9 @@ test('one server scanned and one never scanned: the scanned one counts, and noth
     ],
   );
   assert.equal(f.tiles[0].note, '1 server not checked');
-  assert.equal(f.missingEmpty, 'Nothing missing on the scanned servers; 1 server not checked.');
+  assert.equal(f.panels[2].empty, 'Nothing missing on the scanned servers; 1 server not checked.');
   assert.deepEqual(
-    f.servers.map((s) => s.badge?.text),
+    f.panels[0].rows.map((s) => s.badge?.text),
     ['Up to date', 'Not checked'],
   );
 });
