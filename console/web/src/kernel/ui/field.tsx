@@ -65,3 +65,34 @@ export function TextArea({
 export function Form(props: FormHTMLAttributes<HTMLFormElement>) {
   return <form {...props} className="flex flex-col gap-3" />;
 }
+export function FileField(props: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  return <TextField {...props} type="file" />;
+}
+export function SelectField(props: {
+  label: string;
+  value: number;
+  options: readonly string[];
+  disabled?: boolean;
+  onChange(value: number): void;
+}) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex flex-col gap-1 text-sm font-medium">
+      {props.label}
+      <select
+        id={id}
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(e) => props.onChange(Number(e.target.value))}
+        className="h-control rounded-md border border-input bg-card px-3 text-sm"
+      >
+        <option value={-1}>Choose column</option>
+        {props.options.map((name, i) => (
+          <option key={i} value={i}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}

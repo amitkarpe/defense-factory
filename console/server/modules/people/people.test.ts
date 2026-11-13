@@ -1,5 +1,5 @@
 // The People module (docs/foundation/M2.md, slice 2). The old side is the bridge's own `loadPeople`, on the same
-// file: no file, a good file, rows that are left out, a file that is too large, and one that is not JSON.
+// file: no file, a good file, rows that are left out, files that are too large (also by one byte), and one that is not JSON.
 import assert from 'node:assert/strict';
 import { rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -41,15 +41,23 @@ const GOOD = {
     { name: 'Dev Kumar', role: 'admin' },
   ],
 };
+/** A people file of exactly `size` bytes. */
+const padded = (size: number): string => {
+  const empty = JSON.stringify({ people: GOOD.people, pad: '' });
+  return JSON.stringify({ people: GOOD.people, pad: 'x'.repeat(size - empty.length) });
+};
 const FILES: Record<string, string | null> = {
   missing: null,
   good: JSON.stringify(GOOD),
   'too large': JSON.stringify({ people: [], pad: 'x'.repeat(70 * 1024) }),
+  // At the limit, and one byte over it.
+  'exactly 64 KB': padded(64 * 1024),
+  'one byte over 64 KB': padded(64 * 1024 + 1),
   'not JSON': '{ people: ',
   'not a list': '{"people": 3}',
 };
 
-test("the new list equals the bridge's people list, on five files; no e-mail is shown", async () => {
+test("the new list equals the bridge's people list, on seven files; no e-mail is shown", async () => {
   for (const [name, text] of Object.entries(FILES)) {
     if (text === null) rmSync(FILE, { force: true });
     else writeFileSync(FILE, text);
