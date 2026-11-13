@@ -4,18 +4,23 @@ The new foundation, built beside the old app. The spec and the plan are in
 [docs/foundation/M1.md](../docs/foundation/M1.md). The old page (`app/`), the bridge (`bridge/`) and the
 Estate server (`server/`) are not changed by it.
 
-| Part                      | What                                                                                                                                                                                                | Since         |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
-| `contract/`               | `routes.json`: every route and its one owner. `stores.json`: every store and its one writer. `rules.test.ts`: the layout rules. Tests read the source and fail when the lists and the code disagree | Slices 1, 2a  |
-| `server/kernel/db.ts`     | The only file that names `node:sqlite`. Now: the runtime check                                                                                                                                      | Slice 1       |
-| `server/kernel/mode.ts`   | MOCK or LIVE, fixed at start (`DF_CONSOLE_MODE`, unset is MOCK)                                                                                                                                     | Slice 2a      |
-| `server/kernel/http.ts`   | The guards, in a fixed order: host and origin, method, the page header, JSON, 1 MB, mode, who acts, role                                                                                            | Slice 2a      |
-| `server/kernel/auth.ts`   | Who acts (MOCK: a sample person. LIVE: the old bridge answers for the session) and the one policy table                                                                                             | Slice 2a      |
-| `server/kernel/module.ts` | What a server module is: an id, its actions, its routes                                                                                                                                             | Slice 2a      |
-| `server/modules/`         | One line for each module in `index.ts`. None yet                                                                                                                                                    | Slice 4       |
-| `server/test/`            | A test module and helpers. Not part of the server                                                                                                                                                   | Slice 2a      |
-| `package.json`            | Two runtime packages: `hono` and `@hono/node-server`, both pinned                                                                                                                                   | Slice 2a      |
-| `web/`                    | The page                                                                                                                                                                                            | Slices 3 to 5 |
+| Part                                       | What                                                                                                                                                                                                | Since         |
+| ------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------- |
+| `contract/`                                | `routes.json`: every route and its one owner. `stores.json`: every store and its one writer. `rules.test.ts`: the layout rules. Tests read the source and fail when the lists and the code disagree | Slices 1, 2a  |
+| `server/kernel/db.ts`                      | The only file that names `node:sqlite`. The private folder and files, the writer lock, `tx()` for a change, and a read-only connection for every read                                               | Slices 1, 2b  |
+| `server/kernel/mode.ts`                    | MOCK or LIVE, fixed at start (`DF_CONSOLE_MODE`, unset is MOCK)                                                                                                                                     | Slice 2a      |
+| `server/kernel/http.ts`                    | The guards, in a fixed order: host and origin, method, the page header, JSON, 1 MB, mode, who acts, role. It also makes the routes of each command                                                  | Slices 2a, 2b |
+| `server/kernel/auth.ts`                    | Who acts (MOCK: a sample person. LIVE: the old bridge answers for the session) and the one policy table                                                                                             | Slice 2a      |
+| `server/kernel/module.ts`                  | What a server module is: an id, its actions, its read routes, its migration steps and its commands                                                                                                  | Slices 2a, 2b |
+| `server/kernel/migrate.ts`                 | Migration steps with checksums. An edited step or a newer database stops the start. A module's step may make only names that start with its id                                                      | Slice 2b      |
+| `server/kernel/audit.ts`                   | Table `events`: the audit lines. Append-only by three triggers, and written only inside a transaction                                                                                               | Slice 2b      |
+| `server/kernel/journal.ts`                 | Table `commands`: every change is repeat-safe (`asked`, `approved`, `started`, then `done`, `failed` or `unknown`). A change that ran when the server stopped is `unknown`, and is never run again  | Slice 2b      |
+| `server/kernel/backup.ts`, `server/cli.ts` | `check`, `backup` and `restore`, by hand                                                                                                                                                            | Slice 2b      |
+| `server/main.ts`                           | The fixed start order: runtime, configuration, folder and lock, mode of the file, migrations, recovery, listener                                                                                    | Slice 2b      |
+| `server/modules/`                          | One line for each module in `index.ts`. None yet                                                                                                                                                    | Slice 4       |
+| `server/test/`                             | A test module, a mock provider and helpers. Not part of the server                                                                                                                                  | Slices 2a, 2b |
+| `package.json`                             | Two runtime packages: `hono` and `@hono/node-server`, both pinned                                                                                                                                   | Slice 2a      |
+| `web/`                                     | The page                                                                                                                                                                                            | Slices 3 to 5 |
 
 Run the checks (no AWS): format, types and tests.
 
@@ -31,15 +36,31 @@ Start the server (mock mode, this Mac only). It has one route until slice 4: `/v
 node console/server/index.ts
 ```
 
-| Variable                                    | Meaning                                                                |
-| ------------------------------------------- | ---------------------------------------------------------------------- |
-| `DF_CONSOLE_MODE`                           | `MOCK` (default) or `LIVE`, exactly. Any other value stops the start   |
-| `DF_LAB_NAME`                               | The lab's row in `lab/labs.json`, as for the old page and bridge       |
-| `DF_CONSOLE_SERVER_PORT`, `DF_CONSOLE_PORT` | The two console ports, for a preview. A port of another lab is refused |
+The database: one SQLite file for each mode, outside the checkout, private to this user (folder 0700, files
+0600). One server writes to it; a second one stops at start with one line.
+
+```sh
+node console/server/cli.ts check                    # the audit lines have no gap, the triggers and steps are there
+node console/server/cli.ts backup <new file>        # a snapshot, while the server runs
+node console/server/cli.ts restore <backup> <new file>
+```
+
+A module changes data only through a **command** that it declares. The kernel makes the routes
+(`POST /v1/<module>/commands/<name>`, and for an operation `approvals/<name>` and `readbacks/<name>`), checks
+the role, and writes the journal and the audit line. In M1 every command is MOCK only: a LIVE server refuses
+all of them with "Live changes still run in the old page."
+
+| Variable                                    | Meaning                                                                                                                                                                |
+| ------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DF_CONSOLE_MODE`                           | `MOCK` (default) or `LIVE`, exactly. Any other value stops the start                                                                                                   |
+| `DF_LAB_NAME`                               | The lab's row in `lab/labs.json`, as for the old page and bridge                                                                                                       |
+| `DF_CONSOLE_SERVER_PORT`, `DF_CONSOLE_PORT` | The two console ports, for a preview. A port of another lab is refused                                                                                                 |
+| `DF_CONSOLE_DIR`                            | The folder of the database. Unset: `~/.cache/defense-factory/console` (MOCK), `~/.local/share/defense-factory/console` (LIVE). A folder inside the checkout is refused |
+| `DF_APPROVER`                               | `test-agent` makes this server label its approvals `TEST`. Anything else: `HUMAN`. A request cannot name the label                                                     |
 
 In LIVE mode the server asks the old bridge of the same lab who a session is. It makes no other call out.
 
 Ports: the console page is the lab's page port + 7, the console server is + 8 (`lab/labs.json`).
 
-**When you add or remove a route in the bridge, the pilot plugin or the Estate server,** change
-`contract/routes.json` in the same pull request. The test names the route that is missing.
+**When you add or remove a route in the bridge, the pilot plugin, the Estate server or the console server,**
+change `contract/routes.json` in the same pull request. The test names the route that is missing.

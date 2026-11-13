@@ -12,7 +12,7 @@
     "estate": { "prefix": "/estate/", "what": "The Estate server of Goal 39 (server/api.ts), parked" },
     "console": {
       "prefix": "/v1/",
-      "what": "The new console server (console/server), on its own port. No route yet: slice 2 adds the first"
+      "what": "The new console server (console/server), on its own port. The test compares this list with the server's own route table"
     }
   },
   "routes": [
@@ -84,6 +84,7 @@
     { "method": "GET", "path": "/pilot-feeds.json", "owner": "pilot" },
     { "method": "GET", "path": "/estate/health", "owner": "estate" },
     { "method": "GET", "path": "/estate/resources", "owner": "estate" },
-    { "method": "GET", "path": "/estate/facets", "owner": "estate" }
+    { "method": "GET", "path": "/estate/facets", "owner": "estate" },
+    { "method": "GET", "path": "/v1/meta", "owner": "console" }
   ]
 }

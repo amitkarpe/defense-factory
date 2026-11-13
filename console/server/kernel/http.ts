@@ -1,12 +1,15 @@
 // The HTTP shell that every module plugs into (docs/foundation/M1.md, section 3.1).
 // The order of checks is fixed, and the first check that fails gives the answer:
-//   HTTP guards (403, 405, 413, 415) -> mode (400) -> who acts (401, 503) -> role (403) -> the handler.
+//   HTTP guards (403, 405, 413, 415) -> mode (400) -> who acts (401, 503) -> role (403)
+//   -> for a command: is it open in this mode (409) -> input (400) -> repeat and revision (409).
 import { Hono } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
 import { can, policyOf, Refusal, type AuthPort, type Policy } from './auth.ts';
+import type { Store } from './db.ts';
+import { createJournal, type Journal, type Label } from './journal.ts';
 import { wrongMode, type Mode } from './mode.ts';
-import type { Env, Handler, RouteRow, ServerModule } from './module.ts';
+import type { Command, Env, Handler, OperationCommand, Provider, RouteRow, ServerModule } from './module.ts';
 
 export interface Kernel {
   mode: Mode;
@@ -16,6 +19,12 @@ export interface Kernel {
   hosts: string[];
   /** The exact origins of the console page. */
   origins: string[];
+  /** The database of this mode, with its migrations applied. */
+  store: Store;
+  /** HUMAN or TEST: this server's own label for an approval. A request can never name it. */
+  label: Label;
+  /** The part that does a change outside this Mac. M1: a mock one in MOCK, and none in LIVE. */
+  provider?: Provider;
 }
 
 export const MAX_BODY = 1024 * 1024;
@@ -23,17 +32,27 @@ export const MAX_BODY = 1024 * 1024;
 export const PAGE_HEADER = 'x-df-console';
 const NOT_ALLOWED = 'Not allowed.';
 const MODULE_ID = /^[a-z][a-z0-9]{1,19}$/;
+const COMMAND_NAME = /^[a-z][a-z0-9-]{0,29}$/;
+const KEY = /^[A-Za-z0-9_-]{16,64}$/;
+const LIVE_CLOSED = 'Live changes still run in the old page.';
 
 export interface App {
   app: Hono<Env>;
   /** Every route this server has, with its action. Tests and /v1/meta read it. */
   routes: RouteRow[];
   policy: Policy;
+  /** Every command of every module. */
+  commands: Command[];
+  journal: Journal;
 }
 
 export function createApp(kernel: Kernel): App {
+  // M1: a LIVE server has no provider at all, so no command can leave this Mac from it.
+  if (kernel.mode === 'LIVE' && kernel.provider) throw new Error('A LIVE server gets no provider in M1.');
   const policy = policyOf(kernel.modules);
   const routes: RouteRow[] = [];
+  const commands: Command[] = [];
+  const journal = createJournal(kernel.store, { label: kernel.label, provider: kernel.provider });
   const app = new Hono<Env>();
 
   // 1. HTTP guards. Nothing after this line runs for a request from another host, origin or kind of client.
@@ -83,11 +102,19 @@ export function createApp(kernel: Kernel): App {
   // 3. Who acts.
   app.use('*', async (c, next) => {
     c.set('actor', await kernel.auth.actor((name) => c.req.header(name)));
+    c.set('read', kernel.store.read);
     await next();
   });
 
   // 4. Routes. The role check is the first check of every module route.
-  const add = (module: ServerModule, method: 'GET' | 'POST', path: string, action: string, run: Handler) => {
+  const add = (
+    module: ServerModule,
+    method: 'GET' | 'POST',
+    path: string,
+    action: string,
+    run: Handler,
+    changes = false,
+  ) => {
     if (!path.startsWith(`/v1/${module.id}/`)) {
       throw new Error(`${module.id}: the route ${path} must start with /v1/${module.id}/`);
     }
@@ -99,7 +126,7 @@ export function createApp(kernel: Kernel): App {
     if (routes.some((r) => r.method === method && r.path === path)) {
       throw new Error(`${module.id}: the route ${method} ${path} is declared twice.`);
     }
-    routes.push({ method, path, action, module: module.id });
+    routes.push({ method, path, action, module: module.id, changes });
     app.on(
       method,
       path,
@@ -111,7 +138,85 @@ export function createApp(kernel: Kernel): App {
     );
   };
 
-  routes.push({ method: 'GET', path: '/v1/meta', action: null, module: 'kernel' });
+  // 5. Commands. After the role: is it open in this mode (409), then the input (400), then repeat and revision (409).
+  const body = async (c: Parameters<Handler>[0]): Promise<Record<string, unknown>> => {
+    const data: unknown = await c.req.json().catch(() => undefined);
+    if (!data || typeof data !== 'object' || Array.isArray(data))
+      throw new Refusal(400, 'Send a JSON object.');
+    return data as Record<string, unknown>;
+  };
+  const open = (command: Command): void => {
+    const here =
+      command.modes.includes(kernel.mode) &&
+      (command.kind === 'change' || (kernel.provider && Object.hasOwn(kernel.provider, command.operation)));
+    if (!here)
+      throw new Refusal(409, kernel.mode === 'LIVE' ? LIVE_CLOSED : 'This change is not open in this mode.');
+  };
+  const commandId = (data: Record<string, unknown>): string => {
+    if (typeof data.command !== 'string' || data.command.length > 64)
+      throw new Refusal(400, 'Name the request.');
+    return data.command;
+  };
+  const addCommand = (module: ServerModule, command: Command) => {
+    const name = command.action.slice(module.id.length + 1);
+    if (!command.action.startsWith(`${module.id}.`) || !COMMAND_NAME.test(name)) {
+      throw new Error(`${module.id}: "${command.action}" cannot be the action of a command.`);
+    }
+    // M1: no command runs in LIVE. This line goes when a later milestone opens the first one.
+    if (command.modes.length !== 1 || command.modes[0] !== 'MOCK') {
+      throw new Error(`${module.id}: the command ${command.action} must be MOCK only in M1.`);
+    }
+    commands.push(command);
+    add(
+      module,
+      'POST',
+      `/v1/${module.id}/commands/${name}`,
+      command.action,
+      async (c) => {
+        open(command);
+        const key = c.req.header('idempotency-key') ?? '';
+        if (!KEY.test(key)) throw new Refusal(400, 'The request needs an idempotency key.');
+        const data = await body(c);
+        const input = command.input(data.input);
+        const rev = data.rev;
+        if (command.revision && !Number.isInteger(rev))
+          throw new Refusal(400, 'Name the revision that you saw.');
+        const request = {
+          key,
+          input,
+          rev: command.revision ? (rev as number) : undefined,
+          actor: c.var.actor,
+        };
+        return c.json({ command: journal.submit(command, request) });
+      },
+      true,
+    );
+    if (command.kind !== 'operation') return;
+    if (command.approve === command.action) {
+      throw new Error(`${module.id}: the command ${command.action} needs another action for its approval.`);
+    }
+    const decide = (
+      kind: 'approvals' | 'readbacks',
+      action: string,
+      run: (c: OperationCommand, r: { id: string; actor: Env['Variables']['actor'] }) => Promise<unknown>,
+    ) =>
+      add(
+        module,
+        'POST',
+        `/v1/${module.id}/${kind}/${name}`,
+        action,
+        async (c) => {
+          open(command);
+          const id = commandId(await body(c));
+          return c.json({ command: await run(command, { id, actor: c.var.actor }) });
+        },
+        true,
+      );
+    decide('approvals', command.approve, journal.approve);
+    decide('readbacks', command.action, journal.readBack);
+  };
+
+  routes.push({ method: 'GET', path: '/v1/meta', action: null, module: 'kernel', changes: false });
   app.get('/v1/meta', (c) =>
     c.json({ mode: kernel.mode, actor: c.var.actor, policy, modules: kernel.modules.map((m) => m.id) }),
   );
@@ -121,6 +226,7 @@ export function createApp(kernel: Kernel): App {
       get: (path, action, run) => add(m, 'GET', path, action, run),
       query: (path, action, run) => add(m, 'POST', path, action, run),
     });
+    for (const command of m.commands ?? []) addCommand(m, command);
   }
 
   app.notFound((c) => c.json({ error: 'Not found.' }, 404));
@@ -129,5 +235,5 @@ export function createApp(kernel: Kernel): App {
     console.error('Console request failed:', error instanceof Error ? error.message : error);
     return c.json({ error: 'The server could not answer.' }, 500);
   });
-  return { app, routes, policy };
+  return { app, routes, policy, commands, journal };
 }

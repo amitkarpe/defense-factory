@@ -35,8 +35,8 @@
     },
     {
       "id": "console",
-      "file": "console.sqlite",
-      "env": "DF_CONSOLE_DB",
+      "file": "console-mock.sqlite, console-live.sqlite",
+      "env": "DF_CONSOLE_DIR",
       "writer": "console",
       "console": "write",
       "what": "The console's own database, one file for each mode"

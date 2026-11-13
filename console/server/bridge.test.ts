@@ -9,6 +9,7 @@ import { ROOT } from '../contract/source.ts';
 import { bridgeSession, Refusal } from './kernel/auth.ts';
 import { createApp } from './kernel/http.ts';
 import { demoModule } from './test/demo.ts';
+import { tempStore } from './test/store.ts';
 import { freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
 
 const CLIENT = 'fakeclient0000';
@@ -103,6 +104,8 @@ test('LIVE asks the real bridge who the session is', async () => {
     modules: [demo.module],
     hosts: [host],
     origins: ['http://127.0.0.1:4407'],
+    store: tempStore('LIVE', [demo.module]),
+    label: 'TEST',
   });
   const get = async (path: string, token?: string) =>
     app.request(`http://${host}${path}`, { headers: { host, ...(token ? { 'x-df-session': token } : {}) } });

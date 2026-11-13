@@ -2,8 +2,11 @@
 // The lab's row in lab/labs.json gives the ports, by the same rules as the old page and bridge (labFor).
 // DF_CONSOLE_SERVER_PORT and DF_CONSOLE_PORT set the two console ports for a preview.
 import { readFileSync } from 'node:fs';
-import { labFor, portsOf, type LabTable } from '../../app/src/core/labname.ts';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { labDataDir, labFor, portsOf, type LabTable } from '../../app/src/core/labname.ts';
 import type { AuthConfig } from './kernel/auth.ts';
+import type { Label } from './kernel/journal.ts';
 import { readMode, type Mode } from './kernel/mode.ts';
 
 export interface Config {
@@ -14,6 +17,10 @@ export interface Config {
   /** The exact origins of the console page. */
   origins: string[];
   auth: AuthConfig;
+  /** The private folder of the database, outside Git. One file for each mode. DF_CONSOLE_DIR sets it. */
+  dir: string;
+  /** This server's label for an approval: TEST when an agent runs it (DF_APPROVER=test-agent, as in the bridge). */
+  label: Label;
 }
 
 type EnvVars = Record<string, string | undefined>;
@@ -52,5 +59,9 @@ export function readConfig(
   const both = (p: number, scheme = ''): string[] => [`${scheme}127.0.0.1:${p}`, `${scheme}localhost:${p}`];
   // A MOCK server is never given the bridge's address.
   const auth: AuthConfig = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: `http://127.0.0.1:${lab.bridge}` };
-  return { mode, port: server, hosts: both(server), origins: both(page, 'http://'), auth };
+  // MOCK data is a cache. LIVE data is kept where the bridge keeps the lab's log. A lab that is not the default has its own folder.
+  const base = join(homedir(), mode === 'MOCK' ? '.cache' : '.local/share', 'defense-factory');
+  const dir = env.DF_CONSOLE_DIR || join(labDataDir(lab, table, base), 'console');
+  const label: Label = env.DF_APPROVER === 'test-agent' ? 'TEST' : 'HUMAN';
+  return { mode, port: server, hosts: both(server), origins: both(page, 'http://'), auth, dir, label };
 }

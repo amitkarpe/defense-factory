@@ -63,6 +63,12 @@ const RULES: Record<string, Rule> = {
       imports(file, text).some((p) => p !== `${KERNEL}auth.ts`)) &&
     'has code, or imports more than the Policy type',
 
+  // Rule 3: a module never opens a database. From kernel/db.ts it takes types only: the kernel hands it a reader or a transaction.
+  'a module opens no database': (file, text) =>
+    MODULE.test(file) &&
+    /\bimport\s+(?!type\b)[^;]*kernel\/db\.ts|\bimport\s*\([^)]*kernel\/db\.ts/.test(text) &&
+    'imports more than types from kernel/db.ts',
+
   // Rule 3: only the kernel learns who acts. A module reads c.var.actor.
   'who acts is the kernel’s question': (file, text) =>
     file.startsWith('console/server/') &&
@@ -97,6 +103,13 @@ test('each rule sees a file that breaks it', () => {
     ['roles in the policy table only', 'console/web/src/modules/audit/List.tsx', `role === "reader"`],
     ['actions.ts is data', `${audit}actions.ts`, `export const A = { 'audit.read': roles.map((r) => r) };`],
     ['actions.ts is data', `${audit}actions.ts`, `import { ROLES } from '../../kernel/auth.ts';`],
+    ['a module opens no database', `${audit}index.ts`, `import { openStore } from '../../kernel/db.ts';`],
+    [
+      'a module opens no database',
+      `${audit}index.ts`,
+      `import { type Reader, openReadOnly } from '../../kernel/db.ts';`,
+    ],
+    ['a module opens no database', `${audit}index.ts`, `const db = await import('../../kernel/db.ts');`],
     ['who acts is the kernel’s question', `${audit}index.ts`, `const who = c.req.header('x-df-person');`],
     [
       'who acts is the kernel’s question',
@@ -130,6 +143,7 @@ test('each rule lets the allowed form pass', () => {
       `import { ACTIONS } from './actions.ts';\nimport type { ServerModule } from '../../kernel/module.ts';`,
     ],
     [`${audit}index.ts`, `import { filterLog } from '../../../../app/src/core/transfer.ts';`],
+    [`${audit}index.ts`, `import type { Reader, Tx } from '../../kernel/db.ts';`],
     [`${audit}index.ts`, `import { saved } from '../views/api.ts';\nconst who = c.var.actor.name;`],
     [`${audit}index.ts`, `import type { Route } from '../../../contract/routes.ts';`],
     ['console/server/modules/index.ts', `import { audit } from './audit/index.ts';`],
