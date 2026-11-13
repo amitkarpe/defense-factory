@@ -163,12 +163,20 @@ function narrow<T>(def: ListDef<T>, rows: readonly T[], query: Query, skip?: str
 }
 
 /** A total order: the sort's value, then the row's place in the source. The place wins a tie in both directions. */
+/** A total order (#230): numbers before text, and NaN before every other number. */
+function compare(a: string | number, b: string | number): number {
+  if (typeof a !== typeof b) return typeof a === 'number' ? -1 : 1;
+  if (typeof a === 'number' && typeof b === 'number' && (Number.isNaN(a) || Number.isNaN(b)))
+    return Number(Number.isNaN(b)) - Number(Number.isNaN(a));
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function sorted<T>(def: ListDef<T>, rows: readonly T[], sort: string, order: Order): T[] {
   const key = def.sorts[sort];
   const direction = order === 'asc' ? 1 : -1;
   return rows
     .map((row, place) => ({ row, place, value: key(row) }))
-    .sort((a, b) => (a.value < b.value ? -direction : a.value > b.value ? direction : a.place - b.place))
+    .sort((a, b) => compare(a.value, b.value) * direction || a.place - b.place)
     .map((entry) => entry.row);
 }
 
@@ -199,7 +207,8 @@ export function facets<T>(def: ListDef<T>, read: Reader, raw: Raw): Facets {
     const counts = new Map<string, number>();
     for (const row of narrow(def, rows, query, name)) {
       // A row with the same value twice counts once.
-      for (const v of new Set(each(value(row)))) counts.set(v, (counts.get(v) ?? 0) + 1);
+      // An empty value cannot be asked for (#230), so it is no choice of the filter.
+      for (const v of new Set(each(value(row)))) if (v !== '') counts.set(v, (counts.get(v) ?? 0) + 1);
     }
     out[name] = [...counts]
       .map(([v, count]) => ({ value: v, count }))

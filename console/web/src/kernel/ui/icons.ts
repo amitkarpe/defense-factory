@@ -14,10 +14,12 @@ export {
   ListFilter as FilterIcon,
   Moon as DarkIcon,
   RefreshCw as RefreshIcon,
+  Server as FleetIcon,
   ScrollText as LogIcon,
   Search as SearchIcon,
   ShieldCheck as BrandIcon,
   Sun as LightIcon,
   WifiOff as NoContactIcon,
   X as CloseIcon,
+  Zap as AutomationIcon,
 } from 'lucide-react';
