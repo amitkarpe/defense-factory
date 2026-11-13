@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
+import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import { AlertIcon, Banner, Button, Drawer, Fields, Form, TextArea } from '../../kernel/ui/index.ts';
 
@@ -45,10 +46,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setError('');
     setAnswer(null);
     try {
-      // LIVE: the old page's own name for pasted text, so free text goes to the AI reader (a table in JSON is still a
-      // table). MOCK reads tables only.
+      // LIVE: a table keeps a table name; prose goes to the AI reader (pasted.ts). MOCK reads tables only.
       const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', {
-        name: live ? 'pasted-notice.txt' : 'pasted.csv',
+        name: live ? pastedName(text) : TABLE_NAME,
         text,
       });
       if (mine === round.current) setAnswer(found);
