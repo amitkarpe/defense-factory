@@ -202,7 +202,8 @@ test('M5: ops scans and asks to install; a manager who did not ask approves; the
   await shot(page, 'approvals-light');
 
   await page.goto('/patching');
-  await expect(running()).toBeHidden({ timeout: 20_000 });
-  await expect(page.getByText('0 of 2')).toBeVisible();
+  // Wait for the end itself: "not running" is also true before the page has read its card.
+  await expect(page.getByText('0 of 2')).toBeVisible({ timeout: 20_000 });
+  await expect(running()).toBeHidden();
   await shot(page, 'patching-after-install-light');
 });
