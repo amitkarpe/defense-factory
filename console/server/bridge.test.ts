@@ -1,0 +1,126 @@
+// LIVE "who acts" against the real old bridge (bridge/server.ts), not a stand-in.
+// The bridge runs with its own files in a temporary folder and a fake Cognito. No AWS: the only routes used are sign-in.
+import assert from 'node:assert/strict';
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { after, test } from 'node:test';
+import { ROOT } from '../contract/source.ts';
+import { bridgeSession, Refusal } from './kernel/auth.ts';
+import { createApp } from './kernel/http.ts';
+import { demoModule } from './test/demo.ts';
+import { freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
+
+const CLIENT = 'fakeclient0000';
+// Test values for the fake Cognito. They open nothing.
+const USERS = { 'asha@example.test': 'Asha-pass-1234', 'mei@example.test': 'Mei-pass-5678' };
+const PEOPLE = [
+  { name: 'Asha Rao', role: 'ops', email: 'asha@example.test' },
+  { name: 'Mei Tan', role: 'manager', email: 'mei@example.test' },
+];
+
+const dir = mkdtempSync(join(tmpdir(), 'df-console-bridge-'));
+const running: Program[] = [];
+after(async () => {
+  await Promise.all(running.map((p) => p.stop()));
+  rmSync(dir, { recursive: true, force: true });
+});
+
+test('LIVE asks the real bridge who the session is', async () => {
+  assert.ok(
+    existsSync(join(ROOT, 'bridge/node_modules')),
+    'Run "npm ci" in bridge/ first (./ci.sh does it).',
+  );
+  writeFileSync(join(dir, 'people.json'), JSON.stringify({ people: PEOPLE }));
+  writeFileSync(join(dir, 'cognito.json'), JSON.stringify({ clientId: CLIENT, region: 'ap-southeast-1' }));
+
+  const cognito = start('lab/tools/fake-cognito.ts', {
+    FAKE_COGNITO_PORT: '0',
+    FAKE_COGNITO_CLIENT: CLIENT,
+    FAKE_COGNITO_USERS: JSON.stringify(USERS),
+  });
+  running.push(cognito);
+  const [, cognitoUrl] = await printed(cognito, /fake Cognito at (http:\/\/127\.0\.0\.1:\d+\/)/);
+
+  const port = await freePort();
+  const bridge = start('bridge/server.ts', {
+    HOME: dir, // every default file of the bridge is inside the temporary folder
+    DF_BRIDGE_PORT: String(port),
+    DF_PAGE_PORT: String(pagePortFor(port)),
+    DF_PEOPLE_FILE: join(dir, 'people.json'),
+    DF_PASSKEY_FILE: join(dir, 'passkeys.json'),
+    DF_LEDGER_FILE: join(dir, 'ledger.jsonl'),
+    DF_COGNITO_FILE: join(dir, 'cognito.json'),
+    DF_COGNITO_ENDPOINT: cognitoUrl,
+    DF_AWS_COMMAND: '/usr/bin/false', // an AWS call cannot work, if one were ever made
+  });
+  running.push(bridge);
+  await printed(bridge, /bridge ready on/);
+  const bridgeUrl = `http://127.0.0.1:${port}`;
+
+  const toBridge = async (
+    path: string,
+    body: object,
+  ): Promise<{ status: number; data: Record<string, unknown> }> => {
+    const r = await fetch(`${bridgeUrl}${path}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-defense-factory': 'page' },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, data: (await r.json()) as Record<string, unknown> };
+  };
+  const signIn = async (email: keyof typeof USERS): Promise<string> => {
+    const { status, data } = await toBridge('/api/signin/password', { email, password: USERS[email] });
+    assert.equal(status, 200, JSON.stringify(data));
+    return String(data.token);
+  };
+  const mei = await signIn('mei@example.test');
+  const asha = await signIn('asha@example.test');
+
+  // The port by itself.
+  const auth = bridgeSession({ bridgeUrl });
+  const who = (headers: Record<string, string>) => auth.actor((name) => headers[name]);
+  assert.deepEqual(await who({ 'x-df-session': mei }), { name: 'Mei Tan', role: 'manager' });
+  assert.deepEqual(await who({ 'x-df-session': asha, 'x-df-person': 'Mei Tan' }), {
+    name: 'Asha Rao',
+    role: 'ops',
+  });
+  assert.deepEqual(await who({ 'x-df-person': 'Mei Tan' }), { name: 'This Mac', role: 'reader' });
+  const refused = async (headers: Record<string, string>): Promise<number> =>
+    who(headers).then(
+      () => 0,
+      (e) => (e instanceof Refusal ? e.status : -1),
+    );
+  assert.equal(await refused({ 'x-df-session': 'not-a-token' }), 401);
+  assert.equal(await refused({ 'x-df-session': mei.slice(0, -1) }), 401);
+
+  // The whole server, through HTTP: the role check uses the person that the bridge named.
+  const demo = demoModule();
+  const host = '127.0.0.1:4408';
+  const { app } = createApp({
+    mode: 'LIVE',
+    auth,
+    modules: [demo.module],
+    hosts: [host],
+    origins: ['http://127.0.0.1:4407'],
+  });
+  const get = async (path: string, token?: string) =>
+    app.request(`http://${host}${path}`, { headers: { host, ...(token ? { 'x-df-session': token } : {}) } });
+  assert.equal((await get('/v1/demo/manage', mei)).status, 200);
+  assert.equal((await get('/v1/demo/manage', asha)).status, 403);
+  assert.equal((await get('/v1/demo/work', asha)).status, 200);
+  assert.equal((await get('/v1/demo/work')).status, 403);
+  assert.equal(demo.ran(), 2);
+
+  // Signed out is the same as never signed in: 401, not the reader.
+  assert.equal((await toBridge('/api/signin/out', { token: asha })).status, 200);
+  assert.equal(await refused({ 'x-df-session': asha }), 401);
+  assert.equal((await get('/v1/demo/read', asha)).status, 401);
+
+  // The bridge stops: a request with a token gets 503, and a request with none still reads.
+  await bridge.stop();
+  assert.equal(await refused({ 'x-df-session': mei }), 503);
+  assert.equal((await get('/v1/demo/read', mei)).status, 503);
+  assert.equal((await get('/v1/demo/read')).status, 200);
+  assert.equal(demo.ran(), 3);
+});

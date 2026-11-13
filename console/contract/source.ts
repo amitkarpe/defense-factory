@@ -33,6 +33,11 @@ export function codeFiles(folder: string): string[] {
   return found.sort();
 }
 
-/** The console's own source: no tests, and not the contract folder, which names every route and store. */
+/** The console's own source: no tests or test fixtures, and not the contract folder, which names every route and store. */
 export const consoleSource = (): string[] =>
-  codeFiles('console').filter((f) => !f.startsWith('console/contract/') && !/\.test\.[a-z]+$/.test(f));
+  codeFiles('console').filter(
+    (f) =>
+      !f.startsWith('console/contract/') &&
+      !f.startsWith('console/server/test/') &&
+      !/\.test\.[a-z]+$/.test(f),
+  );

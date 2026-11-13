@@ -64,7 +64,8 @@ say "5/8 Unit tests"
 npm test > "$OUT/unit.log" 2>&1 || { tail -40 "$OUT/unit.log"; exit 1; }
 say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
 # Foundation M1 (docs/foundation/M1.md): the console's format check, type check, and contract and kernel tests.
-(cd "$ROOT/console" && { [ -d node_modules ] || npm ci; } && npm run ci) > "$OUT/console-unit.log" 2>&1 || { tail -40 "$OUT/console-unit.log"; exit 1; }
+# Its packages are installed again when package-lock.json is newer than the installed set (a slice may add one).
+(cd "$ROOT/console" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-unit.log" 2>&1 || { tail -40 "$OUT/console-unit.log"; exit 1; }
 say "    console: $(grep -E '^ℹ (pass|fail)' "$OUT/console-unit.log" | tr '\n' ' ')"
 
 say "6/8 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and the lesson set against a local fake AWS (no real AWS; skipped when there is no emulator)"

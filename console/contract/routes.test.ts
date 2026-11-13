@@ -102,10 +102,13 @@ test('a route has one owner, and each owner has its own prefix', () => {
       `${key(r)} is outside the prefix of ${r.owner} (${owner.prefix})`,
     );
   }
-  const prefixes = Object.values(file.owners).map((o) => o.prefix);
-  for (const a of prefixes) {
-    for (const b of prefixes) {
-      if (a !== b) assert.ok(!a.startsWith(b), `the prefix ${a} lies inside the prefix ${b}`);
+  // Two owners with the same prefix, or one prefix inside another, would give a path two owners.
+  const owners = Object.entries(file.owners);
+  for (const [a, { prefix }] of owners) {
+    for (const [b, other] of owners) {
+      if (a !== b) {
+        assert.ok(!prefix.startsWith(other.prefix), `the prefix of ${a} (${prefix}) lies inside ${b}'s`);
+      }
     }
   }
 });
