@@ -7,7 +7,8 @@ import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row } from './facts
 export function functionsFacts(p: Functions, now = new Date()): CardFacts {
   const fns = p.functions ?? [];
   const old = fns.filter((f) => f.status === 'deprecated');
-  const libs = fns.filter((f) => f.scanned && f.libs.length);
+  // Each vulnerable library counts, not each function that holds one (Codex, #262).
+  const libs = fns.filter((f) => f.scanned).reduce((n, f) => n + f.libs.length, 0);
   const unjudged = (f: (typeof fns)[number]) =>
     !f.scanned || f.status === 'unknown' || !f.osvOk || !!f.layers;
   const offers = p.offers ?? [];
@@ -41,8 +42,8 @@ export function functionsFacts(p: Functions, now = new Date()): CardFacts {
           id: 'libs',
           label: 'Vulnerable libraries',
           icon: 'security',
-          value: String(libs.length),
-          tone: libs.length ? 'warn' : 'plain',
+          value: String(libs),
+          tone: libs ? 'warn' : 'plain',
           note: fns.some(unjudged)
             ? `${plural(fns.filter(unjudged).length, 'function')} not judged`
             : 'Each function read in both sources',
