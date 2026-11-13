@@ -4,6 +4,7 @@ import { auditModule } from './audit/index.ts';
 import { automationModule } from './automation/index.ts';
 import { noticeModule } from './notice/index.ts';
 import { peopleModule } from './people/index.ts';
+import { estateModule } from './estate/index.ts';
 import { viewsModule } from './views/index.ts';
 
 export const MODULES: ServerModule[] = [
@@ -12,4 +13,5 @@ export const MODULES: ServerModule[] = [
   noticeModule(),
   peopleModule(),
   viewsModule,
+  estateModule,
 ];
