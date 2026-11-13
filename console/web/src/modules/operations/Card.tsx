@@ -99,7 +99,14 @@ export function cardView<A>(
         if (following) timer = setTimeout(read, AGAIN_MS);
       };
       const read = async () => {
-        if (job) await kit.get(`/v1/operations/${card}/jobs/${job}`).catch(() => undefined);
+        if (job) {
+          // A job that ended with an error: the card alone shows only the last good check, so say the bridge's words.
+          const ended = await kit
+            .get<{ error?: unknown }>(`/v1/operations/${card}/jobs/${job}`)
+            .catch(() => undefined);
+          if (alive && typeof ended?.error === 'string' && ended.error)
+            say(`The work did not complete: ${ended.error}`, 'danger');
+        }
         return kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
