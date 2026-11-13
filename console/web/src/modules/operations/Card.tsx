@@ -6,6 +6,7 @@ import type { ViewKit } from '../../kernel/module.ts';
 import {
   Banner,
   CleanIcon,
+  CostIcon,
   DueIcon,
   EmptyState,
   ErrorState,
@@ -40,6 +41,7 @@ const ICONS: Record<IconName, Icon> = {
   security: SecurityIcon,
   fix: FixIcon,
   clean: CleanIcon,
+  cost: CostIcon,
   notChecked: NotCheckedIcon,
 };
 /** How often a page reads its card again while work runs on the old page. */
@@ -58,18 +60,28 @@ export function cardView<A>(card: Card, title: string, facts: (answer: A) => Car
     const [answer, setAnswer] = useState<A | null>(null),
       [error, setError] = useState('');
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
+    // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
       let alive = true;
+      let following = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const again = () => {
+        if (following) timer = setTimeout(read, AGAIN_MS);
+      };
       const read = () =>
         kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
             setAnswer(a);
             setError('');
-            if (facts(a).running) timer = setTimeout(read, AGAIN_MS);
+            following = facts(a).running;
+            again();
           },
-          (e: Error) => alive && setError(e.message),
+          (e: Error) => {
+            if (!alive) return;
+            setError(e.message);
+            again();
+          },
         );
       void read();
       return () => {
