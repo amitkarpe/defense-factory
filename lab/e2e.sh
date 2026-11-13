@@ -130,7 +130,7 @@ else
   (cd "$ROOT/app" && DF_ALAS_FILE="$OUT/no-alas.xml.gz" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/no-cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if ! curl -fs -o /dev/null "$PAGE/"; then
-  (cd "$ROOT/app" && VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/app" && DF_OLD_PAGE=1 VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 fi
 for _ in $(seq 1 30); do curl -fs "$PAGE/api/health" > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
 grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page cannot reach the bridge." >&2; exit 1; }

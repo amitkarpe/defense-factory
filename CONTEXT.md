@@ -48,7 +48,7 @@ Status: INITIALIZED
 ## Next Action
 
 - Goal 14 is done. Goals 12, 13 and 16 are parked (Amit, 11 Nov 2026, about 23:46 SGT); the manager picks the next goal. Times for people are in SGT.
-- A validator and a fixer session also work in this repository (Issues #56 and #57, pull request 59). Pull request 59 is merged: a page started with plain `npx vite` opens on sample data; `npm run lab` and `lab/e2e.sh` choose the lab.
+- A validator and a fixer session also work in this repository (Issues #56 and #57, pull request 59). Since M5 slice 8 the old page in `app/` is a test harness only (for `lab/e2e.sh` and `npm run pilot`); `npm run dev` and `npm run lab` start the console.
 
 ## Restart
 

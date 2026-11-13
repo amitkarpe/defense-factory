@@ -7,7 +7,6 @@
     "pilot": "vite --config vite.pilot.config.mjs",
     "bridge": "node ../bridge/server.ts",
     "lab": "npm --prefix ../console run lab",
-    "build": "tsc --noEmit && vite build",
     "test": "node --test src/core/*.test.ts pilot-inventory-plugin.test.mjs",
     "ci": "sh ../ci.sh"
   },
