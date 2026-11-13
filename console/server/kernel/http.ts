@@ -17,6 +17,7 @@ import {
   type Policy,
   type SignInStep,
 } from './auth.ts';
+import type { BridgePort } from './bridge.ts';
 import type { Store } from './db.ts';
 import { createJournal, type Journal, type Label } from './journal.ts';
 import { wrongMode, type Mode } from './mode.ts';
@@ -36,6 +37,8 @@ export interface Kernel {
   label: Label;
   /** The part that does a change outside this Mac. M1: a mock one in MOCK, and none in LIVE. */
   provider?: Provider;
+  /** LIVE only: the seam to the old bridge (M3). A MOCK server never gets one. */
+  bridge?: BridgePort;
 }
 
 export const MAX_BODY = 1024 * 1024;
@@ -60,6 +63,7 @@ export interface App {
 export function createApp(kernel: Kernel): App {
   // M1: a LIVE server has no provider at all, so no command can leave this Mac from it.
   if (kernel.mode === 'LIVE' && kernel.provider) throw new Error('A LIVE server gets no provider in M1.');
+  if (kernel.mode === 'MOCK' && kernel.bridge) throw new Error('A MOCK server never gets the bridge.');
   const policy = policyOf(kernel.modules);
   const routes: RouteRow[] = [];
   const queryBudgets = new Map<string, number>();
@@ -117,6 +121,7 @@ export function createApp(kernel: Kernel): App {
     const signing = c.req.path.startsWith('/v1/session/');
     c.set('actor', signing ? READER : await kernel.auth.actor((name) => c.req.header(name)));
     c.set('read', kernel.store.read);
+    if (kernel.bridge) c.set('bridge', kernel.bridge(tokenOf((name) => c.req.header(name))));
     await next();
   });
 

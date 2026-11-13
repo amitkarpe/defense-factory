@@ -27,6 +27,7 @@ export {
   Moon as DarkIcon,
   Users as PeopleIcon,
   RefreshCw as RefreshIcon,
+  Rss as SourcesIcon,
   Server as FleetIcon,
   ScrollText as LogIcon,
   Search as SearchIcon,

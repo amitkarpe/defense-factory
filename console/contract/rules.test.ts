@@ -34,12 +34,13 @@ const RULES: Record<string, Rule> = {
     /child_process|@aws-sdk|aws-sdk|amazonaws\.com|\bexecve?\b|\bspawn\b/.test(text) &&
     'names AWS or a child process',
 
-  // The server's one call out is the question to the bridge, in kernel/auth.ts.
+  // The server calls out only to the bridge: who acts in kernel/auth.ts, and the two read routes in kernel/bridge.ts (M3).
   'one call out': (file, text) =>
     file.startsWith('console/server/') &&
     file !== `${KERNEL}auth.ts` &&
+    file !== `${KERNEL}bridge.ts` &&
     /(?<![.\w])fetch\b(?!\s*:)|['"](node:)?(https?|net|tls|dgram)['"]|undici/.test(text) &&
-    'makes a network call outside kernel/auth.ts',
+    'makes a network call outside kernel/auth.ts and kernel/bridge.ts',
 
   // Rule 1: a module imports the kernel, the contract, app/src/core, itself, and another module's api.ts.
   // From Node it takes three parts that read a file and name a path, and nothing more.

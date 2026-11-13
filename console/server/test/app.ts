@@ -1,5 +1,6 @@
 // One console server inside the test process, with the test module, a temporary database and, in MOCK, the mock provider.
 import { authFor, type AuthPort } from '../kernel/auth.ts';
+import { bridgePort } from '../kernel/bridge.ts';
 import { createApp } from '../kernel/http.ts';
 import type { Mode } from '../kernel/mode.ts';
 import type { ServerModule } from '../kernel/module.ts';
@@ -37,6 +38,7 @@ export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: Se
   const built = createApp({
     mode,
     auth: auth ?? authFor(config, ask),
+    bridge: mode === 'LIVE' ? bridgePort({ bridgeUrl: 'http://127.0.0.1:4401', fetch: ask }) : undefined,
     modules,
     hosts: [HOST, 'localhost:4408'],
     origins: [ORIGIN, 'http://localhost:4407'],
