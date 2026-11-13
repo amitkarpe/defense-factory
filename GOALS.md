@@ -7,15 +7,15 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Current: Goal 40, M2 — the read views and the AI reader in the console** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
-Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Seven slices, one pull request each.
+**Current: Goal 40, M3 — sign-in, one store, and the AI reader in LIVE** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
+Plan: [`docs/foundation/M3.md`](docs/foundation/M3.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Six slices, one pull request each.
 
-- [x] Slice 0: the plan, and M1 closed.
-- [x] 1 Automation and Fleet (#236) · 2 People (#239) · 3 Estate, Codex (#238): merged.
-- [ ] 4 Notice, MOCK (#240) · 5 Palette, hash chain, #234 (#241) · 6 Second-look rule (#242): in review.
-- [ ] 6b Overview home page and B's shell polish (#243): in review.
-- [ ] Retire: the old Estate tab and `server/` go (this slice); PRs 210 to 212 closed, branches kept.
-- Moved to M3: the LIVE AI reader and Sources (with the console sign-in); a page for the second look (with the first real command).
+- [ ] 0 Plan and M2 close-out (this slice) · 1 Sign-in · 2 Importer · 3 Writer · 4 LIVE reader and Sources · 5 Second look on a page.
+- Small review notes: [#245](https://github.com/amitkarpe/defense-factory/issues/245).
+
+**Done: Goal 40, M2 — the read views in the console** (PRs 236 to 244, merged 13 Nov 2026, last at 20:36 SGT).
+- [x] Automation, Fleet, People, Estate (Codex), Notice (MOCK), ⌘K palette, hash chain, the second-look rule, the Overview home page.
+- [x] The old Estate tab and `server/` retired; PRs 210 to 212 closed, branches kept. `./ci.sh` green on each; 0 `aws` calls.
 
 **Done: Goal 40, M1 — the foundation kernel and the Audit module** (PRs 224 to 233, merged 13 Nov 2026).
 - [x] Five slices merged; `./ci.sh` green on each; Codex built saved views from `docs/foundation/MODULE.md`.
