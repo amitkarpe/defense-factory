@@ -42,6 +42,8 @@ const ICONS: Record<IconName, Icon> = {
   clean: CleanIcon,
   notChecked: NotCheckedIcon,
 };
+/** How often a page reads its card again while work runs on the old page. */
+export const AGAIN_MS = 5000;
 const withTime = (rows: Row[]) =>
   rows.map((r) => ({ ...r, text: [r.text, r.at ? time(r.at) : ''].filter(Boolean).join(' ') }));
 const panel = (p: PanelFacts) => (
@@ -55,8 +57,25 @@ export function cardView<A>(card: Card, title: string, facts: (answer: A) => Car
   return function CardView({ kit }: { kit: ViewKit }) {
     const [answer, setAnswer] = useState<A | null>(null),
       [error, setError] = useState('');
+    // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     useEffect(() => {
-      kit.get<A>(`/v1/operations/${card}`).then(setAnswer, (e: Error) => setError(e.message));
+      let alive = true;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const read = () =>
+        kit.get<A>(`/v1/operations/${card}`).then(
+          (a) => {
+            if (!alive) return;
+            setAnswer(a);
+            setError('');
+            if (facts(a).running) timer = setTimeout(read, AGAIN_MS);
+          },
+          (e: Error) => alive && setError(e.message),
+        );
+      void read();
+      return () => {
+        alive = false;
+        clearTimeout(timer);
+      };
     }, [kit]);
     // A card that could not be read is an error with the server's words, never a green page.
     if (error) return <ErrorState title={`${title} could not be read`} text={error} />;
