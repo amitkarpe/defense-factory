@@ -114,6 +114,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
     },
     modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: SAMPLE_PEOPLE,
+    signedIn: false,
   });
   assert.equal(
     (await raw(s.port, { path: '/v1/meta', headers: { host: `localhost:${s.port}` } })).status,
@@ -228,6 +229,7 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
     },
     modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: [],
+    signedIn: false,
   });
   const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });
   assert.equal(signed.status, 503);

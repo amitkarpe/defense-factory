@@ -12,6 +12,8 @@ export interface Meta {
   modules: string[];
   /** MOCK only: the sample people that the page may name. */
   people: { name: string; role: string }[];
+  /** LIVE only: a person signed in to this page (M3 slice 1). */
+  signedIn: boolean;
 }
 
 /** The same question as the server's `can`. The server asks it again for every request. */

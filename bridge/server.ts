@@ -43,7 +43,7 @@ import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
-import { LAB } from "./lab.ts";
+import { CONSOLE_PAGE, LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
 import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
 import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
@@ -1073,8 +1073,8 @@ function importMemory(body: { file?: unknown }) {
 
 const ALLOWED_HOSTS = new Set([PORT, PAGE_PORT].flatMap((p) => [`127.0.0.1:${p}`, `localhost:${p}`]));
 const ALLOWED_ORIGINS = new Set([`http://127.0.0.1:${PAGE_PORT}`, `http://localhost:${PAGE_PORT}`]);
-/** A passkey is tied to "localhost" (Goal 27), so only that address of the page can use one. */
-const SIGNIN_ORIGINS = new Set([`http://localhost:${PAGE_PORT}`]);
+/** A passkey is tied to "localhost" (Goal 27), so only that address of the page, or of the new console (M3), can use one. */
+const SIGNIN_ORIGINS = new Set([PAGE_PORT, CONSOLE_PAGE].filter(Boolean).map((p) => `http://localhost:${p}`));
 
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
