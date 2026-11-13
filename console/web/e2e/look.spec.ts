@@ -146,6 +146,26 @@ test('a person switch loads the page again, and every request after it goes out 
   expect([...new Set(names)]).toEqual([person]);
 });
 
+test('a browser that blocks the storage of the tab: the console starts as nobody', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'sessionStorage', {
+      get: () => {
+        throw new DOMException('Blocked.', 'SecurityError');
+      },
+    });
+  });
+  await open(page);
+  const read = (): string => {
+    try {
+      return String(sessionStorage.length);
+    } catch {
+      return 'blocked';
+    }
+  };
+  expect(await page.evaluate(read)).toBe('blocked');
+  await expect(page.locator('[data-part="person"]')).toContainText('This Mac');
+});
+
 test('the mode shows on every page, and the address keeps the question', async ({ page }) => {
   await page.goto('/lines?kind=patch&sort=who&order=desc&q=srv-1');
   await loaded(page, 5000);

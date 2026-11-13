@@ -305,6 +305,19 @@ test('G9: select all matching, untick two, export', async ({ page, request }) =>
   await page.getByRole('button', { name: 'Clear the filter' }).click();
   await loaded(page, 5000);
   await expect(selection(page)).toContainText('No line selected');
+
+  // A selection does not come back with its old question: select a line, search, then clear the search.
+  await row(page, 1).getByRole('checkbox').check();
+  await expect(selection(page)).toContainText('1 line selected');
+  await page.getByRole('searchbox').fill('srv-1');
+  await expect(page).toHaveURL(/q=srv-1/);
+  await loaded(page, 5000);
+  await expect(selection(page)).toContainText('No line selected');
+  await page.getByRole('searchbox').fill('');
+  await expect(page).not.toHaveURL(/q=/);
+  await loaded(page, 5000);
+  await expect(selection(page)).toContainText('No line selected');
+  await expect(row(page, 1)).toHaveAttribute('aria-selected', 'false');
 });
 
 test('G12: an empty list and a filter with no match say two different things', async ({ page }) => {
