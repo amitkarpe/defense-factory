@@ -20,6 +20,13 @@ export default defineConfig({
   define: { __DF_CONSOLE_SERVER_PORT__: JSON.stringify(serverPort) },
   // Two folders, so a demonstration build never takes the place of the real one.
   build: { outDir: demo ? 'dist/demo' : 'dist/app', emptyOutDir: true },
-  server: { host: '127.0.0.1', port: pagePort, strictPort: true, fs: { allow: ['..'] } },
+  // The development server may read the console and the shared core (a page module uses its types and
+  // small functions), and nothing else of the repository.
+  server: {
+    host: '127.0.0.1',
+    port: pagePort,
+    strictPort: true,
+    fs: { allow: ['..', '../../app/src/core'] },
+  },
   preview: { host: '127.0.0.1', port: pagePort, strictPort: true },
 });
