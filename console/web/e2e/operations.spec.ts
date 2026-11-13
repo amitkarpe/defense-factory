@@ -40,6 +40,24 @@ test('Images: the servers, what Approve would do, and no image yet in the sample
   await shot(page, 'images-light');
 });
 
+test('Rules: the sample after its check, with fixes on offer and the rest of the account', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/rules');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Rules');
+  await expect(page.getByText('Failed findings', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'A person looks' })).toContainText(
+    'EBS volumes are encrypted',
+  );
+  await expect(
+    page.getByRole('region', { name: 'Fixes on offer' }).getByRole('listitem').first(),
+  ).toBeVisible();
+  await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'rules-light');
+});
+
 test('a page reads its card again while work runs on the old page, and stops when it is done', async ({
   page,
 }) => {

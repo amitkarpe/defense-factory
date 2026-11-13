@@ -105,6 +105,7 @@
     { "method": "GET", "path": "/v1/notice/sources", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/images", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/patching", "owner": "console" },
+    { "method": "GET", "path": "/v1/operations/rules", "owner": "console" },
     { "method": "GET", "path": "/v1/overview/summary", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items/facets", "owner": "console" },

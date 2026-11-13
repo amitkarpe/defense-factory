@@ -5,9 +5,11 @@ import type { Card } from '../../../../contract/operations.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import {
   Banner,
+  CleanIcon,
   DueIcon,
   EmptyState,
   ErrorState,
+  FixIcon,
   FleetIcon,
   ImageIcon,
   ItemList,
@@ -18,6 +20,7 @@ import {
   Panels,
   PatchIcon,
   RestartIcon,
+  SecurityIcon,
   Skeleton,
   Tile,
   Tiles,
@@ -34,6 +37,9 @@ const ICONS: Record<IconName, Icon> = {
   due: DueIcon,
   image: ImageIcon,
   old: OldIcon,
+  security: SecurityIcon,
+  fix: FixIcon,
+  clean: CleanIcon,
   notChecked: NotCheckedIcon,
 };
 /** How often a page reads its card again while work runs on the old page. */
