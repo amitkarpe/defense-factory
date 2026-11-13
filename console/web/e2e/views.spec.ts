@@ -13,6 +13,10 @@ test('saved views: filters, comma names, sort and columns survive reload; use an
   await page.getByRole('columnheader', { name: /Time/ }).getByRole('button').click();
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Who', exact: true }).click();
+  // #234: the column that opens the detail cannot be hidden.
+  const what = page.getByRole('menuitemcheckbox', { name: /^What/ });
+  await expect(what).toHaveAttribute('aria-checked', 'true');
+  await expect(what).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
   await loaded(page, 5000);
   await row(page, 0).getByRole('checkbox').check();

@@ -52,7 +52,8 @@ export interface ListToolsKit extends ActionKit {
   source: string;
   mode: string;
   state: SavedGridState;
-  columns: readonly { id: string; title: string }[];
+  /** `opens`: the column that opens the detail. It cannot be hidden. */
+  columns: readonly { id: string; title: string; opens: boolean }[];
   get<A>(path: string): Promise<A>;
   may(action: string): boolean;
   apply(state: SavedGridState): void;

@@ -193,7 +193,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     source: page.source,
     mode: meta.mode,
     state: { ...query, columns: query.columns?.length ? query.columns : page.columns.map((c) => c.id) },
-    columns: page.columns.map(({ id, title }) => ({ id, title })),
+    columns: page.columns.map(({ id, title, opens }) => ({ id, title, opens: !!opens })),
     get: door.get,
     may: (action) => allowed(meta, action),
     apply: (state) => {
@@ -202,8 +202,9 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     },
   };
   const Tools = page.Tools;
+  // The column that opens a row's detail always shows, also in a saved view without it (#234).
   const visible = query.columns?.length
-    ? page.columns.filter((c) => query.columns!.includes(c.id))
+    ? page.columns.filter((c) => c.opens || query.columns!.includes(c.id))
     : page.columns;
   const run = async (action: SelectionAction) => {
     try {

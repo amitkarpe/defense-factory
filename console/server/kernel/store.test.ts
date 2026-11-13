@@ -37,7 +37,7 @@ test('D1: a second start on the same database changes nothing', () => {
     { id: 'notes', migrations: ['CREATE TABLE notes_text (t TEXT NOT NULL) STRICT'] },
   ]);
   const first = openStore({ dir, mode: 'MOCK' });
-  assert.equal(migrate(first, wanted), 3, 'two steps of the kernel and one of the module');
+  assert.equal(migrate(first, wanted), 4, 'three steps of the kernel and one of the module');
   const recorded = first.read.all('SELECT * FROM migrations ORDER BY module, step');
   first.close();
 
@@ -92,7 +92,7 @@ test('a module’s step may make only its own names, and may not touch a table o
   for (const [sql, why] of bad) {
     const store = tempStore();
     assert.throws(() => migrate(store, stepsFor([{ id: 'notes', migrations: [sql] }])), why, sql);
-    assert.equal(count(store.read, 'migrations'), 2, 'only the kernel’s steps are there');
+    assert.equal(count(store.read, 'migrations'), 3, 'only the kernel’s steps are there');
   }
 });
 
@@ -176,6 +176,25 @@ test('D6: the audit lines are append-only, also for the server’s own connectio
   // The read door cannot write at all.
   assert.throws(() => store.read.all(`DELETE FROM events`), /readonly/i);
   assert.throws(() => store.read.all(`INSERT INTO store (key, value) VALUES ('x', 'y')`), /readonly/i);
+});
+
+test('the hash chain: an edit in the middle of the audit lines is found', () => {
+  const store = tempStore();
+  for (const n of [1, 2, 3]) store.tx((tx) => append(tx, line(n)));
+  assert.deepEqual(eventProblems(store.read), []);
+  // Someone with the file takes the trigger away, edits line 2, and puts the trigger back.
+  store.tx((tx) => {
+    tx.run('DROP TRIGGER events_no_update');
+    tx.run(`UPDATE events SET actor = 'Someone else' WHERE seq = 2`);
+  });
+  store.tx((tx) =>
+    tx.run(
+      `CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END`,
+    ),
+  );
+  assert.deepEqual(eventProblems(store.read), [
+    'The audit line 2 was changed, or a line before it was taken out.',
+  ]);
 });
 
 test('A6: a MOCK server does not open a LIVE file, and the reverse', () => {

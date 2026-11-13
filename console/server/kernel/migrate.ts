@@ -1,7 +1,7 @@
 // Versioned migrations with checksums (docs/foundation/M1.md, section 4.1).
 // A step is applied once and recorded. A changed step, or a database that is newer than the code, stops the start.
 import { createHash } from 'node:crypto';
-import { EVENTS_SQL } from './audit.ts';
+import { EVENTS_HASH_SQL, EVENTS_SQL } from './audit.ts';
 import type { Reader, Store } from './db.ts';
 import { COMMANDS_SQL } from './journal.ts';
 
@@ -110,6 +110,6 @@ export function migrate(
 
 /** Every step that this code has: the kernel's own, then each module's. */
 export const stepsFor = (modules: { id: string; migrations?: readonly string[] }[]): Steps[] => [
-  { module: 'kernel', steps: [EVENTS_SQL, COMMANDS_SQL] },
+  { module: 'kernel', steps: [EVENTS_SQL, COMMANDS_SQL, EVENTS_HASH_SQL] },
   ...modules.map((m) => ({ module: m.id, steps: m.migrations ?? [] })),
 ];

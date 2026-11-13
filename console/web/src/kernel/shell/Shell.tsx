@@ -1,7 +1,7 @@
 // The frame of the console: the menu, the page's title, the mode, who uses it, and the banner that shows
 // when the server does not answer. Every page of every module sits inside it.
 import { useSyncExternalStore, type ReactNode } from 'react';
-import { NavLink } from 'react-router';
+import { NavLink, useNavigate } from 'react-router';
 import { useSession } from '../data/session.tsx';
 import type { PageModule } from '../module.ts';
 import {
@@ -18,6 +18,7 @@ import {
   MenuChoice,
   MenuNote,
   NoContactIcon,
+  Palette,
   PersonIcon,
 } from '../ui/index.ts';
 import { useDark } from './theme.ts';
@@ -30,6 +31,22 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const contact = useSyncExternalStore(door.subscribe, door.contact);
   const pages = props.modules.flatMap((module) => module.pages);
   const mock = meta.mode === 'MOCK';
+  const navigate = useNavigate();
+  // The palette (⌘K) only moves the person to a page or changes the look. It never acts on data.
+  const entries = [
+    ...pages.map((page) => ({
+      id: `page:${page.path}`,
+      title: `Go to ${page.title}`,
+      icon: page.icon,
+      run: () => void navigate(page.path),
+    })),
+    {
+      id: 'look',
+      title: dark ? 'Use the light look' : 'Use the dark look',
+      icon: dark ? LightIcon : DarkIcon,
+      run: toggleDark,
+    },
+  ];
 
   return (
     <div className="flex min-h-dvh flex-col md:h-dvh md:flex-row">
@@ -118,6 +135,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
           </Banner>
         )}
         <main className="flex min-h-0 flex-1 flex-col p-4 md:px-page md:py-5">{props.children}</main>
+        <Palette entries={entries} />
       </div>
     </div>
   );

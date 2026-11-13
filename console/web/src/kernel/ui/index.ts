@@ -10,4 +10,5 @@ export { clock, count, countOf, time } from './format.ts';
 export * from './icons.ts';
 export { Menu, MenuCheck, MenuChoice, MenuNote } from './menu.tsx';
 export { Notes, say } from './notes.tsx';
+export { Palette, type Entry } from './palette.tsx';
 export { Banner, EmptyState, ErrorState } from './state.tsx';

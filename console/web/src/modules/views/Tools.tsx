@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { SavedView } from '../../../../contract/views.ts';
+import type { SavedGridState, SavedView } from '../../../../contract/views.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
   AlertIcon,
@@ -16,9 +16,24 @@ import {
   TextField,
 } from '../../kernel/ui/index.ts';
 
+/** The same question, whatever the order of the keys, the filter values or the columns (#234). */
+function sameState(a: SavedGridState, b: SavedGridState): boolean {
+  const normal = (s: SavedGridState) => ({
+    q: s.q,
+    sort: s.sort,
+    order: s.order,
+    filters: Object.entries(s.filters)
+      .filter(([, values]) => values.length)
+      .map(([id, values]) => [id, [...values].sort()] as const)
+      .sort(([x], [y]) => x.localeCompare(y)),
+    columns: [...s.columns].sort(),
+  });
+  return JSON.stringify(normal(a)) === JSON.stringify(normal(b));
+}
+
 /** Only the kit can reach a server, ask permission or apply a question to the grid. */
 export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
-  const [views, setViews] = useState<SavedView[]>([]),
+  const [round, setRound] = useState(0),
     [loading, setLoading] = useState(true);
   const [error, setError] = useState(''),
     [name, setName] = useState(''),
@@ -26,24 +41,20 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
   const [busy, setBusy] = useState(false);
   const { get, source } = kit;
   const url = '/v1/views/items?list=' + encodeURIComponent(source);
-  const load = async () => {
-    setLoading(true);
-    setError('');
-    try {
-      setViews((await get<{ data: SavedView[] }>(url)).data);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load saved views.');
-    } finally {
-      setLoading(false);
-    }
-  };
+  // The views of the list on screen only: another list's views never show, also not for a moment (#234).
+  const [found, setFound] = useState<{ url: string; views: SavedView[] }>({ url: '', views: [] });
+  const views = found.url === url ? found.views : [];
+  /** Asks the server again. One fetch, in the effect. */
+  const load = () => setRound((n) => n + 1);
   useEffect(() => {
     if (kit.mode !== 'MOCK') return;
     let current = true;
+    setLoading(true);
+    setError('');
     get<{ data: SavedView[] }>(url)
       .then(
         (answer) => {
-          if (current) setViews(answer.data);
+          if (current) setFound({ url, views: answer.data });
         },
         (e: Error) => {
           if (current) setError(e.message);
@@ -55,15 +66,15 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
     return () => {
       current = false;
     };
-  }, [get, url, kit.mode]);
+  }, [get, url, kit.mode, round]);
   if (kit.mode !== 'MOCK') return null;
-  const active = views.find((view) => JSON.stringify(view.state) === JSON.stringify(kit.state));
+  const active = views.find((view) => sameState(view.state, kit.state));
   const save = async () => {
     setBusy(true);
     setError('');
     try {
       await kit.post('/v1/views/commands/save', { input: { list: source, name, state: kit.state } });
-      await load();
+      load();
       setOpen(false);
       setName('');
       say('Saved view.', 'ok');
@@ -77,11 +88,11 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
     setBusy(true);
     try {
       await kit.post('/v1/views/commands/delete', { input: { id: view.id }, rev: view.revision });
-      await load();
+      load();
       say(`Deleted view “${view.name}”. The current grid stays as it is.`, 'ok');
     } catch (e) {
       say(e instanceof Error ? e.message : 'Could not delete the view.', 'danger');
-      await load();
+      load();
     } finally {
       setBusy(false);
     }
@@ -118,7 +129,7 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
         )}
       </Menu>
       {error && (
-        <Button onClick={() => void load()} disabled={loading}>
+        <Button onClick={load} disabled={loading}>
           Retry views
         </Button>
       )}
@@ -134,7 +145,9 @@ export function SavedViewsTools({ kit }: { kit: ListToolsKit }) {
         {kit.columns.map((c) => (
           <MenuCheck
             key={c.id}
-            checked={kit.state.columns.includes(c.id)}
+            checked={c.opens || kit.state.columns.includes(c.id)}
+            disabled={c.opens}
+            more={c.opens ? 'Opens the detail' : undefined}
             onChange={() => {
               const columns = kit.state.columns.includes(c.id)
                 ? kit.state.columns.filter((id) => id !== c.id)

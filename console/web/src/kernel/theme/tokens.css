@@ -11,6 +11,7 @@
   --df-control: 2.25rem; /* the height of a button or a field */
   --df-menu: 14rem; /* the width of the side menu */
   --df-drawer: 30rem; /* the width of the detail drawer */
+  --df-palette: 36rem; /* the width of the command palette */
   --df-col-check: 2.75rem; /* the column of the tick boxes */
   --df-col-narrow: 7rem;
   --df-col-medium: 11rem;
