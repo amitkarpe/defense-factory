@@ -7,20 +7,15 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Current: Goal 40, M1 slice 5 — saved views** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
-Slice 5 implementation done; ready for review on `codex/m1-s5`, from `e05e083`.
-MOCK only. Save, use and delete personal Audit views: filters/search, sort and columns.
+**Current: Goal 40, M2 — the read views and the AI reader in the console** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
+Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Seven slices, one pull request each.
 
-- [x] `docs/foundation/MODULE.md` committed first, then used and corrected while building.
-- [x] Saved views persist across reload and server restart; ownership, duplicate names, refusals and repeat-safe commands tested.
-- [x] A/D/G and full `DF_CI_PORT=4700 ./ci.sh` pass at implementation head `29debe8`, 13 Nov 2026, 15:08 SGT: 107 console server, 27 page unit, 29 browser; AWS calls 0.
-- [x] Old `app/` and `bridge/` unchanged; base results match: 438 unit, 58 sample browser (30 skipped), 2 sign-in, 5 Estate and 16 emulator tests. P3 passes.
-- [x] No speed/size guards. Kernel additions named: action grants, handed list tools, validated column state in the URL, shared form parts. Module names no roles and owns no colours/spacing.
-- [x] Three screenshots at `http://df.localhost:4490/audit`: save form, restored view in light and dark. See `docs/foundation/screenshots/m1-s5/`.
-- [ ] M1 acceptance on the merged commit: review/merge and merged-head retest remain with the owners.
-- [ ] M1's one live look at the real lab log remains open: this slice is MOCK only.
+- [x] Slice 0: the plan, and M1 closed.
+- [ ] 1 Automation and Fleet · 2 People and Sources · 3 Estate (Codex) · 4 Notice, the AI reader · 5 Palette and hash chain · 6 Second look and retire.
 
-CI evidence: `~/.AGENTS-temp/defense-factory/m1-s5-ci-final/`. Final hand-over changes only this page and screenshots. The preview and worktree stay for review; earlier preview worktree/data are preserved.
+**Done: Goal 40, M1 — the foundation kernel and the Audit module** (PRs 224 to 233, merged 13 Nov 2026).
+- [x] Five slices merged; `./ci.sh` green on each; Codex built saved views from `docs/foundation/MODULE.md`.
+- [x] The one live look (13 Nov 2026, 16:08 SGT): a LIVE console server read the lab's log on this Mac. Total 15 = `readStrict()`; the newest ids equal the old route's slice; 0 `aws` calls; the log file did not change.
 
 **Earlier: read-only lab leftovers** — [#152](https://github.com/amitkarpe/defense-factory/issues/152).
 One script and one Markdown table: EC2, EBS, S3, IAM roles, CloudFormation and

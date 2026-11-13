@@ -89,6 +89,10 @@
     { "method": "GET", "path": "/v1/audit/entries", "owner": "console" },
     { "method": "GET", "path": "/v1/audit/entries/facets", "owner": "console" },
     { "method": "POST", "path": "/v1/audit/entries/export", "owner": "console" },
+    { "method": "GET", "path": "/v1/automation/types", "owner": "console" },
+    { "method": "GET", "path": "/v1/automation/types/facets", "owner": "console" },
+    { "method": "GET", "path": "/v1/automation/fleet", "owner": "console" },
+    { "method": "GET", "path": "/v1/automation/fleet/facets", "owner": "console" },
     { "method": "GET", "path": "/v1/views/items", "owner": "console" },
     { "method": "POST", "path": "/v1/views/commands/save", "owner": "console" },
     { "method": "POST", "path": "/v1/views/commands/delete", "owner": "console" }

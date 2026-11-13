@@ -25,7 +25,8 @@ test('G10: open the list, filter, move 250 rows down, select 3, export, open and
   request,
 }) => {
   await page.goto('/none');
-  // Open the list from the menu.
+  // Open the list from the menu, once the menu is there (the page asks the server first).
+  await page.locator('nav a[href="/lines"]').waitFor();
   await tabTo(page, 'nav a[href="/lines"]');
   await page.keyboard.press('Enter');
   await loaded(page, 5000);
