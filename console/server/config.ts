@@ -1,6 +1,7 @@
 // What this server is given at start: its mode, its ports and, in LIVE only, the bridge's address.
 // The lab's row in lab/labs.json gives the ports, by the same rules as the old page and bridge (labFor).
 // DF_CONSOLE_SERVER_PORT and DF_CONSOLE_PORT set the two console ports for a preview.
+// DF_CONSOLE_NAME gives a MOCK preview one more name on this Mac, for example df.localhost.
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -58,7 +59,15 @@ export function readConfig(
       throw new Error(`The console ports (${mine.join(', ')}) clash with the lab "${other}".`);
     }
   }
-  const both = (p: number, scheme = ''): string[] => [`${scheme}127.0.0.1:${p}`, `${scheme}localhost:${p}`];
+  // One more name for a preview. Only a name under .localhost (a browser sends it to this Mac), and MOCK only.
+  const name = env.DF_CONSOLE_NAME;
+  if (name !== undefined) {
+    if (mode !== 'MOCK') throw new Error('DF_CONSOLE_NAME is for a MOCK preview only.');
+    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.localhost$/.test(name))
+      throw new Error('DF_CONSOLE_NAME must be one name under .localhost, for example df.localhost.');
+  }
+  const both = (p: number, scheme = ''): string[] =>
+    ['127.0.0.1', 'localhost', ...(name === undefined ? [] : [name])].map((host) => `${scheme}${host}:${p}`);
   // A MOCK server is never given the bridge's address.
   const auth: AuthConfig = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: `http://127.0.0.1:${lab.bridge}` };
   // MOCK data is a cache. LIVE data is kept where the bridge keeps the lab's log. A lab that is not the default has its own folder.
