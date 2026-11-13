@@ -386,3 +386,37 @@ test('a list is registered with its rules: a filter cannot take a name of the co
   const def = { ...linesList, defaultSort: { sort: 'text', order: 'asc' as const } };
   assert.throws(() => listRoutes(kit, '/v1/lines/x', 'lines.read', def), /default sort/);
 });
+
+test('#230: the sort is a total order for numbers, NaN and text together; an empty value is no facet', () => {
+  type Row = { id: string; v: string | number; tag: string };
+  const rows: Row[] = [
+    { id: 'a', v: 'b', tag: 'x' },
+    { id: 'b', v: 2, tag: '' },
+    { id: 'c', v: Number.NaN, tag: 'x' },
+    { id: 'd', v: 'a', tag: '' },
+    { id: 'e', v: 1, tag: 'y' },
+    { id: 'f', v: Number.NaN, tag: 'y' },
+  ];
+  const def: ListDef<Row> = {
+    rev: () => 'r1',
+    rows: () => rows,
+    id: (row) => row.id,
+    sorts: { v: (row) => row.v },
+    defaultSort: { sort: 'v', order: 'asc' },
+    filters: { tag: (row) => row.tag },
+  };
+  const read = tempStore().read;
+  const order = (o: 'asc' | 'desc', offset = 0, limit = 6): string[] =>
+    page(def, read, { order: [o], offset: [String(offset)], limit: [String(limit)] }).data.map((r) => r.id);
+  assert.deepEqual(order('asc'), ['c', 'f', 'e', 'b', 'd', 'a']);
+  assert.deepEqual(order('desc'), ['a', 'd', 'b', 'e', 'c', 'f']);
+  // Pages of two do not overlap, and together they are the whole list.
+  assert.deepEqual(
+    [0, 2, 4].flatMap((n) => order('asc', n, 2)),
+    order('asc'),
+  );
+  assert.deepEqual(facets(def, read, {}).facets.tag, [
+    { value: 'x', count: 2 },
+    { value: 'y', count: 2 },
+  ]);
+});
