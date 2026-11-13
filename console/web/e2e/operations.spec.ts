@@ -79,6 +79,27 @@ test('a page reads its card again while work runs on the old page, and stops whe
   expect(reads).toBe(2);
 });
 
+test('a read that fails while work runs shows the error, then reads again and follows the work to its end', async ({
+  page,
+}) => {
+  let reads = 0;
+  await page.route('**/v1/operations/rules', async (route) => {
+    reads += 1;
+    if (reads === 2)
+      return route.fulfill({ status: 503, json: { error: 'The bridge on this Mac does not answer.' } });
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    await route.fulfill({ response, json: reads === 1 ? { ...body, job: { id: 'j-1' } } : body });
+  });
+  await page.goto('/rules');
+  await expect(page.getByText('Work is running on the old page.')).toBeVisible();
+  await expect(page.getByText('Rules could not be read')).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText('Failed findings', { exact: true })).toBeVisible({ timeout: 8000 });
+  await expect(page.getByText('Work is running on the old page.')).toBeHidden();
+  await page.waitForTimeout(6000);
+  expect(reads).toBe(3);
+});
+
 test('Costs: the sample after its check, this project’s leftovers and the list for the owner', async ({
   page,
 }) => {
