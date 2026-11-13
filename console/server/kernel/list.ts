@@ -162,7 +162,6 @@ function narrow<T>(def: ListDef<T>, rows: readonly T[], query: Query, skip?: str
   return out;
 }
 
-/** A total order: the sort's value, then the row's place in the source. The place wins a tie in both directions. */
 /** A total order (#230): numbers before text, and NaN before every other number. */
 function compare(a: string | number, b: string | number): number {
   if (typeof a !== typeof b) return typeof a === 'number' ? -1 : 1;
@@ -171,6 +170,7 @@ function compare(a: string | number, b: string | number): number {
   return a < b ? -1 : a > b ? 1 : 0;
 }
 
+/** A total order: the sort's value, then the row's place in the source. The place wins a tie in both directions. */
 function sorted<T>(def: ListDef<T>, rows: readonly T[], sort: string, order: Order): T[] {
   const key = def.sorts[sort];
   const direction = order === 'asc' ? 1 : -1;

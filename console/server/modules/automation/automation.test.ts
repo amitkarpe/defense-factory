@@ -108,6 +108,34 @@ test('the new lists equal the old routes, on five fixture logs', async () => {
   assert.equal(calls, 0, 'a reader asks no bridge');
 });
 
+test('the record follows the clock: an automatic run with no result ends its promotion after three hours', async () => {
+  const run = line(20, {
+    kind: 'approved',
+    auto: { type: 'package', promotionId: 'fx-10', promotedBy: 'Mei Lin', promotedAt: '' },
+  });
+  writeFileSync(
+    FILE,
+    [line(10, { kind: 'promoted', earned: { type: 'package', limit: 2 } }), run].join('\n'),
+  );
+  const started = Date.parse((JSON.parse(run) as { entry: LedgerEntry }).entry.at);
+  let clock = new Date(started + 3600_000);
+  const s = server('LIVE', noBridge().ask, undefined, [
+    automationModule({ DF_LEDGER_FILE: FILE }, () => clock),
+  ]);
+  const state = async () => (await data<FixTypeRow>(s, '/v1/automation/types'))[0];
+  assert.equal((await state()).state, 'promoted');
+  // The same log, four hours later: the old route says the promotion ended, and so does the new list.
+  clock = new Date(started + 4 * 3600_000);
+  assert.equal(earnedRecord(bridge.readAll(), clock)[0].promoted, undefined);
+  const now = await state();
+  assert.equal(now.state, 'earning');
+  assert.match(now.demoted, /did not finish/);
+  assert.deepEqual(
+    await data<FixTypeRow>(s, '/v1/automation/types'),
+    typeRows(bridge.readAll(), false, clock),
+  );
+});
+
 test("MOCK: the old card's sample record, and the settings of the generated lines", async () => {
   writeFileSync(FILE, line(1, { kind: 'fleet-setting', fleet: { batchSize: 1 } }));
   const s = mock();

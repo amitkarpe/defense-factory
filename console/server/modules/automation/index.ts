@@ -7,6 +7,7 @@ import {
   CLEAN_RUNS,
   earnedRecord,
   FIX_TYPES,
+  openAutoRuns,
   recordText,
   type TypeRecord,
 } from '../../../../app/src/core/earned.ts';
@@ -52,8 +53,8 @@ function sampleRecord(): TypeRecord[] {
 }
 
 /** The rows of the fix types. `sample`: the words of the old card in sample mode. */
-export function typeRows(entries: LedgerEntry[], sample: boolean): FixTypeRow[] {
-  const types = sample ? sampleRecord() : earnedRecord(entries);
+export function typeRows(entries: LedgerEntry[], sample: boolean, now = new Date()): FixTypeRow[] {
+  const types = sample ? sampleRecord() : earnedRecord(entries, now);
   const timings = sample ? [] : learnedTiming(entries);
   return types.map((t, order) => {
     const state = stateOf(t);
@@ -107,12 +108,21 @@ export function fleetRows(entries: LedgerEntry[], mode: LedgerEntry['mode']): Fl
   ];
 }
 
-/** The two lists, on one log. The kernel keeps the rows of one revision of the log. */
-export function automationLists(source: Source, live: boolean) {
-  const entries = () => foldLog(source.text());
+/**
+ * The two lists, on one log. The kernel keeps the rows of one revision. The record also follows the clock: an
+ * automatic run with no result breaks it after three hours (earnedRecord). So the revision of the fix types also
+ * counts the runs that are still open: when one passes its three hours, the count changes, and the rows are new.
+ */
+export function automationLists(source: Source, live: boolean, now: () => Date = () => new Date()) {
+  let folded = { rev: '', entries: [] as LedgerEntry[] };
+  const entries = () => {
+    const rev = source.rev();
+    if (folded.rev !== rev || !rev) folded = { rev, entries: foldLog(source.text()) };
+    return folded.entries;
+  };
   const types: ListDef<FixTypeRow> = {
-    rev: () => source.rev(),
-    rows: () => typeRows(entries(), !live),
+    rev: () => (live ? `${source.rev()}:${openAutoRuns(entries(), now()).length}` : source.rev()),
+    rows: () => typeRows(entries(), !live, now()),
     id: (row) => row.id,
     sorts: { order: (row) => row.order, name: (row) => row.name, streak: (row) => row.streak },
     defaultSort: { sort: 'order', order: 'asc' },
@@ -129,14 +139,17 @@ export function automationLists(source: Source, live: boolean) {
   return { types, fleet };
 }
 
-/** `env`: where the lab's log is, read in LIVE only, as in the Audit module. */
-export function automationModule(env: Record<string, string | undefined> = process.env): ServerModule {
+/** `env`: where the lab's log is, read in LIVE only, as in the Audit module. `now`: the clock, for a test. */
+export function automationModule(
+  env: Record<string, string | undefined> = process.env,
+  now?: () => Date,
+): ServerModule {
   return {
     id: 'automation',
     actions: AUTOMATION_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
-      const { types, fleet } = automationLists(logSource(kit.mode, env), live);
+      const { types, fleet } = automationLists(logSource(kit.mode, env), live, now);
       listRoutes(kit, '/v1/automation/types', 'automation.read', types);
       listRoutes(kit, '/v1/automation/fleet', 'automation.read', fleet);
     },
