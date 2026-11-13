@@ -98,3 +98,33 @@ test('Costs: the sample after its check, this project’s leftovers and the list
   expect(await findings(page)).toEqual([]);
   await shot(page, 'costs-light');
 });
+
+test('Containers: the images of the sample after its check, and what a rebuild would do', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/containers');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Containers');
+  const images = page.getByRole('region', { name: 'Images' });
+  await expect(images.getByText('34 known vulnerabilities · 2 critical')).toBeVisible();
+  await expect(images.getByText('Trivy found none: one source')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'What a rebuild would do' })).toContainText('sample-a-old →');
+  await expect(page.getByRole('main').getByRole('button', { name: /check|rebuild|approve/i })).toHaveCount(0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'containers-light');
+});
+
+test('Functions: the old runtime, the vulnerable library, and what a fix would do', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/functions');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Functions');
+  const fns = page.getByRole('region', { name: 'Functions' });
+  await expect(fns.getByText('Old runtime', { exact: true })).toBeVisible();
+  await expect(fns.getByText('1 vulnerable library')).toBeVisible();
+  await expect(page.getByRole('region', { name: 'What a fix would do' })).toContainText(
+    'python3.8 → python3.13',
+  );
+  await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'functions-light');
+});

@@ -1,0 +1,108 @@
+// The Containers page's facts (docs/foundation/M4.md, slice 5), from the old container image card's answer.
+// An image that could not be scanned (red), or that only one source found clean (blue), is never green. Rebuild stays on the old page.
+import type { Containers } from '../../../../contract/operations.ts';
+import { provenImages } from '../../../../../app/src/core/containers.ts';
+import { plural } from '../../../../../app/src/core/plural.ts';
+import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row } from './facts.ts';
+
+export function containersFacts(p: Containers, now = new Date()): CardFacts {
+  const images = p.images ?? [];
+  const proven = provenImages(p.proof);
+  const read = images.filter((i) => i.scanned);
+  const open = read.filter((i) => i.total > 0);
+  const critical = open.reduce((n, i) => n + (i.counts.CRITICAL ?? 0), 0);
+  const unread = images.length - read.length;
+  const offers = p.offers ?? [];
+  const none = (id: string, label: string): Fact => ({
+    id,
+    label,
+    icon: 'notChecked',
+    value: '—',
+    tone: 'plain',
+    note: NOT_CHECKED,
+  });
+  const tiles: Fact[] = p.checked
+    ? [
+        {
+          id: 'images',
+          label: 'Images',
+          icon: 'container',
+          value: String(images.length),
+          tone: 'plain',
+          note: `In ${p.repo}`,
+        },
+        {
+          id: 'open',
+          label: 'With vulnerabilities',
+          icon: 'security',
+          value: String(open.length),
+          tone: critical ? 'danger' : open.length ? 'warn' : 'plain',
+          note: unread ? `${plural(unread, 'image')} could not be scanned` : `${critical} critical in all`,
+        },
+        {
+          id: 'rebuild',
+          label: 'Can be rebuilt',
+          icon: 'fix',
+          value: String(offers.length),
+          tone: offers.length ? 'warn' : 'plain',
+          note: p.base ? `On ${p.base}` : 'No newest base read',
+        },
+      ]
+    : [none('images', 'Images'), none('open', 'With vulnerabilities'), none('rebuild', 'Can be rebuilt')];
+  tiles.push({
+    id: 'due',
+    label: 'Next check',
+    icon: 'due',
+    value: dueIn(p.due, now),
+    tone: p.due.overdue ? 'warn' : 'plain',
+    note: p.at ? 'Last check' : 'No check yet',
+    ...(p.at ? { at: p.at } : {}),
+  });
+  const rows: Row[] = images.map((i) => ({
+    id: `${i.tag}-${i.digest}`,
+    title: i.tag,
+    text: `${i.os || 'OS not read'} · ${i.digest} · pushed`,
+    at: i.pushed,
+    badge: !i.scanned
+      ? { text: 'Could not be scanned', tone: 'danger' }
+      : i.total
+        ? {
+            text: `${plural(i.total, 'known vulnerability')}${i.counts.CRITICAL ? ` · ${i.counts.CRITICAL} critical` : ''}`,
+            tone: i.counts.CRITICAL ? 'danger' : 'warn',
+          }
+        : proven.some((x) => x.tag === i.tag && x.digest === i.digest)
+          ? { text: 'Both checks agree: none known', tone: 'ok' }
+          : { text: 'Trivy found none: one source', tone: 'info' },
+  }));
+  const plan: Row[] = offers.map((o) => ({
+    id: o.tag,
+    title: `${o.tag} → ${o.newTag}`,
+    text: `${plural(o.total, 'known vulnerability')} · rebuilt on ${o.base}`,
+  }));
+  const notYet = 'Not checked: no container check yet.';
+  return {
+    summary: [
+      `Trivy reads the images of ${p.repo}; the check changes nothing.`,
+      p.checked ? (p.summary ?? '') : 'No container check yet.',
+      p.checked && !p.fresh ? 'The last check is more than an hour old.' : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    tiles,
+    panels: [
+      {
+        title: 'Images',
+        hint: p.checked ? plural(images.length, 'image') : NOT_CHECKED,
+        rows,
+        empty: p.checked ? 'No image in the repo.' : notYet,
+      },
+      {
+        title: 'What a rebuild would do',
+        hint: 'Read only',
+        rows: plan,
+        empty: p.checked ? 'No image to rebuild.' : notYet,
+      },
+    ],
+    running: !!p.job,
+  };
+}
