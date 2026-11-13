@@ -16,7 +16,8 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
   const checked = scanned.length > 0;
   const all = checked && unscanned === 0;
   const rest = unscanned ? ` · ${plural(unscanned, 'server')} not checked` : '';
-  const behind = scanned.filter((s) => s.missing > 0).length;
+  // A failed patch is not installed: that server is behind too.
+  const behind = scanned.filter((s) => s.missing > 0 || s.failed > 0).length;
   const security = Math.max(0, ...scanned.map((s) => s.security));
   const restart = scanned.filter((s) => s.restartPending > 0).length;
   const failed = scanned.filter((s) => s.failed > 0).length;
@@ -75,19 +76,21 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
       ? 'Not scanned yet'
       : [
           s.restartPending ? `Restart pending for ${plural(s.restartPending, 'patch')}` : '',
-          s.failed ? `${s.failed} failed` : '',
+          s.failed && s.missing ? `${plural(s.missing, 'patch')} missing` : '',
           s.operation === 'Install' ? 'Installed' : 'Scanned',
         ]
           .filter(Boolean)
           .join(' · '),
     badge: !s.operation
       ? { text: NOT_CHECKED, tone: 'plain' }
-      : s.missing
-        ? {
-            text: `${plural(s.missing, 'patch')} missing${s.security ? ` · ${s.security} security` : ''}`,
-            tone: 'warn',
-          }
-        : { text: 'Up to date', tone: 'ok' },
+      : s.failed
+        ? { text: `${plural(s.failed, 'patch')} failed`, tone: 'danger' }
+        : s.missing
+          ? {
+              text: `${plural(s.missing, 'patch')} missing${s.security ? ` · ${s.security} security` : ''}`,
+              tone: 'warn',
+            }
+          : { text: 'Up to date', tone: 'ok' },
     ...(s.operation && s.at ? { at: s.at } : {}),
   }));
   const patches: Row[] = p.missing.map((m) => ({

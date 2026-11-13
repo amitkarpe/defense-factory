@@ -87,3 +87,29 @@ test('one server scanned and one never scanned: the scanned one counts, and noth
     ['Up to date', 'Not checked'],
   );
 });
+
+test('a server with failed patches and none missing is not "Up to date"', () => {
+  const f = patchingFacts({
+    servers: [
+      {
+        server: 'lab-a',
+        operation: 'Install',
+        at: '2026-11-13T01:00:00.000Z',
+        missing: 0,
+        security: 0,
+        installed: 120,
+        restartPending: 0,
+        failed: 2,
+      },
+    ],
+    missing: [],
+    patches: 0,
+    set: '',
+    summary: '1 server has 2 failed patches.',
+    schedule: null,
+    due: { at: '2026-11-13T01:00:00.000Z', overdue: true },
+  });
+  assert.deepEqual(f.panels[0].rows[0].badge, { text: '2 patches failed', tone: 'danger' });
+  assert.deepEqual([f.tiles[0].value, f.tiles[0].tone], ['1 of 1', 'warn']);
+  assert.equal(f.tiles[2].tone, 'warn');
+});
