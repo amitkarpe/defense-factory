@@ -4,6 +4,7 @@
 import type { Context } from 'hono';
 import type { Actor, Policy } from './auth.ts';
 import type { Reader, Tx } from './db.ts';
+import type { RequestView } from './journal.ts';
 import type { Mode } from './mode.ts';
 
 /** What the kernel hands a handler: who acts, and a read-only door to the database. */
@@ -31,6 +32,8 @@ export interface Kit {
   get(path: string, action: string, handler: Handler): void;
   /** A read that needs a body (a long selection, an export). It is a POST, and it changes nothing. */
   query(path: string, action: string, handler: Handler, maxBody?: number): void;
+  /** The journal's requests of one of this module's actions, newest first (M3: the second look on a page). */
+  requests(read: Reader, action: string): RequestView[];
 }
 
 interface CommandBase<I> {
