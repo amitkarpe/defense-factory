@@ -3,6 +3,7 @@ import { authFor, type AuthPort } from '../kernel/auth.ts';
 import { createApp } from '../kernel/http.ts';
 import type { Mode } from '../kernel/mode.ts';
 import type { ServerModule } from '../kernel/module.ts';
+import { MOCK_PROVIDER } from '../modules/automation/index.ts';
 import { demoModule, mockProvider } from './demo.ts';
 import { tempStore } from './store.ts';
 
@@ -42,7 +43,7 @@ export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: Se
     origins: [ORIGIN, 'http://localhost:4407'],
     store,
     label: 'TEST',
-    provider: mode === 'MOCK' ? mock.provider : undefined,
+    provider: mode === 'MOCK' ? { ...mock.provider, ...MOCK_PROVIDER } : undefined,
   });
   const call = async (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) =>
     built.app.request(`http://${HOST}${path}`, { ...init, headers: { host: HOST, ...headers } });

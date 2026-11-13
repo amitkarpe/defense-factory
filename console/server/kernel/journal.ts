@@ -45,6 +45,7 @@ interface Row {
   state: State;
   result: string | null;
   seen: string | null;
+  asked_at?: string;
 }
 /** A command as the page sees it. */
 export interface CommandView {
@@ -70,6 +71,26 @@ const view = (row: Row): CommandView => ({
   result: row.result === null ? null : JSON.parse(row.result),
   seen: row.seen === null ? null : JSON.parse(row.seen),
 });
+
+/** A request as a list shows it: who asked, when, and where it is now. */
+export interface RequestView {
+  id: string;
+  target: string;
+  state: State;
+  askedBy: string;
+  askedAt: string;
+  decidedBy: string | null;
+}
+/** The requests of one action, newest first. A module reads the journal through this, never with its own SQL. */
+export const requestsOf = (read: Reader, action: string): RequestView[] =>
+  read.all<Row>('SELECT * FROM commands WHERE action = ? ORDER BY asked_at DESC, id', action).map((r) => ({
+    id: r.id,
+    target: r.target,
+    state: r.state,
+    askedBy: r.asked_by,
+    askedAt: r.asked_at ?? '',
+    decidedBy: r.approved_by,
+  }));
 
 /** JSON with the keys in order, so the same body always has the same hash. */
 export function stable(value: unknown): string {

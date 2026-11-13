@@ -36,3 +36,16 @@ export interface FleetRow {
   /** When it was set; empty for the default. */
   at: string;
 }
+
+/** A request to promote a fix type (M3 slice 5): one person asks, a second person decides. */
+export interface PromoteRow {
+  /** The request's id in the kernel's journal. */
+  id: string;
+  type: string;
+  name: string;
+  askedBy: string;
+  askedAt: string;
+  state: string;
+  stateText: string;
+  decidedBy: string;
+}
