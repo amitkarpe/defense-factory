@@ -6,6 +6,7 @@ import { networkInterfaces } from 'node:os';
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
+import { SAMPLE_PEOPLE } from './kernel/auth.ts';
 import { tempFolder } from './test/store.ts';
 import { exitWithin, freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
 
@@ -97,6 +98,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
     actor: { name: 'This Mac', role: 'reader' },
     policy: {},
     modules: [],
+    people: SAMPLE_PEOPLE,
   });
   assert.equal(
     (await raw(s.port, { path: '/v1/meta', headers: { host: `localhost:${s.port}` } })).status,
@@ -167,6 +169,7 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
     actor: { name: 'This Mac', role: 'reader' },
     policy: {},
     modules: [],
+    people: [],
   });
   const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });
   assert.equal(signed.status, 503);

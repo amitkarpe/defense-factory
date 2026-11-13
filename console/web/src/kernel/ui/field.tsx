@@ -1,0 +1,32 @@
+import { useId, type InputHTMLAttributes } from 'react';
+import { cx } from './cx.ts';
+import { SearchIcon } from './icons.ts';
+
+export interface SearchFieldProps extends Omit<InputHTMLAttributes<HTMLInputElement>, 'type'> {
+  label: string;
+}
+
+/** A search field. Its label is for screen readers; the same words are the hint in the empty field. */
+export function SearchField({ label, className, ...rest }: SearchFieldProps) {
+  const id = useId();
+  return (
+    <div className={cx('relative min-w-0', className)}>
+      <label htmlFor={id} className="sr-only">
+        {label}
+      </label>
+      <SearchIcon
+        aria-hidden
+        className="pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2 text-muted-foreground"
+      />
+      <input
+        id={id}
+        type="search"
+        placeholder={label}
+        autoComplete="off"
+        spellCheck={false}
+        {...rest}
+        className="h-control w-full rounded-md border border-input bg-card pr-3 pl-9 text-sm placeholder:text-muted-foreground"
+      />
+    </div>
+  );
+}

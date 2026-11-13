@@ -94,6 +94,8 @@ export const linesModule: ServerModule = {
   commands: [edit],
   routes: (kit) => {
     listRoutes(kit, '/v1/lines/entries', 'lines.read', linesList);
+    // The same list on a source with no line at all: a grid must say "nothing here", not "nothing matches" (G12).
+    listRoutes(kit, '/v1/lines/none', 'lines.read', { ...linesList, rows: () => [] });
     kit.query('/v1/lines/entries/export', 'lines.export', async (c) => {
       const { rows, rev } = await selected(c, linesList);
       return c.json({ format: LINES_FORMAT, rev, exportedAt: new Date().toISOString(), lines: rows });

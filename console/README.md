@@ -21,7 +21,12 @@ Estate server (`server/`) are not changed by it.
 | `server/modules/`                          | One line for each module in `index.ts`. None yet                                                                                                                                                    | Slice 4         |
 | `server/test/`                             | Two test modules (commands with a mock provider; a list of 12,000 lines) and helpers. Not part of the server                                                                                        | Slices 2a to 3a |
 | `package.json`                             | Two runtime packages: `hono` and `@hono/node-server`, both pinned                                                                                                                                   | Slice 2a        |
-| `web/`                                     | The page                                                                                                                                                                                            | Slices 3 to 5   |
+| `web/src/kernel/data/`                     | The one door to the console server (`door.ts`), the two Refine seams (list reads and the permission question), and who uses the console                                                             | Slice 3b        |
+| `web/src/kernel/grid/`                     | The grid: a cache that keeps one revision on screen, the selection, the keys, the address. `ListPage.tsx` draws a list page from a module's definition                                              | Slice 3b        |
+| `web/src/kernel/ui/`, `theme/`             | The kit: one folder of parts (Radix below, our tokens above) and one token file. A module imports parts only from `ui/index.ts`                                                                     | Slice 3b        |
+| `web/src/kernel/shell/`, `module.ts`       | The frame (menu, mode, person, "the server does not answer"), and what a page module is: data, with no look of its own                                                                              | Slice 3b        |
+| `web/src/modules/`                         | One line for each page module in `index.ts`. None yet                                                                                                                                               | Slice 4         |
+| `web/src/test/`, `web/e2e/`                | A test page module and the browser tests G1 to G13 on 12,000 lines. Not part of the page                                                                                                            | Slice 3b        |
 
 Run the checks (no AWS): format, types and tests.
 
@@ -36,6 +41,24 @@ Start the server (mock mode, this Mac only). It has one route until slice 4: `/v
 ```sh
 node console/server/index.ts
 ```
+
+The page (`web/`): this Mac only. It has no proxy, and it calls the console server on the server's own port.
+
+```sh
+cd console/web && npm ci && npm run ci    # types, unit tests, build
+npm run e2e                               # the browser tests: they build a demo page and start a mock server
+```
+
+To look at it with the test list (12,000 lines), start a mock server and the page with the test module:
+
+```sh
+node console/server/test/server.ts
+cd console/web && DF_CONSOLE_DEMO=1 npm run dev
+```
+
+A page module is data: its pages, columns, filters and actions (`web/src/kernel/module.ts`). The kernel draws
+it. A module imports only React, its own folder, `kernel/module.ts`, `kernel/ui/index.ts`, the contract and
+the shared core; `contract/rules.test.ts` fails when it imports more, or when it writes its own look.
 
 The database: one SQLite file for each mode, outside the checkout, private to this user (folder 0700, files
 0600). One server writes to it; a second one stops at start with one line.
@@ -62,6 +85,7 @@ all of them with "Live changes still run in the old page."
 | `DF_LAB_NAME`                               | The lab's row in `lab/labs.json`, as for the old page and bridge                                                                                                       |
 | `DF_CONSOLE_SERVER_PORT`, `DF_CONSOLE_PORT` | The two console ports, for a preview. A port of another lab is refused                                                                                                 |
 | `DF_CONSOLE_DIR`                            | The folder of the database. Unset: `~/.cache/defense-factory/console` (MOCK), `~/.local/share/defense-factory/console` (LIVE). A folder inside the checkout is refused |
+| `DF_CONSOLE_DEMO`                           | `1` builds the page with the test module in place of the real modules, for the browser tests and a preview                                                             |
 | `DF_APPROVER`                               | `test-agent` makes this server label its approvals `TEST`. Anything else: `HUMAN`. A request cannot name the label                                                     |
 
 In LIVE mode the server asks the old bridge of the same lab who a session is. It makes no other call out.

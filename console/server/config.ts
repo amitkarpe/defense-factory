@@ -16,6 +16,8 @@ export interface Config {
   hosts: string[];
   /** The exact origins of the console page. */
   origins: string[];
+  /** The port of the console page. Its build reads it here, so the page and the server agree. */
+  pagePort: number;
   auth: AuthConfig;
   /** The private folder of the database, outside Git. One file for each mode. DF_CONSOLE_DIR sets it. */
   dir: string;
@@ -63,5 +65,14 @@ export function readConfig(
   const base = join(homedir(), mode === 'MOCK' ? '.cache' : '.local/share', 'defense-factory');
   const dir = env.DF_CONSOLE_DIR || join(labDataDir(lab, table, base), 'console');
   const label: Label = env.DF_APPROVER === 'test-agent' ? 'TEST' : 'HUMAN';
-  return { mode, port: server, hosts: both(server), origins: both(page, 'http://'), auth, dir, label };
+  return {
+    mode,
+    port: server,
+    hosts: both(server),
+    origins: both(page, 'http://'),
+    pagePort: page,
+    auth,
+    dir,
+    label,
+  };
 }

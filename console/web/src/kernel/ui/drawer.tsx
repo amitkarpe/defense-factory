@@ -1,0 +1,60 @@
+import { Dialog } from 'radix-ui';
+import type { ReactNode } from 'react';
+import { Button } from './button.tsx';
+import { CloseIcon } from './icons.ts';
+
+export interface DrawerProps {
+  open: boolean;
+  onClose(): void;
+  title: string;
+  /** One line under the title. */
+  about?: string;
+  /** Puts the focus back where it was, after the drawer closed. */
+  returnFocus?(): void;
+  children: ReactNode;
+}
+
+/** A panel from the right edge, for the detail of one thing. Esc closes it. */
+export function Drawer(props: DrawerProps) {
+  return (
+    <Dialog.Root open={props.open} onOpenChange={(open) => !open && props.onClose()}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
+        <Dialog.Content
+          aria-describedby={undefined}
+          onCloseAutoFocus={(event) => {
+            if (!props.returnFocus) return;
+            event.preventDefault();
+            props.returnFocus();
+          }}
+          className="fixed inset-y-0 right-0 z-50 flex w-drawer max-w-full flex-col border-l bg-card shadow-xl"
+        >
+          <div className="flex items-start gap-3 border-b p-4">
+            <div className="min-w-0 flex-1">
+              <Dialog.Title className="text-base font-semibold break-words">{props.title}</Dialog.Title>
+              {props.about && <p className="text-sm text-muted-foreground">{props.about}</p>}
+            </div>
+            <Dialog.Close asChild>
+              <Button look="quiet" icon={CloseIcon} label="Close" />
+            </Dialog.Close>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto p-4">{props.children}</div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
+}
+
+/** Names and values, one under the other. */
+export function Fields(props: { fields: readonly { label: string; value: string; code?: boolean }[] }) {
+  return (
+    <dl className="grid gap-3 text-sm">
+      {props.fields.map((field) => (
+        <div key={field.label}>
+          <dt className="text-xs font-semibold text-muted-foreground">{field.label}</dt>
+          <dd className={field.code ? 'font-mono break-all' : 'break-words'}>{field.value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
