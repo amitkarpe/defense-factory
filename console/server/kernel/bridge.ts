@@ -1,6 +1,7 @@
 // The one seam from the console server to the old bridge (docs/foundation/M3.md, decision 4). LIVE only.
-// It knows two routes and nothing else. It sends the person's own session, so the bridge decides who acts.
+// It knows the routes below and nothing else. It sends the person's own session, so the bridge decides who acts.
 // The console makes no AWS call itself (A10): the bridge reads AWS for it.
+import type { Card } from '../../contract/operations.ts';
 import { Refusal } from './auth.ts';
 
 /** What a module may ask of the bridge, for the person of this request. */
@@ -9,6 +10,8 @@ export interface Bridge {
   match(files: { name: string; text: string }[]): Promise<unknown>;
   /** How fresh each source of the fixed version is. */
   feeds(): Promise<unknown>;
+  /** The old Operations card's read route, /api/<card> (M4). The bridge reads AWS for it and changes nothing. */
+  card(card: Card): Promise<unknown>;
 }
 export type BridgePort = (token: string | undefined) => Bridge;
 
@@ -20,7 +23,11 @@ export function bridgePort(options: {
   timeoutMs?: number;
 }): BridgePort {
   const ask = options.fetch ?? fetch;
-  const call = async (path: '/api/match' | '/api/feeds', body: unknown, token?: string): Promise<unknown> => {
+  const call = async (
+    path: '/api/match' | '/api/feeds' | `/api/${Card}`,
+    body: unknown,
+    token?: string,
+  ): Promise<unknown> => {
     let answer: Response;
     try {
       answer = await ask(`${options.bridgeUrl}${path}`, {
@@ -48,5 +55,6 @@ export function bridgePort(options: {
   return (token) => ({
     match: (files) => call('/api/match', { files, readOnly: true }, token),
     feeds: () => call('/api/feeds', undefined, token),
+    card: (card) => call(`/api/${card}`, undefined, token),
   });
 }

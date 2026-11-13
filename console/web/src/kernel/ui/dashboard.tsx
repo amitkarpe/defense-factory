@@ -34,7 +34,8 @@ export function Tile(props: {
   value: string;
   icon: Icon;
   tone?: Tone;
-  to: string;
+  /** Where it leads. Without it the tile is a fact on its own page, and `note` says what it means. */
+  to?: string;
   change?: { by: number; better: 'up' | 'down'; text: string };
   note?: string;
 }) {
@@ -43,11 +44,8 @@ export function Tile(props: {
   const by = props.change?.by ?? 0;
   const good = by === 0 ? null : by > 0 === (props.change?.better === 'up');
   const Arrow = by > 0 ? UpRightIcon : DownRightIcon;
-  return (
-    <Link
-      to={props.to}
-      className="group flex flex-col gap-1 rounded-xl border bg-card p-4 transition hover:border-primary hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
-    >
+  const body = (
+    <>
       <span className="flex items-center justify-between gap-2 text-sm font-medium text-muted-foreground">
         {props.label}
         <Mark aria-hidden className={cx('size-4 shrink-0', TEXT[tone])} />
@@ -71,7 +69,21 @@ export function Tile(props: {
           </span>
         )}
       </span>
+    </>
+  );
+  const box = 'group flex flex-col gap-1 rounded-xl border bg-card p-4';
+  return props.to ? (
+    <Link
+      to={props.to}
+      className={cx(
+        box,
+        'transition hover:border-primary hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
+      )}
+    >
+      {body}
     </Link>
+  ) : (
+    <div className={box}>{body}</div>
   );
 }
 
@@ -281,22 +293,43 @@ export function MeterList(props: {
   );
 }
 
-/** A short list of things, each a link with one line under it. */
+/** A short list of things, each with one line under it. A row with `to` is a link; `badge` is its state. */
 export function ItemList(props: {
-  rows: readonly { id: string; title: string; text: string; to: string }[];
+  rows: readonly {
+    id: string;
+    title: string;
+    text: string;
+    to?: string;
+    badge?: { text: string; tone: Tone };
+  }[];
   empty: string;
 }) {
   if (!props.rows.length) return <p className="py-6 text-center text-muted-foreground">{props.empty}</p>;
   return (
     <ul className="flex flex-col gap-1">
-      {props.rows.map((r) => (
-        <li key={r.id}>
-          <Link to={r.to} className="flex flex-col rounded-md px-2 py-1.5 hover:bg-muted">
-            <span className="truncate font-medium">{r.title}</span>
+      {props.rows.map((r) => {
+        const body = (
+          <>
+            <span className="flex items-center justify-between gap-2">
+              <span className="truncate font-medium">{r.title}</span>
+              {r.badge && <Badge tone={r.badge.tone}>{r.badge.text}</Badge>}
+            </span>
             <span className="truncate text-sm text-muted-foreground">{r.text}</span>
-          </Link>
-        </li>
-      ))}
+          </>
+        );
+        const row = 'flex flex-col rounded-md px-2 py-1.5';
+        return (
+          <li key={r.id}>
+            {r.to ? (
+              <Link to={r.to} className={cx(row, 'hover:bg-muted')}>
+                {body}
+              </Link>
+            ) : (
+              <div className={row}>{body}</div>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
 }

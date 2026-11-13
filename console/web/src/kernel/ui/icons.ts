@@ -2,6 +2,11 @@
 export type { LucideIcon as Icon } from 'lucide-react';
 export {
   ArrowDown as SortDownIcon,
+  Bandage as PatchIcon,
+  CalendarClock as DueIcon,
+  CircleDashed as NotCheckedIcon,
+  RotateCcw as RestartIcon,
+  ShieldAlert as SecurityIcon,
   ArrowDownRight as DownRightIcon,
   ArrowRight as NextIcon,
   ArrowUpRight as UpRightIcon,

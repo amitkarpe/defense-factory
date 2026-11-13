@@ -89,7 +89,13 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
     </NavLink>
   );
   const main = pages.filter((page) => page.group === 'main');
-  const rest = pages.filter((page) => page.group !== 'main');
+  const operations = pages.filter((page) => page.group === 'operations');
+  const rest = pages.filter((page) => page.group !== 'main' && page.group !== 'operations');
+  const heading = (text: string) => (
+    <p className="hidden px-3 pt-5 pb-1 text-xs font-semibold tracking-wider text-sidebar-muted uppercase md:block">
+      {text}
+    </p>
+  );
   const initials = meta.actor.name
     .split(/\s+/)
     .map((word) => word[0] ?? '')
@@ -127,11 +133,9 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
           </span>
         </div>
         {main.map(link)}
-        {rest.length > 0 && (
-          <p className="hidden px-3 pt-5 pb-1 text-xs font-semibold tracking-wider text-sidebar-muted uppercase md:block">
-            Modules
-          </p>
-        )}
+        {operations.length > 0 && heading('Operations')}
+        {operations.map(link)}
+        {rest.length > 0 && heading('Modules')}
         {rest.map(link)}
       </nav>
 

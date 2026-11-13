@@ -1,0 +1,26 @@
+// The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
+// The equality with the old cards is proven on the server, in operations.test.ts.
+import { expect, findings, shot, test } from './kit.ts';
+
+for (const look of ['light', 'dark'] as const) {
+  test(`Patching: tiles, servers and missing patches, ${look}`, async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.emulateMedia({ colorScheme: look });
+    await page.goto('/patching');
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Patching');
+    const nav = page.getByRole('navigation', { name: 'Console' });
+    await expect(nav.getByText('Operations', { exact: true })).toBeVisible();
+    await expect(page.getByText('Servers behind')).toBeVisible();
+    await expect(page.getByText('2 of 2')).toBeVisible();
+    const servers = page.getByRole('region', { name: 'Servers' });
+    await expect(servers.getByText('10 patches missing · 6 security')).toBeVisible();
+    const missing = page.getByRole('region', { name: 'Missing patches' });
+    await expect(missing.getByText('sample-openssl 3.0.9-1')).toBeVisible();
+    // Read only: no button changes anything on this page.
+    await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
+      0,
+    );
+    expect(await findings(page)).toEqual([]);
+    await shot(page, `patching-${look}`);
+  });
+}

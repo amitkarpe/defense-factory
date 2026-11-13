@@ -1,0 +1,53 @@
+// The Operations pages (docs/foundation/M4.md): MOCK equals the old card's sample; LIVE equals the bridge's read
+// route, asked with the person's session; nothing changes.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { CARDS } from '../../../contract/operations.ts';
+import { sampleOps } from '../../../../app/src/sampleOps.ts';
+import { fakeBridge, person, server } from '../../test/app.ts';
+import { operationsModule } from './index.ts';
+
+/** `due` follows the clock when nothing was installed yet: the rest must be equal. */
+const steady = (answer: unknown) => ({ ...(answer as object), due: undefined });
+
+test('MOCK: each page equals the old card’s sample, for a reader, and the module has no command', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const r = await s.call('/v1/operations/patching');
+  assert.equal(r.status, 200);
+  const answer = (await r.json()) as { due: { overdue: boolean } };
+  assert.deepEqual(steady(answer), steady(JSON.parse(JSON.stringify(sampleOps.patching()))));
+  assert.equal(answer.due.overdue, true);
+  assert.equal(operationsModule().commands, undefined);
+});
+
+test('LIVE: each page is the bridge’s read route, with the session; a bridge that does not answer is a 503', async () => {
+  // An answer as the bridge gives it: one server never scanned. The console passes it as it is.
+  const fromLab = {
+    servers: [{ server: 'lab-a', missing: 0, security: 0, installed: 0, restartPending: 0, failed: 0 }],
+    missing: [],
+    patches: 0,
+    set: '',
+    summary: 'Not scanned yet.',
+    schedule: null,
+    due: { at: '2026-11-13T01:00:00.000Z', overdue: true },
+  };
+  let down = false;
+  const fb = fakeBridge(() => {
+    if (fb.calls.at(-1)!.url.endsWith('/api/signin/me')) return person('Mei Lin', 'manager')();
+    return down ? Promise.reject(new Error('down')) : Response.json(fromLab);
+  });
+  const s = server('LIVE', fb.ask, undefined, [operationsModule()]);
+  for (const card of CARDS) {
+    const r = await s.call(`/v1/operations/${card}`, { 'x-df-session': 'mei-token' });
+    assert.equal(r.status, 200, card);
+    assert.deepEqual(await r.json(), fromLab, card);
+  }
+  assert.deepEqual(
+    fb.calls
+      .filter((c) => !c.url.endsWith('/api/signin/me'))
+      .map((c) => [c.method, c.url.replace(/^http:\/\/[^/]+/, ''), c.headers['x-df-session']]),
+    CARDS.map((card) => ['GET', `/api/${card}`, 'mei-token']),
+  );
+  down = true;
+  assert.equal((await s.call('/v1/operations/patching')).status, 503);
+});

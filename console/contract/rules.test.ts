@@ -53,7 +53,9 @@ const RULES: Record<string, Rule> = {
       path.startsWith(KERNEL) ||
       path.startsWith('console/contract/') ||
       path.startsWith('app/src/core/') ||
-      /^console\/server\/modules\/[^/]+\/api\.ts$/.test(path);
+      /^console\/server\/modules\/[^/]+\/api\.ts$/.test(path) ||
+      // M4: the Operations pages in MOCK show the old cards' own sample, not a second copy of it.
+      (own === 'operations' && path === 'app/src/sampleOps.ts');
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },
