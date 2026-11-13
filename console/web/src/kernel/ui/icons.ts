@@ -13,6 +13,7 @@ export {
   List as ListIcon,
   ListFilter as FilterIcon,
   Moon as DarkIcon,
+  Users as PeopleIcon,
   RefreshCw as RefreshIcon,
   Server as FleetIcon,
   ScrollText as LogIcon,

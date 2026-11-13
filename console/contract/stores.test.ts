@@ -23,6 +23,8 @@ const labs = readJson<{ labs: Record<string, LabRow> }>('lab/labs.json').labs;
 
 /** The one folder of the console that may read the old log. */
 const AUDIT = 'console/server/modules/audit/';
+/** The one folder of the console that may read the people file. */
+const PEOPLE = 'console/server/modules/people/';
 /** The one file of the console that may open SQLite (rule 3 of section 2). */
 const DB = 'console/server/kernel/db.ts';
 
@@ -65,6 +67,18 @@ test('only the Audit module names the old log', () => {
         !text.includes(log.file) && !text.includes(log.env),
         `${f} names the old log outside ${AUDIT}`,
       );
+  }
+});
+
+test('only the People module names the people file, and it only reads it', () => {
+  const people = stores.find((s) => s.id === 'people');
+  assert.ok(people && people.console === 'read');
+  for (const f of consoleSource()) {
+    const text = read(f);
+    if (!f.startsWith(PEOPLE) && f !== 'console/README.md')
+      assert.ok(!text.includes(people.file) && !text.includes(people.env), `${f} names the people file`);
+    if (f.startsWith(PEOPLE))
+      assert.ok(!/write|append|rename|unlink|mkdir/i.test(text.replace(/write: \[\]/, '')), `${f} writes`);
   }
 });
 
