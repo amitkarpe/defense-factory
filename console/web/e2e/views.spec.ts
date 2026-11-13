@@ -13,6 +13,10 @@ test('saved views: filters, comma names, sort and columns survive reload; use an
   await page.getByRole('columnheader', { name: /Time/ }).getByRole('button').click();
   await page.getByRole('button', { name: 'Columns', exact: true }).click();
   await page.getByRole('menuitemcheckbox', { name: 'Who', exact: true }).click();
+  // #234: the column that opens the detail cannot be hidden.
+  const what = page.getByRole('menuitemcheckbox', { name: /^What/ });
+  await expect(what).toHaveAttribute('aria-checked', 'true');
+  await expect(what).toHaveAttribute('aria-disabled', 'true');
   await page.keyboard.press('Escape');
   await loaded(page, 5000);
   await row(page, 0).getByRole('checkbox').check();
@@ -63,4 +67,17 @@ test('saved views: a reader has no save/delete and a failed read has a retry', a
   await expect(page.getByRole('button', { name: 'Retry views' })).toHaveCount(0);
   await page.getByRole('button', { name: 'Saved views', exact: true }).click();
   await expect(page.getByText('No saved views yet. Set a filter, then save this view.')).toBeVisible();
+});
+
+test('saved views: with only the Time column in the address, Time can still be hidden (#241)', async ({
+  page,
+}) => {
+  await open(page, '/audit?columns=at');
+  await expect(page.getByRole('columnheader', { name: /Time/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Columns', exact: true }).click();
+  await page.getByRole('menuitemcheckbox', { name: 'Time', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('columnheader', { name: /Time/ })).toBeHidden();
+  await expect(page.getByRole('columnheader', { name: /What/ })).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('columns')).toBe('what');
 });

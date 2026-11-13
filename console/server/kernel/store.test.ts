@@ -16,9 +16,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { ROOT } from '../../contract/source.ts';
 import { tempFolder, tempStore } from '../test/store.ts';
-import { append, eventProblems } from './audit.ts';
+import { append, EVENTS_HASH_SQL, EVENTS_SQL, eventProblems } from './audit.ts';
 import { backupFile, checkFile, restoreFile } from './backup.ts';
 import { openFiles, openReadOnly, openStore, privateFolder, realPath, storeFile } from './db.ts';
+import { COMMANDS_SQL } from './journal.ts';
 import { checksum, migrate, stepsFor, type Steps } from './migrate.ts';
 
 const line = (n: number) => ({
@@ -37,7 +38,7 @@ test('D1: a second start on the same database changes nothing', () => {
     { id: 'notes', migrations: ['CREATE TABLE notes_text (t TEXT NOT NULL) STRICT'] },
   ]);
   const first = openStore({ dir, mode: 'MOCK' });
-  assert.equal(migrate(first, wanted), 3, 'two steps of the kernel and one of the module');
+  assert.equal(migrate(first, wanted), 5, 'four steps of the kernel and one of the module');
   const recorded = first.read.all('SELECT * FROM migrations ORDER BY module, step');
   first.close();
 
@@ -92,7 +93,7 @@ test('a module’s step may make only its own names, and may not touch a table o
   for (const [sql, why] of bad) {
     const store = tempStore();
     assert.throws(() => migrate(store, stepsFor([{ id: 'notes', migrations: [sql] }])), why, sql);
-    assert.equal(count(store.read, 'migrations'), 2, 'only the kernel’s steps are there');
+    assert.equal(count(store.read, 'migrations'), 4, 'only the kernel’s steps are there');
   }
 });
 
@@ -176,6 +177,61 @@ test('D6: the audit lines are append-only, also for the server’s own connectio
   // The read door cannot write at all.
   assert.throws(() => store.read.all(`DELETE FROM events`), /readonly/i);
   assert.throws(() => store.read.all(`INSERT INTO store (key, value) VALUES ('x', 'y')`), /readonly/i);
+});
+
+test('the hash chain: an edit in the middle of the audit lines is found', () => {
+  const store = tempStore();
+  for (const n of [1, 2, 3]) store.tx((tx) => append(tx, line(n)));
+  assert.deepEqual(eventProblems(store.read), []);
+  // Someone with the file takes the trigger away, edits line 2, and puts the trigger back.
+  store.tx((tx) => {
+    tx.run('DROP TRIGGER events_no_update');
+    tx.run(`UPDATE events SET actor = 'Someone else' WHERE seq = 2`);
+  });
+  store.tx((tx) =>
+    tx.run(
+      `CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END`,
+    ),
+  );
+  assert.deepEqual(eventProblems(store.read), [
+    'The audit line 2 was changed, or a line before it was taken out.',
+  ]);
+});
+
+test('the hash chain: a hashed line cannot pass as a line from before the hashes (#241)', () => {
+  const store = tempStore();
+  store.tx((tx) => append(tx, line(1)));
+  assert.deepEqual(eventProblems(store.read), []);
+  // The only hashed line is changed and its hash taken away, as if it came before the hashes.
+  store.tx((tx) => {
+    tx.run('DROP TRIGGER events_no_update');
+    tx.run(`UPDATE events SET actor = 'Someone else', hash = NULL WHERE seq = 1`);
+  });
+  store.tx((tx) =>
+    tx.run(
+      `CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END`,
+    ),
+  );
+  assert.deepEqual(eventProblems(store.read), [
+    'The audit line 1 was changed, or a line before it was taken out.',
+  ]);
+});
+
+test('a database made with three kernel steps opens, and its hashed lines must keep their hash (#241)', () => {
+  const store = openStore({ dir: join(tempFolder(), 'data'), mode: 'MOCK' });
+  migrate(store, [{ module: 'kernel', steps: [EVENTS_SQL, COMMANDS_SQL, EVENTS_HASH_SQL] }]);
+  for (const n of [1, 2]) store.tx((tx) => append(tx, line(n)));
+  assert.equal(migrate(store, stepsFor([])), 1, 'only the new fourth step');
+  assert.deepEqual(eventProblems(store.read), []);
+  store.tx((tx) => {
+    tx.run('DROP TRIGGER events_no_update');
+    tx.run('UPDATE events SET hash = NULL');
+  });
+  assert.equal(
+    eventProblems(store.read).at(-1),
+    'The audit line 1 was changed, or a line before it was taken out.',
+  );
+  store.close();
 });
 
 test('A6: a MOCK server does not open a LIVE file, and the reverse', () => {

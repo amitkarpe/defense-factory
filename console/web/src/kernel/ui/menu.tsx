@@ -30,10 +30,17 @@ const Tick = ({ children }: { children: ReactNode }) => (
 );
 
 /** A line that can be ticked. The menu stays open, so the person can tick several. */
-export function MenuCheck(props: { checked: boolean; onChange(): void; children: ReactNode; more?: string }) {
+export function MenuCheck(props: {
+  checked: boolean;
+  onChange(): void;
+  children: ReactNode;
+  more?: string;
+  disabled?: boolean;
+}) {
   return (
     <DropdownMenu.CheckboxItem
       checked={props.checked}
+      disabled={props.disabled}
       onCheckedChange={props.onChange}
       onSelect={(event) => event.preventDefault()}
       className={`relative ${ITEM}`}

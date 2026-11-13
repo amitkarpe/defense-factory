@@ -12,7 +12,7 @@ import { MODULES } from './modules/index.ts';
 const [what, first, second] = process.argv.slice(2);
 const wanted = stepsFor(MODULES);
 const report = (path: string, problems: string[]): void => {
-  if (!problems.length) return console.log(`ok: ${path} passed the check.`);
+  if (!problems.length) return console.log(`ok: ${path} passed the check. The audit lines are unbroken.`);
   for (const problem of problems) console.error(`STOP: ${problem}`);
   process.exit(1);
 };

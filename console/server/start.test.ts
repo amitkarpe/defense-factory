@@ -244,12 +244,18 @@ test('backup, check and restore by hand, while the server runs', async () => {
   const restored = join(tempFolder(), 'restored.sqlite');
 
   const live = join(env.DF_CONSOLE_DIR, 'console-mock.sqlite');
-  assert.deepEqual(await cli('check'), { code: 0, text: `ok: ${live} passed the check.\n` });
+  assert.deepEqual(await cli('check'), {
+    code: 0,
+    text: `ok: ${live} passed the check. The audit lines are unbroken.\n`,
+  });
   const backup = await cli('backup', out);
   assert.equal(backup.code, 0, backup.text);
   assert.equal(statSync(out).mode & 0o777, 0o600);
   const restore = await cli('restore', out, restored);
-  assert.deepEqual(restore, { code: 0, text: `ok: ${restored} passed the check.\n` });
+  assert.deepEqual(restore, {
+    code: 0,
+    text: `ok: ${restored} passed the check. The audit lines are unbroken.\n`,
+  });
 
   // A second backup to the same name, a file that is not a database, and a wrong word: each stops with a reason.
   const twice = await cli('backup', out);
