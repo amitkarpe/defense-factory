@@ -3,7 +3,6 @@
 // a table is read; a picture or a text notice goes to a person. Nothing is written, and nothing runs.
 // MOCK only in M2. In the lab the AI reader stays on the old page until M3, when the console has its own sign-in.
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import type { NoticeFix, NoticeRow, NoticeState } from '../../../contract/notice.ts';
 import {
   isTableFile,
@@ -69,13 +68,14 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
 }
 
 /** The sample notices: the old page's own example, then the lab's sample notices that are text. */
-export function sampleNotices(folder = new URL('../../../../lab/scenarios/', import.meta.url).pathname) {
+/** `folder` is a URL that ends in "/", so a checkout path with a space or other escaped letters still works. */
+export function sampleNotices(folder = new URL('../../../../lab/scenarios/', import.meta.url)) {
   const names = readdirSync(folder)
     .filter((n) => /(^lab-advisory|-notice)\.(csv|json|txt)$/.test(n))
     .sort();
   return [
     { name: SAMPLE_FILE_NAME, text: SAMPLE_ADVISORY_CSV },
-    ...names.map((name) => ({ name, text: readFileSync(join(folder, name), 'utf8') })),
+    ...names.map((name) => ({ name, text: readFileSync(new URL(name, folder), 'utf8') })),
   ];
 }
 
