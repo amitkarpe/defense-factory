@@ -1,6 +1,7 @@
 // The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
 // The equality with the old cards is proven on the server, in operations.test.ts.
-import { expect, findings, shot, test } from './kit.ts';
+import type { Page } from '@playwright/test';
+import { expect, findings, note, row, SERVER, shot, test } from './kit.ts';
 
 for (const look of ['light', 'dark'] as const) {
   test(`Patching: tiles, servers and missing patches, ${look}`, async ({ page }) => {
@@ -16,7 +17,7 @@ for (const look of ['light', 'dark'] as const) {
     await expect(servers.getByText('10 patches missing · 6 security')).toBeVisible();
     const missing = page.getByRole('region', { name: 'Missing patches' });
     await expect(missing.getByText('sample-openssl 3.0.9-1')).toBeVisible();
-    // Read only: no button changes anything on this page.
+    // A reader sees no button: the commands are for ops and managers (M5).
     await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
       0,
     );
@@ -53,6 +54,7 @@ test('Rules: the sample after its check, with fixes on offer and the rest of the
   await expect(
     page.getByRole('region', { name: 'Fixes on offer' }).getByRole('listitem').first(),
   ).toBeVisible();
+  // A reader sees no button: checks and changes are for ops and managers (M5).
   await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'rules-light');
@@ -72,7 +74,7 @@ test('a page reads its card again while work runs on the old page, and stops whe
     });
   });
   await page.goto('/images');
-  const banner = page.getByText('Work is running on the old page.');
+  const banner = page.getByText('Work is running. This page follows it to its end.');
   await expect(banner).toBeVisible();
   await expect(banner).toBeHidden({ timeout: 8000 });
   await page.waitForTimeout(6000);
@@ -92,10 +94,10 @@ test('a read that fails while work runs shows the error, then reads again and fo
     await route.fulfill({ response, json: reads === 1 ? { ...body, job: { id: 'j-1' } } : body });
   });
   await page.goto('/rules');
-  await expect(page.getByText('Work is running on the old page.')).toBeVisible();
+  await expect(page.getByText('Work is running. This page follows it to its end.')).toBeVisible();
   await expect(page.getByText('Rules could not be read')).toBeVisible({ timeout: 8000 });
   await expect(page.getByText('Failed findings', { exact: true })).toBeVisible({ timeout: 8000 });
-  await expect(page.getByText('Work is running on the old page.')).toBeHidden();
+  await expect(page.getByText('Work is running. This page follows it to its end.')).toBeHidden();
   await page.waitForTimeout(6000);
   expect(reads).toBe(3);
 });
@@ -113,9 +115,7 @@ test('Costs: the sample after its check, this project’s leftovers and the list
   await expect(page.getByRole('region', { name: 'Other work: a list for the owner' })).toContainText(
     'sample-other-disk',
   );
-  await expect(
-    page.getByRole('main').getByRole('button', { name: /check|tidy|approve|delete/i }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('button', { name: /check|delete|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'costs-light');
 });
@@ -148,4 +148,105 @@ test('Functions: the old runtime, the vulnerable library, and what a fix would d
   await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'functions-light');
+});
+
+/** The MOCK person switch, as a person uses it. */
+async function as(page: Page, name: string): Promise<void> {
+  const who = page.locator('[data-part="person"]');
+  await who.click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
+  await expect(who).toContainText(name);
+}
+
+// Last in this file: it changes the sample that the tests above read.
+test('M5: ops checks and asks (patching, image, costs); a manager who did not ask approves; the page follows the work', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  // One who may ask but not decide, and one who may decide.
+  const ops = may('operations.patch-install').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  const running = () => page.getByText('Work is running. This page follows it to its end.');
+
+  await page.goto('/patching');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Scan now' }).click();
+  await expect(note(page, 'Scan started.')).toBeVisible();
+  await expect(running()).toBeVisible();
+  await expect(running()).toBeHidden({ timeout: 20_000 });
+  await page.getByRole('button', { name: 'Ask to install', exact: true }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Install the missing patches');
+  await expect(row(page, 0)).toContainText('Waits for a second person');
+  // The one who asked cannot decide: ops has no Approve button at all.
+  await expect(page.locator('[data-action="approve"]')).toHaveCount(0);
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Started on the bridge');
+  // The scan checks the page at rest: a hovered button has its own look (#245).
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'approvals-light');
+
+  await page.goto('/patching');
+  // Wait for the end itself: "not running" is also true before the page has read its card.
+  await expect(page.getByText('0 of 2')).toBeVisible({ timeout: 20_000 });
+  await expect(running()).toBeHidden();
+  await shot(page, 'patching-after-install-light');
+
+  // Slice 2: the servers are patched now, so this month's image can be made, with the same second look.
+  await page.goto('/images');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Ask to make this month’s image' }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Make this month’s image');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+  await page.goto('/images');
+  await expect(running()).toBeVisible();
+  // The page follows the job to its end; then the new image has work: replace both servers.
+  await expect(page.getByRole('button', { name: 'Ask to replace 2 servers' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(running()).toBeHidden();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'images-after-make-light');
+
+  // Slice 3: a check runs at once for the one who asks; a tidy-up waits for a manager.
+  await page.goto('/rules');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(note(page, 'Check started.')).toBeVisible();
+  // The sample runs one job at a time, as the old cards did: follow the check to its end first.
+  await expect(running()).toBeVisible();
+  await expect(running()).toBeHidden({ timeout: 20_000 });
+  await page.goto('/costs');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(note(page, 'Checked.')).toBeVisible();
+  await page.getByRole('button', { name: /^Ask to delete 2 leftovers, save USD 3.40 a month$/ }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Delete leftovers');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+  await page.goto('/costs');
+  await expect(page.getByText('None. This project left nothing behind.')).toBeVisible({ timeout: 20_000 });
 });

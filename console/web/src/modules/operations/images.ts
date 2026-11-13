@@ -1,9 +1,9 @@
 // The Images page's facts (docs/foundation/M4.md, slice 2), from the old monthly image card's answer.
-// Make, replace, roll back and delete stay on the old page until M5. This page only says what Approve would do.
+// M5, slice 2: its four changes as buttons (imagesCommands). Each waits for a manager who did not ask.
 import type { Images } from '../../../../contract/operations.ts';
 import { BASE } from '../../../../../app/src/core/images.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
-import { dueIn, type CardFacts, type Row } from './facts.ts';
+import { dueIn, type CardCommand, type CardFacts, type Row } from './facts.ts';
 
 const STATE = {
   available: { text: 'Ready', tone: 'ok' },
@@ -56,7 +56,7 @@ export function imagesFacts(p: Images, now = new Date()): CardFacts {
     {
       id: 'make',
       title: 'Make',
-      text: p.cannotMake ? `No new image now: ${p.cannotMake}` : 'A new image can be made on the old page.',
+      text: p.cannotMake ? `No new image now: ${p.cannotMake}` : 'A new image can be made now.',
     },
     {
       id: 'rollback',
@@ -82,7 +82,7 @@ export function imagesFacts(p: Images, now = new Date()): CardFacts {
         icon: 'image',
         value: newest ? 'Ready' : 'None',
         tone: newest ? 'ok' : 'warn',
-        note: newest ? 'Made' : 'Make one on the old page',
+        note: newest ? 'Made' : 'Make one on this page',
         ...(newest ? { at: newest.createdAt } : {}),
       },
       {
@@ -117,10 +117,34 @@ export function imagesFacts(p: Images, now = new Date()): CardFacts {
         title: 'Lab images',
         hint: plural(p.images.length, 'image'),
         rows: images,
-        empty: 'No image yet. The first one is made on the old page.',
+        empty: 'No image yet. Make the first one with the button above.',
       },
     ],
     running: !!p.job,
     ...(p.servers.length ? {} : { empty: 'No lab server is running.' }),
   };
+}
+
+const ASKED = 'Asked. A manager who did not ask decides, in Approvals.';
+/** The Images buttons (M5, slice 2), as on the old card: each shows only when it has work. A replace names the newest
+ * image this page read; the bridge refuses it when a newer one came since. */
+export function imagesCommands(p: Images): CardCommand[] {
+  const ask = (id: string, title: string, input: unknown = {}): CardCommand => ({
+    id,
+    title,
+    action: `operations.${id}`,
+    input,
+    said: ASKED,
+    ends: 'asked',
+  });
+  return [
+    ...(p.newest && p.replace.length
+      ? [ask('image-replace', `Ask to replace ${plural(p.replace.length, 'server')}`, { image: p.newest })]
+      : []),
+    ...(p.servers.length && !p.cannotMake ? [ask('image-make', 'Ask to make this month’s image')] : []),
+    ...(p.rollback.length
+      ? [ask('image-rollback', `Ask to roll back ${plural(p.rollback.length, 'server')}`)]
+      : []),
+    ...(p.old.length ? [ask('image-delete', `Ask to delete ${plural(p.old.length, 'old image')}`)] : []),
+  ];
 }

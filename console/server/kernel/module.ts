@@ -60,17 +60,25 @@ export interface OperationCommand<I = unknown> extends CommandBase<I> {
   kind: 'operation';
   /** The action of the person who approves, for example "demo.decide". */
   approve: string;
-  /** The fixed name of the provider operation. */
+  /** The fixed name of the provider operation. In LIVE it must be on the contract's closed bridge list (M5). */
   operation: string;
+  /** A check that only reads (M5, decision 2): the person who asks runs it at once, with no second look.
+   * Allowed only when the bridge list marks the operation `readOnly`. */
+  readOnly?: true;
   /** Records the provider's result in this database, in the same transaction as the end state. */
   applied?(tx: Tx, input: I, result: unknown): void;
 }
 export type Command = ChangeCommand | OperationCommand;
 
-/** The part that does a change outside this Mac. M1 has a mock one only, and no LIVE server gets one. */
+/** Who runs the provider: in LIVE, the bridge with the session of the person who decided (M5). */
+export interface ProviderRun {
+  bridge?: Bridge;
+}
+/** The part that does a change outside this Mac. MOCK: a mock one. LIVE: only the kernel's own, which posts the
+ * contract's closed list of bridge routes (M5); a LIVE server is never given one. */
 export type Provider = Record<
   string,
-  { apply(input: unknown): Promise<unknown>; check?(input: unknown): Promise<unknown> }
+  { apply(input: unknown, run: ProviderRun): Promise<unknown>; check?(input: unknown): Promise<unknown> }
 >;
 
 export interface ServerModule {

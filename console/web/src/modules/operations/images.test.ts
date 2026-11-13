@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
-import { imagesFacts } from './images.ts';
+import { imagesCommands, imagesFacts } from './images.ts';
 
 test('the old card’s sample: no image yet, so no server is called behind and nothing is green', () => {
   const f = imagesFacts(sampleOps.images());
@@ -85,4 +85,32 @@ test('a lab with a new image: one server behind, one old image, and what Approve
   );
   assert.match(f.panels[1].rows[0].text, /^Approve covers defense-factory-image-2026-11\. Order: lab-b\./);
   assert.equal(f.panels[2].rows[0].title, 'defense-factory-image-2026-11 · newest');
+});
+
+test('the buttons (M5, slice 2): each shows only when it has work, and every one waits for a manager', () => {
+  const fresh = sampleOps.images();
+  assert.ok(fresh.cannotMake, 'the fresh sample is not patched: no image can be made');
+  assert.deepEqual(imagesCommands(fresh), []);
+  const c = imagesCommands({
+    ...fresh,
+    cannotMake: '',
+    newest: 'defense-factory-image-2026-11',
+    replace: ['lab-b'],
+    rollback: [{ server: 'lab-a', to: 'defense-factory-image-2026-10' }],
+    old: ['defense-factory-image-2026-09', 'defense-factory-image-2026-08'],
+  });
+  assert.deepEqual(
+    c.map((x) => [x.action, x.title, x.ends]),
+    [
+      ['operations.image-replace', 'Ask to replace 1 server', 'asked'],
+      ['operations.image-make', 'Ask to make this month’s image', 'asked'],
+      ['operations.image-rollback', 'Ask to roll back 1 server', 'asked'],
+      ['operations.image-delete', 'Ask to delete 2 old images', 'asked'],
+    ],
+  );
+  assert.deepEqual(
+    c[0].input,
+    { image: 'defense-factory-image-2026-11' },
+    'the replace names the image it saw',
+  );
 });

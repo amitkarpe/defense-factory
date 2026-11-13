@@ -1,10 +1,13 @@
-// One Operations page (docs/foundation/M4.md): the old card's answer, read only, as tiles and panels.
-// MOCK: the old card's sample. LIVE: the bridge's read route. The fixed commands stay on the old page until M5.
+// One Operations page (docs/foundation/M4.md): the old card's answer as tiles and panels.
+// MOCK: the old card's sample. LIVE: the bridge's read route. M5: the card's fixed commands, as buttons; a change
+// waits for a second person in Approvals, and the page follows the job it started.
 import { useEffect, useState } from 'react';
 import type { Card } from '../../../../contract/operations.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import {
+  Actions,
   Banner,
+  Button,
   CleanIcon,
   ContainerIcon,
   CostIcon,
@@ -24,6 +27,7 @@ import {
   PatchIcon,
   RestartIcon,
   SecurityIcon,
+  say,
   Skeleton,
   Tile,
   Tiles,
@@ -31,7 +35,15 @@ import {
   WaitsIcon,
   type Icon,
 } from '../../kernel/ui/index.ts';
-import type { CardFacts, IconName, PanelFacts, Row } from './facts.ts';
+import {
+  confirmed,
+  type Answered,
+  type CardCommand,
+  type CardFacts,
+  type IconName,
+  type PanelFacts,
+  type Row,
+} from './facts.ts';
 
 const ICONS: Record<IconName, Icon> = {
   servers: FleetIcon,
@@ -58,27 +70,43 @@ const panel = (p: PanelFacts) => (
   </Panel>
 );
 
+interface CardOptions<A> {
+  commands?(answer: A): CardCommand[];
+  /** The job that runs now. The page reads it while it runs, as the old card did, so the work moves on. */
+  job?(answer: A): string | undefined;
+}
+
 /** The page of one card. `facts`: the card's own pure function. */
-export function cardView<A>(card: Card, title: string, facts: (answer: A) => CardFacts) {
+export function cardView<A>(
+  card: Card,
+  title: string,
+  facts: (answer: A) => CardFacts,
+  options: CardOptions<A> = {},
+) {
   return function CardView({ kit }: { kit: ViewKit }) {
     const [answer, setAnswer] = useState<A | null>(null),
-      [error, setError] = useState('');
+      [error, setError] = useState(''),
+      [busy, setBusy] = useState(''),
+      [asked, setAsked] = useState(0);
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
       let alive = true;
       let following = false;
       let timer: ReturnType<typeof setTimeout> | undefined;
+      let job: string | undefined;
       const again = () => {
         if (following) timer = setTimeout(read, AGAIN_MS);
       };
-      const read = () =>
-        kit.get<A>(`/v1/operations/${card}`).then(
+      const read = async () => {
+        if (job) await kit.get(`/v1/operations/${card}/jobs/${job}`).catch(() => undefined);
+        return kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
             setAnswer(a);
             setError('');
             following = facts(a).running;
+            job = following ? options.job?.(a) : undefined;
             again();
           },
           (e: Error) => {
@@ -87,12 +115,13 @@ export function cardView<A>(card: Card, title: string, facts: (answer: A) => Car
             again();
           },
         );
+      };
       void read();
       return () => {
         alive = false;
         clearTimeout(timer);
       };
-    }, [kit]);
+    }, [kit, asked]);
     // A card that could not be read is an error with the server's words, never a green page.
     if (error) return <ErrorState title={`${title} could not be read`} text={error} />;
     if (!answer) return <Skeleton />;
@@ -100,6 +129,21 @@ export function cardView<A>(card: Card, title: string, facts: (answer: A) => Car
     const f = facts(answer);
     if (f.empty) return <EmptyState icon={FleetIcon} title={f.empty} text={from} />;
     const [first, second, ...rest] = f.panels;
+    const commands = (options.commands?.(answer) ?? []).filter((c) => kit.may(c.action));
+    const run = async (c: CardCommand) => {
+      setBusy(c.id);
+      try {
+        const answer = await kit.post<Answered>(`/v1/operations/commands/${c.action.split('.')[1]}`, {
+          input: c.input,
+        });
+        say(confirmed(answer, c.said, c.ends), 'ok');
+        setAsked((n) => n + 1);
+      } catch (e) {
+        say((e as Error).message, 'danger');
+      } finally {
+        setBusy('');
+      }
+    };
     return (
       <>
         <Lead>
@@ -107,8 +151,23 @@ export function cardView<A>(card: Card, title: string, facts: (answer: A) => Car
         </Lead>
         {f.running && (
           <Banner tone="warn" icon={WaitsIcon}>
-            Work is running on the old page.
+            Work is running. This page follows it to its end.
           </Banner>
+        )}
+        {commands.length > 0 && !f.running && (
+          <Actions>
+            {commands.map((c) => (
+              <Button
+                key={c.id}
+                look="primary"
+                disabled={busy !== ''}
+                data-action={c.id}
+                onClick={() => void run(c)}
+              >
+                {c.title}
+              </Button>
+            ))}
+          </Actions>
         )}
         <Tiles>
           {f.tiles.map((t) => (

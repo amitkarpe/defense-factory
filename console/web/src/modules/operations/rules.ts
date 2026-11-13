@@ -1,8 +1,16 @@
 // The Rules page's facts (docs/foundation/M4.md, slice 3), from the old rule checks card's answer (Prowler).
-// No rule check yet is "Not checked", never green. Check and fix stay on the old page until M5.
+// No rule check yet is "Not checked", never green. M5, slice 3: Check now (one person) and a fix (a second look).
 import type { Rules } from '../../../../contract/operations.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
-import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row, type Tone } from './facts.ts';
+import {
+  dueIn,
+  NOT_CHECKED,
+  type CardCommand,
+  type CardFacts,
+  type Fact,
+  type Row,
+  type Tone,
+} from './facts.ts';
 
 const SEVERITY: Record<string, Tone> = { critical: 'danger', high: 'danger', medium: 'warn' };
 const severity = (s: string) => ({ text: s, tone: SEVERITY[s] ?? 'plain' });
@@ -111,4 +119,33 @@ export function rulesFacts(p: Rules, now = new Date()): CardFacts {
     ],
     running: !!p.job,
   };
+}
+
+/** The Rules buttons (M5, slice 3), as on the old card. Check now runs at once. The fix covers the fixes the old card
+ * ticks first; the bridge refuses it when the list changed since this page read it (`set`). */
+export function rulesCommands(p: Rules): CardCommand[] {
+  const check: CardCommand = {
+    id: 'rule-check',
+    title: 'Check now',
+    action: 'operations.rule-check',
+    input: {},
+    said: 'Check started. This page follows it.',
+  };
+  const chosen = (p.offers ?? []).filter((o) => o.ticked);
+  const targets = chosen.reduce((n, o) => n + o.targets.length, 0);
+  return [
+    ...(p.checked && p.fresh && p.set && chosen.length
+      ? [
+          {
+            id: 'rule-fix',
+            title: `Ask to fix ${plural(targets, 'finding')}`,
+            action: 'operations.rule-fix',
+            input: { set: p.set, fixes: chosen.map((o) => o.fix) },
+            said: 'Asked. A manager who did not ask decides, in Approvals.',
+            ends: 'asked' as const,
+          },
+        ]
+      : []),
+    ...(p.installed ? [check] : []),
+  ];
 }

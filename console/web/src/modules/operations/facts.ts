@@ -67,3 +67,35 @@ export const timeRow = (id: string, title: string, at: string | undefined, none 
   text: at ? '' : none,
   ...(at ? { at } : {}),
 });
+
+/** One button of a card (M5): a fixed command, shown only to a person whose role may ask for it. */
+export interface CardCommand {
+  id: string;
+  title: string;
+  /** The command's action, for example "operations.patch-install". Its last part names the route. */
+  action: string;
+  input: unknown;
+  /** What the page says when the server took it. */
+  said: string;
+  /** What the server's answer must say before the page says `said`: a job started (the default); "asked" (a change
+   * waits for a second person); "done" (a check whose answer is the card itself, at once). */
+  ends?: Ends;
+}
+/** The server's answer to an ask or an approval: the journal's request. */
+export interface Answered {
+  command: { state: string; result?: { jobId?: unknown; error?: unknown } | null };
+}
+/** `said` only when the answer confirms it: asked (a change), or done with a job (a start). Otherwise the
+ * refusal's words: the journal answers 200 with "failed" when the bridge refused or did not answer. */
+export type Ends = 'job' | 'asked' | 'done';
+export function confirmed(answer: Answered, said: string, ends: Ends = 'job'): string {
+  const { state, result } = answer.command;
+  const job = state === 'done' && typeof result?.jobId === 'string';
+  if (ends === 'job' ? job : state === ends) return said;
+  if (typeof result?.error === 'string' && result.error) throw new Error(result.error);
+  throw new Error(
+    state === 'unknown'
+      ? 'The bridge did not say whether the work started. Its page shows it.'
+      : 'The work did not start.',
+  );
+}

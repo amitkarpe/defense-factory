@@ -10,7 +10,7 @@ import { operationsModule } from './index.ts';
 /** `due` follows the clock when nothing ran yet: the rest must be equal. */
 const steady = (answer: unknown) => ({ ...(answer as object), due: undefined });
 
-test('MOCK: each page equals the old card’s sample, for a reader, and the module has no command', async () => {
+test('MOCK: each page equals the old card’s sample, for a reader', async () => {
   const s = server('MOCK', undefined, undefined, [operationsModule()]);
   for (const card of CARDS) {
     const r = await s.call(`/v1/operations/${card}`);
@@ -20,7 +20,6 @@ test('MOCK: each page equals the old card’s sample, for a reader, and the modu
     // A fresh sample has no check yet: the server ran the sample's own check once (M4.md, decision 2).
     if ('checked' in answer) assert.equal(answer.checked, true, card);
   }
-  assert.equal(operationsModule().commands, undefined);
 });
 
 test('LIVE: each page is the bridge’s read route, with the session; a bridge that does not answer or whose read fails is a 503', async () => {
