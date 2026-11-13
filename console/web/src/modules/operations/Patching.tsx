@@ -60,7 +60,7 @@ export function PatchingView({ kit }: { kit: ViewKit }) {
             label={t.label}
             value={t.value}
             tone={t.tone}
-            icon={f.checked || t.id === 'due' ? ICONS[t.id as keyof typeof ICONS] : NotCheckedIcon}
+            icon={t.value !== '—' ? ICONS[t.id as keyof typeof ICONS] : NotCheckedIcon}
             note={t.at ? `${t.note} ${time(t.at)}` : t.note}
           />
         ))}
@@ -74,11 +74,8 @@ export function PatchingView({ kit }: { kit: ViewKit }) {
         </Panel>
       </Panels>
       <Panels>
-        <Panel title="Missing patches" hint={f.checked ? `${answer.patches} in all` : 'Not checked'}>
-          <ItemList
-            rows={f.patches}
-            empty={f.checked ? 'Every approved patch is installed.' : 'Not checked: no server was scanned.'}
-          />
+        <Panel title="Missing patches" hint={f.missingHint}>
+          <ItemList rows={f.patches} empty={f.missingEmpty} />
         </Panel>
       </Panels>
     </>

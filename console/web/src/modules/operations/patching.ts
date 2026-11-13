@@ -29,38 +29,49 @@ const SEVERITY: Record<string, Tone> = { Critical: 'danger', Important: 'warn' }
 
 export function patchingFacts(p: Patching, now = new Date()) {
   const scanned = p.servers.filter((s) => s.operation);
+  // Some scanned, some not: the scanned ones count, but nothing is green until every server was scanned.
+  const unscanned = p.servers.length - scanned.length;
   const checked = scanned.length > 0;
+  const all = checked && unscanned === 0;
+  const rest = unscanned ? ` · ${plural(unscanned, 'server')} not checked` : '';
   const behind = scanned.filter((s) => s.missing > 0).length;
   const security = Math.max(0, ...scanned.map((s) => s.security));
   const restart = scanned.filter((s) => s.restartPending > 0).length;
   const failed = scanned.filter((s) => s.failed > 0).length;
+  const tone = (bad: boolean): Tone => (bad ? 'warn' : all ? 'ok' : 'plain');
   const tiles: Fact[] = [
     {
       id: 'behind',
       label: 'Servers behind',
       value: checked ? `${behind} of ${p.servers.length}` : '—',
-      tone: !checked ? 'plain' : behind ? 'warn' : 'ok',
-      note: !checked ? NOT_CHECKED : behind ? 'Miss approved patches' : 'Every approved patch is installed',
+      tone: checked ? tone(behind > 0) : 'plain',
+      note: !checked
+        ? NOT_CHECKED
+        : behind
+          ? `Miss approved patches${rest}`
+          : all
+            ? 'Every approved patch is installed'
+            : `${plural(unscanned, 'server')} not checked`,
     },
     {
       id: 'missing',
       label: 'Patches missing',
       value: checked ? String(p.patches) : '—',
-      tone: !checked ? 'plain' : p.patches ? 'warn' : 'ok',
-      note: !checked ? NOT_CHECKED : `Up to ${plural(security, 'security patch')} on one server`,
+      tone: checked ? tone(p.patches > 0) : 'plain',
+      note: !checked ? NOT_CHECKED : `Up to ${plural(security, 'security patch')} on one server${rest}`,
     },
     {
       id: 'restart',
       label: 'Restart pending',
       value: checked ? String(restart) : '—',
-      tone: !checked ? 'plain' : restart || failed ? 'warn' : 'ok',
+      tone: checked ? tone(restart + failed > 0) : 'plain',
       note: !checked
         ? NOT_CHECKED
         : failed
           ? `${plural(failed, 'server')} with a failed patch`
           : restart
             ? 'Servers wait for a restart'
-            : 'No server waits',
+            : `No server waits${rest}`,
     },
     {
       id: 'due',
@@ -128,5 +139,15 @@ export function patchingFacts(p: Patching, now = new Date()) {
         : 'No weekly scan in the lab.',
     },
   ];
-  return { checked, tiles, servers, patches, rhythm, running: !!p.job };
+  const missingEmpty = all
+    ? 'Every approved patch is installed.'
+    : checked
+      ? `Nothing missing on the scanned servers;${rest.replace(' ·', '')}.`
+      : 'Not checked: no server was scanned.';
+  const missingHint = all
+    ? `${p.patches} in all`
+    : checked
+      ? `${p.patches} on the scanned servers`
+      : NOT_CHECKED;
+  return { checked: all, tiles, servers, patches, rhythm, missingEmpty, missingHint, running: !!p.job };
 }

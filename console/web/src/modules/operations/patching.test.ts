@@ -48,3 +48,42 @@ test('a lab never scanned is "Not checked", and nothing on the page is green', (
   const tones = [...f.tiles.map((t) => t.tone), ...f.servers.map((s) => s.badge?.tone)];
   assert.ok(!tones.includes('ok'), `no green: ${tones.join(', ')}`);
 });
+
+test('one server scanned and one never scanned: the scanned one counts, and nothing is green', () => {
+  const f = patchingFacts({
+    servers: [
+      {
+        server: 'lab-a',
+        operation: 'Scan',
+        at: '2026-11-13T01:00:00.000Z',
+        missing: 0,
+        security: 0,
+        installed: 120,
+        restartPending: 0,
+        failed: 0,
+      },
+      { server: 'lab-b', missing: 0, security: 0, installed: 0, restartPending: 0, failed: 0 },
+    ],
+    missing: [],
+    patches: 0,
+    set: '',
+    summary: 'Every approved patch is installed on 1 server.',
+    schedule: null,
+    due: { at: '2026-11-13T01:00:00.000Z', overdue: true },
+  });
+  assert.equal(f.checked, false);
+  assert.deepEqual(
+    f.tiles.slice(0, 3).map((t) => [t.value, t.tone]),
+    [
+      ['0 of 2', 'plain'],
+      ['0', 'plain'],
+      ['0', 'plain'],
+    ],
+  );
+  assert.equal(f.tiles[0].note, '1 server not checked');
+  assert.equal(f.missingEmpty, 'Nothing missing on the scanned servers; 1 server not checked.');
+  assert.deepEqual(
+    f.servers.map((s) => s.badge?.text),
+    ['Up to date', 'Not checked'],
+  );
+});
