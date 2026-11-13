@@ -1,7 +1,7 @@
 // The People module (docs/foundation/M2.md, slice 2): who may act, by name and role, as the old page reads it.
 // LIVE reads the owner's people file on this Mac, read-only, with the old page's own reader (app/src/core).
 // MOCK shows the sample people. A row that the reader leaves out shows, with what was wrong. No e-mail is shown.
-import { readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { PersonRow } from '../../../contract/people.ts';
@@ -20,13 +20,23 @@ export const peopleFile = (env: Record<string, string | undefined>): string =>
 
 /** The file as the bridge reads it: no file is no list; a file that is too large or not JSON is one problem. */
 export function readFile(path: string): { people: Person[]; problems: string[] } {
+  // One open file, and at most one byte more than the limit is read: a file that grows after the open is not
+  // read whole (#239 review).
   let text: string;
+  let fd: number | undefined;
   try {
-    if (statSync(path).size > MAX_BYTES)
+    fd = openSync(path, 'r');
+    const buffer = Buffer.alloc(MAX_BYTES + 1);
+    let size = 0;
+    for (let n = 1; n > 0 && size < buffer.length; size += n)
+      n = readSync(fd, buffer, size, buffer.length - size, null);
+    if (size > MAX_BYTES)
       return { people: [], problems: ['The people list is larger than 64 KB. It was not read.'] };
-    text = readFileSync(path, 'utf8');
+    text = buffer.toString('utf8', 0, size);
   } catch {
     return { people: [], problems: [] };
+  } finally {
+    if (fd !== undefined) closeSync(fd);
   }
   try {
     return readPeople(JSON.parse(text));
