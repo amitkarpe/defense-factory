@@ -202,6 +202,35 @@ test('an operation: asked, approved, started, done. Each state has its audit lin
   );
 });
 
+test('the second look: the person who asked never decides, also when the roles allow it', async () => {
+  // A module whose managers may ask and decide. The kernel still wants a second person.
+  const both: OperationCommand<{ id: string; value: string }> = {
+    kind: 'operation',
+    action: 'twohats.ask',
+    approve: 'twohats.decide',
+    modes: ['MOCK'],
+    input: (raw) => raw as { id: string; value: string },
+    target: (input) => `thing:${input.id}`,
+    operation: 'demo-set',
+  };
+  const s = server('MOCK', undefined, undefined, [
+    {
+      id: 'twohats',
+      actions: { 'twohats.ask': ['manager'], 'twohats.decide': ['manager'] },
+      commands: [both],
+    },
+  ]);
+  const asked = await command(
+    await send(s, '/v1/twohats/commands/ask', DEV, { input: { id: 'a', value: 'x' } }),
+  );
+  const own = await send(s, '/v1/twohats/approvals/ask', DEV, { command: asked.id });
+  assert.equal(own.status, 403);
+  assert.match(await own.text(), /Another person must decide/);
+  assert.deepEqual(s.applied(), [], 'nothing ran');
+  const done = await command(await send(s, '/v1/twohats/approvals/ask', MEI, { command: asked.id }));
+  assert.deepEqual([done.state, done.askedBy, done.approvedBy], ['done', 'Dev Kumar', 'Mei Lin']);
+});
+
 test('an approval is refused when the thing changed after the request was made', async () => {
   const s = server('MOCK');
   const asked = await command(

@@ -11,7 +11,10 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Seven slices, one pull request each.
 
 - [x] Slice 0: the plan, and M1 closed.
-- [ ] 1 Automation and Fleet · 2 People · 3 Estate (Codex) · 4 Notice (MOCK; LIVE reader in M3) · 5 Palette and hash chain · 6 Second look and retire.
+- [x] 1 Automation and Fleet (#236, merged).
+- [ ] 2 People (#239) · 4 Notice, MOCK (#240) · 5 Palette, hash chain, #234 (#241) · 6 Second-look rule (this slice): in review.
+- [ ] 3 Estate (Codex, #238); then the old Estate tab and `server/` go, and PRs 210 to 212 close.
+- Moved to M3: the LIVE AI reader and Sources (with the console sign-in); a page for the second look (with the first real command).
 
 **Done: Goal 40, M1 — the foundation kernel and the Audit module** (PRs 224 to 233, merged 13 Nov 2026).
 - [x] Five slices merged; `./ci.sh` green on each; Codex built saved views from `docs/foundation/MODULE.md`.

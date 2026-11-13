@@ -228,6 +228,9 @@ export function createJournal(
       // Steps 1 and 2: `approved`, then `started`. Each is committed with its audit line before the provider is called.
       const approved = store.tx((tx) => {
         const row = must(tx, command, request.id);
+        // The second look (M2, decision 5): another person decides, whatever the roles allow.
+        if (row.asked_by === request.actor.name)
+          throw new Refusal(403, 'Another person must decide this request: you asked for it.');
         const mine = row.approved_by === request.actor.name;
         if (row.state !== 'asked' && !mine) throw new Refusal(409, 'This request is already decided.');
         // The same approval again. After `started` it is only read. A request that stopped at `approved`
