@@ -18,6 +18,8 @@ export { OPERATIONS_MOCK } from './commands.ts';
 const JOBS: Partial<Record<Card, (id: string) => unknown>> = {
   patching: (id) => sampleOps.patchJob(id),
   images: (id) => sampleOps.imageJob(id),
+  rules: (id) => sampleOps.ruleJob(id),
+  costs: (id) => sampleOps.costJob(id),
 };
 /** A job id: the sample's short ones in MOCK; the bridge seam checks the LIVE ones again. */
 const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;

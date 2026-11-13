@@ -2,7 +2,7 @@
 // LIVE: the one bridge route of the closed list, with the session of the person who decided; the bridge's words.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Images, OperationRow, Patching } from '../../../contract/operations.ts';
+import type { Costs, Images, OperationRow, Patching, Rules } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { operationsModule } from './index.ts';
@@ -136,6 +136,50 @@ test('MOCK: Images — make, replace, roll back and delete old, each with the se
   );
 });
 
+test('MOCK: Rules and Costs — a check runs at once for the one who asks; a fix or a tidy-up waits for a manager', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const send = sender(s, (name): Record<string, string> => ({ 'x-df-person': encodeURIComponent(name) }));
+  const read = async <T>(path: string) => (await (await s.call(path)).json()) as T;
+  const follow = async (card: string, jobId: string) => {
+    let job: { state: string };
+    do job = await read<typeof job>(`/v1/operations/${card}/jobs/${jobId}`);
+    while (job.state === 'running');
+  };
+  const decide = async (name: string, input: unknown) => {
+    const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
+    assert.equal(asked.data.command?.state, 'asked', JSON.stringify(asked));
+    const done = await send(`/v1/operations/approvals/${name}`, 'Mei Lin', {
+      command: asked.data.command!.id,
+    });
+    assert.equal(done.data.command?.state, 'done', JSON.stringify(done));
+    return (done.data.command!.result as { jobId: string }).jobId;
+  };
+
+  const check = await send('/v1/operations/commands/rule-check', 'Ben Tan', { input: {} });
+  assert.equal(check.data.command?.state, 'done', JSON.stringify(check));
+  await follow('rules', (check.data.command!.result as { jobId: string }).jobId);
+  const rules = await read<Rules>('/v1/operations/rules');
+  const fixes = rules.offers!.filter((o) => o.ticked).map((o) => o.fix);
+  assert.ok(fixes.length && rules.fresh && rules.set);
+  for (const bad of [[], ['rm -rf'], 'close-inbound'])
+    assert.equal(
+      (await send('/v1/operations/commands/rule-fix', 'Ben Tan', { input: { set: rules.set, fixes: bad } }))
+        .status,
+      400,
+    );
+  await follow('rules', await decide('rule-fix', { set: rules.set, fixes }));
+  const fixed = await read<Rules>('/v1/operations/rules');
+  assert.ok(!fixed.offers!.some((o) => fixes.includes(o.fix)), 'the chosen fixes are done');
+
+  // The cost check answers the card at once: done, with no job.
+  const costCheck = await send('/v1/operations/commands/cost-check', 'Ben Tan', { input: {} });
+  assert.equal(costCheck.data.command?.state, 'done');
+  const costs = await read<Costs>('/v1/operations/costs');
+  assert.ok(costs.mine!.length && costs.set);
+  await follow('costs', await decide('cost-tidy', { set: costs.set }));
+  assert.deepEqual((await read<Costs>('/v1/operations/costs')).mine, []);
+});
+
 test('LIVE: each change posts its one bridge route with the decider’s session; a refusal keeps the bridge’s words', async () => {
   const PEOPLE: Record<string, () => Response> = {
     'ben-token': person('Ben Tan', 'ops'),
@@ -203,6 +247,8 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     ['image-replace', '/api/images/replace', { image: 'defense-factory-image-20261114-040000' }],
     ['image-rollback', '/api/images/rollback', {}],
     ['image-delete', '/api/images/delete', {}],
+    ['rule-fix', '/api/rules/fix', { set: 'digest-2', fixes: ['close-inbound'] }],
+    ['cost-tidy', '/api/costs/tidy', { set: 'digest-3' }],
   ] as const) {
     const before = posts().length;
     const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });
@@ -212,6 +258,15 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     });
     assert.equal(done.data.command?.state, 'done', name);
     assert.deepEqual(posts().at(-1), [path, 'mei-token', JSON.stringify(input)]);
+  }
+  // A check only reads: the one who asks runs it, with their own session.
+  for (const [name, path] of [
+    ['rule-check', '/api/rules/check'],
+    ['cost-check', '/api/costs/check'],
+  ] as const) {
+    const ran = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input: {} });
+    assert.equal(ran.data.command?.state, 'done', name);
+    assert.deepEqual(posts().at(-1), [path, 'ben-token', '{}']);
   }
   const imageJob = await s.call('/v1/operations/images/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40', {
     'x-df-session': 'ben-token',

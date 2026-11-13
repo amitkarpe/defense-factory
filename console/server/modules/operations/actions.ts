@@ -10,5 +10,9 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.image-replace': ['ops', 'manager'],
   'operations.image-rollback': ['ops', 'manager'],
   'operations.image-delete': ['ops', 'manager'],
+  'operations.rule-check': ['ops', 'manager'],
+  'operations.rule-fix': ['ops', 'manager'],
+  'operations.cost-check': ['ops', 'manager'],
+  'operations.cost-tidy': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

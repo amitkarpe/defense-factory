@@ -132,7 +132,7 @@ test('a start is announced only when the server confirms it; a refused or silent
   const said = 'Scan started.';
   const answer = (state: string, result?: object) => ({ command: { state, result } });
   assert.equal(confirmed(answer('done', { jobId: 'job-1' }), said), said);
-  assert.equal(confirmed(answer('asked'), 'Asked.', true), 'Asked.');
+  assert.equal(confirmed(answer('asked'), 'Asked.', 'asked'), 'Asked.');
   // The journal answers 200 with "failed" when the bridge refused or did not answer.
   assert.throws(() => confirmed(answer('failed', { error: 'The list of patches changed.' }), said), {
     message: 'The list of patches changed.',

@@ -166,7 +166,7 @@ export function patchingCommands(p: Patching): CardCommand[] {
     action: 'operations.patch-install',
     input: { set: p.set, restart },
     said: 'Asked. A manager who did not ask decides, in Approvals.',
-    waits: true,
+    ends: 'asked',
   });
   return [scan, install(false), install(true)];
 }

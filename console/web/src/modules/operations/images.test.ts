@@ -100,12 +100,12 @@ test('the buttons (M5, slice 2): each shows only when it has work, and every one
     old: ['defense-factory-image-2026-09', 'defense-factory-image-2026-08'],
   });
   assert.deepEqual(
-    c.map((x) => [x.action, x.title, x.waits]),
+    c.map((x) => [x.action, x.title, x.ends]),
     [
-      ['operations.image-replace', 'Ask to replace 1 server', true],
-      ['operations.image-make', 'Ask to make this month’s image', true],
-      ['operations.image-rollback', 'Ask to roll back 1 server', true],
-      ['operations.image-delete', 'Ask to delete 2 old images', true],
+      ['operations.image-replace', 'Ask to replace 1 server', 'asked'],
+      ['operations.image-make', 'Ask to make this month’s image', 'asked'],
+      ['operations.image-rollback', 'Ask to roll back 1 server', 'asked'],
+      ['operations.image-delete', 'Ask to delete 2 old images', 'asked'],
     ],
   );
   assert.deepEqual(

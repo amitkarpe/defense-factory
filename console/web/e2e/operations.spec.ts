@@ -54,6 +54,7 @@ test('Rules: the sample after its check, with fixes on offer and the rest of the
   await expect(
     page.getByRole('region', { name: 'Fixes on offer' }).getByRole('listitem').first(),
   ).toBeVisible();
+  // A reader sees no button: checks and changes are for ops and managers (M5).
   await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'rules-light');
@@ -114,9 +115,7 @@ test('Costs: the sample after its check, this project’s leftovers and the list
   await expect(page.getByRole('region', { name: 'Other work: a list for the owner' })).toContainText(
     'sample-other-disk',
   );
-  await expect(
-    page.getByRole('main').getByRole('button', { name: /check|tidy|approve|delete/i }),
-  ).toHaveCount(0);
+  await expect(page.getByRole('main').getByRole('button', { name: /check|delete|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'costs-light');
 });
@@ -160,7 +159,7 @@ async function as(page: Page, name: string): Promise<void> {
 }
 
 // Last in this file: it changes the sample that the tests above read.
-test('M5: ops scans, asks to install, then to make the image; a manager who did not ask approves; the page follows the work', async ({
+test('M5: ops checks and asks (patching, image, costs); a manager who did not ask approves; the page follows the work', async ({
   page,
   request,
 }) => {
@@ -228,4 +227,26 @@ test('M5: ops scans, asks to install, then to make the image; a manager who did 
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'images-after-make-light');
+
+  // Slice 3: a check runs at once for the one who asks; a tidy-up waits for a manager.
+  await page.goto('/rules');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(note(page, 'Check started.')).toBeVisible();
+  // The sample runs one job at a time, as the old cards did: follow the check to its end first.
+  await expect(running()).toBeVisible();
+  await expect(running()).toBeHidden({ timeout: 20_000 });
+  await page.goto('/costs');
+  await page.getByRole('button', { name: 'Check now' }).click();
+  await expect(note(page, 'Checked.')).toBeVisible();
+  await page.getByRole('button', { name: /^Ask to delete 2 leftovers, save USD 3.40 a month$/ }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Delete leftovers');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+  await page.goto('/costs');
+  await expect(page.getByText('None. This project left nothing behind.')).toBeVisible({ timeout: 20_000 });
 });
