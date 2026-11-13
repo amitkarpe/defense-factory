@@ -252,3 +252,22 @@ test('pages far from the view are forgotten, and asked again when they come back
   cache.want(0, 9);
   assert.equal(s.asks.length, asked + 1);
 });
+
+test('a page that is forgotten while it loads stays forgotten when its answer arrives', async () => {
+  const s = source();
+  const cache = new GridCache(s.load, 10);
+  // A fast scroll: more pages than the cache keeps are asked for, and none has answered yet.
+  for (let page = 0; page < KEEP_PAGES + 5; page += 1) cache.want(page * 10, page * 10 + 9);
+  await s.asks.at(-1)!.answer('r1', 10_000);
+  assert.equal(id(cache, (KEEP_PAGES + 4) * 10), `r1-${(KEEP_PAGES + 4) * 10}`);
+  // The answer for page 0 arrives late. The page was forgotten, and it does not come back.
+  await s.asks[0].answer('r1', 10_000);
+  assert.equal(id(cache, 0), 'loading');
+  await s.asks[1].fail('too late');
+  assert.equal(id(cache, 10), 'loading');
+  assert.equal(cache.firstError(), null);
+  // In view again, it is asked for again.
+  const asked = s.asks.length;
+  cache.want(0, 9);
+  assert.equal(s.asks.length, asked + 1);
+});

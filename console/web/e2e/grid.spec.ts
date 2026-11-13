@@ -222,6 +222,15 @@ test('G7: the source changes while the grid is open, and again while old pages a
       await expect(selection(page)).toContainText('No line selected');
     }
   }
+
+  // A new "all matching", made on the rows of the new revision, stays, and the export has every line.
+  // (Only a selection that is older than a change is dropped.)
+  await page.getByRole('checkbox', { name: /^Select all .* that match$/ }).check();
+  await expect(selection(page)).toContainText('12,000 of 12,000 lines selected');
+  await page.getByRole('button', { name: 'Look for changes' }).click();
+  await page.waitForTimeout(500);
+  await expect(selection(page)).toContainText('12,000 of 12,000 lines selected');
+  expect((await exported(page)).lines).toHaveLength(12_000);
 });
 
 test('G7: a grid that nobody touches learns of a change by itself', async ({ page, request }) => {
