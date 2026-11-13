@@ -67,3 +67,14 @@ export const timeRow = (id: string, title: string, at: string | undefined, none 
   text: at ? '' : none,
   ...(at ? { at } : {}),
 });
+
+/** One button of a card (M5): a fixed command, shown only to a person whose role may ask for it. */
+export interface CardCommand {
+  id: string;
+  title: string;
+  /** The command's action, for example "operations.patch-install". Its last part names the route. */
+  action: string;
+  input: unknown;
+  /** What the page says when the server took it. */
+  said: string;
+}

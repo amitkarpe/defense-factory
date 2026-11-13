@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
-import { NOT_CHECKED, patchingFacts } from './patching.ts';
+import { NOT_CHECKED, patchingCommands, patchingFacts } from './patching.ts';
 
 test('the old card’s sample: both servers behind, ten patches, the first one critical', () => {
   const f = patchingFacts(sampleOps.patching());
@@ -112,4 +112,17 @@ test('a server with failed patches and none missing is not "Up to date"', () => 
   assert.deepEqual(f.panels[0].rows[0].badge, { text: '2 patches failed', tone: 'danger' });
   assert.deepEqual([f.tiles[0].value, f.tiles[0].tone], ['1 of 1', 'warn']);
   assert.equal(f.tiles[2].tone, 'warn');
+});
+
+test('the buttons (M5): a scan always; an install only when every server was scanned and a patch is missing', () => {
+  const p = sampleOps.patching();
+  const ids = (q: typeof p) => patchingCommands(q).map((c) => c.id);
+  assert.deepEqual(ids(p), ['patch-scan', 'patch-install', 'patch-install-restart']);
+  assert.deepEqual(patchingCommands(p)[1]!.input, { set: p.set, restart: false });
+  assert.deepEqual(ids({ ...p, patches: 0 }), ['patch-scan']);
+  assert.deepEqual(
+    ids({ ...p, servers: p.servers.map((s, i) => (i ? s : { ...s, operation: undefined })) }),
+    ['patch-scan'],
+  );
+  assert.deepEqual(ids({ ...p, servers: [] }), []);
 });

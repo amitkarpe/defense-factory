@@ -9,7 +9,18 @@ export { SearchField, TextArea, TextField, Form, FileField, SelectField } from '
 export { clock, count, countOf, sgt, time } from './format.ts';
 export * from './icons.ts';
 export { Menu, MenuCheck, MenuChoice, MenuItem, MenuNote } from './menu.tsx';
-export { BarList, ItemList, Lead, MeterList, Panel, Panels, Tile, Tiles, TrendChart } from './dashboard.tsx';
+export {
+  Actions,
+  BarList,
+  ItemList,
+  Lead,
+  MeterList,
+  Panel,
+  Panels,
+  Tile,
+  Tiles,
+  TrendChart,
+} from './dashboard.tsx';
 export { Notes, say } from './notes.tsx';
 export { Palette, type Entry } from './palette.tsx';
 export { Banner, EmptyState, ErrorState } from './state.tsx';

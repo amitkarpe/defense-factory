@@ -1,7 +1,7 @@
 // The one seam from the console server to the old bridge (docs/foundation/M3.md, decision 4). LIVE only.
 // It knows the routes below and nothing else. It sends the person's own session, so the bridge decides who acts.
 // The console makes no AWS call itself (A10): the bridge reads AWS for it.
-import type { Card } from '../../contract/operations.ts';
+import { BRIDGE_OPERATIONS, type BridgeOperation, type Card } from '../../contract/operations.ts';
 import { Refusal } from './auth.ts';
 
 /** What a module may ask of the bridge, for the person of this request. */
@@ -12,7 +12,12 @@ export interface Bridge {
   feeds(): Promise<unknown>;
   /** The old Operations card's read route, /api/<card> (M4). The bridge reads AWS for it and changes nothing. */
   card(card: Card): Promise<unknown>;
+  /** One fixed change (M5): the bridge route of the closed list, with this person's session. */
+  post(operation: BridgeOperation, body: object): Promise<unknown>;
+  /** A job that a change started, by the card's job read route (/api/<card>/jobs/<id>). It changes nothing. */
+  job(card: Card, id: string): Promise<unknown>;
 }
+const JOB_ID = /^[0-9a-f-]{36}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
 
 const NO_BRIDGE = 'The bridge on this Mac does not answer.';
@@ -24,7 +29,12 @@ export function bridgePort(options: {
 }): BridgePort {
   const ask = options.fetch ?? fetch;
   const call = async (
-    path: '/api/match' | '/api/feeds' | `/api/${Card}`,
+    path:
+      | '/api/match'
+      | '/api/feeds'
+      | `/api/${Card}`
+      | `/api/${Card}/jobs/${string}`
+      | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
   ): Promise<unknown> => {
@@ -58,5 +68,10 @@ export function bridgePort(options: {
     match: (files) => call('/api/match', { files, readOnly: true }, token),
     feeds: () => call('/api/feeds', undefined, token),
     card: (card) => call(`/api/${card}`, undefined, token),
+    post: (operation, body) => call(BRIDGE_OPERATIONS[operation].path, body, token),
+    job: (card, id) => {
+      if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
+      return call(`/api/${card}/jobs/${id}`, undefined, token);
+    },
   });
 }

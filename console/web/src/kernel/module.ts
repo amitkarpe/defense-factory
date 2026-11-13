@@ -81,6 +81,10 @@ export type Group = 'main' | 'operations' | 'modules';
 export interface ViewKit {
   get<A>(path: string): Promise<A>;
   mode: string;
+  /** A command (M5). Each gets its own idempotency key. The server checks the person again. */
+  post<A>(path: string, body: unknown): Promise<A>;
+  /** Whether this person's role may do the action, to show or hide its button. */
+  may(action: string): boolean;
 }
 
 /** A page that is not a list, such as the Overview. It draws with the parts of kernel/ui only. */

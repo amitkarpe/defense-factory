@@ -17,11 +17,21 @@ import {
   type Policy,
   type SignInStep,
 } from './auth.ts';
-import type { BridgePort } from './bridge.ts';
+import { BRIDGE_OPERATIONS, isBridgeOperation, type BridgeOperation } from '../../contract/operations.ts';
+import type { Bridge, BridgePort } from './bridge.ts';
 import type { Store } from './db.ts';
 import { createJournal, requestsOf, type Journal, type Label } from './journal.ts';
 import { wrongMode, type Mode } from './mode.ts';
-import type { Command, Env, Handler, OperationCommand, Provider, RouteRow, ServerModule } from './module.ts';
+import type {
+  Command,
+  Env,
+  Handler,
+  OperationCommand,
+  Provider,
+  ProviderRun,
+  RouteRow,
+  ServerModule,
+} from './module.ts';
 
 export interface Kernel {
   mode: Mode;
@@ -65,15 +75,33 @@ export interface App {
   follow(): void;
 }
 
+/** LIVE (M5, decision 1): each operation of the closed list posts its one bridge route, as the person who decided. */
+function bridgeProvider(): Provider {
+  return Object.fromEntries(
+    (Object.keys(BRIDGE_OPERATIONS) as BridgeOperation[]).map((name) => [
+      name,
+      {
+        apply: async (input: unknown, run: ProviderRun) => {
+          if (!run.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+          return run.bridge.post(name, input as object);
+        },
+      },
+    ]),
+  );
+}
+
 export function createApp(kernel: Kernel): App {
-  // M1: a LIVE server has no provider at all, so no command can leave this Mac from it.
-  if (kernel.mode === 'LIVE' && kernel.provider) throw new Error('A LIVE server gets no provider in M1.');
+  // A LIVE server is never given a provider. Its only one is the kernel's own (M5, decision 1): each operation of
+  // the contract's closed list posts its one bridge route, with the session of the person who decided.
+  if (kernel.mode === 'LIVE' && kernel.provider)
+    throw new Error('A LIVE server gets no provider of its own: its changes go to the bridge list only.');
   if (kernel.mode === 'MOCK' && kernel.bridge) throw new Error('A MOCK server never gets the bridge.');
   const policy = policyOf(kernel.modules);
   const routes: RouteRow[] = [];
   const queryBudgets = new Map<string, number>();
   const commands: Command[] = [];
-  const journal = createJournal(kernel.store, { label: kernel.label, provider: kernel.provider });
+  const provider = kernel.mode === 'LIVE' ? bridgeProvider() : kernel.provider;
+  const journal = createJournal(kernel.store, { label: kernel.label, provider });
   const app = new Hono<Env>();
 
   // Sessions (M3 slice 1). The cookie holds only a random id of this server; the bridge's token stays here, in
@@ -196,7 +224,7 @@ export function createApp(kernel: Kernel): App {
   const open = (command: Command): void => {
     const here =
       command.modes.includes(kernel.mode) &&
-      (command.kind === 'change' || (kernel.provider && Object.hasOwn(kernel.provider, command.operation)));
+      (command.kind === 'change' || (provider && Object.hasOwn(provider, command.operation)));
     if (!here)
       throw new Refusal(409, kernel.mode === 'LIVE' ? LIVE_CLOSED : 'This change is not open in this mode.');
   };
@@ -210,9 +238,25 @@ export function createApp(kernel: Kernel): App {
     if (!command.action.startsWith(`${module.id}.`) || !COMMAND_NAME.test(name)) {
       throw new Error(`${module.id}: "${command.action}" cannot be the action of a command.`);
     }
-    // M1: no command runs in LIVE. This line goes when a later milestone opens the first one.
-    if (command.modes.length !== 1 || command.modes[0] !== 'MOCK') {
-      throw new Error(`${module.id}: the command ${command.action} must be MOCK only in M1.`);
+    // A command may run in LIVE only when it posts one route of the closed bridge list (M5). Everything else
+    // stays MOCK only, as in M1.
+    const bridged = command.kind === 'operation' && isBridgeOperation(command.operation);
+    const modesOk = bridged
+      ? command.modes.length > 0 && command.modes.every((m) => m === 'MOCK' || m === 'LIVE')
+      : command.modes.length === 1 && command.modes[0] === 'MOCK';
+    if (!modesOk) {
+      throw new Error(
+        `${module.id}: the command ${command.action} must be MOCK only, unless it is on the bridge list.`,
+      );
+    }
+    if (
+      command.kind === 'operation' &&
+      command.readOnly &&
+      !(bridged && BRIDGE_OPERATIONS[command.operation as BridgeOperation].readOnly)
+    ) {
+      throw new Error(
+        `${module.id}: the command ${command.action} is not a read-only check on the bridge list.`,
+      );
     }
     commands.push(command);
     add(
@@ -235,7 +279,17 @@ export function createApp(kernel: Kernel): App {
           rev: command.revision ? (rev as number) : undefined,
           actor: c.var.actor,
         };
-        return c.json({ command: journal.submit(command, request) });
+        const asked = journal.submit(command, request);
+        // A read-only check runs at once, by the person who asked (M5, decision 2).
+        if (command.kind === 'operation' && command.readOnly && asked.state === 'asked')
+          return c.json({
+            command: await journal.approve(command, {
+              id: asked.id,
+              actor: c.var.actor,
+              bridge: c.var.bridge,
+            }),
+          });
+        return c.json({ command: asked });
       },
       true,
     );
@@ -246,7 +300,10 @@ export function createApp(kernel: Kernel): App {
     const decide = (
       kind: 'approvals' | 'readbacks',
       action: string,
-      run: (c: OperationCommand, r: { id: string; actor: Env['Variables']['actor'] }) => Promise<unknown>,
+      run: (
+        c: OperationCommand,
+        r: { id: string; actor: Env['Variables']['actor']; bridge?: Bridge },
+      ) => Promise<unknown>,
     ) =>
       add(
         module,
@@ -256,7 +313,7 @@ export function createApp(kernel: Kernel): App {
         async (c) => {
           open(command);
           const id = commandId(await body(c));
-          return c.json({ command: await run(command, { id, actor: c.var.actor }) });
+          return c.json({ command: await run(command, { id, actor: c.var.actor, bridge: c.var.bridge }) });
         },
         true,
       );

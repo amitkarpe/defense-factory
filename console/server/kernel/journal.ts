@@ -6,6 +6,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { append } from './audit.ts';
 import { Refusal, type Actor } from './auth.ts';
 import type { Reader, Store, Tx } from './db.ts';
+import type { Bridge } from './bridge.ts';
 import type { Command, OperationCommand, Provider } from './module.ts';
 
 /** The second step of the kernel's migrations. */
@@ -80,6 +81,8 @@ export interface RequestView {
   askedBy: string;
   askedAt: string;
   decidedBy: string | null;
+  /** What the provider answered (a job id), or the words of its failure. */
+  result: unknown;
 }
 /** The requests of one action, newest first. A module reads the journal through this, never with its own SQL. */
 export const requestsOf = (read: Reader, action: string): RequestView[] =>
@@ -90,6 +93,7 @@ export const requestsOf = (read: Reader, action: string): RequestView[] =>
     askedBy: r.asked_by,
     askedAt: r.asked_at ?? '',
     decidedBy: r.approved_by,
+    result: r.result === null ? null : JSON.parse(r.result),
   }));
 
 /** JSON with the keys in order, so the same body always has the same hash. */
@@ -244,13 +248,17 @@ export function createJournal(
     },
 
     /** The approval, and then the run. The label is this server's own: a request can never name it. */
-    async approve(command: OperationCommand, request: { id: string; actor: Actor }): Promise<CommandView> {
+    async approve(
+      command: OperationCommand,
+      request: { id: string; actor: Actor; bridge?: Bridge },
+    ): Promise<CommandView> {
       const provider = operation(command);
       // Steps 1 and 2: `approved`, then `started`. Each is committed with its audit line before the provider is called.
       const approved = store.tx((tx) => {
         const row = must(tx, command, request.id);
-        // The second look (M2, decision 5): another person decides, whatever the roles allow.
-        if (row.asked_by === request.actor.name)
+        // The second look (M2, decision 5): another person decides, whatever the roles allow. A read-only check
+        // (M5, decision 2) is the one exception: the kernel lets only the closed read-only list carry the flag.
+        if (row.asked_by === request.actor.name && !command.readOnly)
           throw new Refusal(403, 'Another person must decide this request: you asked for it.');
         const mine = row.approved_by === request.actor.name;
         if (row.state !== 'asked' && !mine) throw new Refusal(409, 'This request is already decided.');
@@ -276,7 +284,7 @@ export function createJournal(
       const input: unknown = JSON.parse(started.input);
       let end: { state: 'done' | 'failed'; result: unknown };
       try {
-        end = { state: 'done', result: (await provider.apply(input)) ?? null };
+        end = { state: 'done', result: (await provider.apply(input, { bridge: request.bridge })) ?? null };
       } catch (error) {
         end = {
           state: 'failed',

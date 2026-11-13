@@ -429,15 +429,21 @@ const build = (mode: 'MOCK' | 'LIVE', extra: { provider?: boolean; commands?: Co
   });
 };
 
-test('M1 has two more locks: a LIVE server gets no provider, and a command is MOCK only', () => {
+test('the LIVE locks (M1, opened only by M5): no provider of its own; LIVE only for the closed bridge list', () => {
   const [note, ask] = demoModule().module.commands as [ChangeCommand, OperationCommand];
-  assert.throws(() => build('LIVE', { provider: true }), /A LIVE server gets no provider in M1/);
-  assert.throws(
-    () => build('MOCK', { commands: [{ ...note, modes: ['MOCK', 'LIVE'] }] }),
-    /must be MOCK only in M1/,
+  assert.throws(() => build('LIVE', { provider: true }), /A LIVE server gets no provider of its own/);
+  const mockOnly = /must be MOCK only, unless it is on the bridge list/;
+  assert.throws(() => build('MOCK', { commands: [{ ...note, modes: ['MOCK', 'LIVE'] }] }), mockOnly);
+  assert.throws(() => build('MOCK', { commands: [{ ...ask, modes: ['LIVE'] }] }), mockOnly);
+  assert.throws(() => build('MOCK', { commands: [{ ...ask, modes: [] }] }), mockOnly);
+  // On the bridge list, a command may run in LIVE; only a read-only operation may skip the second look.
+  const install = { ...ask, operation: 'patch-install', modes: ['MOCK', 'LIVE'] } as OperationCommand;
+  assert.doesNotThrow(() => build('LIVE', { commands: [install] }));
+  assert.throws(() => build('LIVE', { commands: [{ ...install, readOnly: true }] }), /not a read-only check/);
+  assert.throws(() => build('MOCK', { commands: [{ ...ask, readOnly: true }] }), /not a read-only check/);
+  assert.doesNotThrow(() =>
+    build('LIVE', { commands: [{ ...install, operation: 'patch-scan', readOnly: true }] }),
   );
-  assert.throws(() => build('MOCK', { commands: [{ ...ask, modes: ['LIVE'] }] }), /must be MOCK only in M1/);
-  assert.throws(() => build('MOCK', { commands: [{ ...ask, modes: [] }] }), /must be MOCK only in M1/);
   // A command is declared like a route: its action is in the module's table, and the approval is another action.
   assert.throws(() => build('MOCK', { commands: [{ ...note, action: 'demo.other' }] }), /not in its actions/);
   assert.throws(
