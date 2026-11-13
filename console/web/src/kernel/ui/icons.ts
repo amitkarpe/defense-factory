@@ -7,6 +7,7 @@ export {
   CircleDashed as NotCheckedIcon,
   Disc3 as ImageIcon,
   Archive as OldIcon,
+  ListChecks as RulesIcon,
   RotateCcw as RestartIcon,
   ShieldAlert as SecurityIcon,
   ArrowDownRight as DownRightIcon,

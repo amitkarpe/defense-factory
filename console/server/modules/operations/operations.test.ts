@@ -7,7 +7,7 @@ import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, person, server } from '../../test/app.ts';
 import { operationsModule } from './index.ts';
 
-/** `due` follows the clock when nothing was installed yet: the rest must be equal. */
+/** `due` follows the clock when nothing ran yet: the rest must be equal. */
 const steady = (answer: unknown) => ({ ...(answer as object), due: undefined });
 
 test('MOCK: each page equals the old card’s sample, for a reader, and the module has no command', async () => {
@@ -15,9 +15,10 @@ test('MOCK: each page equals the old card’s sample, for a reader, and the modu
   for (const card of CARDS) {
     const r = await s.call(`/v1/operations/${card}`);
     assert.equal(r.status, 200, card);
-    const answer = (await r.json()) as { due: { overdue: boolean } };
+    const answer = (await r.json()) as { checked?: boolean };
     assert.deepEqual(steady(answer), steady(JSON.parse(JSON.stringify(sampleOps[card]()))), card);
-    assert.equal(answer.due.overdue, true, card);
+    // A fresh sample has no check yet: the server ran the sample's own check once (M4.md, decision 2).
+    if ('checked' in answer) assert.equal(answer.checked, true, card);
   }
   assert.equal(operationsModule().commands, undefined);
 });

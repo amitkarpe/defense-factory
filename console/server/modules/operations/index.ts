@@ -13,7 +13,21 @@ export { OPERATIONS_ACTIONS };
 const SAMPLE: Record<Card, () => unknown> = {
   patching: () => sampleOps.patching(),
   images: () => sampleOps.images(),
+  rules: () => sampleOps.rules(),
 };
+
+/**
+ * A fresh sample has no rule check yet. As a person presses "Check" on the old card, the server runs the sample's
+ * own check once, on its own copy of the sample: nothing outside this process changes (M4.md, decision 2).
+ */
+function checkSample(): void {
+  if (!sampleOps.rules().checked) {
+    const { jobId } = sampleOps.ruleCheck();
+    // The sample answers "running" on the first look and "done" on the second.
+    sampleOps.ruleJob(jobId);
+    sampleOps.ruleJob(jobId);
+  }
+}
 
 export function operationsModule(): ServerModule {
   return {
@@ -21,6 +35,7 @@ export function operationsModule(): ServerModule {
     actions: OPERATIONS_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
+      if (!live) checkSample();
       for (const card of CARDS) {
         kit.get(`/v1/operations/${card}`, 'operations.read', async (c) => {
           if (!live) return c.json(SAMPLE[card]());

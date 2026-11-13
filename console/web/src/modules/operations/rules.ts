@@ -1,0 +1,114 @@
+// The Rules page's facts (docs/foundation/M4.md, slice 3), from the old rule checks card's answer (Prowler).
+// No rule check yet is "Not checked", never green. Check and fix stay on the old page until M5.
+import type { Rules } from '../../../../contract/operations.ts';
+import { plural } from '../../../../../app/src/core/plural.ts';
+import { dueIn, NOT_CHECKED, type CardFacts, type Fact, type Row, type Tone } from './facts.ts';
+
+const SEVERITY: Record<string, Tone> = { critical: 'danger', high: 'danger', medium: 'warn' };
+const severity = (s: string) => ({ text: s, tone: SEVERITY[s] ?? 'plain' });
+
+export function rulesFacts(p: Rules, now = new Date()): CardFacts {
+  const c = p.checked ? p.counts : undefined;
+  const none = (id: string, label: string): Fact => ({
+    id,
+    label,
+    icon: 'notChecked',
+    value: '—',
+    tone: 'plain',
+    note: NOT_CHECKED,
+  });
+  const tiles: Fact[] = c
+    ? [
+        {
+          id: 'failed',
+          label: 'Failed findings',
+          icon: 'security',
+          value: String(c.fail),
+          tone: c.critical || c.high ? 'danger' : c.fail ? 'warn' : 'ok',
+          note: `${c.critical} critical · ${c.high} high · ${c.medium} medium`,
+        },
+        {
+          id: 'ours',
+          label: "This project's",
+          icon: 'fix',
+          value: String(c.ours),
+          tone: c.ours ? 'warn' : 'ok',
+          note: `${c.fixable} can be fixed here`,
+        },
+        {
+          id: 'pass',
+          label: 'Passed',
+          icon: 'clean',
+          value: String(c.pass),
+          tone: 'plain',
+          note: `Of ${plural(c.total, 'finding')} checked`,
+        },
+      ]
+    : [none('failed', 'Failed findings'), none('ours', "This project's"), none('pass', 'Passed')];
+  tiles.push({
+    id: 'due',
+    label: 'Next check',
+    icon: 'due',
+    value: dueIn(p.due, now),
+    tone: p.due.overdue ? 'warn' : 'plain',
+    note: p.at ? 'Last check' : 'No check yet',
+    ...(p.at ? { at: p.at } : {}),
+  });
+  const offers: Row[] = (p.offers ?? []).map((o) => ({
+    id: o.fix,
+    title: o.label,
+    text: `${o.targets.join(', ')} · Rule not met: ${o.rules.join('; ')}`,
+    badge: severity(o.severity),
+  }));
+  const person: Row[] = (p.person ?? []).map((g) => ({
+    id: g.rule,
+    title: g.title,
+    text: `${g.resources.join(', ')}${g.unseen ? ' · not seen in the re-check' : ''}`,
+    badge: severity(g.severity),
+  }));
+  const rest: Row[] = (p.rest ?? []).map((g) => ({
+    id: g.rule,
+    title: g.title,
+    text: `${g.service} · ${plural(g.count, 'resource')}`,
+    badge: severity(g.severity),
+  }));
+  if ((p.restRules ?? 0) > rest.length)
+    rest.push({
+      id: 'more',
+      title: `…and ${(p.restRules ?? 0) - rest.length} more rules`,
+      text: 'Report only.',
+    });
+  const notYet = 'Not checked: no rule check yet.';
+  return {
+    summary: [
+      'Open ports, encryption, logging: Prowler reads the account and changes nothing.',
+      p.installed ? '' : 'Prowler is not installed on this Mac.',
+      c ? (p.summary ?? '') : 'No rule check yet.',
+      c && !p.fresh ? 'The last check is more than an hour old.' : '',
+    ]
+      .filter(Boolean)
+      .join(' '),
+    tiles,
+    panels: [
+      {
+        title: 'Fixes on offer',
+        hint: "This project's resources",
+        rows: offers,
+        empty: c ? 'No fix on offer.' : notYet,
+      },
+      {
+        title: 'A person looks',
+        hint: 'No fix here',
+        rows: person,
+        empty: c ? 'Nothing for a person.' : notYet,
+      },
+      {
+        title: 'The rest of the account',
+        hint: c ? `${plural(p.restRules ?? 0, 'rule')} not met · report only` : NOT_CHECKED,
+        rows: rest,
+        empty: c ? 'Every rule is met on other resources.' : notYet,
+      },
+    ],
+    running: !!p.job,
+  };
+}
