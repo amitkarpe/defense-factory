@@ -14,7 +14,7 @@
       "file": "people.json",
       "env": "DF_PEOPLE_FILE",
       "writer": "owner",
-      "console": "none",
+      "console": "read",
       "what": "Who may act, and each role"
     },
     {
