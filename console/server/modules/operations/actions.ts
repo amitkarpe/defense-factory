@@ -28,5 +28,6 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.notice-replied': ['ops', 'manager'],
   'operations.mail-done': ['ops', 'manager'],
   'operations.mail-pull': ['ops', 'manager'],
+  'operations.memory-import': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

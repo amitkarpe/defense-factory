@@ -44,6 +44,9 @@ const READS: Record<string, string> = {
   'GET /api/servers': 'GET /v1/estate/resources',
   'GET /api/earned': 'GET /v1/automation/types',
   'GET /api/fleet': 'GET /v1/automation/fleet',
+  // The memory file (slice 6): the Audit export writes the same format, of the lines a person selects (all of them).
+  'GET /api/memory/export': 'POST /v1/audit/entries/export',
+  'GET /api/trail': 'GET /v1/audit/entries/:id/trail',
   // Sign-in (M3): the console's own session asks the bridge.
   'POST /api/signin/me': 'GET /v1/meta',
   'POST /api/signin/password': 'POST /v1/session/password',
@@ -59,9 +62,6 @@ const OPEN = [
   'POST /api/signin/register',
   'GET /api/agent/events',
   'GET /api/health',
-  'GET /api/memory/export',
-  'GET /api/trail',
-  'POST /api/memory/import',
 ];
 
 test('every bridge route has a console home, or is on the open list', () => {

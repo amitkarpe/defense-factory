@@ -1,9 +1,10 @@
 // The Audit module (docs/foundation/M1.md, section 5.1): the log of every drop and every decision, as a list.
-// It reads, and it has no command. The old Audit tab and the bridge's route stay as they are.
+// It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
+import { Refusal } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
 import { followLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
@@ -57,6 +58,12 @@ export function auditModule(env: Record<string, string | undefined> = process.en
       kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {
         const { rows } = await selected(c, list);
         return c.json(live ? makeExport(rows) : mockExport(rows));
+      });
+      // AWS's own record of one line (CloudTrail, the bridge's /api/trail). LIVE only: sample lines ran nowhere.
+      kit.get('/v1/audit/entries/:id/trail', 'audit.trail', async (c) => {
+        if (!live || !c.var.bridge)
+          throw new Refusal(409, 'Sample data: these lines ran nowhere, so AWS has no record.');
+        return c.json(await c.var.bridge.trail(c.req.param('id') ?? ''));
       });
     },
   };

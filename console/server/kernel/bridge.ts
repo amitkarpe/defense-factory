@@ -26,8 +26,12 @@ export interface Bridge {
   inboxRead(name: string): Promise<unknown>;
   /** The text of a scanned PDF, read on the bridge's Mac. Nothing leaves the Mac. */
   scan(name: string, data: string): Promise<unknown>;
+  /** AWS's own record (CloudTrail) of one line of the log. The bridge reads it; nothing is created. */
+  trail(entryId: string): Promise<unknown>;
 }
 const JOB_ID = /^[0-9a-f-]{36}$/;
+/** A line of the log: its time and a short random part, for example "2026-11-14T01:00:00.000Z-ab12cd". */
+const ENTRY_ID = /^[\w:.-]{1,80}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
 
 const NO_BRIDGE = 'The bridge on this Mac does not answer.';
@@ -49,6 +53,7 @@ export function bridgePort(options: {
       | '/api/inbox'
       | '/api/inbox/read'
       | '/api/scan'
+      | `/api/trail?entry=${string}`
       | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
@@ -100,5 +105,9 @@ export function bridgePort(options: {
     inbox: () => call('/api/inbox', undefined, token),
     inboxRead: (name) => call('/api/inbox/read', { name }, token),
     scan: (name, data) => call('/api/scan', { name, data }, token),
+    trail: (entryId) => {
+      if (!ENTRY_ID.test(entryId)) throw new Refusal(400, 'Name a line of the log.');
+      return call(`/api/trail?entry=${encodeURIComponent(entryId)}`, undefined, token);
+    },
   });
 }

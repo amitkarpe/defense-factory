@@ -51,6 +51,8 @@ export const BRIDGE_OPERATIONS = {
   // mailbox. Each changes only the folder on the bridge's Mac: no server, no AWS, no log of a fix. One person.
   'mail-done': { path: '/api/inbox/done', readOnly: true },
   'mail-pull': { path: '/api/inbox/pull', readOnly: true },
+  // The memory of another Mac (slice 6): its lab lines join this log, marked as imported. It changes no server.
+  'memory-import': { path: '/api/memory/import', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>
