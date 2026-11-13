@@ -7,19 +7,20 @@ export interface WeekTile {
 }
 
 export interface Overview {
-  /** The time of the newest log line: "as of". Empty for an empty log. */
+  /** LIVE: now. MOCK: the time of the newest log line. Empty for an empty MOCK log. */
   asOf: string;
   lines: number;
   people: number;
   tiles: {
     read: WeekTile;
-    fixed: WeekTile;
+    /** Fix runs: approved runs and patch installs, finished or not. */
+    runs: WeekTile;
     declined: WeekTile;
     clean: { value: number; of: number };
     person: { value: number };
   };
-  /** The 30 days up to `asOf`: notices read and fixes done, per day (Singapore time). */
-  trend: { day: string; read: number; fixed: number }[];
+  /** The 30 days up to `asOf`: notices read and fix runs, per day (Singapore time). */
+  trend: { day: string; read: number; runs: number }[];
   /** The log lines of those 30 days, by kind, the most first. */
   byKind: { kind: string; label: string; n: number }[];
   /** Each fix type, on its way to a clean record. */

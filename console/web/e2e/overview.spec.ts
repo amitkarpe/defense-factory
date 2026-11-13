@@ -9,7 +9,7 @@ for (const look of ['light', 'dark'] as const) {
     await page.goto('/overview');
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
     await expect(page.getByRole('link', { name: /Notices read, 7 days/ })).toBeVisible();
-    await expect(page.getByRole('img', { name: /Notices read and Fixes done per day/ })).toBeVisible();
+    await expect(page.getByRole('img', { name: /Notices read and Fix runs per day/ })).toBeVisible();
     await expect(page.getByRole('region', { name: 'Log lines by kind' }).getByRole('link')).toHaveCount(8);
     await expect(
       page.getByRole('region', { name: 'Accounts that need attention' }).getByRole('link'),

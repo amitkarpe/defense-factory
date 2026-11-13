@@ -6,7 +6,7 @@ import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
 import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { namedActions } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
-import { logSource, type Source } from '../audit/api.ts';
+import { logSource } from '../audit/api.ts';
 import { fleetRows, typeRows } from '../automation/api.ts';
 import { estateSample } from '../estate/api.ts';
 import { readNotice, sampleNotices } from '../notice/api.ts';
@@ -15,11 +15,12 @@ import { peopleNow } from '../people/api.ts';
 export const OVERVIEW_ACTIONS = namedActions({ read: ['overview.read'], write: [] });
 
 const DAY = 24 * 3600_000;
-const FIXED = new Set(['approved', 'patched']);
+/** Fix runs: a run of fixes that a person approved, and a patch install. A run that failed still counts as a run. */
+const RUNS = new Set(['approved', 'patched']);
 const LABELS: Record<string, string> = {
   drop: 'Notices read',
-  approved: 'Fixes approved and run',
-  patched: 'Patches installed',
+  approved: 'Fix runs approved',
+  patched: 'Patch installs',
   'patch-scan': 'Patch scans',
   'rule-check': 'Rule checks',
   'cost-check': 'Cost checks',
@@ -29,33 +30,40 @@ const LABELS: Record<string, string> = {
 /** The day of a time, in Singapore. */
 const sgDay = (ms: number): string => new Date(ms + 8 * 3600_000).toISOString().slice(0, 10);
 
-/** The part of the answer that comes from the log. */
-export function fromLog(entries: LedgerEntry[], live: boolean) {
-  const times = entries.map((e) => Date.parse(e.at)).filter((t) => !Number.isNaN(t));
-  const end = times.length ? Math.max(...times) : 0;
+/**
+ * The part of the answer that comes from the log. The 7 and 30 days end now in LIVE, so a quiet log shows quiet
+ * days; in MOCK they end at the newest line, because the sample log has fixed dates.
+ */
+export function fromLog(entries: LedgerEntry[], live: boolean, now = new Date()) {
+  let newest = 0;
+  for (const e of entries) {
+    const t = Date.parse(e.at);
+    if (t > newest) newest = t; // a loop, not Math.max(...): a big log would overflow the call stack
+  }
+  const end = live ? now.getTime() : newest;
   const week = (kinds: (k: string) => boolean) => {
     let value = 0;
     let before = 0;
     for (const e of entries) {
       if (!kinds(e.kind)) continue;
       const age = end - Date.parse(e.at);
-      if (age < 7 * DAY) value += 1;
-      else if (age < 14 * DAY) before += 1;
+      if (age >= 0 && age < 7 * DAY) value += 1;
+      else if (age >= 7 * DAY && age < 14 * DAY) before += 1;
     }
     return { value, before };
   };
-  const days = Array.from({ length: 30 }, (_, i) => sgDay(end - (29 - i) * DAY));
-  const trend = new Map(days.map((day) => [day, { day, read: 0, fixed: 0 }]));
+  const days = end ? Array.from({ length: 30 }, (_, i) => sgDay(end - (29 - i) * DAY)) : [];
+  const trend = new Map(days.map((day) => [day, { day, read: 0, runs: 0 }]));
   const kinds = new Map<string, number>();
   for (const e of entries) {
     const at = Date.parse(e.at);
-    const point = Number.isNaN(at) ? undefined : trend.get(sgDay(at));
+    const point = Number.isNaN(at) || at > end ? undefined : trend.get(sgDay(at));
     if (!point) continue; // the bars count the same 30 days as the chart
     kinds.set(e.kind, (kinds.get(e.kind) ?? 0) + 1);
     if (e.kind === 'drop') point.read += 1;
-    if (FIXED.has(e.kind)) point.fixed += 1;
+    if (RUNS.has(e.kind)) point.runs += 1;
   }
-  const types = typeRows(entries, !live).map((t) => ({
+  const types = typeRows(entries, !live, now).map((t) => ({
     id: t.id,
     name: t.name,
     state: t.state,
@@ -68,7 +76,7 @@ export function fromLog(entries: LedgerEntry[], live: boolean) {
     asOf: end ? new Date(end).toISOString() : '',
     lines: entries.length,
     read: week((k) => k === 'drop'),
-    fixed: week((k) => FIXED.has(k)),
+    runs: week((k) => RUNS.has(k)),
     declined: week((k) => k === 'declined'),
     trend: [...trend.values()],
     byKind: [...kinds]
@@ -79,8 +87,13 @@ export function fromLog(entries: LedgerEntry[], live: boolean) {
   };
 }
 
-export function overviewOf(source: Source, live: boolean, people: number): Overview {
-  const log = fromLog(foldLog(source.text()), live);
+export function overviewOf(
+  entries: LedgerEntry[],
+  live: boolean,
+  people: number,
+  now = new Date(),
+): Overview {
+  const log = fromLog(entries, live, now);
   const notices = live ? [] : sampleNotices().map((f) => readNotice(f.name, f.text));
   const waiting = notices
     .filter((n) => n.state === 'person')
@@ -99,7 +112,7 @@ export function overviewOf(source: Source, live: boolean, people: number): Overv
     people,
     tiles: {
       read: log.read,
-      fixed: log.fixed,
+      runs: log.runs,
       declined: log.declined,
       clean: {
         value: earning.filter((t) => t.state === 'ready' || t.state === 'promoted').length,
@@ -116,20 +129,27 @@ export function overviewOf(source: Source, live: boolean, people: number): Overv
   };
 }
 
-export function overviewModule(env: Record<string, string | undefined> = process.env): ServerModule {
+export function overviewModule(
+  env: Record<string, string | undefined> = process.env,
+  now = () => new Date(),
+): ServerModule {
   return {
     id: 'overview',
     actions: OVERVIEW_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
       const source = logSource(kit.mode, env);
-      // The log part is kept for one revision of the log; the people are read on every request, as People does.
-      let kept: { rev: string; answer: Overview } | undefined;
+      // The log is folded once for each revision. MOCK keeps the whole answer for it (its dates are fixed); LIVE
+      // works the answer out on each request, because its 7 and 30 days and the clean record follow the clock.
+      let fold: { rev: string; entries: LedgerEntry[]; answer?: Overview } | undefined;
       kit.get('/v1/overview/summary', 'overview.read', (c) => {
         const rev = source.rev();
         const people = peopleNow(kit.mode, env).length;
-        if (kept?.rev !== rev) kept = { rev, answer: overviewOf(source, live, people) };
-        return c.json({ ...kept.answer, people });
+        if (fold?.rev !== rev) fold = { rev, entries: foldLog(source.text()) };
+        const answer = live
+          ? overviewOf(fold.entries, true, people, now())
+          : (fold.answer ??= overviewOf(fold.entries, false, people));
+        return c.json({ ...answer, people });
       });
     },
   };
