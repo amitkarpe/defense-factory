@@ -71,6 +71,7 @@ The database: one SQLite file for each mode, outside the checkout, private to th
 node console/server/cli.ts check                    # the audit lines have no gap and an unbroken hash chain; the triggers and steps are there
 node console/server/cli.ts backup <new file>        # a snapshot, while the server runs
 node console/server/cli.ts restore <backup> <new file>
+DF_CONSOLE_MODE=LIVE node console/server/cli.ts import   # M3: the lab's log into the database; stop the server first. Repeat-safe
 ```
 
 A module adds a list with one call, `listRoutes(kit, path, action, definition)`. The definition names the
