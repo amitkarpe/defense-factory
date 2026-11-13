@@ -5,7 +5,17 @@ import { plural } from '../../../../../app/src/core/plural.ts';
 export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
 /** The icons a fact may name. Card.tsx maps them to the kit's icons. */
 export type IconName =
-  'servers' | 'patch' | 'restart' | 'due' | 'image' | 'old' | 'security' | 'fix' | 'clean' | 'notChecked';
+  | 'servers'
+  | 'patch'
+  | 'restart'
+  | 'due'
+  | 'image'
+  | 'old'
+  | 'security'
+  | 'fix'
+  | 'clean'
+  | 'cost'
+  | 'notChecked';
 /** One number tile. `at`: a time the page writes after the note. */
 export interface Fact {
   id: string;

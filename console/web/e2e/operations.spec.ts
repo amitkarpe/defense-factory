@@ -78,3 +78,23 @@ test('a page reads its card again while work runs on the old page, and stops whe
   await page.waitForTimeout(6000);
   expect(reads).toBe(2);
 });
+
+test('Costs: the sample after its check, this project’s leftovers and the list for the owner', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto('/costs');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Costs');
+  await expect(page.getByText('Unused, a month', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: "This project's leftovers" })).toContainText(
+    'sample-lab-disk',
+  );
+  await expect(page.getByRole('region', { name: 'Other work: a list for the owner' })).toContainText(
+    'sample-other-disk',
+  );
+  await expect(
+    page.getByRole('main').getByRole('button', { name: /check|tidy|approve|delete/i }),
+  ).toHaveCount(0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'costs-light');
+});

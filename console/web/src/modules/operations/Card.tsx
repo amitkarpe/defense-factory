@@ -6,6 +6,7 @@ import type { ViewKit } from '../../kernel/module.ts';
 import {
   Banner,
   CleanIcon,
+  CostIcon,
   DueIcon,
   EmptyState,
   ErrorState,
@@ -40,6 +41,7 @@ const ICONS: Record<IconName, Icon> = {
   security: SecurityIcon,
   fix: FixIcon,
   clean: CleanIcon,
+  cost: CostIcon,
   notChecked: NotCheckedIcon,
 };
 /** How often a page reads its card again while work runs on the old page. */

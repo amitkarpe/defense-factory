@@ -8,6 +8,7 @@ export {
   Disc3 as ImageIcon,
   Archive as OldIcon,
   ListChecks as RulesIcon,
+  CircleDollarSign as CostIcon,
   RotateCcw as RestartIcon,
   ShieldAlert as SecurityIcon,
   ArrowDownRight as DownRightIcon,
