@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import type { Mapping, Comparison } from '../../../../contract/estate.ts';
 import {
@@ -12,6 +12,7 @@ import {
   AlertIcon,
 } from '../../kernel/ui/index.ts';
 export function EstateTools({ kit }: { kit: ListToolsKit }) {
+  const selection = useRef(0);
   const [open, setOpen] = useState(false),
     [csv, setCsv] = useState(''),
     [columns, setColumns] = useState<string[]>([]),
@@ -19,22 +20,27 @@ export function EstateTools({ kit }: { kit: ListToolsKit }) {
   const [result, setResult] = useState<Comparison | null>(null),
     [error, setError] = useState(''),
     [busy, setBusy] = useState(false);
-  async function ask(text: string, map?: Mapping) {
+  async function ask(text: string, map?: Mapping, id = selection.current) {
+    if (id !== selection.current) return;
     setBusy(true);
     setError('');
     try {
-      if (map) setResult(await kit.post<Comparison>('/v1/estate/compare', { csv: text, mapping: map }));
-      else {
+      if (map) {
+        const answer = await kit.post<Comparison>('/v1/estate/compare', { csv: text, mapping: map });
+        if (id === selection.current) setResult(answer);
+      } else {
         const answer = await kit.post<{ columns: string[]; mapping: Mapping }>('/v1/estate/compare', {
           csv: text,
         });
-        setColumns(answer.columns);
-        setMapping(answer.mapping);
+        if (id === selection.current) {
+          setColumns(answer.columns);
+          setMapping(answer.mapping);
+        }
       }
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'CSV could not be read.');
+      if (id === selection.current) setError(e instanceof Error ? e.message : 'CSV could not be read.');
     } finally {
-      setBusy(false);
+      if (id === selection.current) setBusy(false);
     }
   }
   return (
@@ -60,24 +66,32 @@ export function EstateTools({ kit }: { kit: ListToolsKit }) {
             <FileField
               label="CSV file"
               accept=".csv,text/csv"
-              disabled={busy}
               onChange={async (e) => {
+                const id = ++selection.current;
+                setCsv('');
+                setMapping({ account: -1, type: -1, name: -1 });
                 setColumns([]);
                 setResult(null);
                 setError('');
                 const file = e.target.files?.[0];
                 e.currentTarget.value = '';
+                setBusy(!!file);
                 if (!file) return;
                 if (file.size > 1024 * 1024) {
                   setError('Use a CSV under 1 MB');
+                  setBusy(false);
                   return;
                 }
                 try {
                   const text = await file.text();
+                  if (id !== selection.current) return;
                   setCsv(text);
-                  await ask(text);
+                  await ask(text, undefined, id);
                 } catch {
-                  setError('CSV file could not be read.');
+                  if (id === selection.current) {
+                    setError('CSV file could not be read.');
+                    setBusy(false);
+                  }
                 }
               }}
             />

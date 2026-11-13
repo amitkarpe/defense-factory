@@ -51,3 +51,86 @@ test('Estate CSV refuses invalid input and recovers with another file', async ({
   await expect(drawer.getByRole('alert')).toHaveCount(0);
   await expect(drawer).toContainText('Nothing is deleted.');
 });
+
+test('Estate CSV: a late answer for file A cannot replace file B mapping or CSV', async ({ page }) => {
+  const a = 'account,type,name\nAccount 01,S3,only-in-A';
+  const b = 'name,account,type\nmock-1-s3-0002,Account 01,S3';
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let arrived!: () => void;
+  const first = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  await page.route('**/v1/estate/compare', async (route) => {
+    const body = route.request().postDataJSON();
+    if (body.csv === a) {
+      const answer = await route.fetch();
+      arrived();
+      await held;
+      await route.fulfill({ response: answer });
+    } else await route.continue();
+  });
+  await open(page, '/estate');
+  await page.getByRole('button', { name: 'Compare CSV', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Compare CSV' });
+  const input = drawer.getByLabel('CSV file');
+  await input.setInputFiles({ name: 'A.csv', mimeType: 'text/csv', buffer: Buffer.from(a) });
+  await first;
+  await input.setInputFiles({ name: 'B.csv', mimeType: 'text/csv', buffer: Buffer.from(b) });
+  await expect(drawer.getByLabel('CSV account column')).toHaveValue('1');
+  await expect(drawer.getByLabel('CSV name column')).toHaveValue('0');
+  const late = page.waitForResponse(
+    (r) => r.url().endsWith('/v1/estate/compare') && r.request().postDataJSON().csv === a,
+  );
+  release();
+  await (await late).finished();
+  // Flush the late response's React update before checking that B is still the active selection.
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  await expect(drawer.getByLabel('CSV account column')).toHaveValue('1');
+  await expect(drawer.getByLabel('CSV name column')).toHaveValue('0');
+  const compared = page.waitForRequest(
+    (r) => r.url().endsWith('/v1/estate/compare') && !!r.postDataJSON().mapping,
+  );
+  await drawer.getByRole('button', { name: 'Confirm mapping' }).click();
+  expect((await compared).postDataJSON()).toEqual({ csv: b, mapping: { account: 1, type: 2, name: 0 } });
+  await expect(drawer.getByText('999', { exact: true })).toBeVisible();
+});
+
+test('Estate CSV: a superseded file read cannot replace the current CSV text', async ({ page }) => {
+  await page.addInitScript(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function () {
+      if (this.name !== 'slow-A.csv') return read.call(this);
+      return new Promise<string>((resolve) => {
+        Object.assign(window, { finishFirstRead: async () => resolve(await read.call(this)) });
+      });
+    };
+  });
+  await open(page, '/estate');
+  await page.getByRole('button', { name: 'Compare CSV', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Compare CSV' });
+  const input = drawer.getByLabel('CSV file');
+  await input.setInputFiles({
+    name: 'slow-A.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from('account,type,name\nAccount 01,S3,only-in-A'),
+  });
+  await page.waitForFunction(() => 'finishFirstRead' in window);
+  const b = 'name,account,type\nmock-1-s3-0002,Account 01,S3';
+  await input.setInputFiles({ name: 'B.csv', mimeType: 'text/csv', buffer: Buffer.from(b) });
+  await expect(drawer.getByLabel('CSV account column')).toHaveValue('1');
+  await page.evaluate(async () => {
+    await (window as unknown as { finishFirstRead(): Promise<void> }).finishFirstRead();
+    await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  });
+  const compared = page.waitForRequest(
+    (r) => r.url().endsWith('/v1/estate/compare') && !!r.postDataJSON().mapping,
+  );
+  await drawer.getByRole('button', { name: 'Confirm mapping' }).click();
+  expect((await compared).postDataJSON()).toEqual({ csv: b, mapping: { account: 1, type: 2, name: 0 } });
+  await expect(drawer.getByText('999', { exact: true })).toBeVisible();
+});
