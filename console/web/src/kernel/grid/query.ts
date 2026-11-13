@@ -8,12 +8,14 @@ export interface GridQuery {
   filters: Record<string, string[]>;
   sort: string;
   order: Order;
+  columns?: string[];
 }
 /** What a list allows. The page module's columns and filters give it. */
 export interface Shape {
   sorts: readonly string[];
   filters: readonly string[];
   defaultSort: { sort: string; order: Order };
+  columns?: readonly string[];
 }
 
 /** Reads the address. A name that the list does not know is left out, and never sent to the server. */
@@ -31,12 +33,20 @@ export function readQuery(params: URLSearchParams, shape: Shape): GridQuery {
     filters,
     sort: known ? sort : shape.defaultSort.sort,
     order: known && (order === 'asc' || order === 'desc') ? order : shape.defaultSort.order,
+    ...(shape.columns && params.has('columns')
+      ? {
+          columns: [
+            ...new Set((params.get('columns') ?? '').split(',').filter((id) => shape.columns!.includes(id))),
+          ],
+        }
+      : {}),
   };
 }
 
 /** Writes the address. The default sort is not written, so the plain address is the plain list. */
 export function writeQuery(query: GridQuery, shape: Shape): URLSearchParams {
   const params = new URLSearchParams(narrowOf(query));
+  if (query.columns?.length) params.set('columns', query.columns.join(','));
   if (query.sort !== shape.defaultSort.sort || query.order !== shape.defaultSort.order) {
     params.set('sort', query.sort);
     params.set('order', query.order);

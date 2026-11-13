@@ -1,4 +1,4 @@
-import { useId, type InputHTMLAttributes } from 'react';
+import { useId, type FormHTMLAttributes, type InputHTMLAttributes } from 'react';
 import { cx } from './cx.ts';
 import { SearchIcon } from './icons.ts';
 
@@ -29,4 +29,22 @@ export function SearchField({ label, className, ...rest }: SearchFieldProps) {
       />
     </div>
   );
+}
+
+/** A labelled plain field for a name. The module supplies no layout or colour. */
+export function TextField({ label, ...rest }: InputHTMLAttributes<HTMLInputElement> & { label: string }) {
+  const id = useId();
+  return (
+    <label htmlFor={id} className="flex flex-col gap-1 text-sm font-medium">
+      {label}
+      <input
+        {...rest}
+        id={id}
+        className="h-control w-full rounded-md border border-input bg-card px-3 text-sm"
+      />
+    </label>
+  );
+}
+export function Form(props: FormHTMLAttributes<HTMLFormElement>) {
+  return <form {...props} className="flex flex-col gap-3" />;
 }

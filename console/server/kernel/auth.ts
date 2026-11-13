@@ -127,6 +127,14 @@ export function authFor(config: AuthConfig, ask?: typeof fetch): AuthPort {
 /** Action to the roles that may do it. Each module gives its rows in its actions.ts. */
 export type Policy = Record<string, readonly Role[]>;
 
+/** Modules name actions, not roles. These two grants implement M1's read/personal-write policy. */
+export function namedActions(actions: { read: readonly string[]; write: readonly string[] }): Policy {
+  return Object.fromEntries([
+    ...actions.read.map((action) => [action, ROLES]),
+    ...actions.write.map((action) => [action, ['ops', 'manager'] as const]),
+  ]);
+}
+
 /** Joins the modules' rows into the one table, and checks them. A bad row stops the start. */
 export function policyOf(modules: { id: string; actions?: Policy }[]): Policy {
   const table: Policy = Object.create(null) as Policy;

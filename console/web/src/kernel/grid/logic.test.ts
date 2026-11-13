@@ -21,6 +21,15 @@ const SHAPE: Shape = {
   defaultSort: { sort: 'at', order: 'desc' },
 };
 
+test('saved columns round-trip in the address, ignore unknown ids and do not change the data question', () => {
+  const shape = { ...SHAPE, columns: ['at', 'kind', 'who'] };
+  const query = readQuery(new URLSearchParams('kind=scan&columns=at,unknown,kind,at'), shape);
+  assert.deepEqual(query.columns, ['at', 'kind']);
+  assert.deepEqual(readQuery(writeQuery(query, shape), shape), query);
+  assert.equal(queryKey(query), queryKey({ ...query, columns: ['who'] }));
+  assert.deepEqual(narrowOf(query), { kind: 'scan' });
+});
+
 test('selection: some lines by id', () => {
   let s = tick(tick(tick(NONE, 'b'), 'a'), 'c');
   assert.equal(count(s, 500), 3);
