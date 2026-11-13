@@ -253,8 +253,17 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   // Slice 4: a function check runs at once; after it, the fix is on offer (it waits for a manager, as above).
   await page.goto('/functions');
   await as(page, ops);
+  // A job that ends with an error says so (#269): the bridge's words, not a page that only stops following.
+  const jobs = '**/v1/operations/functions/jobs/**';
+  await page.route(jobs, (route) =>
+    route.fulfill({ json: { state: 'done', error: 'OSV does not answer.' } }),
+  );
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(note(page, 'Check started.')).toBeVisible();
+  await expect(note(page, 'The work did not complete: OSV does not answer.')).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.unroute(jobs);
   await expect(page.getByRole('button', { name: /^Ask to fix \d+ functions?$/ })).toBeVisible({
     timeout: 20_000,
   });
