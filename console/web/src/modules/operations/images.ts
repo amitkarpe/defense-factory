@@ -91,11 +91,7 @@ export function imagesFacts(p: Images, now = new Date()): CardFacts {
         icon: 'servers',
         value: newest ? `${behind} of ${p.servers.length}` : '—',
         tone: !newest ? 'plain' : behind ? 'warn' : 'ok',
-        note: !newest
-          ? 'No image yet'
-          : behind
-            ? 'Approve replaces them'
-            : 'Every server runs from it',
+        note: !newest ? 'No image yet' : behind ? 'Approve replaces them' : 'Every server runs from it',
       },
       {
         id: 'old',
