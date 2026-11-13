@@ -68,6 +68,10 @@ export interface SelectionAction {
   action: string;
   /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on. */
   run(selection: SelectionBody, kit: ActionKit): Promise<string>;
+  /** One row at a time: the button is off for another count, so a request is never half done. */
+  one?: boolean;
+  /** MOCK only: the button is not there in LIVE, where the server refuses it. */
+  mockOnly?: boolean;
 }
 
 /** Where a page sits in the menu: the main pages first, then the modules. */
