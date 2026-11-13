@@ -51,6 +51,7 @@ export function createApp(kernel: Kernel): App {
   if (kernel.mode === 'LIVE' && kernel.provider) throw new Error('A LIVE server gets no provider in M1.');
   const policy = policyOf(kernel.modules);
   const routes: RouteRow[] = [];
+  const queryBudgets = new Map<string, number>();
   const commands: Command[] = [];
   const journal = createJournal(kernel.store, { label: kernel.label, provider: kernel.provider });
   const app = new Hono<Env>();
@@ -81,14 +82,13 @@ export function createApp(kernel: Kernel): App {
     }
     await next();
   });
-  app.use(
-    '*',
+  app.use('*', (c, next) =>
     bodyLimit({
-      maxSize: MAX_BODY,
+      maxSize: queryBudgets.get(c.req.path) ?? MAX_BODY,
       onError: () => {
         throw new Refusal(413, 'Too much data.');
       },
-    }),
+    })(c, next),
   );
 
   // 2. Mode. A request cannot pick it. It can only be refused for naming another one.
@@ -232,7 +232,14 @@ export function createApp(kernel: Kernel): App {
     m.routes?.({
       mode: kernel.mode,
       get: (path, action, run) => add(m, 'GET', path, action, run),
-      query: (path, action, run) => add(m, 'POST', path, action, run),
+      query: (path, action, run, maxBody) => {
+        if (maxBody !== undefined) {
+          if (!Number.isInteger(maxBody) || maxBody < 1 || maxBody > 7 * MAX_BODY)
+            throw new Error('Invalid query body budget.');
+          queryBudgets.set(path, maxBody);
+        }
+        add(m, 'POST', path, action, run);
+      },
     });
     for (const command of m.commands ?? []) addCommand(m, command);
   }

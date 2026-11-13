@@ -30,7 +30,7 @@ export interface Kit {
   /** A read. */
   get(path: string, action: string, handler: Handler): void;
   /** A read that needs a body (a long selection, an export). It is a POST, and it changes nothing. */
-  query(path: string, action: string, handler: Handler): void;
+  query(path: string, action: string, handler: Handler, maxBody?: number): void;
 }
 
 interface CommandBase<I> {
