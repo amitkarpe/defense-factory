@@ -2,11 +2,14 @@
 //   node console/server/cli.ts check [file]             the database of this mode, or a file
 //   node console/server/cli.ts backup <new file>        a snapshot of the database of this mode
 //   node console/server/cli.ts restore <backup> <new file>
-// They only read the database, so the server can run. Exit 0: done, and the check passed.
+//   node console/server/cli.ts import                   LIVE: the lab's log into the database (M3 slice 2)
+// The first three only read the database, so the server can run. Exit 0: done, and the check passed.
+// The import writes the database, so it takes the server's lock: stop the console server first. It only reads the log.
 import { readConfig } from './config.ts';
 import { backupFile, checkFile, restoreFile } from './kernel/backup.ts';
-import { storeFile } from './kernel/db.ts';
-import { stepsFor } from './kernel/migrate.ts';
+import { openStore, storeFile } from './kernel/db.ts';
+import { migrate, stepsFor } from './kernel/migrate.ts';
+import { compareLog, importLog, logSource } from './modules/audit/api.ts';
 import { MODULES } from './modules/index.ts';
 
 const [what, first, second] = process.argv.slice(2);
@@ -24,8 +27,20 @@ try {
     await backupFile(live, first);
     report(first, checkFile(first, wanted));
   } else if (what === 'restore' && first && second) report(second, restoreFile(first, second, wanted));
-  else {
-    console.error('Use: check [file] | backup <new file> | restore <backup> <new file>');
+  else if (what === 'import' && !first) {
+    if (config.mode !== 'LIVE') throw new Error("The lab's log goes into the LIVE database only.");
+    const text = logSource('LIVE').text();
+    const store = openStore({ dir: config.dir, mode: config.mode });
+    migrate(store, wanted);
+    const done = store.tx((tx) => importLog(tx, text));
+    const problems = compareLog(store.read, text);
+    store.close();
+    if (problems.length) report(live, problems);
+    console.log(
+      `ok: ${done.total} log lines in the database (${done.added} added, ${done.changed} changed). They equal the log.`,
+    );
+  } else {
+    console.error('Use: check [file] | backup <new file> | restore <backup> <new file> | import');
     process.exit(2);
   }
 } catch (error) {
