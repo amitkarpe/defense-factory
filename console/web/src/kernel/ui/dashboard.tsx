@@ -314,7 +314,7 @@ export function ItemList(props: {
               <span className="truncate font-medium">{r.title}</span>
               {r.badge && <Badge tone={r.badge.tone}>{r.badge.text}</Badge>}
             </span>
-            <span className="truncate text-sm text-muted-foreground">{r.text}</span>
+            <span className="line-clamp-2 text-sm text-muted-foreground">{r.text}</span>
           </>
         );
         const row = 'flex flex-col rounded-md px-2 py-1.5';
