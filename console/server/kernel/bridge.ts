@@ -16,6 +16,8 @@ export interface Bridge {
   post(operation: BridgeOperation, body: object): Promise<unknown>;
   /** A job that a change started, by the card's job read route (/api/<card>/jobs/<id>). It changes nothing. */
   job(card: Card, id: string): Promise<unknown>;
+  /** A fix run of a notice (/api/runs/<id>, M5 slice 5). It changes nothing. */
+  run(id: string): Promise<unknown>;
 }
 const JOB_ID = /^[0-9a-f-]{36}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
@@ -34,6 +36,7 @@ export function bridgePort(options: {
       | '/api/feeds'
       | `/api/${Card}`
       | `/api/${Card}/jobs/${string}`
+      | `/api/runs/${string}`
       | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
@@ -76,6 +79,10 @@ export function bridgePort(options: {
     job: (card, id) => {
       if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
       return call(`/api/${card}/jobs/${id}`, undefined, token);
+    },
+    run: (id) => {
+      if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
+      return call(`/api/runs/${id}`, undefined, token);
     },
   });
 }

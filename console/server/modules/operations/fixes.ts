@@ -1,0 +1,213 @@
+// The fix run of a notice (docs/foundation/M5.md, slice 5): record a notice and match it (a check that only reads),
+// then fix, decline, confirm, roll back and mark "replied" (changes, each with the second look). In LIVE each one
+// posts its one bridge route with the deciding person's session; the bridge keeps the match, the critical fix's
+// waiting approval and the run, and its own rules (a critical fix needs a second manager by name, the window).
+// MOCK: the old page's own sample backend, in this process.
+import { MAX_BYTES } from '../../../../app/src/core/advisory.ts';
+import type { FixGroup } from '../../../../app/src/core/match.ts';
+import type { Proof } from '../../../../app/src/core/ledger.ts';
+import type { TargetResult } from '../../../../app/src/core/run.ts';
+import { mockProvider } from '../../../../app/src/core/run.ts';
+import { SAMPLE_TEAM_LEADER } from '../../../../app/src/core/sample.ts';
+import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
+import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
+import { Refusal } from '../../kernel/auth.ts';
+import type { Provider } from '../../kernel/module.ts';
+import { change, check, fields, text } from './kinds.ts';
+
+const ID = /^[A-Za-z0-9-]{1,64}$/;
+/** A group of a match: a package and its fixed version, for example "openssl@3.0.7". */
+const GROUP = /^[A-Za-z0-9@._+:~-]{1,200}$/;
+const id = (raw: unknown, what: string): string => {
+  if (typeof raw !== 'string' || !ID.test(raw)) throw new Refusal(400, `Name the ${what}.`);
+  return raw;
+};
+const groups = (raw: unknown): string[] => {
+  const list = Array.isArray(raw) ? [...new Set(raw)] : [];
+  if (!list.length || list.length > 200 || !list.every((g) => typeof g === 'string' && GROUP.test(g)))
+    throw new Refusal(400, 'Tick at least one group.');
+  return list as string[];
+};
+const reason = (raw: unknown): string => text(raw, 80) || 'No reason';
+
+/** Record a notice and match it: the bridge writes the drop's log line and keeps the match for a fix. */
+export const noticeDrop = {
+  ...check('notice-drop', 'notice:read and match'),
+  input: (raw: unknown) => {
+    const f = fields(raw);
+    const name = text(f.name, 120);
+    const body = typeof f.text === 'string' && f.text.length <= MAX_BYTES ? f.text : '';
+    if (!name || !body.trim()) throw new Refusal(400, 'Paste the notice.');
+    return { files: [{ name, text: body }], names: [name] };
+  },
+};
+export const fixRun = change(
+  'fix-run',
+  (raw) => ({ matchId: id(fields(raw).matchId, 'notice'), groupIds: groups(fields(raw).groupIds) }),
+  (input) => `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}`,
+);
+export const fixSecond = change(
+  'fix-second',
+  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
+  () => 'notice:the second approval of a critical fix',
+);
+export const fixDeclineSecond = change(
+  'fix-decline-second',
+  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), reason: reason(fields(raw).reason) }),
+  (input) => `notice:decline a critical fix (${input.reason})`,
+);
+export const fixDecline = change(
+  'fix-decline',
+  (raw) => ({
+    matchId: id(fields(raw).matchId, 'notice'),
+    groupIds: groups(fields(raw).groupIds),
+    reason: reason(fields(raw).reason),
+  }),
+  (input) => `notice:decline (${input.reason})`,
+);
+export const noticeAnswer = change(
+  'notice-answer',
+  (raw) => {
+    const outcome = fields(raw).outcome;
+    if (outcome !== 'hosted' && outcome !== 'not-ours')
+      throw new Refusal(400, 'Only "hosted" and "not ours" can be confirmed this way.');
+    return { matchId: id(fields(raw).matchId, 'notice'), outcome };
+  },
+  (input) => `notice:confirm ${input.outcome === 'hosted' ? 'hosted' : 'not ours'}`,
+);
+export const fixRollback = change(
+  'fix-rollback',
+  (raw) => ({ entryId: id(fields(raw).entryId, 'fix') }),
+  () => 'notice:roll back a fix',
+);
+export const noticeReplied = change(
+  'notice-replied',
+  (raw) => {
+    const file = text(fields(raw).file, 200);
+    if (!file) throw new Refusal(400, 'Name the file of the notice.');
+    return { dropId: id(fields(raw).dropId, 'notice'), file };
+  },
+  (input) => `notice:the reply for ${input.file} was sent`,
+);
+
+export const FIX_COMMANDS = [
+  noticeDrop,
+  fixRun,
+  fixSecond,
+  fixDeclineSecond,
+  fixDecline,
+  noticeAnswer,
+  fixRollback,
+  noticeReplied,
+];
+
+/** One run, as the bridge's GET /api/runs/<id> answers it. */
+interface Run {
+  state: 'running' | 'done';
+  results: TargetResult[];
+  proof?: Proof;
+  error?: string;
+}
+const LAB_ONLY = 'Sample data: this is for the lab only. Nothing changed on a server here.';
+
+/** MOCK: the old page's sample backend. It keeps the matches, the waiting critical fixes and the runs, as the bridge does. */
+export function fixSample() {
+  const store = new Map<string, string>();
+  const backend = sampleBackend(SAMPLE_SERVERS, () => mockProvider(), {
+    getItem: (k) => store.get(k) ?? null,
+    setItem: (k, v) => void store.set(k, v),
+    removeItem: (k) => void store.delete(k),
+  });
+  const drops = new Map<string, DropAnswer>();
+  const waiting = new Map<string, PendingFix>();
+  const runs = new Map<string, Run>();
+  let n = 0;
+  const next = (kind: string) => `sample-${kind}-${++n}`;
+  /** A run goes on here; the page follows it by its id, as in the lab. */
+  const start = (go: (onUpdate: (results: TargetResult[]) => void) => Promise<Proof | PendingFix>) => {
+    const runId = next('run');
+    const run: Run = { state: 'running', results: [] };
+    runs.set(runId, run);
+    go((results) => void (run.results = results)).then(
+      (proof) => Object.assign(run, { state: 'done', proof: proof as Proof }),
+      (e: Error) => Object.assign(run, { state: 'done', error: e.message }),
+    );
+    return { runId };
+  };
+  const chosen = (input: {
+    matchId: string;
+    groupIds: string[];
+  }): { answer: DropAnswer; chosen: FixGroup[] } => {
+    const answer = drops.get(input.matchId);
+    if (!answer) throw new Error('This list is no longer known. Drop the files again.');
+    const picked = answer.match.groups.filter((g) => input.groupIds.includes(g.id));
+    if (!picked.length) throw new Error('Tick at least one group.');
+    drops.delete(input.matchId); // a list is decided once
+    return { answer, chosen: picked };
+  };
+  const pendingOf = (pendingId: string): PendingFix => {
+    const p = waiting.get(pendingId);
+    if (!p) throw new Error('This approval is not known any more. Drop the files again.');
+    return p;
+  };
+  const provider: Provider = {
+    'notice-drop': {
+      apply: async (input) => {
+        const i = input as { files: { name: string; text: string }[]; names: string[] };
+        const answer = await backend.drop(i.files, [], i.names);
+        const matchId = next('match');
+        drops.set(matchId, answer);
+        return { ...answer, matchId };
+      },
+    },
+    'fix-run': {
+      apply: async (input) => {
+        const { answer, chosen: picked } = chosen(input as { matchId: string; groupIds: string[] });
+        // A critical fix: this approval is the first one. Nothing runs; it waits for the Team leader.
+        if (picked.some((g) => g.critical)) {
+          const pending = (await backend.approve(answer, picked, () => undefined)) as PendingFix;
+          waiting.set(pending.pendingId, pending);
+          return pending;
+        }
+        return start((onUpdate) => backend.approve(answer, picked, onUpdate));
+      },
+    },
+    'fix-second': {
+      apply: async (input) => {
+        const p = pendingOf((input as { pendingId: string }).pendingId);
+        waiting.delete(p.pendingId);
+        // Sample data has one second approver: the Team leader (the old page's rule).
+        return start((onUpdate) => backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate));
+      },
+    },
+    'fix-decline-second': {
+      apply: async (input) => {
+        const i = input as { pendingId: string; reason: string };
+        const p = pendingOf(i.pendingId);
+        waiting.delete(p.pendingId);
+        await backend.declineSecond!(p, i.reason);
+        return { ok: true };
+      },
+    },
+    'fix-decline': {
+      apply: async (input) => {
+        const i = input as { matchId: string; groupIds: string[]; reason: string };
+        const { answer, chosen: picked } = chosen(i);
+        await backend.decline(answer, picked, i.reason);
+        return { ok: true };
+      },
+    },
+    'notice-answer': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
+    'fix-rollback': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
+    'notice-replied': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
+  };
+  return {
+    provider,
+    run: (runId: string): Run => {
+      const run = runs.get(runId);
+      if (!run) throw new Error('Run not found.');
+      return run;
+    },
+  };
+}
+export const FIX_SAMPLE = fixSample();

@@ -9,6 +9,7 @@ import { listRoutes } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import type { Reader } from '../../kernel/db.ts';
 import { COMMANDS, operationRows } from './commands.ts';
+import { FIX_SAMPLE } from './fixes.ts';
 import { OPERATIONS_ACTIONS } from './actions.ts';
 
 export { OPERATIONS_ACTIONS };
@@ -90,6 +91,20 @@ export function operationsModule(): ServerModule {
           return c.json(await c.var.bridge.job(card, id));
         });
       }
+      // A fix run of a notice (slice 5): MOCK, the sample's run here; LIVE, the bridge's read route.
+      kit.get('/v1/operations/runs/:id', 'operations.read', async (c) => {
+        const id = c.req.param('id') ?? '';
+        if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
+        if (!live) {
+          try {
+            return c.json(FIX_SAMPLE.run(id));
+          } catch {
+            throw new Refusal(404, 'No such run.');
+          }
+        }
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        return c.json(await c.var.bridge.run(id));
+      });
       // Every request of every Operations command, newest first: the second person decides in Requests.
       const asked = (read: Reader) =>
         COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action))).sort((a, b) =>
