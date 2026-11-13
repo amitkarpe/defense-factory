@@ -56,7 +56,7 @@ test('Rules: the sample after its check, with fixes on offer and the rest of the
   await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'rules-light');
-||||||| 64b745a
+});
 
 test('a page reads its card again while work runs on the old page, and stops when it is done', async ({
   page,
