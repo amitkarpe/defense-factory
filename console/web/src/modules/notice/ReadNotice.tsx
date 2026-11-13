@@ -45,8 +45,10 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setError('');
     setAnswer(null);
     try {
+      // LIVE: the old page's own name for pasted text, so free text goes to the AI reader (a table in JSON is still a
+      // table). MOCK reads tables only.
       const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', {
-        name: 'pasted.csv',
+        name: live ? 'pasted-notice.txt' : 'pasted.csv',
         text,
       });
       if (mine === round.current) setAnswer(found);
