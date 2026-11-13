@@ -71,3 +71,26 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
     'The bridge on this Mac does not answer.',
   );
 });
+
+test('LIVE: the Costs answer names its list file only to a signed-in person, never to a signed-out reader (#265)', async () => {
+  const costs = {
+    checked: true,
+    mine: [],
+    others: [],
+    listFile: '~/.local/share/defense-factory/labs/fixer/costs/list-for-the-owner.txt',
+  };
+  const fb = fakeBridge(() =>
+    fb.calls.at(-1)!.url.endsWith('/api/signin/me') ? person('Mei Lin', 'manager')() : Response.json(costs),
+  );
+  const s = server('LIVE', fb.ask, undefined, [operationsModule()]);
+  const signedIn = (await (
+    await s.call('/v1/operations/costs', { 'x-df-session': 'mei-token' })
+  ).json()) as Record<string, unknown>;
+  assert.equal(signedIn.listFile, costs.listFile, 'a signed-in person still sees where the list is');
+  const signedOut = await s.call('/v1/operations/costs');
+  assert.equal(signedOut.status, 200);
+  const body = (await signedOut.json()) as Record<string, unknown>;
+  assert.equal('listFile' in body, false, 'a signed-out reader gets no file path');
+  assert.equal(JSON.stringify(body).includes('/'), false, 'no path text anywhere in the answer');
+  assert.equal(body.checked, true, 'the rest of the answer is unchanged');
+});
