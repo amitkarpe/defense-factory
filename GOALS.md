@@ -10,20 +10,9 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 **Current: Goal 40, M2 — the read views and the AI reader in the console** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
 Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Seven slices, one pull request each.
 
-**Slice 3: Goal 40, M2 slice 3 — Estate console module** — [#214](https://github.com/amitkarpe/defense-factory/issues/214), plan PR #235.
-Rebased `codex/m2-s3-estate` onto `dd6938f` after PRs #236 and #239; ready for gatekeeper/Terra review and gatekeeper merge.
-
-- [x] Built from the corrected MODULE.md: Goal 39 seed (10,600 resources; 1,000 S3 in an account), filters, search, sort, detail and CSV mapping/compare. LIVE refuses every Estate route.
-- [x] Four moved/adapted Goal 39 test cases pass: seed/page/facet parity, CSV validation/comparison, guards and LIVE lock, JSON quote expansion. Reads and comparison change neither resources nor database.
-- [x] `DF_CI_PORT=4700 ./ci.sh` green at code head `7bed928`, 13 Nov 2026, 16:32 SGT: A/D/G, 111 console server, 27 page unit and 31 browser tests; AWS calls 0.
-- [x] Old app, bridge and Estate server unchanged: 438 units, 58 sample browser (30 skipped), 2 sign-in, 5 Estate and 16 emulator tests match the base; P3 passes.
-- [x] Named kernel additions: bounded per-query JSON budget, FileField and SelectField. Three light/dark/CSV screenshots at `http://df.localhost:4490/estate`; preview/worktree kept for review, earlier preview data preserved.
-- [ ] Gatekeeper review/merge. Architect closes PRs 210–212 afterwards and retires old Estate/server in slice 6.
-
-Evidence: `~/.AGENTS-temp/defense-factory/m2-s3-ci/`; final commit adds only this page and screenshots. Shared primary-button hover contrast is follow-up #237.
-
 - [x] Slice 0: the plan, and M1 closed.
-- [ ] 1 Automation and Fleet · 2 People · 3 Estate (Codex) · 4 Notice, the AI reader · 5 Palette and hash chain · 6 Second look and retire.
+- [x] 1 Automation and Fleet (#236) · 2 People (#239) · 3 Estate, Codex (#238): merged.
+- [ ] 4 Notice (MOCK; LIVE reader in M3) · 5 Palette and hash chain · 6 Second look and retire.
 
 **Done: Goal 40, M1 — the foundation kernel and the Audit module** (PRs 224 to 233, merged 13 Nov 2026).
 - [x] Five slices merged; `./ci.sh` green on each; Codex built saved views from `docs/foundation/MODULE.md`.

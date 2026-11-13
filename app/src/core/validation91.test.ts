@@ -8,7 +8,7 @@ import { lastPromotion } from "./earned.ts";
 import { NOT_TEXT_SAMPLE } from "./advisory.ts";
 import { SAMPLE_FIRST_APPROVED, SAMPLE_FIRST_DECLINED, SAMPLE_FIRST_ENDED, SAMPLE_FIRST_WAITS, SAMPLE_NO_AUTO, SAMPLE_MANAGER, SAMPLE_TEAM_LEADER } from "./sample.ts";
 import { sampleBackend, type DropAnswer } from "../backend.ts";
-import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME, SAMPLE_SERVERS } from "../data/sample.ts";
+import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME, SAMPLE_SERVERS } from "./samplenotice.ts";
 
 function memoryStore(): Store {
   const data = new Map<string, string>();

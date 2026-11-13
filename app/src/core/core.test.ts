@@ -7,7 +7,7 @@ import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
-import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "../data/sample.ts";
+import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "./samplenotice.ts";
 import { earlierNotices, handledBefore, readCompare, seenBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
