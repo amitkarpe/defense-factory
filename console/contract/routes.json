@@ -9,7 +9,6 @@
       "prefix": "/pilot-",
       "what": "The old page's dev server in pilot mode (app/pilot-inventory-plugin.mjs)"
     },
-    "estate": { "prefix": "/estate/", "what": "The Estate server of Goal 39 (server/api.ts), parked" },
     "console": {
       "prefix": "/v1/",
       "what": "The new console server (console/server), on its own port. The test compares this list with the server's own route table"
@@ -82,9 +81,6 @@
     { "method": "GET", "path": "/pilot-alas.json", "owner": "pilot" },
     { "method": "GET", "path": "/pilot-osv.json", "owner": "pilot" },
     { "method": "GET", "path": "/pilot-feeds.json", "owner": "pilot" },
-    { "method": "GET", "path": "/estate/health", "owner": "estate" },
-    { "method": "GET", "path": "/estate/resources", "owner": "estate" },
-    { "method": "GET", "path": "/estate/facets", "owner": "estate" },
     { "method": "GET", "path": "/v1/meta", "owner": "console" },
     { "method": "GET", "path": "/v1/audit/entries", "owner": "console" },
     { "method": "GET", "path": "/v1/audit/entries/facets", "owner": "console" },

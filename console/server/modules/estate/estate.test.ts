@@ -1,39 +1,36 @@
 // Moved Goal 39 estate/import acceptance cases, adapted to the console's list and read-only kit.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { openStore, list as oldList } from '../../../../server/store.ts';
 import { seed, TYPES } from './seed.ts';
 import { parseImport, compareImport } from './import.ts';
 import { estateModule } from './index.ts';
 import { server, PAGE, post, fakeBridge, person } from '../../test/app.ts';
 
-test('Goal 39 seed parity: 10,600 resources, 10,000 S3 and 1,000 S3 per account; stable pages and facets', async () => {
-  const old = openStore();
-  try {
-    const rows = seed();
-    assert.equal(rows.length, 10600);
-    const expected = oldList(old, new URLSearchParams('pageSize=100')).data;
-    const s = server('MOCK', undefined, undefined, [estateModule]);
-    const ask = async (q = '') => await (await s.call('/v1/estate/resources' + q)).json();
-    const first = await ask('?limit=100');
-    assert.deepEqual(first.data, JSON.parse(JSON.stringify(expected)));
-    assert.equal(first.total, 10600);
-    assert.equal((await ask('?type=S3')).total, 10000);
-    assert.equal((await ask('?account=Account+01&type=S3')).total, 1000);
-    const next = await ask('?offset=100&limit=100');
-    assert.equal(new Set([...first.data, ...next.data].map((r: { id: string }) => r.id)).size, 200);
-    assert.equal((await ask('?q=%27+OR+1%3D1')).total, 0);
-    for (const q of ['limit=1000', 'offset=-1', 'sort=name;DROP', 'order=oops', 'mode=oops'])
-      assert.equal((await s.call('/v1/estate/resources?' + q)).status, 400);
-    const f = await (await s.call('/v1/estate/resources/facets')).json();
-    assert.equal(f.facets.account.length, 10);
-    assert.deepEqual(
-      f.facets.type.map((r: { value: string }) => r.value),
-      Object.keys(TYPES).sort(),
-    );
-  } finally {
-    old.close();
-  }
+test('Goal 39 seed: 10,600 resources, 10,000 S3 and 1,000 S3 per account; stable pages and facets', async () => {
+  // The old Goal 39 server is retired (M2); the first page is the seed in name order, as that server gave it.
+  const rows = seed();
+  assert.equal(rows.length, 10600);
+  const byName = (a: { name: string }, b: { name: string }) =>
+    a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
+  const expected = [...rows].sort(byName).slice(0, 100);
+  const s = server('MOCK', undefined, undefined, [estateModule]);
+  const ask = async (q = '') => await (await s.call('/v1/estate/resources' + q)).json();
+  const first = await ask('?limit=100');
+  assert.deepEqual(first.data, JSON.parse(JSON.stringify(expected)));
+  assert.equal(first.total, 10600);
+  assert.equal((await ask('?type=S3')).total, 10000);
+  assert.equal((await ask('?account=Account+01&type=S3')).total, 1000);
+  const next = await ask('?offset=100&limit=100');
+  assert.equal(new Set([...first.data, ...next.data].map((r: { id: string }) => r.id)).size, 200);
+  assert.equal((await ask('?q=%27+OR+1%3D1')).total, 0);
+  for (const q of ['limit=1000', 'offset=-1', 'sort=name;DROP', 'order=oops', 'mode=oops'])
+    assert.equal((await s.call('/v1/estate/resources?' + q)).status, 400);
+  const f = await (await s.call('/v1/estate/resources/facets')).json();
+  assert.equal(f.facets.account.length, 10);
+  assert.deepEqual(
+    f.facets.type.map((r: { value: string }) => r.value),
+    Object.keys(TYPES).sort(),
+  );
 });
 test('Goal 39 CSV mapping, quoted names, duplicates, gone scope and validation; no writes', () => {
   const rows = seed();

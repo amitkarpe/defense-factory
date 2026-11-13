@@ -1,1 +1,0 @@
-{"name":"defense-factory-estate","private":true,"type":"module","scripts":{"start":"node index.ts","test":"node --test *.test.ts","check":"tsc --noEmit"},"dependencies":{"@hono/node-server":"2.1.8","hono":"4.13.18"},"devDependencies":{"@types/node":"^24.0.0","typescript":"^5.9.3"}}

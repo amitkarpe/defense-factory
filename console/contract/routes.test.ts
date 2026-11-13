@@ -87,14 +87,6 @@ test('the pilot routes of the old page are listed', () => {
   assert.deepEqual(found, listed('pilot'));
 });
 
-test('the Estate routes of Goal 39 are listed', () => {
-  const text = read('server/api.ts');
-  const found = [...text.matchAll(/app\.(get|post|put|patch|delete)\('(\/[^']+)'/g)]
-    .map((m) => `${m[1].toUpperCase()} ${m[2]}`)
-    .sort();
-  assert.deepEqual(found, listed('estate'));
-});
-
 test('every route of the console server is listed, and every listed console route is in the server', () => {
   // The real server's own route table, with the modules it starts with. No source search is needed here.
   const { routes } = createApp({
