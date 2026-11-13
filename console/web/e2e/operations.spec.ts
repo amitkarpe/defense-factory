@@ -196,6 +196,8 @@ test('M5: ops scans and asks to install; a manager who did not ask approves; the
   await page.locator('[data-action="approve"]').click();
   await expect(note(page, 'Approved.')).toBeVisible();
   await expect(row(page, 0)).toContainText('Started on the bridge');
+  // The scan checks the page at rest: a hovered button has its own look (#245).
+  await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'approvals-light');
 
