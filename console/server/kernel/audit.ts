@@ -27,8 +27,13 @@ CREATE TRIGGER events_in_order BEFORE INSERT ON events
 WHEN NEW.seq IS NOT (SELECT COALESCE(MAX(seq), 0) + 1 FROM events)
 BEGIN SELECT RAISE(ABORT, 'events are append-only: a new line has the next number'); END;
 `;
-/** The third step of the kernel's migrations: the hash of each line. Lines made before it have none. */
-export const EVENTS_HASH_SQL = `ALTER TABLE events ADD COLUMN hash TEXT;`;
+/**
+ * The third step of the kernel's migrations: the hash of each line. Lines made before it have none, and the step
+ * keeps where they end: a line from that number on must have a hash (#241).
+ */
+export const EVENTS_HASH_SQL = `ALTER TABLE events ADD COLUMN hash TEXT;
+CREATE TABLE events_hashed_from (seq INTEGER NOT NULL);
+INSERT INTO events_hashed_from (seq) SELECT COALESCE(MAX(seq), 0) + 1 FROM events;`;
 
 interface Row {
   seq: number;
@@ -106,9 +111,10 @@ export function eventProblems(read: Reader): string[] {
     if (!found) problems.push(`The trigger ${name} is missing: the audit lines are not append-only.`);
   }
   // The chain: each line's hash is made from the line and the hash before it. The first wrong one is named.
+  const from = read.get<{ seq: number }>('SELECT MIN(seq) AS seq FROM events_hashed_from')?.seq ?? 1;
   let before = '';
   for (const r of read.all<Row & { hash: string | null }>('SELECT * FROM events ORDER BY seq')) {
-    if (r.hash === null && before === '') continue; // a line from before the hashes
+    if (r.hash === null && before === '' && r.seq < from) continue; // a line from before the hashes
     if (r.hash !== hashOf(before, r)) {
       problems.push(`The audit line ${r.seq} was changed, or a line before it was taken out.`);
       break;

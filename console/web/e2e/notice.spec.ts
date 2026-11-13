@@ -26,8 +26,9 @@ test('Notice: the sample notices, the detail, and a pasted notice', async ({ pag
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-read');
-  // A text notice goes to a person, as on the old page with sample data.
+  // A text notice goes to a person, as on the old page with sample data. A change of the text clears the old answer.
   await drawer.getByLabel('The notice').fill('Please patch curl on every server.');
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toBeHidden();
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(drawer).toContainText('A person reads it');
 });
