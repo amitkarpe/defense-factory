@@ -34,17 +34,26 @@ const week = (t: { value: number; before: number }) => ({
 function OverviewView({ kit }: { kit: ViewKit }) {
   const [answer, setAnswer] = useState<Overview | null>(null),
     [error, setError] = useState('');
+  // Asked again every minute: in LIVE the days and the clean record move with the clock, also with no new line.
   useEffect(() => {
     let current = true;
-    kit.get<Overview>('/v1/overview/summary').then(
-      (o) => current && setAnswer(o),
-      (e: Error) => current && setError(e.message),
-    );
+    const load = () =>
+      kit.get<Overview>('/v1/overview/summary').then(
+        (o) => {
+          if (!current) return;
+          setAnswer(o);
+          setError('');
+        },
+        (e: Error) => current && setError(e.message),
+      );
+    void load();
+    const timer = setInterval(() => void load(), 60_000);
     return () => {
       current = false;
+      clearInterval(timer);
     };
   }, [kit]);
-  if (error) return <ErrorState title="The overview did not load" text={error} />;
+  if (error && !answer) return <ErrorState title="The overview did not load" text={error} />;
   if (!answer) return <Skeleton />;
   const o = answer;
   return (
@@ -63,12 +72,12 @@ function OverviewView({ kit }: { kit: ViewKit }) {
           change={{ ...week(o.tiles.read), better: 'down' }}
         />
         <Tile
-          label="Fixes done, 7 days"
-          value={count(o.tiles.fixed.value)}
+          label="Fix runs, 7 days"
+          value={count(o.tiles.runs.value)}
           icon={FixIcon}
           tone="ok"
           to={audit('approved,patched')}
-          change={{ ...week(o.tiles.fixed), better: 'up' }}
+          change={{ ...week(o.tiles.runs), better: 'up' }}
         />
         <Tile
           label="Declined, 7 days"
@@ -95,10 +104,10 @@ function OverviewView({ kit }: { kit: ViewKit }) {
         />
       </Tiles>
       <Panels wide>
-        <Panel title="Notices read and fixes done per day" hint="last 30 days">
+        <Panel title="Notices read and fix runs per day" hint="last 30 days">
           <TrendChart
-            names={['Notices read', 'Fixes done']}
-            points={o.trend.map((p) => ({ day: p.day, values: [p.read, p.fixed] as const }))}
+            names={['Notices read', 'Fix runs']}
+            points={o.trend.map((p) => ({ day: p.day, values: [p.read, p.runs] as const }))}
           />
         </Panel>
         <Panel title="Log lines by kind" hint="last 30 days · click a bar">

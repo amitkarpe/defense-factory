@@ -197,6 +197,25 @@ test('the hash chain: an edit in the middle of the audit lines is found', () => 
   ]);
 });
 
+test('the hash chain: a hashed line cannot pass as a line from before the hashes (#241)', () => {
+  const store = tempStore();
+  store.tx((tx) => append(tx, line(1)));
+  assert.deepEqual(eventProblems(store.read), []);
+  // The only hashed line is changed and its hash taken away, as if it came before the hashes.
+  store.tx((tx) => {
+    tx.run('DROP TRIGGER events_no_update');
+    tx.run(`UPDATE events SET actor = 'Someone else', hash = NULL WHERE seq = 1`);
+  });
+  store.tx((tx) =>
+    tx.run(
+      `CREATE TRIGGER events_no_update BEFORE UPDATE ON events BEGIN SELECT RAISE(ABORT, 'events are append-only'); END`,
+    ),
+  );
+  assert.deepEqual(eventProblems(store.read), [
+    'The audit line 1 was changed, or a line before it was taken out.',
+  ]);
+});
+
 test('A6: a MOCK server does not open a LIVE file, and the reverse', () => {
   const dir = join(tempFolder(), 'data');
   openStore({ dir, mode: 'MOCK' }).close();
