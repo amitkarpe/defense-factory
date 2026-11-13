@@ -22,7 +22,7 @@ export default defineConfig({
   build: { outDir: demo ? 'dist/demo' : 'dist/app', emptyOutDir: true },
   // The development server may read the page, the contract and the shared core (a page module uses its types
   // and small functions), and nothing else of the repository. Vite also serves what an allowed file imports, and
-  // only test files import from outside, so test files are refused (with Vite's own default list).
+  // only test files and the two config files import from outside, so those are refused (with Vite's own default list).
   server: {
     host: '127.0.0.1',
     port: pagePort,
@@ -37,6 +37,7 @@ export default defineConfig({
         '.yarnrc.yml',
         '**/.git/**',
         '**/*.test.ts',
+        '*.config.ts',
       ],
     },
   },

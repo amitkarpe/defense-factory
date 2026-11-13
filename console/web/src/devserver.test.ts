@@ -35,10 +35,15 @@ test('the development server keeps the rest of the repository out, also through 
     // A core test file imports the bridge. It is refused, so its imports are never served.
     assert.equal(await status('app/src/core/validation129.test.ts'), 403);
     assert.equal(await status('app/src/core/validation.test.ts'), 403);
+    // The config files import the console server's config: they are refused too.
+    assert.equal(await status('console/web/vite.config.ts'), 403);
+    assert.equal((await fetch(`http://127.0.0.1:${port}/vite.config.ts`)).status, 403);
+    assert.equal(await status('console/web/playwright.config.ts'), 403);
     for (const path of [
       'bridge/aws.ts',
       'app/src/backend.ts',
       'console/server/test/p3.ts',
+      'console/server/config.ts',
       'lab/labs.json',
     ]) {
       assert.equal(await status(path), 403, path);
