@@ -5,7 +5,7 @@ export { Button, type ButtonLook, type ButtonProps } from './button.tsx';
 export { Checkbox } from './checkbox.tsx';
 export { cx } from './cx.ts';
 export { Drawer, Fields } from './drawer.tsx';
-export { SearchField, TextField, Form } from './field.tsx';
+export { SearchField, TextField, Form, FileField, SelectField } from './field.tsx';
 export { clock, count, countOf, time } from './format.ts';
 export * from './icons.ts';
 export { Menu, MenuCheck, MenuChoice, MenuNote } from './menu.tsx';
