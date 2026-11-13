@@ -7,11 +7,13 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
-**Current: Goal 40, M3 — sign-in, one store, and the AI reader in LIVE** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
-Plan: [`docs/foundation/M3.md`](docs/foundation/M3.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Six slices, one pull request each.
+**Current: Goal 40, M4 — the Operations cards as read pages** — [#214](https://github.com/amitkarpe/defense-factory/issues/214).
+Plan: [`docs/foundation/M4.md`](docs/foundation/M4.md) (chief's order after M3, under Amit's approval for Goal 40). Seven slices, one pull request each.
 
-- [ ] 0 Plan and M2 close-out (this slice) · 1 Sign-in · 2 Importer · 3 Writer · 4 LIVE reader and Sources · 5 Second look on a page.
+- [ ] 0 Plan · 1 Patching · 2 Images · 3 Rules · 4 Costs · 5 Containers and functions · 6 M4 close-out.
 - Small review notes: [#245](https://github.com/amitkarpe/defense-factory/issues/245).
+
+**Done: Goal 40, M3 — sign-in, one store, and the AI reader in LIVE** (PRs 246 to 252, merged 13 Nov 2026, last at 23:11 SGT; close-out #254). Plan: [`docs/foundation/M3.md`](docs/foundation/M3.md).
 
 **Done: Goal 40, M2 — the read views in the console** (PRs 236 to 244, merged 13 Nov 2026, last at 20:36 SGT).
 - [x] Automation, Fleet, People, Estate (Codex), Notice (MOCK), ⌘K palette, hash chain, the second-look rule, the Overview home page.
