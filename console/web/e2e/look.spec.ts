@@ -87,6 +87,8 @@ test('who uses the console: a button that the role may not use is not shown', as
   await page.getByRole('menuitemradio', { name: new RegExp(`^${person}`) }).click();
   await expect(who).toContainText(person);
   await loaded(page, 5000);
+  // Another person starts with nothing selected: the selection of the person before is not theirs.
+  await expect(selection(page)).toContainText('No line selected');
   await row(page, 1).getByRole('checkbox').check();
   await expect(page.locator('[data-action="export"]')).toBeEnabled();
 

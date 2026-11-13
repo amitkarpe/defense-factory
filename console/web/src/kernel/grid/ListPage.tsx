@@ -91,7 +91,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const total = cache.total ?? 0;
 
   const narrow = useMemo(() => narrowOf(query), [query]);
-  const picked = useSelection(narrow);
+  const picked = useSelection(narrow, meta.actor.name);
   const { selection } = picked;
   const [open, setOpen] = useState<T | null>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -141,14 +141,15 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     if (updates > 0) say('Updated. The list changed, and it was loaded again.', 'info');
   }, [cache, updates]);
   // "All matching" belongs to one revision. At another one the page drops it, as the server would refuse it.
+  // Only a selection that is older than the change is dropped: one made on the new rows stays.
   const rev = cache.rev;
   const clear = picked.clear;
   useEffect(() => {
-    if (selection.all && ((rev !== null && rev !== selection.rev) || updates > 0)) {
+    if (selection.all && rev !== null && rev !== selection.rev) {
       clear();
       say(CHANGED, 'warn');
     }
-  }, [selection, rev, updates, clear]);
+  }, [selection, rev, clear]);
 
   // The server answers again: ask again for what failed while it was away.
   const contact = useSyncExternalStore(door.subscribe, door.contact);

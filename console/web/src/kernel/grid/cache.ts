@@ -121,10 +121,14 @@ export class GridCache<T> {
 
   private ask(page: number): void {
     const generation = this.generation;
-    this.pages.set(page, { state: 'loading' });
+    const mine: Page<T> = { state: 'loading' };
+    this.pages.set(page, mine);
+    // An answer counts only while this request is still the page's entry. A page that was forgotten while it
+    // loaded stays forgotten, so the cache never holds more pages than it keeps.
+    const stale = (): boolean => generation !== this.generation || this.pages.get(page) !== mine;
     this.load(page, this.size).then(
       (answer) => {
-        if (generation !== this.generation) return; // late: asked before a drop
+        if (stale()) return; // late: asked before a drop, or forgotten
         if (this.rev !== null && answer.rev !== this.rev) return this.drop();
         this.rev = answer.rev;
         this.total = answer.total;
@@ -133,7 +137,7 @@ export class GridCache<T> {
         this.changed();
       },
       (error: unknown) => {
-        if (generation !== this.generation) return;
+        if (stale()) return;
         this.pages.set(page, { state: 'failed', error: words(error) });
         this.changed();
       },
