@@ -1,6 +1,7 @@
 // What a server module is (docs/foundation/M1.md, section 2).
 // Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
 // A module reads through its routes and changes only through the commands it declares.
+import type { Bridge } from './bridge.ts';
 import type { Context } from 'hono';
 import type { Actor, Policy } from './auth.ts';
 import type { Reader, Tx } from './db.ts';
@@ -8,7 +9,8 @@ import type { RequestView } from './journal.ts';
 import type { Mode } from './mode.ts';
 
 /** What the kernel hands a handler: who acts, and a read-only door to the database. */
-export type Env = { Variables: { actor: Actor; read: Reader } };
+/** `bridge`: LIVE only, the one seam to the old bridge, for the person of this request (M3). */
+export type Env = { Variables: { actor: Actor; read: Reader; bridge?: Bridge } };
 export type Handler = (c: Context<Env>) => Response | Promise<Response>;
 
 /** One row of the server's own route table. `action` is null only for the kernel's own open routes. */

@@ -1,9 +1,9 @@
 // The Notice module (docs/foundation/M2.md, slice 4): a notice, read and matched to the servers, as the old page
 // does on sample data. The same core functions in the same order (app/src/backend.ts, sampleBackend.drop):
 // a table is read; a picture or a text notice goes to a person. Nothing is written, and nothing runs.
-// MOCK only in M2. In the lab the AI reader stays on the old page until M3, when the console has its own sign-in.
+// MOCK: the sample servers. LIVE (M3 slice 4): the bridge reads and matches it, read-only (no log line, no fix starts).
 import { readdirSync, readFileSync } from 'node:fs';
-import type { NoticeFix, NoticeRow, NoticeState } from '../../../contract/notice.ts';
+import type { NoticeFix, NoticeRow, NoticeSources, NoticeState } from '../../../contract/notice.ts';
 import {
   isTableFile,
   looksBinary,
@@ -14,7 +14,13 @@ import {
   TEXT_IN_LAB,
 } from '../../../../app/src/core/advisory.ts';
 import { criticalCves, criticalWhy } from '../../../../app/src/core/critical.ts';
-import { countServers, matchAdvisory } from '../../../../app/src/core/match.ts';
+import { leftOutOf } from '../../../../app/src/core/ledger.ts';
+import {
+  countServers,
+  matchAdvisory,
+  type FixGroup,
+  type MatchResult,
+} from '../../../../app/src/core/match.ts';
 import {
   SAMPLE_ADVISORY_CSV,
   SAMPLE_FILE_NAME,
@@ -24,14 +30,85 @@ import { namedActions, Refusal } from '../../kernel/auth.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 
-export const NOTICE_ACTIONS = namedActions({ read: ['notice.read'], write: [] });
-export const IN_THE_LAB =
-  'In the lab the AI reader stays on the old page until M3, when the console has its own sign-in.';
+// `notice.match` asks the bridge, which may spend AI tokens: a signed-in person only.
+export const NOTICE_ACTIONS = namedActions({ read: ['notice.read'], write: ['notice.match'] });
+export const IN_LIVE = 'In LIVE the AI reader reads it through the bridge. Sign in, then read it.';
+export const IN_MOCK = 'MOCK reads the notice on the sample servers.';
 
 const STATES: Record<NoticeState, string> = {
   fixes: 'Fixes found',
   nothing: 'Nothing to fix',
   person: 'A person reads it',
+};
+
+const rowOf = (
+  name: string,
+  order: number,
+  items: number,
+  groups: FixGroup[],
+  notHere: string[],
+  problems: string[],
+  person: string[],
+  critical: (g: FixGroup) => string,
+): NoticeRow => {
+  const fixes: NoticeFix[] = groups.map((g) => ({
+    pkg: g.pkg,
+    fixedVersion: g.fixedVersion,
+    urgency: critical(g) ? 'urgent' : g.urgency,
+    servers: g.servers.length,
+    cves: g.cves.join(', '),
+    critical: critical(g),
+  }));
+  const state: NoticeState =
+    (!items && problems.length) || (!fixes.length && person.length)
+      ? 'person'
+      : fixes.length
+        ? 'fixes'
+        : 'nothing';
+  return {
+    id: name,
+    order,
+    state,
+    stateText: STATES[state],
+    items,
+    fixes,
+    servers: countServers(groups),
+    notHere,
+    problems,
+    person,
+  };
+};
+
+/**
+ * What a person must check, as the old page's own list of what a fix leaves open: a server's package, a register
+ * row that needs a person, and a row that no server answered for.
+ */
+const personOf = (match: MatchResult): string[] =>
+  leftOutOf(match, [], [], '')
+    .filter((left) => left.kind === 'person')
+    .map((left) => `${left.servers.length ? `${left.servers.join(', ')}: ` : ''}${left.what}. ${left.note}`);
+
+/** LIVE: the bridge's answer (read-only /api/match) as a row. A server that a person must check is a problem to read. */
+export function fromBridge(name: string, answer: unknown): NoticeRow {
+  const a = answer as { itemCount?: number; problems?: string[]; match?: MatchResult; agent?: string };
+  const match = a.match ?? { groups: [], needsPerson: [], notHere: [] };
+  const row = rowOf(
+    name,
+    0,
+    a.itemCount ?? 0,
+    match.groups,
+    match.notHere,
+    a.problems ?? [],
+    personOf(match),
+    (g) => g.critical ?? '',
+  );
+  return { ...row, ...(a.agent ? { agent: a.agent } : {}) };
+}
+
+/** MOCK: sample facts. LIVE: the bridge's facts, as they are. */
+const SAMPLE_SOURCES: NoticeSources = {
+  alas: { fetchedAt: '2026-11-13T00:00:00.000Z', newestUpdated: '2026-11-12T09:30:00.000Z' },
+  inspector: { ok: true, at: '2026-11-13T00:05:00.000Z' },
 };
 
 /** One notice, as the old page reads one file on sample data. */
@@ -44,27 +121,16 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
   const result = mergeAdvisories([read]);
   const found = matchAdvisory(result.items, SAMPLE_SERVERS);
   const critical = criticalCves(result.items, new Map());
-  const fixes: NoticeFix[] = found.groups.map((g) => ({
-    pkg: g.pkg,
-    fixedVersion: g.fixedVersion,
-    urgency: criticalWhy(g.cves, critical) ? 'urgent' : g.urgency,
-    servers: g.servers.length,
-    cves: g.cves.join(', '),
-    critical: criticalWhy(g.cves, critical),
-  }));
-  const state: NoticeState =
-    !result.items.length && result.problems.length ? 'person' : fixes.length ? 'fixes' : 'nothing';
-  return {
-    id: name,
+  return rowOf(
+    name,
     order,
-    state,
-    stateText: STATES[state],
-    items: result.items.length,
-    fixes,
-    servers: countServers(found.groups),
-    notHere: found.notHere,
-    problems: result.problems,
-  };
+    result.items.length,
+    found.groups,
+    found.notHere,
+    result.problems,
+    personOf(found),
+    (g) => criticalWhy(g.cves, critical),
+  );
 }
 
 /** The sample notices: the old page's own example, then the lab's sample notices that are text. */
@@ -107,9 +173,23 @@ export function noticeModule(): ServerModule {
       listRoutes(kit, '/v1/notice/samples', 'notice.read', list);
       // A read with a body: the pasted notice. It changes nothing.
       kit.query('/v1/notice/read', 'notice.read', async (c) => {
-        if (live) throw new Refusal(409, IN_THE_LAB);
+        if (live) throw new Refusal(409, IN_LIVE);
         const { name, text } = textOf(await c.req.json().catch(() => undefined));
         return c.json(readNotice(name, text));
+      });
+      // LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab's servers. Read-only.
+      kit.query('/v1/notice/match', 'notice.match', async (c) => {
+        if (!live || !c.var.bridge) throw new Refusal(409, IN_MOCK);
+        const { name, text } = textOf(await c.req.json().catch(() => undefined));
+        return c.json(fromBridge(name, await c.var.bridge.match([{ name, text }])));
+      });
+      kit.get('/v1/notice/sources', 'notice.read', async (c) => {
+        if (!live || !c.var.bridge) return c.json(SAMPLE_SOURCES);
+        const f = (await c.var.bridge.feeds()) as Partial<NoticeSources>;
+        return c.json({
+          alas: { fetchedAt: f.alas?.fetchedAt ?? null, newestUpdated: f.alas?.newestUpdated ?? null },
+          inspector: { ok: f.inspector?.ok ?? null, ...(f.inspector?.at ? { at: f.inspector.at } : {}) },
+        } satisfies NoticeSources);
       });
     },
   };

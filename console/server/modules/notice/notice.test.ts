@@ -11,7 +11,7 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
-import { IN_THE_LAB, noticeModule, sampleNotices } from './index.ts';
+import { fromBridge, IN_LIVE, noticeModule, readNotice, sampleNotices } from './index.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -71,7 +71,7 @@ test('a pasted notice is read the same way, and nothing else is accepted', async
   assert.equal((await s.call('/v1/notice/read', {}, post('{}'))).status, 403);
 });
 
-test('LIVE: no sample notice, and the reader says where it is', async () => {
+test('LIVE: no sample notice, and the sample reader says where the AI reader is', async () => {
   let calls = 0;
   const bridge = fakeBridge(() => {
     calls += 1;
@@ -82,7 +82,7 @@ test('LIVE: no sample notice, and the reader says where it is', async () => {
   assert.equal(page.total, 0);
   const r = await read(s, 'cve,package\nCVE-2023-38545,curl');
   assert.equal(r.status, 409);
-  assert.match(await r.text(), new RegExp(IN_THE_LAB.slice(0, 30)));
+  assert.match(await r.text(), new RegExp(IN_LIVE.slice(0, 30)));
   assert.equal(calls, 0, 'a reader asks no bridge');
 });
 
@@ -94,4 +94,71 @@ test('the sample notices are found in a checkout whose path has a space', () => 
   const files = sampleNotices(pathToFileURL(folder + '/'));
   assert.ok(pathToFileURL(folder + '/').href.includes('Defense%20Factory'));
   assert.deepEqual(files.map((f) => f.name).slice(1), ['demo-notice.csv']);
+});
+
+test('LIVE: the bridge reads it read-only, for the signed-in person, and the rows equal the old page', async () => {
+  const fb = fakeBridge(async () => {
+    const call = fb.calls.at(-1)!;
+    if (call.url.endsWith('/api/signin/me')) return Response.json({ name: 'Mei Lin', role: 'manager' });
+    if (call.url.endsWith('/api/feeds'))
+      return Response.json({
+        alas: { fetchedAt: '2026-11-13T01:00:00Z', newestUpdated: null },
+        inspector: { ok: false, at: '2026-11-13T01:02:00Z' },
+      });
+    // The bridge's answer has the shape of the old page's drop: the old sample backend stands in for it.
+    const { files } = JSON.parse(call.body ?? '{}') as { files: { name: string; text: string }[] };
+    return Response.json(await sampleBackend(SAMPLE_SERVERS, noProvider, memory()).drop(files, []));
+  });
+  const s = server('LIVE', fb.ask, undefined, [noticeModule()]);
+  const match = (text: string, headers: Record<string, string> = { 'x-df-session': 'mei-token' }) =>
+    s.call('/v1/notice/match', { ...PAGE, ...headers }, post(JSON.stringify({ name: 'n.csv', text })));
+  assert.equal(
+    (await match('cve,package\nCVE-2023-38545,curl', {})).status,
+    403,
+    'the reader may not ask the bridge',
+  );
+  for (const f of sampleNotices()) {
+    const r = await match(f.text);
+    assert.equal(r.status, 200, f.name);
+    const { agent: _agent, ...row } = (await r.json()) as NoticeRow;
+    assert.deepEqual(row, { ...readNotice('n.csv', f.text), order: 0 }, f.name);
+  }
+  const asked = fb.calls.filter((c) => c.url.endsWith('/api/match'));
+  assert.equal(asked.length, sampleNotices().length);
+  assert.ok(
+    asked.every(
+      (c) => JSON.parse(c.body ?? '{}').readOnly === true && c.headers['x-df-session'] === 'mei-token',
+    ),
+  );
+  assert.deepEqual(await (await s.call('/v1/notice/sources')).json(), {
+    alas: { fetchedAt: '2026-11-13T01:00:00Z', newestUpdated: null },
+    inspector: { ok: false, at: '2026-11-13T01:02:00Z' },
+  });
+  // MOCK has no bridge: the sample reader only.
+  const m = mock();
+  assert.equal(
+    (await m.call('/v1/notice/match', { ...PAGE, 'x-df-person': 'Mei%20Lin' }, post('{"text":"x"}'))).status,
+    409,
+  );
+});
+
+test('LIVE: every outcome of the bridge that needs a person is on the row, as the old page leaves it open', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 3,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [{ server: 'srv-1', pkg: 'kernel', cves: ['CVE-1'], reason: 'It needs a restart.' }],
+      register: [
+        { outcome: 'person', name: 'openssl', cves: ['CVE-2'], reason: 'Two products have this name.' },
+      ],
+      unchecked: ['curl (CVE-3)'],
+    },
+  });
+  assert.equal(row.state, 'person');
+  assert.deepEqual(row.person, [
+    'srv-1: kernel. It needs a restart.',
+    'openssl. Two products have this name.',
+    'curl (CVE-3). Could not be checked, because no lab server answered.',
+  ]);
 });

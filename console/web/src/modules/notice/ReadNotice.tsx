@@ -14,7 +14,9 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical}` : ''}`,
     })),
     ...(n.notHere.length ? [{ label: 'No server has', value: n.notHere.join(', ') }] : []),
+    ...n.person.map((p, i) => ({ label: `A person checks ${i + 1}`, value: p })),
     ...n.problems.map((p, i) => ({ label: `For a person ${i + 1}`, value: p })),
+    ...(n.agent ? [{ label: 'AI reader', value: n.agent }] : []),
   ];
 }
 
@@ -27,7 +29,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     [error, setError] = useState('');
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
-  if (kit.mode !== 'MOCK') return null;
+  const live = kit.mode === 'LIVE';
+  // LIVE: the bridge reads it, for a signed-in person only.
+  if (live && !kit.may('notice.match')) return null;
   const change = (next: string) => {
     round.current += 1;
     setText(next);
@@ -41,7 +45,12 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setError('');
     setAnswer(null);
     try {
-      const found = await kit.post<NoticeRow>('/v1/notice/read', { name: 'pasted.csv', text });
+      // LIVE: the old page's own name for pasted text, so free text goes to the AI reader (a table in JSON is still a
+      // table). MOCK reads tables only.
+      const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', {
+        name: live ? 'pasted-notice.txt' : 'pasted.csv',
+        text,
+      });
       if (mine === round.current) setAnswer(found);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
@@ -58,7 +67,11 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
         open={open}
         onClose={() => setOpen(false)}
         title="Read a notice"
-        about="Sample data: a table (CSV or JSON) is read and matched to the sample servers. Nothing runs."
+        about={
+          live
+            ? 'LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab’s servers. Nothing is written and nothing runs.'
+            : 'Sample data: a table (CSV or JSON) is read and matched to the sample servers. Nothing runs.'
+        }
       >
         <Form
           onSubmit={(event) => {

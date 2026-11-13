@@ -29,4 +29,14 @@ export interface NoticeRow {
   notHere: string[];
   /** What a person must read, with the reason. */
   problems: string[];
+  /** Servers where a person must check a package (the matcher could not decide). */
+  person: string[];
+  /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
+  agent?: string;
+}
+
+/** How fresh each source of the fixed version is (LIVE: the bridge's /api/feeds). */
+export interface NoticeSources {
+  alas: { fetchedAt: string | null; newestUpdated: string | null };
+  inspector: { ok: boolean | null; at?: string };
 }

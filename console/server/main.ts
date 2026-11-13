@@ -4,6 +4,7 @@
 import { serve } from '@hono/node-server';
 import { readConfig } from './config.ts';
 import { authFor } from './kernel/auth.ts';
+import { bridgePort } from './kernel/bridge.ts';
 import { openStore, requireRuntime } from './kernel/db.ts';
 import { createApp } from './kernel/http.ts';
 import { migrate, stepsFor } from './kernel/migrate.ts';
@@ -25,6 +26,7 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
     const { app, journal, follow } = createApp({
       mode: config.mode,
       auth: authFor(config.auth),
+      bridge: config.auth.mode === 'LIVE' ? bridgePort({ bridgeUrl: config.auth.bridgeUrl }) : undefined,
       modules: options.modules,
       hosts: config.hosts,
       origins: config.origins,

@@ -109,7 +109,8 @@ const fromPage = (list: unknown, max: number): string[] => {
   return list.map((x) => clean(String(x)).slice(0, max)).filter(Boolean);
 };
 
-async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = []) {
+/** `readOnly` (the console, M3): the same reading and matching, but no log line, no stored match and no auto-start. */
+async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = [], readOnly = false) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
   // A file the page could not open (a broken Excel file, a macro file) is an open item in the log too (validation #61/14).
   const problems: string[] = [...pageProblems];
@@ -265,6 +266,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
+  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
   const outcomes = showOutcomes(answers);
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
@@ -1210,7 +1212,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     }
     // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
     if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
-    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120));
+    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120), body.readOnly === true);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);
