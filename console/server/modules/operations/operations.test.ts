@@ -59,9 +59,15 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
       ? person('Mei Lin', 'manager')()
       : Response.json({ error: 'AWS did not answer in time.' }, { status: 502 }),
   );
-  const r = await server('LIVE', failed.ask, undefined, [operationsModule()]).call('/v1/operations/images', {
-    'x-df-session': 'mei-token',
-  });
+  const live = server('LIVE', failed.ask, undefined, [operationsModule()]);
+  const r = await live.call('/v1/operations/images', { 'x-df-session': 'mei-token' });
   assert.equal(r.status, 503);
   assert.equal(((await r.json()) as { error: string }).error, 'AWS did not answer in time.');
+  // A signed-out reader never sees the bridge's words (they can hold a file path): only "does not answer".
+  const unsigned = await live.call('/v1/operations/images');
+  assert.equal(unsigned.status, 503);
+  assert.equal(
+    ((await unsigned.json()) as { error: string }).error,
+    'The bridge on this Mac does not answer.',
+  );
 });
