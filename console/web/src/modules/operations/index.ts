@@ -27,7 +27,7 @@ import { confirmed, type Answered } from './facts.ts';
 import { containersFacts } from './containers.ts';
 import { costsFacts } from './costs.ts';
 import { functionsFacts } from './functions.ts';
-import { imagesFacts } from './images.ts';
+import { imagesCommands, imagesFacts } from './images.ts';
 import { patchingCommands, patchingFacts } from './patching.ts';
 import { rulesFacts } from './rules.ts';
 
@@ -113,7 +113,10 @@ export const operationsPages: PageModule = {
       title: 'Images',
       icon: ImageIcon,
       group: 'operations',
-      View: cardView<Images>('images', 'Images', (a) => imagesFacts(a)),
+      View: cardView<Images>('images', 'Images', (a) => imagesFacts(a), {
+        commands: imagesCommands,
+        job: (a) => a.job?.id,
+      }),
     },
     {
       kind: 'view',

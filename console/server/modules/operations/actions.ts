@@ -6,5 +6,9 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.read': ['reader', 'ops', 'manager'],
   'operations.patch-scan': ['ops', 'manager'],
   'operations.patch-install': ['ops', 'manager'],
+  'operations.image-make': ['ops', 'manager'],
+  'operations.image-replace': ['ops', 'manager'],
+  'operations.image-rollback': ['ops', 'manager'],
+  'operations.image-delete': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

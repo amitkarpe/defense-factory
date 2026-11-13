@@ -160,7 +160,7 @@ async function as(page: Page, name: string): Promise<void> {
 }
 
 // Last in this file: it changes the sample that the tests above read.
-test('M5: ops scans and asks to install; a manager who did not ask approves; the page follows the work', async ({
+test('M5: ops scans, asks to install, then to make the image; a manager who did not ask approves; the page follows the work', async ({
   page,
   request,
 }) => {
@@ -206,4 +206,26 @@ test('M5: ops scans and asks to install; a manager who did not ask approves; the
   await expect(page.getByText('0 of 2')).toBeVisible({ timeout: 20_000 });
   await expect(running()).toBeHidden();
   await shot(page, 'patching-after-install-light');
+
+  // Slice 2: the servers are patched now, so this month's image can be made, with the same second look.
+  await page.goto('/images');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Ask to make this month’s image' }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Make this month’s image');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+  await page.goto('/images');
+  await expect(running()).toBeVisible();
+  // The page follows the job to its end; then the new image has work: replace both servers.
+  await expect(page.getByRole('button', { name: 'Ask to replace 2 servers' })).toBeVisible({
+    timeout: 20_000,
+  });
+  await expect(running()).toBeHidden();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'images-after-make-light');
 });

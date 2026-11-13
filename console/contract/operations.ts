@@ -22,6 +22,10 @@ export type Card = (typeof CARDS)[number];
 export const BRIDGE_OPERATIONS = {
   'patch-scan': { path: '/api/patching/scan', readOnly: true },
   'patch-install': { path: '/api/patching/install', readOnly: false },
+  'image-make': { path: '/api/images/make', readOnly: false },
+  'image-replace': { path: '/api/images/replace', readOnly: false },
+  'image-rollback': { path: '/api/images/rollback', readOnly: false },
+  'image-delete': { path: '/api/images/delete', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>

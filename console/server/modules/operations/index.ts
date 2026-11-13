@@ -17,6 +17,7 @@ export { OPERATIONS_MOCK } from './commands.ts';
 /** A job of a card, by its id. MOCK: the sample's own job, which moves on when it is read, as on the old card. */
 const JOBS: Partial<Record<Card, (id: string) => unknown>> = {
   patching: (id) => sampleOps.patchJob(id),
+  images: (id) => sampleOps.imageJob(id),
 };
 /** A job id: the sample's short ones in MOCK; the bridge seam checks the LIVE ones again. */
 const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
