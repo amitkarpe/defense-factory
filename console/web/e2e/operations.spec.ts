@@ -262,3 +262,58 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   expect(await findings(page)).toEqual([]);
   await shot(page, 'functions-after-check-light');
 });
+
+// Slice 5: a notice is fixed from the console. Its critical fix needs a second approval before anything runs.
+test('M5: a notice is recorded and fixed; the critical fix waits for a second approval, then runs', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+
+  await page.goto('/notice');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-fix-asked-light');
+  await page.keyboard.press('Escape');
+
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Fix a notice');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'A critical fix: nothing runs until a second manager approves.')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Waits for a second manager');
+
+  // The one who asked asks for the second approval; the manager decides it, and the run starts.
+  await as(page, ops);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="second"]').click();
+  await expect(note(page, 'Asked. A manager who did not approve it first decides')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Second approval of a critical fix');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved. The work started')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Started on the bridge');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'approvals-critical-light');
+});

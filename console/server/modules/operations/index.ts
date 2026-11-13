@@ -121,6 +121,12 @@ export function operationsModule(): ServerModule {
         defaultSort: { sort: 'askedAt', order: 'desc' },
         filters: { state: (row) => row.stateText },
       });
+      // One request, by its row id: Approvals reads it to ask for a critical fix's second approval (slice 5).
+      kit.get('/v1/operations/requests/:id', 'operations.read', (c) => {
+        const row = asked(c.var.read).find((r) => r.id === c.req.param('id'));
+        if (!row) throw new Refusal(404, 'No such request.');
+        return c.json(row);
+      });
     },
   };
 }

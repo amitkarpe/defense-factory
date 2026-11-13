@@ -3,7 +3,17 @@ import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts
 import type { NoticeRow } from '../../../../contract/notice.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
-import { AlertIcon, Banner, Button, Drawer, Fields, Form, TextArea } from '../../kernel/ui/index.ts';
+import {
+  Actions,
+  AlertIcon,
+  Banner,
+  Button,
+  Drawer,
+  Fields,
+  Form,
+  say,
+  TextArea,
+} from '../../kernel/ui/index.ts';
 
 /** What one notice says: the fixes, the servers, and what a person must read. */
 export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
@@ -19,6 +29,101 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
     ...n.problems.map((p, i) => ({ label: `For a person ${i + 1}`, value: p })),
     ...(n.agent ? [{ label: 'AI reader', value: n.agent }] : []),
   ];
+}
+
+/** A recorded notice (M5 slice 5): the bridge (or the sample) keeps its match, so a fix names only its groups. */
+interface Recorded {
+  matchId: string;
+  match: { groups: { id: string; critical?: string }[] };
+}
+interface Asked {
+  command: { state: string; result?: { error?: unknown } | null };
+}
+/** The server's answer to an ask: "asked", or the refusal's words. */
+const askedOrWhy = (a: Asked, said: string): string => {
+  if (a.command.state === 'asked') return said;
+  throw new Error(typeof a.command.result?.error === 'string' ? a.command.result.error : 'It was not asked.');
+};
+
+/** Fix it (M5 slice 5): record the notice, then ask to fix every group, or to decline. A manager who did not ask
+ * decides in Approvals; a critical fix then needs a second manager there. */
+function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: string }) {
+  const [recorded, setRecorded] = useState<Recorded | null>(null),
+    [busy, setBusy] = useState(false),
+    [done, setDone] = useState(false);
+  if (!kit.may('operations.notice-drop')) return null;
+  const go = async (work: () => Promise<string>) => {
+    setBusy(true);
+    try {
+      say(await work(), 'ok');
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'It failed.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const record = () =>
+    go(async () => {
+      const a = await kit.post<{ command: { state: string; result: unknown } }>(
+        '/v1/operations/commands/notice-drop',
+        { input: { name, text } },
+      );
+      const r = a.command.result as (Recorded & { error?: string }) | null;
+      if (a.command.state !== 'done' || !r?.matchId)
+        throw new Error(r?.error ?? 'The notice was not recorded.');
+      setRecorded(r);
+      return 'Recorded. Ask to fix it, or to decline it.';
+    });
+  const ask = (command: 'fix-run' | 'fix-decline', said: string) =>
+    go(async () => {
+      const groupIds = recorded!.match.groups.map((g) => g.id);
+      const input =
+        command === 'fix-run'
+          ? { matchId: recorded!.matchId, groupIds }
+          : { matchId: recorded!.matchId, groupIds, reason: 'Declined on the Notice page' };
+      const words = askedOrWhy(await kit.post<Asked>(`/v1/operations/commands/${command}`, { input }), said);
+      setDone(true); // a list is decided once
+      return words;
+    });
+  const groups = recorded?.match.groups ?? [];
+  const critical = groups.filter((g) => g.critical).length;
+  return (
+    <section aria-label="Fix it">
+      <Actions>
+        {!recorded && (
+          <Button type="button" look="primary" disabled={busy} onClick={() => void record()}>
+            Record it to fix it
+          </Button>
+        )}
+        {recorded && groups.length > 0 && !done && (
+          <>
+            <Button
+              type="button"
+              look="primary"
+              disabled={busy}
+              onClick={() =>
+                void ask(
+                  'fix-run',
+                  critical
+                    ? 'Asked. A manager decides in Approvals; a critical fix then needs a second manager.'
+                    : 'Asked. A manager who did not ask decides, in Approvals.',
+                )
+              }
+            >
+              {`Ask to fix ${groups.length === 1 ? '1 group' : `${groups.length} groups`}`}
+            </Button>
+            <Button
+              type="button"
+              disabled={busy}
+              onClick={() => void ask('fix-decline', 'Asked to decline. A manager decides, in Approvals.')}
+            >
+              Ask to decline
+            </Button>
+          </>
+        )}
+      </Actions>
+    </section>
+  );
 }
 
 /** "Read a notice": paste a table, and see the rows read and the servers they match. It changes nothing. */
@@ -100,6 +205,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             <section aria-label="What the reader found">
               <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
             </section>
+          )}
+          {answer && answer.fixes.length > 0 && (
+            <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} />
           )}
         </Form>
       </Drawer>

@@ -185,7 +185,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const selectedCount = picked.count(total);
   const all = selection.all && selection.except.size === 0 ? 'all' : selectedCount > 0 ? 'some' : 'none';
   const kit = useMemo<ActionKit>(
-    () => ({ post: (path, body) => door.post(path, body, newKey()), save: saveFile }),
+    () => ({ post: (path, body) => door.post(path, body, newKey()), get: door.get, save: saveFile }),
     [door],
   );
   const tools: ListToolsKit = {
@@ -194,7 +194,6 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     mode: meta.mode,
     state: { ...query, columns: query.columns?.length ? query.columns : page.columns.map((c) => c.id) },
     columns: page.columns.map(({ id, title, opens }) => ({ id, title, opens: !!opens })),
-    get: door.get,
     may: (action) => allowed(meta, action),
     apply: (state) => {
       setOpen(null);

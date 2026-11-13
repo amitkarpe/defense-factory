@@ -43,6 +43,8 @@ export type SelectionBody =
 export interface ActionKit {
   /** A read with a body, or a command. Every command gets its own idempotency key. */
   post<A>(path: string, body: unknown): Promise<A>;
+  /** A read, for an action that needs a row's whole record (M5: Approvals reads one request). */
+  get<A>(path: string): Promise<A>;
   /** Gives the person a JSON file to save. */
   save(name: string, data: unknown): void;
 }

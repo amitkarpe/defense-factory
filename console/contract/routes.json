@@ -118,6 +118,7 @@
     { "method": "GET", "path": "/v1/operations/runs/:id", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/requests", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/requests/facets", "owner": "console" },
+    { "method": "GET", "path": "/v1/operations/requests/:id", "owner": "console" },
     { "method": "POST", "path": "/v1/operations/commands/patch-scan", "owner": "console" },
     { "method": "POST", "path": "/v1/operations/approvals/patch-scan", "owner": "console" },
     { "method": "POST", "path": "/v1/operations/readbacks/patch-scan", "owner": "console" },

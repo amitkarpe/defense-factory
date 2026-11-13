@@ -9,11 +9,13 @@ import type {
   Patching,
   Rules,
 } from '../../../../contract/operations.ts';
-import type { ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
+import type { ActionKit, ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
 import {
   CheckIcon,
   ContainerIcon,
   CostIcon,
+  DeclinedIcon,
+  FixIcon,
   FunctionIcon,
   ImageIcon,
   PatchIcon,
@@ -38,6 +40,16 @@ const requestOf = (selection: SelectionBody): { name: string; command: string } 
   const id = selection.ids[0];
   const dot = id.indexOf('.');
   return { name: id.slice(0, dot), command: id.slice(dot + 1) };
+};
+
+/** The critical fix that waits behind one approved request, or a refusal in plain words. */
+const waiting = async (selection: SelectionBody, kit: ActionKit): Promise<string> => {
+  const { name, command } = requestOf(selection);
+  const row = await kit.get<OperationRow>(
+    `/v1/operations/requests/${encodeURIComponent(`${name}.${command}`)}`,
+  );
+  if (!row.pendingId) throw new Error('This request has no critical fix that waits for a second approval.');
+  return row.pendingId;
 };
 
 const approvals: ListPage<OperationRow> = {
@@ -86,7 +98,42 @@ const approvals: ListPage<OperationRow> = {
       run: async (selection, kit) => {
         const { name, command } = requestOf(selection);
         const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, { command });
+        // A critical fix (slice 5): this approval is the first one. Nothing runs until a second manager approves.
+        if (answer.command.state === 'done' && typeof answer.command.result?.pendingId === 'string')
+          return 'Approved. A critical fix: nothing runs until a second manager approves. Ask for it here.';
         return confirmed(answer, 'Approved. The work started; its page follows it.');
+      },
+    },
+    {
+      id: 'second',
+      title: 'Ask for the second approval',
+      icon: FixIcon,
+      action: 'operations.fix-second',
+      one: true,
+      run: async (selection, kit) => {
+        const pendingId = await waiting(selection, kit);
+        const answer = await kit.post<Answered>('/v1/operations/commands/fix-second', {
+          input: { pendingId },
+        });
+        return confirmed(
+          answer,
+          'Asked. A manager who did not approve it first decides, in this list.',
+          'asked',
+        );
+      },
+    },
+    {
+      id: 'decline-critical',
+      title: 'Ask to decline it',
+      icon: DeclinedIcon,
+      action: 'operations.fix-decline-second',
+      one: true,
+      run: async (selection, kit) => {
+        const pendingId = await waiting(selection, kit);
+        const answer = await kit.post<Answered>('/v1/operations/commands/fix-decline-second', {
+          input: { pendingId, reason: 'Declined in Approvals' },
+        });
+        return confirmed(answer, 'Asked. A manager decides, in this list. Nothing runs.', 'asked');
       },
     },
   ],

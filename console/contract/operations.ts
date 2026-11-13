@@ -64,6 +64,8 @@ export interface OperationRow {
   stateText: string;
   decidedBy: string;
   /** The bridge's job, once the change started. */
+  /** A critical fix after its first approval: it waits for a second manager (slice 5). */
+  pendingId?: string;
   jobId?: string;
   /** The words of a refusal: the bridge's own, or the sample's. */
   said?: string;

@@ -184,10 +184,18 @@ const STATES: Record<string, string> = {
   unknown: 'Result not known',
 };
 /** The job a change started, or the words of its refusal. */
-const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'said'> => {
-  const result = r.result as { jobId?: unknown; error?: unknown } | null;
+const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'said'> => {
+  const result = r.result as {
+    jobId?: unknown;
+    runId?: unknown;
+    pendingId?: unknown;
+    error?: unknown;
+  } | null;
+  // A fix run of a notice answers a run id, or a critical fix that waits for a second manager (slice 5).
+  const job = result?.jobId ?? result?.runId;
   return {
-    ...(typeof result?.jobId === 'string' ? { jobId: result.jobId } : {}),
+    ...(typeof job === 'string' ? { jobId: job } : {}),
+    ...(typeof result?.pendingId === 'string' ? { pendingId: result.pendingId } : {}),
     ...(typeof result?.error === 'string' ? { said: result.error } : {}),
   };
 };
@@ -202,7 +210,10 @@ export const operationRows = (action: string, requests: RequestView[]): Operatio
     askedBy: r.askedBy,
     askedAt: r.askedAt,
     state: r.state,
-    stateText: STATES[r.state] ?? r.state,
+    // A critical fix after its first approval waits for a second manager: nothing ran yet (slice 5).
+    stateText: (r.result as { pendingId?: unknown } | null)?.pendingId
+      ? 'Waits for a second manager'
+      : (STATES[r.state] ?? r.state),
     decidedBy: r.decidedBy ?? '',
     ...outcome(r),
   }));
