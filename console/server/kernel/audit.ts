@@ -27,13 +27,18 @@ CREATE TRIGGER events_in_order BEFORE INSERT ON events
 WHEN NEW.seq IS NOT (SELECT COALESCE(MAX(seq), 0) + 1 FROM events)
 BEGIN SELECT RAISE(ABORT, 'events are append-only: a new line has the next number'); END;
 `;
+/** The third step of the kernel's migrations: the hash of each line. Lines made before it have none. */
+export const EVENTS_HASH_SQL = `ALTER TABLE events ADD COLUMN hash TEXT;`;
 /**
- * The third step of the kernel's migrations: the hash of each line. Lines made before it have none, and the step
- * keeps where they end: a line from that number on must have a hash (#241).
+ * The fourth step (#241): where the lines with no hash end. From that number on a line must have a hash, so a line
+ * whose hash is taken away does not pass as an old one. A database that has hashed lines already starts at the
+ * first of them.
  */
-export const EVENTS_HASH_SQL = `ALTER TABLE events ADD COLUMN hash TEXT;
-CREATE TABLE events_hashed_from (seq INTEGER NOT NULL);
-INSERT INTO events_hashed_from (seq) SELECT COALESCE(MAX(seq), 0) + 1 FROM events;`;
+export const EVENTS_HASHED_FROM_SQL = `CREATE TABLE events_hashed_from (seq INTEGER NOT NULL);
+INSERT INTO events_hashed_from (seq) SELECT COALESCE(
+  (SELECT MIN(seq) FROM events WHERE hash IS NOT NULL),
+  (SELECT COALESCE(MAX(seq), 0) + 1 FROM events)
+);`;
 
 interface Row {
   seq: number;
