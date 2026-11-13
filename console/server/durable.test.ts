@@ -75,7 +75,7 @@ const commandOf = async (r: Response): Promise<{ id: string; state: string; seen
 test('D1 and D3: a second server on the same database stops; the first keeps working; a restart applies nothing', async () => {
   const l = lab();
   const first = await l.boot();
-  assert.match(first.program.output(), /Database: 7 new steps applied/);
+  assert.match(first.program.output(), /Database: 8 new steps applied/);
 
   const second = await l.boot(false);
   assert.equal(await exitWithin(second.program), 1);
@@ -121,7 +121,7 @@ test('D1 and D3: a second server on the same database stops; the first keeps wor
   const answer = (await kept.json()) as { data: { name: string; state: unknown }[]; total: number };
   assert.equal(answer.total, 1);
   assert.deepEqual([answer.data[0].name, answer.data[0].state], [view.name, view.state]);
-  assert.equal(l.read('SELECT * FROM migrations').length, 7);
+  assert.equal(l.read('SELECT * FROM migrations').length, 8);
 });
 
 test('D4 and D8: kill -9 while the provider runs. The restart needs no manual step; of five starts one runs; the result is unknown', async () => {
