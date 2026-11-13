@@ -2,16 +2,16 @@
 // The order of checks is fixed, and the first check that fails gives the answer:
 //   HTTP guards (403, 405, 413, 415) -> mode (400) -> who acts (401, 503) -> role (403)
 //   -> for a command: is it open in this mode (409) -> input (400) -> repeat and revision (409).
-import { Hono } from 'hono';
+import { Hono, type Context } from 'hono';
 import { bodyLimit } from 'hono/body-limit';
 import { cors } from 'hono/cors';
-import { deleteCookie, setCookie } from 'hono/cookie';
+import { randomBytes } from 'node:crypto';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
 import {
   can,
   policyOf,
   READER,
   Refusal,
-  SESSION_COOKIE,
   tokenOf,
   type AuthPort,
   type Policy,
@@ -49,6 +49,9 @@ const MODULE_ID = /^[a-z][a-z0-9]{1,19}$/;
 const COMMAND_NAME = /^[a-z][a-z0-9-]{0,29}$/;
 const KEY = /^[A-Za-z0-9_-]{16,64}$/;
 const LIVE_CLOSED = 'Live changes still run in the old page.';
+const NOT_REVOKED =
+  'Signed out of this page. The sign-in service did not confirm the end of the session; it ends within 8 hours.';
+const keep = { httpOnly: true, sameSite: 'Strict', path: '/' } as const;
 
 export interface App {
   app: Hono<Env>;
@@ -70,6 +73,30 @@ export function createApp(kernel: Kernel): App {
   const commands: Command[] = [];
   const journal = createJournal(kernel.store, { label: kernel.label, provider: kernel.provider });
   const app = new Hono<Env>();
+
+  // Sessions (M3 slice 1). The cookie holds only a random id of this server; the bridge's token stays here, in
+  // memory. Cookies are shared by every port of a host name, so the token never goes in one, and the name has
+  // this server's port: two labs on one Mac keep their own sessions. A restart signs everybody out.
+  const COOKIE = `df_console_session_${kernel.hosts[0]?.split(':').pop() ?? ''}`;
+  const SESSION_MS = 8 * 3600_000;
+  const sessions = new Map<string, { token: string; until: number }>();
+  const sessionOf = (c: Context<Env>): string | undefined => {
+    const id = getCookie(c, COOKIE);
+    const kept = id ? sessions.get(id) : undefined;
+    if (kept && kept.until > Date.now()) return kept.token;
+    if (id) sessions.delete(id);
+    return undefined;
+  };
+  /** The request's headers as the auth port reads them: the old header, or the token of the console's cookie. */
+  const headersOf =
+    (c: Context<Env>) =>
+    (name: string): string | undefined =>
+      name === 'x-df-session' ? (c.req.header(name) ?? sessionOf(c)) : c.req.header(name);
+  const endSession = (c: Context<Env>): void => {
+    const id = getCookie(c, COOKIE);
+    if (id) sessions.delete(id);
+    deleteCookie(c, COOKIE, keep);
+  };
 
   // 1. HTTP guards. Nothing after this line runs for a request from another host, origin or kind of client.
   app.use('*', async (c, next) => {
@@ -119,7 +146,7 @@ export function createApp(kernel: Kernel): App {
   // 3. Who acts. The sign-in routes skip it, so that an old cookie never blocks a new sign-in.
   app.use('*', async (c, next) => {
     const signing = c.req.path.startsWith('/v1/session/');
-    c.set('actor', signing ? READER : await kernel.auth.actor((name) => c.req.header(name)));
+    c.set('actor', signing ? READER : await kernel.auth.actor(headersOf(c)));
     c.set('read', kernel.store.read);
     if (kernel.bridge) c.set('bridge', kernel.bridge(tokenOf((name) => c.req.header(name))));
     await next();
@@ -245,12 +272,11 @@ export function createApp(kernel: Kernel): App {
       // MOCK: the sample people, for the page's person switch. LIVE: nobody, because the page never names anyone.
       people: kernel.mode === 'MOCK' ? (kernel.auth.people ?? []) : [],
       // LIVE: a session of the bridge named this person (the who-acts check passed with a token).
-      signedIn: kernel.mode === 'LIVE' && Boolean(tokenOf((name) => c.req.header(name))),
+      signedIn: kernel.mode === 'LIVE' && Boolean(tokenOf(headersOf(c))),
     }),
   );
-  // Sign-in (M3 slice 1). The bridge checks the password or the passkey; this server keeps the session token in an
-  // HttpOnly cookie, so the page never holds it. MOCK has the sample people instead.
-  const keep = { httpOnly: true, sameSite: 'Strict', path: '/' } as const;
+  // Sign-in (M3 slice 1). The bridge checks the password or the passkey; this server keeps its session token and
+  // gives the page an HttpOnly cookie with an id only. MOCK has the sample people instead.
   const signIn = (step: SignInStep, fields: readonly string[]) => {
     const path = `/v1/session/${step}`;
     routes.push({ method: 'POST', path, action: null, module: 'kernel', changes: false });
@@ -261,7 +287,9 @@ export function createApp(kernel: Kernel): App {
       const { token, ...answer } = await kernel.auth.signIn(step, sent);
       if (step === 'challenge') return c.json(answer);
       if (typeof token !== 'string' || !token) throw new Refusal(503, 'The sign-in service gave no session.');
-      setCookie(c, SESSION_COOKIE, token, { ...keep, maxAge: 8 * 3600 });
+      const id = randomBytes(32).toString('base64url');
+      sessions.set(id, { token, until: Date.now() + SESSION_MS });
+      setCookie(c, COOKIE, id, { ...keep, maxAge: SESSION_MS / 1000 });
       return c.json({ name: answer.name, role: answer.role, method: answer.method, until: answer.until });
     });
   };
@@ -270,9 +298,11 @@ export function createApp(kernel: Kernel): App {
   signIn('verify', ['name', 'challenge', 'credentialId', 'clientDataJSON', 'authenticatorData', 'signature']);
   routes.push({ method: 'POST', path: '/v1/session/out', action: null, module: 'kernel', changes: false });
   app.post('/v1/session/out', async (c) => {
-    const token = tokenOf((name) => c.req.header(name));
-    if (token && kernel.auth.signOut) await kernel.auth.signOut(token);
-    deleteCookie(c, SESSION_COOKIE, keep);
+    const token = tokenOf(headersOf(c));
+    const confirmed = !token || !kernel.auth.signOut || (await kernel.auth.signOut(token));
+    // Signed out here in every case. When the bridge did not confirm, the person is told, and may sign out again.
+    endSession(c);
+    if (!confirmed) return c.json({ error: NOT_REVOKED }, 503);
     return c.json({ out: true });
   });
   for (const m of kernel.modules) {
@@ -296,8 +326,7 @@ export function createApp(kernel: Kernel): App {
   app.onError((error, c) => {
     if (error instanceof Refusal) {
       // A session that the bridge no longer knows: the cookie goes, so the next request is the reader again.
-      if (error.status === 401 && tokenOf((name) => c.req.header(name)))
-        deleteCookie(c, SESSION_COOKIE, keep);
+      if (error.status === 401 && getCookie(c, COOKIE)) endSession(c);
       return c.json({ error: error.message }, error.status);
     }
     console.error('Console request failed:', error instanceof Error ? error.message : error);
