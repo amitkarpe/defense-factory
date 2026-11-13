@@ -11,7 +11,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 Plan: [`docs/foundation/M2.md`](docs/foundation/M2.md) (no approval round: Amit, 13 Nov 2026, about 16:10 SGT). Seven slices, one pull request each.
 
 - [x] Slice 0: the plan, and M1 closed.
-- [ ] 1 Automation and Fleet · 2 People · 3 Estate (Codex) · 4 Notice, the AI reader · 5 Palette and hash chain · 6 Second look and retire.
+- [ ] 1 Automation and Fleet · 2 People · 3 Estate (Codex) · 4 Notice (MOCK; LIVE reader in M3) · 5 Palette and hash chain · 6 Second look and retire.
 
 **Done: Goal 40, M1 — the foundation kernel and the Audit module** (PRs 224 to 233, merged 13 Nov 2026).
 - [x] Five slices merged; `./ci.sh` green on each; Codex built saved views from `docs/foundation/MODULE.md`.

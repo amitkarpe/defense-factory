@@ -7,7 +7,7 @@ import type { TargetResult } from "../core/run.ts";
 import { afterRollback, summarize, unreadRows, type Proof } from "../core/ledger.ts";
 import { isLeft, labExample, labFleet, useProofUpdates, type Backend, type DropAnswer, type FileInput, type Inbox, type PendingFix } from "../backend.ts";
 import { useAlwaysWhy } from "../why.ts";
-import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../data/sample.ts";
+import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from "../core/samplenotice.ts";
 import { Button, Card, Check, Pill, UrgencyChip, cn, when } from "../ui.tsx";
 import { PartialState } from "./Other.tsx";
 import { MAX_PDF_BYTES, PdfRefusal, isPdf, pdfText } from "../pdf.ts";

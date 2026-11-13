@@ -9,6 +9,7 @@ export {
   CircleAlert as AlertIcon,
   CircleUser as PersonIcon,
   Download as DownloadIcon,
+  FileText as NoticeIcon,
   Inbox as EmptyIcon,
   List as ListIcon,
   ListFilter as FilterIcon,

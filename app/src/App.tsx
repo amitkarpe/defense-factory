@@ -6,7 +6,7 @@ import { feedLines, type FeedFacts } from "./core/feeds.ts";
 import { labBackend, labFeeds, labHealth, labLedger, labPeople, labReplied, labServers, loadPilot, pilotFeeds, sampleBackend, setOpsSample, setPerson, useProofUpdates, type LabHealth, type PeopleList } from "./backend.ts";
 import { openClocks } from "./core/critical.ts";
 import { showPerson } from "./core/people.ts";
-import { SAMPLE_SERVERS } from "./data/sample.ts";
+import { SAMPLE_SERVERS } from "./core/samplenotice.ts";
 import { inventoryLabel, type Inventory } from "./core/inventory.ts";
 import { resetSampleOps } from "./sampleOps.ts";
 import { Security } from "./tabs/Security.tsx";

@@ -1,7 +1,7 @@
 // Sample data for step 1. The servers are invented. The CVE numbers are public.
 // Nothing here describes a real environment.
 
-import type { Server } from "../core/match.ts";
+import type { Server } from "./match.ts";
 
 export const SAMPLE_FILE_NAME = "advisory-sample.csv";
 

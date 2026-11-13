@@ -9,7 +9,7 @@ import { searchLog } from "./transfer.ts";
 import { sampleBackend, type Backend, type DropAnswer } from "../backend.ts";
 import type { FixGroup } from "./match.ts";
 import { SAMPLE_TEAM_LEADER } from "./sample.ts";
-import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME, SAMPLE_SERVERS } from "../data/sample.ts";
+import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME, SAMPLE_SERVERS } from "./samplenotice.ts";
 
 function memoryStore(): Store {
   const data = new Map<string, string>();
