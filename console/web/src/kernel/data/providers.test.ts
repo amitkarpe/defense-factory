@@ -25,6 +25,12 @@ test('a list page is asked for in the list contract', () => {
   });
   assert.equal(path, '/v1/lines/entries?offset=400&limit=200&sort=at&order=desc&q=srv+07&kind=patch%2Cscan');
   assert.equal(listPath({ resource: '/v1/x/y' }), '/v1/x/y?offset=0&limit=100');
+  // A name with a comma is one value: the comma inside it is guarded (contract/values.ts).
+  const names = { field: 'who', operator: 'in' as const, value: ['Defense Factory, by itself', 'Mei Lin'] };
+  assert.equal(
+    new URLSearchParams(listPath({ resource: '/v1/x/y', filters: [names] }).split('?')[1]).get('who'),
+    'Defense Factory\\, by itself,Mei Lin',
+  );
   // What the contract cannot say is an error in the page, not a wrong question to the server.
   assert.throws(() => listPath({ resource: '/x', filters: [{ field: 'kind', operator: 'eq', value: 'a' }] }));
   assert.throws(() =>

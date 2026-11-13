@@ -1,7 +1,8 @@
 // The list contract (docs/foundation/M1.md, section 5.2). One shape for every list of every module:
-//   GET <path>?offset&limit&sort&order&q&<filter>=a,b   ->  { data, total, rev, asOf }
+//   GET <path>?offset&limit&sort&order&q&<filter>=a,b   ->  { data, total, rev, asOf }   (a,b: contract/values.ts)
 //   GET <path>/facets?q&<filter>=a,b                    ->  { facets, total, rev, asOf }
 // and one way to say "these lines" for an action on a selection. The server decides again when the action runs.
+import { splitValues } from '../../contract/values.ts';
 import { Refusal } from './auth.ts';
 import type { Reader } from './db.ts';
 import type { Handler, Kit } from './module.ts';
@@ -27,8 +28,11 @@ export interface ListDef<T> {
   sorts: Record<string, (row: T) => string | number>;
   /** The order when the request names none. */
   defaultSort: { sort: string; order: Order };
-  /** The filters by name: the row's value for it. The request gives the wanted values: `kind=scan,patch`. */
-  filters: Record<string, (row: T) => string>;
+  /**
+   * The filters by name: the row's value for it, or its values (a line names the person who wrote it and the
+   * person who approved it). The request gives the wanted values: `kind=scan,patch`. One match is enough.
+   */
+  filters: Record<string, (row: T) => string | readonly string[]>;
   /** Free text. It returns the matching rows in the order it got them. */
   search?(rows: readonly T[], q: string): readonly T[];
 }
@@ -64,6 +68,8 @@ export type Selection =
   { ids: string[] } | { all: true; query: Record<string, string>; except: string[]; rev: string };
 
 type Raw = Record<string, string[]>;
+const each = (value: string | readonly string[]): readonly string[] =>
+  typeof value === 'string' ? [value] : value;
 const named = (key: string): string => (NAME.test(key) ? `"${key}"` : 'A key');
 
 function parse<T>(def: ListDef<T>, raw: Raw, paging: boolean): PageQuery {
@@ -99,7 +105,7 @@ function parse<T>(def: ListDef<T>, raw: Raw, paging: boolean): PageQuery {
     }
     if (!Object.hasOwn(def.filters, key))
       throw new Refusal(400, `${named(key)} is not a filter of this list.`);
-    const values = (one(key) ?? '').split(',');
+    const values = splitValues(one(key) ?? '');
     if (values.length > MAX_VALUES || values.some((value) => !value || value.length > MAX_TEXT)) {
       throw new Refusal(400, `Give "${key}" one to ${MAX_VALUES} values, with a comma between them.`);
     }
@@ -151,7 +157,7 @@ function narrow<T>(def: ListDef<T>, rows: readonly T[], query: Query, skip?: str
     if (name === skip) continue;
     const value = def.filters[name];
     const values = new Set(wanted);
-    out = out.filter((row) => values.has(value(row)));
+    out = out.filter((row) => each(value(row)).some((v) => values.has(v)));
   }
   return out;
 }
@@ -191,8 +197,10 @@ export function facets<T>(def: ListDef<T>, read: Reader, raw: Raw): Facets {
   for (const [name, value] of Object.entries(def.filters)) {
     // A filter's own ticks do not hide its other values: they are what the person can still tick.
     const counts = new Map<string, number>();
-    for (const row of narrow(def, rows, query, name))
-      counts.set(value(row), (counts.get(value(row)) ?? 0) + 1);
+    for (const row of narrow(def, rows, query, name)) {
+      // A row with the same value twice counts once.
+      for (const v of new Set(each(value(row)))) counts.set(v, (counts.get(v) ?? 0) + 1);
+    }
     out[name] = [...counts]
       .map(([v, count]) => ({ value: v, count }))
       .sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));

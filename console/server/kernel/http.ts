@@ -230,6 +230,7 @@ export function createApp(kernel: Kernel): App {
   for (const m of kernel.modules) {
     if (!MODULE_ID.test(m.id) || m.id === 'meta') throw new Error(`"${m.id}" cannot be a module id.`);
     m.routes?.({
+      mode: kernel.mode,
       get: (path, action, run) => add(m, 'GET', path, action, run),
       query: (path, action, run) => add(m, 'POST', path, action, run),
     });

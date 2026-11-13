@@ -65,6 +65,31 @@ test('the ports can be set for a preview, and a bad value stops the start', () =
   for (const env of bad) assert.throws(() => readConfig(env, table), Error, JSON.stringify(env));
 });
 
+test('a MOCK preview can have one more name under .localhost, and nothing else', () => {
+  const named = readConfig({ DF_CONSOLE_NAME: 'df.localhost' }, table);
+  assert.deepEqual(named.hosts, ['127.0.0.1:4408', 'localhost:4408', 'df.localhost:4408']);
+  assert.deepEqual(named.origins, [
+    'http://127.0.0.1:4407',
+    'http://localhost:4407',
+    'http://df.localhost:4407',
+  ]);
+  const bad: Record<string, string>[] = [
+    // Never in LIVE.
+    { DF_CONSOLE_NAME: 'df.localhost', DF_CONSOLE_MODE: 'LIVE' },
+    // Only a name that a browser sends to this Mac, with no port, no path and no second name.
+    { DF_CONSOLE_NAME: '' },
+    { DF_CONSOLE_NAME: 'df.example.com' },
+    { DF_CONSOLE_NAME: 'localhost' },
+    { DF_CONSOLE_NAME: 'df.localhost.example.com' },
+    { DF_CONSOLE_NAME: 'a.df.localhost' },
+    { DF_CONSOLE_NAME: 'df.localhost:80' },
+    { DF_CONSOLE_NAME: 'DF.localhost' },
+    { DF_CONSOLE_NAME: 'df.localhost,evil.example' },
+    { DF_CONSOLE_NAME: '*.localhost' },
+  ];
+  for (const env of bad) assert.throws(() => readConfig(env, table), Error, JSON.stringify(env));
+});
+
 test('a lab that is not in the table works with all four ports set', () => {
   const env = { DF_LAB_NAME: 'soak', DF_PAGE_PORT: '4450', DF_BRIDGE_PORT: '4451', DF_CONSOLE_MODE: 'LIVE' };
   const soak = readConfig({ ...env, DF_CONSOLE_PORT: '4457', DF_CONSOLE_SERVER_PORT: '4458' }, table);

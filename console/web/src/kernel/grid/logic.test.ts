@@ -89,6 +89,18 @@ test('address: read and write give the same query; the plain address is the plai
   assert.equal(isNarrowed(query), true);
 });
 
+test('address: a name with a comma is one value, in the address and in the question to the server', () => {
+  const name = 'Defense Factory, by itself';
+  const query = toggleFilter(
+    toggleFilter(readQuery(new URLSearchParams(''), SHAPE), 'who', name),
+    'who',
+    'Ben Tan',
+  );
+  assert.deepEqual(query.filters.who, ['Ben Tan', name]);
+  assert.deepEqual(narrowOf(query), { who: 'Ben Tan,Defense Factory\\, by itself' });
+  assert.deepEqual(readQuery(writeQuery(query, SHAPE), SHAPE), query, 'a reload gives the same two values');
+});
+
 test('address: a name that the list does not know is never sent on', () => {
   const query = readQuery(
     new URLSearchParams('sort=secret&order=up&limit=9&mode=LIVE&place=x&kind=,'),

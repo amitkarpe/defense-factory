@@ -1,0 +1,507 @@
+// The Audit module (docs/foundation/M1.md, section 5.1). Parity with the old page's log: P1, P2, P4, P5, P6.
+// (P3, a real bridge beside a real console server, is in the sign-in lane of ./ci.sh.) Then the authority
+// tests again, on the module's own routes. The old side here is the bridge's own `readStrict`, not a copy.
+import assert from 'node:assert/strict';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import { filterLog, makeExport, namesOn, readImport, searchLog } from '../../../../app/src/core/transfer.ts';
+import { joinValues } from '../../../contract/values.ts';
+import { can, ROLES, type Role } from '../../kernel/auth.ts';
+import type { Facets, Page } from '../../kernel/list.ts';
+import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../../test/app.ts';
+import { tempFolder } from '../../test/store.ts';
+import { MODULES } from '../index.ts';
+import { auditModule } from './index.ts';
+import { MOCK_FORMAT, MOCK_LINES, mockExport, mockText } from './mock.ts';
+import { logFile } from './source.ts';
+
+// The bridge reads the path of its log once, when it is loaded. So the path is set first.
+const FILE = join(tempFolder(), 'ledger.jsonl');
+process.env.DF_LEDGER_FILE = FILE;
+const bridge = (await import(new URL('../../../../bridge/ledger.ts', import.meta.url).href)) as {
+  LEDGER_FILE: string;
+  readStrict(): LedgerEntry[];
+  readAll(): LedgerEntry[];
+};
+assert.equal(bridge.LEDGER_FILE, FILE);
+
+const ENV = { DF_LEDGER_FILE: FILE };
+/** No test here may reach a real bridge: every LIVE server gets a stand-in, and most tests count its calls. */
+const noBridge = () => fakeBridge(() => Promise.reject(new Error('no bridge in this test')));
+const live = (ask = noBridge().ask) => server('LIVE', ask, undefined, [auditModule(ENV)]);
+const mock = () => server('MOCK', undefined, undefined, [auditModule(ENV)]);
+type Lab = ReturnType<typeof live>;
+
+const LIST = '/v1/audit/entries';
+const put = (text: string): void => writeFileSync(FILE, text);
+const gone = (): void => rmSync(FILE, { force: true });
+const entryLine = (entry: LedgerEntry): string => JSON.stringify({ type: 'entry', entry });
+const patchLine = (id: string, patch: Partial<LedgerEntry>): string =>
+  JSON.stringify({ type: 'patch', id, patch });
+const minute = (n: number): string => new Date(Date.UTC(2026, 2, 1) + n * 60_000).toISOString();
+const entry = (n: number, more: Partial<LedgerEntry> = {}): LedgerEntry => ({
+  id: `id-${n}`,
+  at: minute(n),
+  kind: 'drop',
+  mode: 'LAB',
+  who: 'Asha Rao',
+  what: `advisory-${n}.csv`,
+  outcome: 'Read.',
+  ...more,
+});
+
+async function ask<T>(s: Lab, path: string): Promise<T> {
+  const r = await s.call(path);
+  assert.equal(r.status, 200, path);
+  return (await r.json()) as T;
+}
+/** Every page of the list, joined. `query` starts with "&". */
+async function everything(s: Lab, query = ''): Promise<{ lines: LedgerEntry[]; total: number; rev: string }> {
+  const lines: LedgerEntry[] = [];
+  for (let offset = 0; ; offset += 200) {
+    const page = await ask<Page<LedgerEntry>>(s, `${LIST}?offset=${offset}&limit=200${query}`);
+    lines.push(...page.data);
+    if (page.data.length < 200) return { lines, total: page.total, rev: page.rev };
+  }
+}
+const exported = (s: Lab, selection: unknown) =>
+  s.call(`${LIST}/export`, PAGE, post(JSON.stringify({ selection })));
+
+// ---------- fixtures ----------
+
+const SAME = minute(500);
+const TRICKY = [
+  entryLine(entry(1)),
+  '{"type":"entry","entry":{"id":"cut-off","at":"2026-03-01T00:0', // a line that was cut off
+  'this is not JSON',
+  '',
+  entryLine(entry(2)),
+  patchLine('id-2', { outcome: 'Fixed.', ended: minute(3) }),
+  patchLine('id-2', { outcome: 'Fixed, and the scanner agrees.', ended: minute(9) }), // the first `ended` stays
+  patchLine('id-404', { outcome: 'A change for a line that is not there.' }),
+  entryLine(entry(3, { what: 'the first one with this id' })),
+  entryLine(entry(4)),
+  entryLine(entry(3, { what: 'the second one with this id', at: minute(40) })), // the same id twice
+  entryLine({ ...entry(0), id: 'z-line', at: SAME }),
+  entryLine({ ...entry(0), id: 'a-line', at: SAME }), // the same time: z was written first, and stays first
+  '   ',
+].join('\n');
+
+const KINDS = ['drop', 'approved', 'patched', 'rule-fix', 'declined', 'demoted'] as const;
+const WRITERS = ['Asha Rao', 'Ben Tan', 'Mei Lin', 'Dev Kumar', 'Defense Factory, by itself'];
+const PACKAGES = ['openssl', 'curl', 'glibc', 'sudo'];
+/** 400 lab lines with what a person searches for: packages, servers, CVE numbers, files, and approvers. */
+function rich(): LedgerEntry[] {
+  return Array.from({ length: 400 }, (_, i) => {
+    const n = i + 1;
+    const kind = KINDS[n % KINDS.length];
+    const pkg = PACKAGES[n % PACKAGES.length];
+    const proof = {
+      plan: { digest: `d${n}`, createdAt: minute(n), files: [`advisory-${n % 9}.csv`], targets: [] },
+      finishedAt: minute(n + 1),
+      openItems: [],
+      approver: WRITERS[(n + 1) % 4],
+      // Only an approver, never a writer: the filter must find the line by this name too.
+      ...(n % 7 === 0 ? { secondApprover: 'Sam Approver' } : {}),
+      results: [
+        {
+          server: `srv-${String(n % 12).padStart(2, '0')}`,
+          pkg,
+          fixedVersion: '1.2.3',
+          status: n % 5 ? 'fixed' : 'not-fixed',
+          note: '',
+          checks: 1,
+          cves: [`CVE-2026-${String(n % 30).padStart(4, '0')}`],
+        },
+      ],
+    };
+    return entry(n, {
+      // Every sixth line has the time of the line before it.
+      at: minute(n - (n % 6 === 0 ? 1 : 0)),
+      kind,
+      who: WRITERS[n % WRITERS.length],
+      what: kind === 'drop' ? `advisory-${n % 9}.csv` : `${pkg} on srv-${String(n % 12).padStart(2, '0')}`,
+      outcome: kind === 'declined' ? 'Nothing ran.' : `Done for ${pkg}.`,
+      ...(kind === 'approved' ? { proof: proof as unknown as LedgerEntry['proof'], approval: 'HUMAN' } : {}),
+    });
+  });
+}
+const text = (entries: LedgerEntry[]): string => entries.map(entryLine).join('\n') + '\n';
+
+// ---------- P1 ----------
+
+test('P1: the new default list is the old fold, line for line, on every kind of log', async () => {
+  const s = live();
+  const logs: [name: string, write: () => void, count: number][] = [
+    ['a log that is not there yet', gone, 0],
+    ['an empty log', () => put(''), 0],
+    ['a small log', () => put(text([entry(1), entry(2), entry(3)])), 3],
+    ['12,000 lines', () => put(mockText().replaceAll('"mode":"MOCK"', '"mode":"LAB"')), 12_000],
+    ['damaged lines, changes, one id twice, one time twice', () => put(TRICKY), 6],
+  ];
+  const revs = new Set<string>();
+  for (const [name, write, count] of logs) {
+    write();
+    const old = bridge.readStrict();
+    assert.equal(old.length, count, name);
+    const now = await everything(s);
+    assert.equal(now.total, old.length, `${name}: the same count`);
+    assert.deepEqual(
+      now.lines.map((l) => l.id),
+      old.map((l) => l.id),
+      `${name}: the same ids in the same order`,
+    );
+    assert.deepEqual(now.lines, old, `${name}: the same fields`);
+    assert.ok(!revs.has(now.rev), `${name}: another log is another revision`);
+    revs.add(now.rev);
+
+    // Oldest first: the times the other way round, and lines with the same time still in the order of the file.
+    const oldestFirst = [...old].sort((a, b) => a.at.localeCompare(b.at));
+    assert.deepEqual((await everything(s, '&sort=at&order=asc')).lines, oldestFirst, `${name}: oldest first`);
+  }
+
+  // The last log is the hard one. What the fold must have done with it, said once more in plain words.
+  const { lines } = await everything(s);
+  const ids = lines.map((l) => l.id);
+  assert.deepEqual(ids, ['z-line', 'a-line', 'id-3', 'id-4', 'id-2', 'id-1']);
+  const second = lines.find((l) => l.id === 'id-2')!;
+  assert.deepEqual([second.outcome, second.ended], ['Fixed, and the scanner agrees.', minute(3)]);
+  assert.equal(lines.find((l) => l.id === 'id-3')!.what, 'the second one with this id');
+  assert.ok(lines.every((l) => l.mode === 'LAB'));
+});
+
+// ---------- P2 ----------
+
+test('P2: 20 seeded pairs of filter and search give what the old two functions give, in the same order', async () => {
+  put(text(rich()));
+  const old = bridge.readStrict();
+  const s = live();
+  const kinds = ['', ...KINDS];
+  const people = ['', ...WRITERS, 'Sam Approver', 'Nobody Here'];
+  const questions = [
+    '',
+    'openssl',
+    'what did we do about curl?',
+    'srv-07',
+    'CVE-2026-0007',
+    '2026-03-01',
+    '1 Mar 2026',
+    'glibc not-fixed',
+    'advisory-4.csv',
+    'nothing-like-this',
+  ];
+  let seed = 4_214;
+  const next = (n: number): number => {
+    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
+    return seed % n;
+  };
+  const pairs = Array.from({ length: 20 }, () => ({
+    kind: kinds[next(kinds.length)],
+    who: people[next(people.length)],
+    q: questions[next(questions.length)],
+  }));
+  // Two pairs are named, so the seed cannot leave them out: a name with a comma, and a name that only approved.
+  pairs[0] = { kind: 'demoted', who: 'Defense Factory, by itself', q: '' };
+  pairs[1] = { kind: '', who: 'Sam Approver', q: 'openssl' };
+
+  let found = 0;
+  for (const { kind, who, q } of pairs) {
+    const expected = filterLog(searchLog(old, q), kind, who);
+    const query =
+      (q ? `&q=${encodeURIComponent(q)}` : '') +
+      (kind ? `&kind=${encodeURIComponent(joinValues([kind]))}` : '') +
+      (who ? `&who=${encodeURIComponent(joinValues([who]))}` : '');
+    const now = await everything(s, query);
+    const what = JSON.stringify({ kind, who, q });
+    assert.equal(now.total, expected.length, what);
+    assert.deepEqual(now.lines, expected, what);
+    if (expected.length) found += 1;
+  }
+  assert.ok(found >= 10, `${found} of 20 pairs found something`);
+  assert.ok(filterLog(old, 'demoted', 'Defense Factory, by itself').length > 0);
+  const approvedOnly = filterLog(old, '', 'Sam Approver');
+  assert.ok(approvedOnly.length > 0 && approvedOnly.every((l) => l.who !== 'Sam Approver'));
+
+  // The values that the filter menus offer are the old page's: every kind, and every name on a line.
+  const facets = await ask<Facets>(s, `${LIST}/facets`);
+  assert.deepEqual(
+    facets.facets.kind.map((f) => [f.value, f.count]),
+    [...new Set(old.map((l) => l.kind))].sort().map((k) => [k, old.filter((l) => l.kind === k).length]),
+  );
+  assert.deepEqual(
+    facets.facets.who.map((f) => [f.value, f.count]),
+    [...new Set(old.flatMap(namesOn))]
+      .sort()
+      .map((name) => [name, old.filter((l) => namesOn(l).includes(name)).length]),
+  );
+});
+
+// ---------- P4 ----------
+
+test('P4: a log that is there and cannot be read is an error, never an empty list', async () => {
+  const s = live();
+  put(text([entry(1), entry(2)]));
+  assert.equal((await everything(s)).total, 2);
+  const rev = (await everything(s)).rev;
+
+  const cases: [name: string, breakIt: () => void, mend: () => void][] = [
+    ['no permission to read', () => chmodSync(FILE, 0o000), () => chmodSync(FILE, 0o600)],
+    [
+      'a folder in its place',
+      () => (gone(), mkdirSync(FILE)),
+      () => (rmSync(FILE, { recursive: true }), put(text([entry(1), entry(2)]))),
+    ],
+  ];
+  for (const [name, breakIt, mend] of cases) {
+    breakIt();
+    try {
+      assert.throws(() => bridge.readStrict(), `${name}: the old strict read throws`);
+      assert.deepEqual(bridge.readAll(), [], `${name}: the old route shows an empty list (the difference)`);
+      for (const r of [
+        await s.call(LIST),
+        await s.call(`${LIST}/facets`),
+        await exported(s, { ids: ['id-1'] }),
+        await exported(s, { all: true, query: {}, except: [], rev }),
+      ]) {
+        assert.equal(r.status, 503, name);
+        assert.equal(await error(r), 'The audit log could not be read.', name);
+      }
+      // A MOCK server with the same setting never looks at that path.
+      assert.equal((await ask<Page<LedgerEntry>>(mock(), LIST)).total, MOCK_LINES, name);
+    } finally {
+      mend();
+    }
+    assert.equal((await everything(s)).total, 2, `${name}: the list is back when the log can be read`);
+  }
+});
+
+// ---------- P5 ----------
+
+test('P5: a LIVE export is the old export: all lines, a selection, and a filter without two lines', async () => {
+  put(text(rich()));
+  const old = bridge.readStrict();
+  const s = live();
+  const { rev } = await everything(s);
+  const same = async (selection: unknown, lines: LedgerEntry[], what: string) => {
+    const r = await exported(s, selection);
+    assert.equal(r.status, 200, what);
+    const file = (await r.json()) as ReturnType<typeof makeExport>;
+    assert.ok(!Number.isNaN(Date.parse(file.exportedAt)), what);
+    assert.deepEqual({ ...file, exportedAt: '' }, { ...makeExport(lines), exportedAt: '' }, what);
+    // The old import takes the file, line for line.
+    const read = readImport(file, new Set());
+    assert.deepEqual(
+      [read.problem, read.refused, read.skipped, read.add.length],
+      ['', 0, 0, lines.length],
+      `${what}: the old import accepts it`,
+    );
+    assert.deepEqual(
+      read.add.map((l) => l.id),
+      lines.map((l) => l.id),
+    );
+  };
+  await same({ all: true, query: {}, except: [], rev }, old, 'everything');
+  const picked = [old[3], old[150], old[151], old[399]];
+  await same({ ids: [old[399].id, old[3].id, old[151].id, old[150].id] }, picked, 'four lines by id');
+  const approved = filterLog(old, 'approved', '');
+  await same(
+    { all: true, query: { kind: 'approved' }, except: [approved[0].id, approved[5].id], rev },
+    approved.filter((_, i) => i !== 0 && i !== 5),
+    'a filter, without two lines',
+  );
+
+  // The log grows: the selection of "everything" was made on another list, and is refused.
+  put(text([...rich(), entry(900)]));
+  const stale = await exported(s, { all: true, query: {}, except: [], rev });
+  assert.equal(stale.status, 409);
+  assert.equal(await error(stale), 'The list changed since you selected. Look again, then select.');
+});
+
+// ---------- P6 ----------
+
+test('P6: mock lines stay mock: the list, the export, and what the old import does with the file', async () => {
+  // The lab's log is there, with lab lines. A MOCK server never shows one of them.
+  put(text(rich()));
+  const s = mock();
+  const { lines, total } = await everything(s);
+  assert.equal(total, MOCK_LINES);
+  assert.equal(lines.length, MOCK_LINES);
+  assert.ok(lines.every((l) => l.mode === 'MOCK'));
+  assert.equal(new Set(lines.map((l) => l.id)).size, MOCK_LINES);
+
+  const r = await exported(s, { ids: lines.slice(10, 15).map((l) => l.id) });
+  assert.equal(r.status, 200);
+  const file = (await r.json()) as { format: string; version: number; entries: LedgerEntry[] };
+  assert.equal(file.format, MOCK_FORMAT);
+  assert.notEqual(file.format, makeExport([]).format);
+  assert.deepEqual(file.entries, lines.slice(10, 15));
+  assert.ok(file.entries.every((l) => l.mode === 'MOCK'));
+  // A lab line that reached the mock export by a fault would be left out.
+  assert.deepEqual(mockExport([lines[0], rich()[0]]).entries, [lines[0]]);
+  assert.deepEqual(readImport(file, new Set()), {
+    add: [],
+    skipped: 0,
+    refused: 0,
+    problem: 'This is not a Defense Factory memory file.',
+  });
+  // Someone writes the real format name into the file by hand. Every line is still refused: it says MOCK.
+  const forged = readImport({ ...file, format: makeExport([]).format }, new Set());
+  assert.deepEqual([forged.add.length, forged.refused], [0, 5]);
+});
+
+// ---------- the authority tests again, on the module's routes ----------
+
+test('A1, A12: the real modules declare no command, so no route of the console changes anything', async () => {
+  assert.deepEqual(
+    MODULES.flatMap((m) => m.commands ?? []),
+    [],
+  );
+  const s = live();
+  const mine = s.routes.filter((r) => r.module === 'audit');
+  assert.deepEqual(mine.map((r) => `${r.method} ${r.path}`).sort(), [
+    `GET ${LIST}`,
+    `GET ${LIST}/facets`,
+    `POST ${LIST}/export`,
+  ]);
+  assert.ok(mine.every((r) => !r.changes));
+  assert.equal((await s.call('/v1/audit/commands/import', PAGE, post('{}'))).status, 404);
+});
+
+test('A2, A3, A4: in LIVE the Audit routes ask the bridge who a session is, and never trust the page', async () => {
+  put(text([entry(1)]));
+  const paths = [LIST, `${LIST}/facets`];
+  // No token: the reader, as in the old page. A picked name changes nothing, and the bridge is not asked.
+  const quiet = noBridge();
+  const open = live(quiet.ask);
+  for (const path of paths) assert.equal((await open.call(path, { 'x-df-person': 'Mei Lin' })).status, 200);
+  assert.equal(quiet.calls.length, 0);
+  // A token that the bridge does not know: 401. A bridge that is down: 503. Never the list.
+  const unknown = live(fakeBridge(() => Response.json({ error: 'Not signed in.' }, { status: 401 })).ask);
+  const down = live(noBridge().ask);
+  for (const path of paths) {
+    assert.equal((await unknown.call(path, { 'x-df-session': 'old-token' })).status, 401, path);
+    assert.equal((await down.call(path, { 'x-df-session': 'token-1' })).status, 503, path);
+  }
+  const body = post(JSON.stringify({ selection: { ids: ['id-1'] } }));
+  assert.equal(
+    (await unknown.call(`${LIST}/export`, { ...PAGE, 'x-df-session': 'old-token' }, body)).status,
+    401,
+  );
+  // A known session reads as that person.
+  const known = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  assert.equal((await known.call(LIST, { 'x-df-session': 'token-1' })).status, 200);
+});
+
+test('A5: a MOCK server asks no bridge and reads no live path, whatever the request says', async () => {
+  const outside = fakeBridge(person('Mei Tan', 'manager'));
+  const s = server('MOCK', outside.ask, undefined, [
+    // A path that would stop a LIVE server at the first read.
+    auditModule({ DF_LEDGER_FILE: join(tempFolder(), 'no-such-folder', 'ledger.jsonl', 'x') }),
+  ]);
+  const headers = { 'x-df-session': 'token-1', 'x-df-person': 'Ben Tan' };
+  for (const path of [LIST, `${LIST}?mode=MOCK`, `${LIST}/facets`]) {
+    const r = await s.call(path, headers);
+    assert.equal(r.status, 200, path);
+  }
+  assert.equal((await s.call(`${LIST}?mode=LIVE`, headers)).status, 400);
+  assert.equal(outside.calls.length, 0);
+});
+
+test('A7: each Audit route with each role, through plain HTTP, by the policy table', async () => {
+  const as: Record<Role, Record<string, string>> = {
+    reader: {},
+    ops: { 'x-df-person': 'Ben Tan' },
+    manager: { 'x-df-person': 'Mei Lin' },
+  };
+  const body = post(JSON.stringify({ selection: { ids: ['nothing'] } }));
+  // The module's own table: the old page shows and exports the log for everyone on this Mac.
+  // A second table, for the test only, shows that the kernel refuses in front of the module's handlers.
+  const tables = [undefined, { 'audit.read': ['manager'], 'audit.export': ['ops', 'manager'] }] as const;
+  for (const actions of tables) {
+    const module = auditModule(ENV);
+    const s = server('MOCK', undefined, undefined, [
+      actions ? { ...module, actions: { ...actions } } : module,
+    ]);
+    let refused = 0;
+    for (const route of s.routes.filter((r) => r.module === 'audit')) {
+      for (const role of ROLES) {
+        const may = can(s.policy, role, route.action!);
+        const r =
+          route.method === 'POST'
+            ? await s.call(route.path, { ...as[role], ...PAGE }, body)
+            : await s.call(route.path, as[role]);
+        // An allowed export of a line that is not there gets past the role check, to the list's own answer (409).
+        const yes = route.method === 'POST' ? 409 : 200;
+        assert.equal(r.status, may ? yes : 403, `${role} ${route.method} ${route.path}`);
+        if (!may) refused += 1;
+      }
+    }
+    assert.equal(refused, actions ? 5 : 0);
+  }
+});
+
+test('A8, A11: the guards stand in front of the Audit routes', async () => {
+  const s = mock();
+  const body = JSON.stringify({ selection: { ids: ['nothing'] } });
+  const refusals: [what: string, r: Response, status: number][] = [
+    ['another Host', await s.call(LIST, { host: 'evil.example' }), 403],
+    ['another Origin', await s.call(LIST, { origin: 'http://127.0.0.1:4400' }), 403],
+    ['this page', await s.call(LIST, { origin: ORIGIN, host: HOST }), 200],
+    [
+      'a POST without the page header',
+      await s.call(`${LIST}/export`, { 'content-type': 'application/json' }, post(body)),
+      403,
+    ],
+    [
+      'a form POST',
+      await s.call(
+        `${LIST}/export`,
+        { ...PAGE, 'content-type': 'application/x-www-form-urlencoded' },
+        post('a=1'),
+      ),
+      415,
+    ],
+    ['a PUT', await s.call(LIST, PAGE, { method: 'PUT', body }), 405],
+    ['a DELETE', await s.call(LIST, {}, { method: 'DELETE' }), 405],
+    ['the other mode', await s.call(`${LIST}?mode=LIVE`), 400],
+    ['an unknown mode', await s.call(`${LIST}?mode=PROD`), 400],
+    ['an unknown filter', await s.call(`${LIST}?server=srv-01`), 400],
+  ];
+  for (const [what, r, status] of refusals) assert.equal(r.status, status, what);
+});
+
+test('A9: a read of the log changes nothing: not the database, and not one byte of the log', async () => {
+  put(text(rich()));
+  const before = { bytes: readFileSync(FILE), stat: statSync(FILE) };
+  for (const s of [live(), mock()]) {
+    const { rev, lines } = await everything(s);
+    const changes = s.store.changes();
+    await ask(s, `${LIST}?q=openssl&kind=approved&sort=who`);
+    await ask(s, `${LIST}/facets?kind=drop`);
+    assert.equal((await exported(s, { all: true, query: {}, except: [], rev })).status, 200);
+    assert.equal((await exported(s, { ids: [lines[0].id] })).status, 200);
+    assert.equal(s.store.changes(), changes, 'the database');
+  }
+  const after = { bytes: readFileSync(FILE), stat: statSync(FILE) };
+  assert.ok(after.bytes.equals(before.bytes));
+  assert.deepEqual(
+    [after.stat.size, after.stat.mtimeMs, after.stat.ino, after.stat.mode],
+    [before.stat.size, before.stat.mtimeMs, before.stat.ino, before.stat.mode],
+  );
+});
+
+// ---------- where the log is ----------
+
+test('the log is where the bridge keeps it: the set path, the owner’s folder, or the folder of another lab', () => {
+  const home = process.env.HOME!;
+  assert.equal(logFile({ DF_LEDGER_FILE: '/somewhere/else.jsonl' }), '/somewhere/else.jsonl');
+  assert.equal(logFile({}), join(home, '.local/share/defense-factory/ledger.jsonl'));
+  assert.equal(logFile({ DF_LAB_NAME: 'worker1' }), join(home, '.local/share/defense-factory/ledger.jsonl'));
+  assert.equal(
+    logFile({ DF_LAB_NAME: 'validator' }),
+    join(home, '.local/share/defense-factory/labs/validator/ledger.jsonl'),
+  );
+  assert.throws(() => logFile({ DF_LAB_NAME: 'No Such Lab' }), /not a lab name/);
+});

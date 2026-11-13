@@ -42,6 +42,9 @@
   --spacing-control: var(--df-control);
   --spacing-menu: var(--df-menu);
   --spacing-drawer: var(--df-drawer);
+  --spacing-page: var(--df-page);
+  --text-title: var(--df-title);
+  --tracking-title: var(--df-title-tracking);
 }
 
 @layer base {

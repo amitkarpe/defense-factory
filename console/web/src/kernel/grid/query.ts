@@ -1,5 +1,7 @@
 // What a grid asks for: free text, filters and one sort. The page's address holds it, so a reload, the Back
 // button and a shared link give the same list. This file has no React and no kit code in it.
+import { joinValues, splitValues } from '../../../../contract/values.ts';
+
 export type Order = 'asc' | 'desc';
 export interface GridQuery {
   q: string;
@@ -21,7 +23,7 @@ export function readQuery(params: URLSearchParams, shape: Shape): GridQuery {
   const order = params.get('order');
   const filters: Record<string, string[]> = {};
   for (const name of shape.filters) {
-    const values = (params.get(name) ?? '').split(',').filter(Boolean);
+    const values = splitValues(params.get(name) ?? '').filter(Boolean);
     if (values.length) filters[name] = [...new Set(values)].sort();
   }
   return {
@@ -47,7 +49,7 @@ export function narrowOf(query: GridQuery): Record<string, string> {
   const out: Record<string, string> = {};
   if (query.q) out.q = query.q;
   for (const name of Object.keys(query.filters).sort()) {
-    if (query.filters[name].length) out[name] = query.filters[name].join(',');
+    if (query.filters[name].length) out[name] = joinValues(query.filters[name]);
   }
   return out;
 }

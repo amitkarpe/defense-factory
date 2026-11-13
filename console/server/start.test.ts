@@ -7,6 +7,7 @@ import { statSync } from 'node:fs';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import { SAMPLE_PEOPLE } from './kernel/auth.ts';
+import { AUDIT_ACTIONS } from './modules/audit/actions.ts';
 import { tempFolder } from './test/store.ts';
 import { exitWithin, freePort, pagePortFor, printed, start, type Program } from './test/process.ts';
 
@@ -96,8 +97,8 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
   assert.deepEqual(await meta.json(), {
     mode: 'MOCK',
     actor: { name: 'This Mac', role: 'reader' },
-    policy: {},
-    modules: [],
+    policy: AUDIT_ACTIONS,
+    modules: ['audit'],
     people: SAMPLE_PEOPLE,
   });
   assert.equal(
@@ -156,6 +157,41 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
   assert.equal(await s.program.stop(), 0, 'it stops cleanly when asked');
 });
 
+test('a MOCK preview with DF_CONSOLE_NAME answers to that name too, and LIVE refuses the setting', async () => {
+  const s = await boot({ DF_CONSOLE_NAME: 'df.localhost' });
+  const page = `http://df.localhost:${pagePortFor(s.port)}`;
+  const named = await raw(s.port, {
+    path: '/v1/meta',
+    headers: { host: `df.localhost:${s.port}`, origin: page },
+  });
+  assert.equal(named.status, 200);
+  assert.equal(named.headers['access-control-allow-origin'], page);
+  // Only that one name: another name under .localhost, and any other site, are refused as before.
+  for (const host of [`ef.localhost:${s.port}`, `evil.example:${s.port}`, 'df.localhost']) {
+    assert.equal((await raw(s.port, { path: '/v1/meta', headers: { host } })).status, 403, host);
+  }
+  const other = { host: `df.localhost:${s.port}`, origin: 'http://ef.localhost' };
+  assert.equal((await raw(s.port, { path: '/v1/meta', headers: other })).status, 403);
+  // A server without the setting does not know the name.
+  const plain = await boot();
+  const unknown = { host: `df.localhost:${plain.port}` };
+  assert.equal((await raw(plain.port, { path: '/v1/meta', headers: unknown })).status, 403);
+
+  // LIVE never takes a name: the program stops before it listens.
+  const port = await freePort();
+  const live = start(INDEX, {
+    DF_CONSOLE_MODE: 'LIVE',
+    DF_CONSOLE_NAME: 'df.localhost',
+    DF_CONSOLE_SERVER_PORT: String(port),
+    DF_CONSOLE_PORT: String(pagePortFor(port)),
+    DF_CONSOLE_DIR: join(tempFolder(), 'data'),
+  });
+  running.push(live);
+  assert.equal(await exitWithin(live), 1);
+  assert.match(live.output(), /DF_CONSOLE_NAME is for a MOCK preview only\./);
+  assert.equal(await listens('127.0.0.1', port), false);
+});
+
 test('a LIVE server with no bridge: the reader reads, and a session token gets 503', async () => {
   // A bridge port with nothing behind it. The start refuses a bridge on a console port, so it is set to be clear of them.
   const port = await freePort();
@@ -167,8 +203,8 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
   assert.deepEqual(await meta.json(), {
     mode: 'LIVE',
     actor: { name: 'This Mac', role: 'reader' },
-    policy: {},
-    modules: [],
+    policy: AUDIT_ACTIONS,
+    modules: ['audit'],
     people: [],
   });
   const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });

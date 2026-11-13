@@ -20,6 +20,26 @@ export default defineConfig({
   define: { __DF_CONSOLE_SERVER_PORT__: JSON.stringify(serverPort) },
   // Two folders, so a demonstration build never takes the place of the real one.
   build: { outDir: demo ? 'dist/demo' : 'dist/app', emptyOutDir: true },
-  server: { host: '127.0.0.1', port: pagePort, strictPort: true, fs: { allow: ['..'] } },
+  // The development server may read the page, the contract and the shared core (a page module uses its types
+  // and small functions), and nothing else of the repository. Vite also serves what an allowed file imports, and
+  // only test files and the two config files import from outside, so those are refused (with Vite's own default list).
+  server: {
+    host: '127.0.0.1',
+    port: pagePort,
+    strictPort: true,
+    fs: {
+      allow: ['.', '../contract', '../../app/src/core'],
+      deny: [
+        '.env',
+        '.env.*',
+        '*.{crt,pem,key,p12,pfx,cer,der}',
+        '.npmrc',
+        '.yarnrc.yml',
+        '**/.git/**',
+        '**/*.test.ts',
+        '*.config.ts',
+      ],
+    },
+  },
   preview: { host: '127.0.0.1', port: pagePort, strictPort: true },
 });

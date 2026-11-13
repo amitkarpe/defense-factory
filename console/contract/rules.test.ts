@@ -8,6 +8,10 @@ import { consoleSource, read } from './source.ts';
 const KERNEL = 'console/server/kernel/';
 const MODULE = /^console\/server\/modules\/([^/]+)\//;
 const ACTIONS = /^console\/server\/modules\/[^/]+\/actions\.ts$/;
+const NODE_FOR_MODULES = ['node:fs', 'node:os', 'node:path'];
+// The long names are never ordinary words. The short ones count only as a call: "the last write" is prose.
+const FS_WRITE =
+  /\b(appendFile|writeFile|createWriteStream|rename|rmdir|unlink|truncate|copyFile|mkdir|mkdtemp|symlink|chmod|chown|utimes)(Sync)?\b|\b(write|writev|rm|cp|link)(Sync)?\s*\(/;
 // The page. A page module is a folder under modules/, or the test module in test/.
 const WEB = 'console/web/src/';
 const WEB_KERNEL = `${WEB}kernel/`;
@@ -38,10 +42,12 @@ const RULES: Record<string, Rule> = {
     'makes a network call outside kernel/auth.ts',
 
   // Rule 1: a module imports the kernel, the contract, app/src/core, itself, and another module's api.ts.
+  // From Node it takes three parts that read a file and name a path, and nothing more.
   'module imports': (file, text) => {
     const own = MODULE.exec(file)?.[1];
     if (!own) return false;
     const allowed = (path: string): boolean =>
+      NODE_FOR_MODULES.includes(path) ||
       path.startsWith(`console/server/modules/${own}/`) ||
       path.startsWith(KERNEL) ||
       path.startsWith('console/contract/') ||
@@ -50,6 +56,10 @@ const RULES: Record<string, Rule> = {
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },
+
+  // A module reads files at most. What it keeps, it keeps in the database, through a command.
+  'a module writes no file': (file, text) =>
+    MODULE.test(file) && FS_WRITE.test(text) && 'can write, move or delete a file',
 
   // The kernel knows no module: a new module is never a kernel change.
   'kernel imports no module': (file, text) =>
@@ -95,7 +105,9 @@ const RULES: Record<string, Rule> = {
       path === `${WEB_KERNEL}ui/index.ts` ||
       path.startsWith('console/contract/') ||
       path.startsWith('app/src/core/') ||
-      /^console\/web\/src\/modules\/[^/]+\/api\.ts$/.test(path);
+      /^console\/web\/src\/modules\/[^/]+\/api\.ts$/.test(path) ||
+      // The module list of the demonstration build is the test module and the real list.
+      (file === `${WEB}test/modules.ts` && path === `${WEB}modules/index.ts`);
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },
@@ -149,6 +161,15 @@ test('each rule sees a file that breaks it', () => {
     ['module imports', `${audit}index.ts`, `import { save } from '../views/store.ts';`],
     ['module imports', `${audit}index.ts`, `import { Hono } from 'hono';`],
     ['module imports', `${audit}index.ts`, `import { DatabaseSync } from 'node:sqlite';`],
+    ['module imports', `${audit}index.ts`, `import { readFile } from 'node:fs/promises';`],
+    ['module imports', `${audit}index.ts`, `import { createServer } from 'node:http';`],
+    ['a module writes no file', `${audit}source.ts`, `import { appendFileSync } from 'node:fs';`],
+    ['a module writes no file', `${audit}source.ts`, `fs.rmSync(path, { recursive: true });`],
+    [
+      'a module writes no file',
+      'console/server/modules/views/store.ts',
+      `mkdirSync(dir); fs.write(fd, text);`,
+    ],
     ['module imports', `${audit}index.ts`, `const m = await import('../../../../bridge/ledger.ts');`],
     ['module imports', `${audit}index.ts`, `export { readAll } from '../../../../bridge/ledger.ts';`],
     ['kernel imports no module', `${KERNEL}http.ts`, `import { audit } from '../modules/audit/index.ts';`],
@@ -178,6 +199,7 @@ test('each rule sees a file that breaks it', () => {
       `import { Button } from '../../kernel/ui/button.tsx';`,
     ],
     ['page module imports', `${WEB}modules/audit/index.ts`, `import { saved } from '../views/store.ts';`],
+    ['page module imports', `${WEB}test/lines.ts`, `import { MODULES } from '../modules/index.ts';`],
     [
       'page module imports',
       `${WEB}modules/audit/index.ts`,
@@ -246,6 +268,11 @@ test('each rule lets the allowed form pass', () => {
       `import { ACTIONS } from './actions.ts';\nimport type { ServerModule } from '../../kernel/module.ts';`,
     ],
     [`${audit}index.ts`, `import { filterLog } from '../../../../app/src/core/transfer.ts';`],
+    [
+      `${audit}source.ts`,
+      `import { readFileSync, statSync } from 'node:fs';\nimport { join } from 'node:path';`,
+    ],
+    [`${audit}source.ts`, `// The time of its last write, and a link to the form (see the notes).`],
     [`${audit}index.ts`, `import type { Reader, Tx } from '../../kernel/db.ts';`],
     [`${audit}index.ts`, `import { saved } from '../views/api.ts';\nconst who = c.var.actor.name;`],
     [`${audit}index.ts`, `import type { Route } from '../../../contract/routes.ts';`],
@@ -257,6 +284,7 @@ test('each rule lets the allowed form pass', () => {
     [`${WEB}modules/audit/index.ts`, `import { filterLog } from '../../../../../app/src/core/transfer.ts';`],
     [`${WEB}modules/audit/index.ts`, `const text = 'Issue #214, 12 lines, 3 em dashes';`],
     [`${WEB}modules/index.ts`, `import { audit } from './audit/index.ts';`],
+    [`${WEB}test/modules.ts`, `import { MODULES as REAL } from '../modules/index.ts';`],
     [`${WEB_KERNEL}data/door.ts`, `const ask = options.ask ?? ((...a) => fetch(...a));`],
     [`${WEB_KERNEL}grid/GridView.tsx`, `import { useVirtualizer } from '@tanstack/react-virtual';`],
     [`${WEB_KERNEL}ui/drawer.tsx`, `import { Dialog } from 'radix-ui';`],

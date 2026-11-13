@@ -247,7 +247,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         <div className="flex flex-1 flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">
           {!contact.ok && <Badge tone="warn">Old data</Badge>}
           <span data-part="total" className="tabular">
-            {cache.total === null ? 'Loading' : countOf(total, page.noun)}
+            {cache.total === null ? (firstError ? 'Not loaded' : 'Loading') : countOf(total, page.noun)}
           </span>
           {cache.asOf && <span className="tabular">as of {clock(cache.asOf)}</span>}
           <Button
