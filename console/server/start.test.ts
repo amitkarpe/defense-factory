@@ -114,6 +114,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
     },
     modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
     people: SAMPLE_PEOPLE,
+    signedIn: false,
     followedAt: null,
   });
   assert.equal(
@@ -232,6 +233,7 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
       },
       modules: ['audit', 'automation', 'notice', 'overview', 'people', 'views', 'estate'],
       people: [],
+      signedIn: false,
       followedAt: 0,
     },
   );

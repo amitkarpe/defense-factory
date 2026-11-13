@@ -12,6 +12,8 @@ export interface Meta {
   modules: string[];
   /** MOCK only: the sample people that the page may name. */
   people: { name: string; role: string }[];
+  /** LIVE only: a person signed in to this page (M3 slice 1). */
+  signedIn: boolean;
   /** LIVE: the time the server last read the lab's log into its database (M3 slice 3). MOCK: null. */
   followedAt: string | null;
 }

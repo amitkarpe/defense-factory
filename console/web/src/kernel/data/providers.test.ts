@@ -10,6 +10,7 @@ const META: Meta = {
   policy: { 'lines.read': ['first', 'second'], 'lines.edit': ['third'] },
   modules: ['lines'],
   people: [],
+  signedIn: false,
   followedAt: null,
 };
 

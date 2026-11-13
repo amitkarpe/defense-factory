@@ -26,7 +26,16 @@ export interface AuthPort {
   actor(header: (name: string) => string | undefined): Promise<Actor>;
   /** MOCK only: the sample people that the page may name. A LIVE server has none. */
   people?: readonly Actor[];
+  /** LIVE only: one step of the bridge's sign-in (M3 slice 1). The answer of `password` and `verify` has a token. */
+  signIn?(step: SignInStep, body: Record<string, string>): Promise<Record<string, unknown>>;
+  /** LIVE only: ends the bridge's session of this token. False when the bridge did not confirm it. */
+  signOut?(token: string): Promise<boolean>;
 }
+
+export type SignInStep = 'password' | 'challenge' | 'verify';
+/** The bridge's session token of a request. The console's cookie holds only its own id; http.ts maps it. */
+export const tokenOf = (header: (name: string) => string | undefined): string | undefined =>
+  header('x-df-session') || undefined;
 
 // ---------- MOCK: sample people ----------
 
@@ -79,9 +88,40 @@ const CANNOT_CHECK = 'Cannot check who you are. The sign-in service on this Mac 
 export function bridgeSession(options: BridgeOptions): AuthPort {
   const ask = options.fetch ?? fetch;
   const url = `${options.bridgeUrl}/api/signin/me`;
+  const post = (path: string, body: unknown, token?: string) =>
+    ask(`${options.bridgeUrl}${path}`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-defense-factory': 'page',
+        ...(token ? { 'x-df-session': token } : {}),
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(options.timeoutMs ?? 10_000),
+    });
   return {
+    // The bridge checks the password or the passkey and keeps the session. Its refusal (400, 401, 403, 404) is
+    // passed on with its own words; anything else is "the sign-in service does not answer".
+    signIn: async (step, body) => {
+      let answer: Response;
+      try {
+        answer = await post(`/api/signin/${step}`, body);
+      } catch {
+        throw new Refusal(503, CANNOT_CHECK);
+      }
+      const json = (await answer.json().catch(() => null)) as Record<string, unknown> | null;
+      if (answer.status === 200 && json && typeof json === 'object') return json;
+      const said = typeof json?.error === 'string' && json.error.length <= 300 ? json.error : '';
+      if (said && [400, 401, 403, 404].includes(answer.status))
+        throw new Refusal(answer.status as 400 | 401 | 403 | 404, said);
+      throw new Refusal(503, CANNOT_CHECK);
+    },
+    signOut: async (token) => {
+      const answer = await post('/api/signin/out', { token }).catch(() => undefined);
+      return answer?.status === 200;
+    },
     actor: async (header) => {
-      const token = header('x-df-session');
+      const token = tokenOf(header);
       if (token === undefined || token === '') return READER;
       if (token.length > 100) throw new Refusal(401, 'Not signed in.');
       let answer: Response;
