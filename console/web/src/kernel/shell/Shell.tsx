@@ -1,5 +1,6 @@
 // The frame of the console: the menu, the page's title, the mode, who uses it, and the banner that shows
 // when the server does not answer. Every page of every module sits inside it.
+import { useQueryClient } from '@tanstack/react-query';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
 import { NavLink, useNavigate } from 'react-router';
 import { useSession } from '../data/session.tsx';
@@ -39,10 +40,16 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const navigate = useNavigate();
   const [signing, setSigning] = useState(false);
   const signedIn = meta.signedIn;
+  const client = useQueryClient();
+  // Signed out here in every case. When the sign-in service did not confirm it, the person reads why, and the
+  // header shows the reader again without a reload (the note would go with it).
   const leave = () =>
     void signOut(door).then(
       () => location.reload(),
-      (e: Error) => say(e.message, 'danger'),
+      (e: Error) => {
+        say(e.message, 'warn');
+        void client.invalidateQueries({ queryKey: ['meta'] });
+      },
     );
   // The palette (⌘K) only moves the person to a page or changes the look. It never acts on data.
   const entries = [

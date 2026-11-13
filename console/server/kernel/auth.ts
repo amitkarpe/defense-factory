@@ -28,23 +28,14 @@ export interface AuthPort {
   people?: readonly Actor[];
   /** LIVE only: one step of the bridge's sign-in (M3 slice 1). The answer of `password` and `verify` has a token. */
   signIn?(step: SignInStep, body: Record<string, string>): Promise<Record<string, unknown>>;
-  /** LIVE only: ends the bridge's session of this token. */
-  signOut?(token: string): Promise<void>;
+  /** LIVE only: ends the bridge's session of this token. False when the bridge did not confirm it. */
+  signOut?(token: string): Promise<boolean>;
 }
 
 export type SignInStep = 'password' | 'challenge' | 'verify';
-/** The cookie that holds the bridge's session token. The page cannot read it (HttpOnly). */
-export const SESSION_COOKIE = 'df_console_session';
-/** The session token of a request: the old header, or the console's cookie. */
-export function tokenOf(header: (name: string) => string | undefined): string | undefined {
-  const sent = header('x-df-session');
-  if (sent) return sent;
-  for (const part of (header('cookie') ?? '').split(';')) {
-    const [name, ...value] = part.trim().split('=');
-    if (name === SESSION_COOKIE) return value.join('=');
-  }
-  return undefined;
-}
+/** The bridge's session token of a request. The console's cookie holds only its own id; http.ts maps it. */
+export const tokenOf = (header: (name: string) => string | undefined): string | undefined =>
+  header('x-df-session') || undefined;
 
 // ---------- MOCK: sample people ----------
 
@@ -126,7 +117,8 @@ export function bridgeSession(options: BridgeOptions): AuthPort {
       throw new Refusal(503, CANNOT_CHECK);
     },
     signOut: async (token) => {
-      await post('/api/signin/out', { token }).catch(() => undefined);
+      const answer = await post('/api/signin/out', { token }).catch(() => undefined);
+      return answer?.status === 200;
     },
     actor: async (header) => {
       const token = tokenOf(header);

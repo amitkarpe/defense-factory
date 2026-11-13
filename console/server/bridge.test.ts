@@ -135,19 +135,33 @@ test('LIVE asks the real bridge who the session is', async () => {
   assert.equal(answer.name, 'Mei Tan');
   assert.equal('token' in answer, false);
   const set = signedIn.headers.get('set-cookie') ?? '';
-  assert.match(set, /^df_console_session=[^;]+; Max-Age=28800; Path=\/; HttpOnly; SameSite=Strict$/);
+  // The cookie's name has this server's port, and it holds only the console's own id, never the bridge's token.
+  assert.match(set, /^df_console_session_4408=[\w-]{43}; Max-Age=28800; Path=\/; HttpOnly; SameSite=Strict$/);
   const cookie = set.split(';')[0];
+  // A real token of the bridge, for the forged cookie below.
+  const bridgeToken = (
+    await toBridge('/api/signin/password', { email: 'mei@example.test', password: USERS['mei@example.test'] })
+  ).data.token as string;
   const meta = async (c: string) => app.request(`http://${host}/v1/meta`, { headers: { host, cookie: c } });
   const signedMeta = (await (await meta(cookie)).json()) as { actor: unknown; signedIn: boolean };
   assert.deepEqual(signedMeta.actor, { name: 'Mei Tan', role: 'manager' });
   assert.equal(signedMeta.signedIn, true);
+  // A bridge token in the cookie, or the cookie of another port, is nobody: the reader.
+  for (const forged of [`df_console_session_4408=${bridgeToken}`, cookie.replace('_4408=', '_4409=')]) {
+    const r = (await (await meta(forged)).json()) as { actor: unknown; signedIn: boolean };
+    assert.deepEqual(
+      [r.actor, r.signedIn],
+      [{ name: 'This Mac', role: 'reader' }, false],
+      forged.slice(0, 24),
+    );
+  }
   // Signing out ends the bridge's session: the old cookie is then refused and cleared.
   const out = await send('/v1/session/out', {}, cookie);
   assert.equal(out.status, 200);
-  assert.match(out.headers.get('set-cookie') ?? '', /^df_console_session=; Max-Age=0/);
-  const stale = await meta(cookie);
-  assert.equal(stale.status, 401);
-  assert.match(stale.headers.get('set-cookie') ?? '', /^df_console_session=; Max-Age=0/);
+  assert.match(out.headers.get('set-cookie') ?? '', /^df_console_session_4408=; Max-Age=0/);
+  // The id is gone with the session: the old cookie is the reader now.
+  const stale = (await (await meta(cookie)).json()) as { actor: unknown; signedIn: boolean };
+  assert.deepEqual([stale.actor, stale.signedIn], [{ name: 'This Mac', role: 'reader' }, false]);
   // A stale cookie never blocks a new sign-in.
   assert.equal(
     (
@@ -191,4 +205,50 @@ test('MOCK has no sign-in: the sample people stand in for it', async () => {
     body: '{}',
   });
   assert.equal(r.status, 409);
+});
+
+test('sign-out that the bridge does not confirm: signed out here, and the page is told (503)', async () => {
+  const said: string[] = [];
+  const answers: Record<string, () => Response> = {
+    '/api/signin/password': () =>
+      Response.json({ token: 'bridge-token-1', name: 'Mei Tan', role: 'manager' }),
+    '/api/signin/me': () => Response.json({ name: 'Mei Tan', role: 'manager', email: null }),
+    '/api/signin/out': () => Response.json({ error: 'The people file cannot be read.' }, { status: 503 }),
+  };
+  const ask = (async (url: string | URL | Request) => {
+    const path = new URL(String(url)).pathname;
+    said.push(path);
+    return answers[path]();
+  }) as typeof fetch;
+  const demo = demoModule();
+  const host = '127.0.0.1:4408';
+  const { app } = createApp({
+    mode: 'LIVE',
+    auth: bridgeSession({ bridgeUrl: 'http://127.0.0.1:4401', fetch: ask }),
+    modules: [demo.module],
+    hosts: [host],
+    origins: [],
+    store: tempStore('LIVE', [demo.module]),
+    label: 'TEST',
+  });
+  const headers = { host, 'x-df-console': 'page', 'content-type': 'application/json' };
+  const send = (path: string, cookie = '') =>
+    app.request(`http://${host}${path}`, { method: 'POST', headers: { ...headers, cookie }, body: '{}' });
+  const c = ((await send('/v1/session/password')).headers.get('set-cookie') ?? '').split(';')[0];
+  const out = await send('/v1/session/out', c);
+  assert.equal(out.status, 503);
+  assert.match(
+    ((await out.json()) as { error: string }).error,
+    /did not confirm the end of the session; it ends within 8 hours/,
+  );
+  assert.match(out.headers.get('set-cookie') ?? '', /^df_console_session_4408=; Max-Age=0/);
+  assert.deepEqual(said, ['/api/signin/password', '/api/signin/out']);
+  // Signed out here: the old cookie is the reader, and the bridge is not asked about it.
+  const meta = (await (
+    await app.request(`http://${host}/v1/meta`, { headers: { host, cookie: c } })
+  ).json()) as {
+    actor: unknown;
+  };
+  assert.deepEqual(meta.actor, { name: 'This Mac', role: 'reader' });
+  assert.equal(said.length, 2);
 });
