@@ -4,9 +4,11 @@
 
 1. **One release for each finished goal**, not for each pull request.
 2. The **architect** writes the notes in the fixed shape below. A person reads the page, not the Issues or PRs. **One screen. High level, not every line.**
-3. The **gatekeeper** tags and publishes, **after the goal's close-out PR merges**. Tag the close-out commit.
-4. Version `v0.N.0`: N counts finished goals that changed the product. A fix of a release is `v0.N.1`.
-5. Notes carry no account numbers, resource identifiers or secrets. Use names.
+3. The **gatekeeper** tags and publishes a **GitHub Release** (tag, title, "Latest" badge), **after the goal's close-out PR merges**. Tag the close-out commit.
+4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
+5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
+6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; a GIF may also be attached as a release asset. The newest release is "Latest" (`gh` does this by default).
+7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
 ## The shape (Amit, 14 Nov 2026)
 
@@ -65,12 +67,22 @@ Title: **v0.1.0: the new console (Goal 40)**. Notes to paste (the images are in 
 > **Links:** [Issue #214](https://github.com/amitkarpe/defense-factory/issues/214) · PRs #224 to #275 (M1 #224–#233, M2 #236–#244, M3 #246–#252, M4 #256–#262, M5 #264–#275)
 > **Not in this release:** the old page still exists as a test harness until Goal 41 ([#271](https://github.com/amitkarpe/defense-factory/issues/271)) ends.
 
+The first release has no previous tag, so its body keeps the one-screen top only: no `---` layer and no `--generate-notes`.
+
 Command for the gatekeeper:
 
 ```bash
 gh release create v0.1.0 --target bf68d316993304983ad2776e14a6ddee79e10307 --title "v0.1.0: the new console (Goal 40)" --notes-file <the notes above, without the "> " marks>
 ```
 
+Later releases add the second layer: put the one-screen top in a file, end it with a line `---`, and run
+
+```bash
+gh release create v0.N.0 --target <close-out merge> --title "v0.N.0: <headline>" --notes-file <top.md> --generate-notes --notes-start-tag <previous tag>
+```
+
+(`--generate-notes` appends "What's changed" and the "Full Changelog" link to the notes file.)
+
 ## v0.2.0: Goal 41 (waits for the close-out)
 
-At Goal 41's close-out the architect writes these notes in the same shape: what moved to the console (`lab/e2e.sh` and pilot mode), what is deleted (the old page's code, `ADR 0009`), and the blast radius.
+At Goal 41's close-out the architect writes these notes in the same shape, with the second layer: what moved to the console (`lab/e2e.sh` and pilot mode), what is deleted (the old page's code, `ADR 0009`), and the blast radius.
