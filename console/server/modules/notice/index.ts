@@ -37,6 +37,7 @@ import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
 import { answersFor, countOutcomes, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
+import { splitEntry } from '../../../../app/src/core/register.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
@@ -110,6 +111,16 @@ const dayOf = (iso: string | undefined): string => {
 const plain = (name: string, fallback: string): string =>
   /^[^\u0000-\u001f/\\]{1,120}$/.test(name) ? name : fallback;
 
+/** A product name as a line of the drawer may show it: a plain name, or "a product" when it could hold a path. */
+const productName = (name: string): string =>
+  /^[\w@.+:/-]{1,100}$/.test(name) && !name.startsWith('/') ? name : 'a product';
+
+/** One row of a match ("name (CVE-…)"): its plain name and its CVE number, and nothing else of the notice. */
+const cveLine = (entry: string): string => {
+  const { name, cve } = splitEntry(entry);
+  return `${plain(name, 'A row with no plain name')}${cve ? ` (${cve})` : ''}`;
+};
+
 /** The rows that were handled before, one line each: the package, its CVE numbers, and the day of that proof. */
 const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): string[] => {
   const days = new Map<string, string>();
@@ -157,6 +168,31 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
   const sameAs = same
     ? `Read as the same advice as ${plain(same.file, 'an earlier notice')}${sameDay ? ` (${sameDay})` : ''}. Its items were checked again.`
     : '';
+  // Goal 41, slice 2.2b: the hosted, not-ours, second-source and unchecked rows, as the old review card showed them.
+  // Names, CVE numbers and "confirmed before" only: no reason, no free text and no path of the notice.
+  const register = (match.register ?? []).flatMap((r) =>
+    r.outcome === 'safe'
+      ? []
+      : [
+          {
+            outcome: r.outcome,
+            name: productName(r.product ?? r.name),
+            cves: (r.cves ?? []).filter((cve) => /^CVE-\d{4}-\d{4,}$/i.test(cve)),
+            before: !!r.before,
+          },
+        ],
+  );
+  const safeBecause = match.safeBecause ?? {};
+  const safe = [
+    ...Object.entries(safeBecause).map(([cve, why]) => `${cve}: ${why}`),
+    ...(match.safe ?? [])
+      .filter((entry) => {
+        const { cve } = splitEntry(entry);
+        return !cve || !(cve in safeBecause);
+      })
+      .map(cveLine),
+  ];
+  const unchecked = (match.unchecked ?? []).map(cveLine);
   return {
     ...row,
     ...(a.agent ? { agent: a.agent } : {}),
@@ -165,6 +201,9 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
       : {}),
     ...(handled.length ? { handled } : {}),
     ...(sameAs ? { sameAs } : {}),
+    ...(register.length ? { register } : {}),
+    ...(safe.length ? { safe } : {}),
+    ...(unchecked.length ? { unchecked } : {}),
   };
 }
 

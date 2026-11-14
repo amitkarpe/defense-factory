@@ -39,8 +39,19 @@ export interface NoticeRow {
   handled?: string[];
   /** LIVE: the AI reader read the notice as the same advice as an earlier one, whose items were checked again. */
   sameAs?: string;
-  /** Pilot mode: the rows a second source closed, each with its source ("CVE: why"); an advisory id is a link. */
+  /** Pilot mode and LIVE (Goal 41, slice 2.2b): the rows a second source closed, each with its source ("CVE: why");
+   * an advisory id is a link. */
   safe?: string[];
+  /** LIVE (Goal 41, slice 2.2b): what the product register said about rows that no server has: a plain name, its CVE
+   * numbers, and whether a person confirmed it before. No reason and no free text of the notice. */
+  register?: {
+    outcome: 'hosted' | 'not-ours' | 'person';
+    name: string;
+    cves: string[];
+    before: boolean;
+  }[];
+  /** LIVE (Goal 41, slice 2.2b): rows that could not be checked, because no lab server answered ("name (CVE-…)"). */
+  unchecked?: string[];
 }
 
 /** The four answers of a notice (Goal 4), as the old pilot page counted them. */
