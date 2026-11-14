@@ -1,0 +1,96 @@
+// The lab kit of the console's real-lab tests (Goal 41, M2): the steps every lab spec shares. lab/e2e.sh starts the
+// bridge (test approvals, its own log), a fake Cognito, the console server in LIVE and the console page, and writes
+// the run's test people (names, roles, e-mails and test passwords) to DF_E2E_PEOPLE, in the run's evidence folder.
+// Ben (ops) asks; Mei (manager) decides; Dev (manager) gives a critical fix's second approval. The bridge still
+// records "TEST approval by agent": a test approval is never counted as a human one (POLICY.md).
+import { readFileSync } from 'node:fs';
+import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+
+export const LAB = !!process.env.DF_E2E_LAB;
+export const SHOTS = process.env.DF_E2E_SHOTS ?? '../../.e2e-results/lab';
+export const SCENARIOS = '../../lab/scenarios';
+/** A path that lab/e2e.sh names from app/ (for example ../lab/scenarios/agency-notice.pdf), from console/web. */
+export const fromLab = (path: string): string => path.replace(/^\.\.\/lab\//, '../../lab/');
+
+interface TestPerson {
+  name: string;
+  role: string;
+  email: string;
+  password: string;
+}
+const people = (): TestPerson[] =>
+  (JSON.parse(readFileSync(process.env.DF_E2E_PEOPLE ?? '', 'utf8')) as { people: TestPerson[] }).people;
+export type Who = 'Ben Tan' | 'Mei Lin' | 'Dev Kumar';
+
+/** A new browser window, signed in as one of the run's test people. */
+export async function signedIn(browser: Browser, who: Who): Promise<Page> {
+  const p = people().find((x) => x.name === who);
+  if (!p) throw new Error(`${who} is not in the run's test people (DF_E2E_PEOPLE).`);
+  const page = await (await browser.newContext()).newPage();
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Sign in' }).first().click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('E-mail').fill(p.email);
+  await drawer.getByLabel('Password').fill(p.password);
+  await drawer.getByRole('button', { name: 'Sign in' }).click();
+  // Signed in: the person's name is in the frame, in place of the Sign in button.
+  await expect(page.getByRole('button', { name: new RegExp(who) })).toBeVisible({ timeout: 30_000 });
+  return page;
+}
+
+/** Reads one notice file in the drawer, as a person who chooses it: a PDF through the scan on the bridge's Mac,
+ * any other file as its text. Returns the drawer, with the reader's answer in it. */
+export async function readNotice(page: Page, file: string) {
+  await page.goto('/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  if (/\.pdf$/i.test(file)) {
+    await drawer.getByLabel("Or read a scanned PDF (on the bridge's Mac)").setInputFiles(file);
+    await expect(drawer.getByLabel('The notice')).not.toHaveValue('', { timeout: 120_000 });
+  } else await drawer.getByLabel('The notice').fill(readFileSync(file, 'utf8'));
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  // The answer, or the bridge's refusal in its own words: a refusal ends the test at once, with those words.
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  const refused = drawer.getByRole('alert');
+  await expect(found.or(refused).first()).toBeVisible({ timeout: 180_000 });
+  if (await refused.count()) throw new Error(`The notice was not read: ${await refused.first().innerText()}`);
+  return drawer;
+}
+
+/** The value of one field (a label and its value), inside a drawer or a region. */
+export const field = (scope: Locator, label: string): Locator =>
+  scope
+    .locator('dt', { hasText: new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`) })
+    .locator('xpath=following-sibling::dd[1]');
+
+/** Records the notice that the drawer read, and asks to fix every group it found. */
+export async function askToFix(page: Page): Promise<void> {
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded. Ask to fix it, or to decline it.')).toBeVisible({ timeout: 60_000 });
+  await drawer.getByRole('button', { name: /^Ask to fix / }).click();
+  await expect(note(page, /^Asked\./)).toBeVisible({ timeout: 30_000 });
+}
+
+/** A note of the page (the line that says what happened), by its words. */
+export const note = (page: Page, text: string | RegExp): Locator =>
+  page.locator('[data-tone]', { hasText: text });
+
+/** A manager approves the newest request in Approvals (one they did not ask for). */
+export async function approveNewest(page: Page, what: string | RegExp = 'Fix a notice'): Promise<void> {
+  await page.goto('/approvals');
+  const first = page.locator('[role="row"][data-index="0"]');
+  await expect(first).toContainText(what, { timeout: 30_000 });
+  await first.getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+}
+
+/** The Audit page's newest line whose text matches: waits until the bridge wrote it (the log is read again). */
+export async function auditLine(page: Page, text: string | RegExp, timeout = 35 * 60_000) {
+  const line = page.getByRole('row').filter({ hasText: text }).first();
+  await expect(async () => {
+    await page.goto('/audit');
+    await expect(line).toBeVisible({ timeout: 5_000 });
+  }).toPass({ timeout, intervals: [15_000] });
+  return line;
+}

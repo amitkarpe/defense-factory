@@ -11,6 +11,7 @@ import type { ListPage, PageModule } from '../../kernel/module.ts';
 import { DownloadIcon, LogIcon, SourcesIcon, time, type Tone } from '../../kernel/ui/index.ts';
 import type { Trail } from '../../../../../app/src/core/trail.ts';
 import { ImportTool } from './ImportTool.tsx';
+import { approvalWords, proofFields } from './proof.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
 const TONES: Partial<Record<EntryKind, Tone>> = {
@@ -73,10 +74,14 @@ const audit: ListPage<LedgerEntry> = {
       { label: 'Who', value: whoShown(e) },
       { label: 'Mode', value: e.mode },
       // A dropped file or a check carries no approval, so the page does not name one.
-      ...(NO_APPROVAL.has(e.kind) || !e.approval ? [] : [{ label: 'Approval', value: e.approval }]),
+      ...(NO_APPROVAL.has(e.kind) || !e.approval
+        ? []
+        : [{ label: 'Approval', value: approvalWords(e.approval) }]),
       ...(e.agent ? [{ label: 'AI agent', value: e.agent }] : []),
       ...(e.ended ? [{ label: 'Work ended', value: time(e.ended) }] : []),
       ...(e.imported ? [{ label: 'Imported', value: time(e.imported) }] : []),
+      // A fix's proof, as the old page's proof page said it (G41 M2).
+      ...(e.proof ? proofFields(e.proof) : []),
       { label: 'Line', value: e.id, code: true },
     ],
   }),

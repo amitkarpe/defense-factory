@@ -62,6 +62,9 @@
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
+#   DF_E2E_PAGE=console        Goal 41 (#271): the steps run on the console (LIVE) instead of the old page. A fake Cognito and three
+#                              test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
+#                              critical fix's second approval. A step that is not on the console yet is skipped, with one line.
 #   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
 #                              Two runs with two names run at the same time and never touch each other's servers.
 set -euo pipefail
@@ -78,6 +81,16 @@ PAGE="127.0.0.1:$PAGE_PORT"
 OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$(dirname "$OUT")"; mkdir "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
+# The bridge's own address: the script reads its facts (servers, the log) there, on the old page and on the console alike.
+API="127.0.0.1:$BRIDGE_PORT"
+CONSOLE=""
+if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
+  CONSOLE=1
+  # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
+  for step in FAILURE CRITICAL RESTART PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES TRAIL; do
+    export "DF_E2E_SKIP_$step=1"
+  done
+fi
 STARTED=()
 TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"
 GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
@@ -127,13 +140,33 @@ else
   # The mail folder of the test (Goal 18) is a folder in the evidence folder. It is empty until its step.
   # The test must not depend on a cache of Amazon advisories that another run left on this Mac: pair 10 is defined for "one source only" (no ALAS file).
   mkdir -p "$OUT/inbox"
-  (cd "$ROOT/app" && DF_ALAS_FILE="$OUT/no-alas.xml.gz" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/no-cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  COGNITO="$OUT/no-cognito.json"
+  if [ -n "$CONSOLE" ]; then
+    # The console needs a person who signs in. A fake Cognito on this lab's spare console port (page + 7) and three test people,
+    # with a new test password each run, in the evidence folder (outside Git). The bridge reads the people file as always.
+    COGNITO="$OUT/cognito.json"; COGNITO_PORT="$((PAGE_PORT + 7))"
+    node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env"
+    # shellcheck disable=SC1091
+    . "$OUT/fake-cognito.env"
+    (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
+    export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
+  fi
+  (cd "$ROOT/app" && DF_ALAS_FILE="$OUT/no-alas.xml.gz" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
-if ! curl -fs -o /dev/null "$PAGE/"; then
+if [ -n "$CONSOLE" ]; then
+  # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
+  # The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
+  (cd "$ROOT/console" && DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
+elif ! curl -fs -o /dev/null "$PAGE/"; then
   (cd "$ROOT/app" && DF_OLD_PAGE=1 VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 fi
-for _ in $(seq 1 30); do curl -fs "$PAGE/api/health" > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
-grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page cannot reach the bridge." >&2; exit 1; }
+for _ in $(seq 1 30); do curl -fs -o /dev/null "$PAGE/" && curl -fs "$API/api/health" > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
+grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page or the bridge did not start." >&2; exit 1; }
+if [ -n "$CONSOLE" ]; then
+  say "2c  The console: the three test people sign in (Ben asks, Mei and Dev decide)"
+  pw npx playwright test e2e/people.spec.ts
+fi
 
 say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
 # One check first (Issue #163): with no scanner in this account the wait below can never end well. Exit code 3 means exactly that; the servers stay up (lab/lab.sh down).
@@ -142,7 +175,7 @@ printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 [ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
 ready=""
 for _ in $(seq 1 90); do
-  curl -fs "$PAGE"/api/servers > "$OUT/servers.json" 2>/dev/null || true
+  curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
   ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
@@ -161,7 +194,20 @@ versions() { # the installed versions on both servers, read from AWS without the
     | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g'
 }
 
-pw() { (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; }
+pw() {
+  if [ -z "$CONSOLE" ]; then (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; return; fi
+  # On the console: the same step's spec in console/web/e2e/lab/, with the lab config. A spec that is not there yet is skipped.
+  local args=() spec="" x
+  for x in "$@"; do
+    case "$x" in
+      e2e/lab.spec.ts) spec="fix.spec.ts"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      e2e/*.spec.ts) spec="${x#e2e/}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      *) args+=("$x") ;;
+    esac
+  done
+  if [ -n "$spec" ] && [ ! -f "$ROOT/console/web/e2e/lab/$spec" ]; then say "    not on the console yet: $spec (Goal 41)"; return 0; fi
+  (cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_CONSOLE_PORT="$PAGE_PORT" DF_E2E_PEOPLE="$OUT/test-people.json" DF_E2E_OUT="$OUT/playwright" "${args[@]}") 2>&1 | tee -a "$OUT/browser-test.log"
+}
 # The main fix comes from the PDF notice. The memory step drops the same file again.
 MAIN_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"
 MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"
@@ -208,9 +254,9 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   }
   rsync_now > "$OUT/critical-before.txt"
   # The people list is there only for this step: sample names. With it every action carries a name, and a critical fix needs two approvals.
-  cp "$HERE/scenarios/people.json" "$OUT/people.json"
+  [ -n "$CONSOLE" ] || cp "$HERE/scenarios/people.json" "$OUT/people.json"
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/critical.spec.ts
-  rm -f "$OUT/people.json"
+  [ -n "$CONSOLE" ] || rm -f "$OUT/people.json"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
     || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
@@ -251,7 +297,7 @@ if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
   # A failed check is kept and ends the run as failed, after the clean-up below (Codex P1 on PR 30).
   pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || SCANNER_FAILED=1
-  state="$(curl -fs "$PAGE"/api/ledger | python3 -c 'import json,sys
+  state="$(curl -fs "$API"/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
 print(s["state"] + (" after %d seconds" % s["seconds"] if s.get("seconds") else "") + (", the scanner was asked to look again on %d servers" % s["asked"] if s.get("asked") else ""))' 2>/dev/null || echo waiting)"
@@ -270,11 +316,11 @@ if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ "$state" != "skipped" ]; then
   }
   pkgs_now > "$OUT/earned-before.txt"
   # The people list is there only for this step: sample names. Only the sample manager can promote.
-  cp "$HERE/scenarios/people.json" "$OUT/people.json"
+  [ -n "$CONSOLE" ] || cp "$HERE/scenarios/people.json" "$OUT/people.json"
   "$HERE/lab.sh" fault a 'bind*' >> "$OUT/steps.log" 2>&1
   pw env DF_E2E_EARNED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/earned.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
-  rm -f "$OUT/people.json"
+  [ -n "$CONSOLE" ] || rm -f "$OUT/people.json"
   pkgs_now > "$OUT/earned-after.txt"
   # Independent proof: vim changed on both servers; bind is as it was on both (the run stopped on server a and never touched server b).
   [ "$(grep -c '^vim-minimal' "$OUT/earned-after.txt")" = "2" ] && ! grep -E '^vim-minimal' "$OUT/earned-after.txt" | grep -qxFf <(grep -E '^vim-minimal' "$OUT/earned-before.txt") \
@@ -291,7 +337,7 @@ if [ -z "${DF_E2E_SKIP_LOOP:-}" ]; then
   "$HERE/lab.sh" servers 4 >> "$OUT/lab-up.log" 2>&1
   ready=""
   for _ in $(seq 1 60); do
-    curl -fs "$PAGE"/api/servers > "$OUT/servers-four.json" 2>/dev/null || true
+    curl -fs "$API"/api/servers > "$OUT/servers-four.json" 2>/dev/null || true
     ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
@@ -347,7 +393,7 @@ if [ -z "${DF_E2E_SKIP_FLEET:-}" ]; then
   "$HERE/lab.sh" servers 6 >> "$OUT/lab-up.log" 2>&1
   ready=""
   for _ in $(seq 1 90); do
-    curl -fs "$PAGE"/api/servers > "$OUT/servers-six.json" 2>/dev/null || true
+    curl -fs "$API"/api/servers > "$OUT/servers-six.json" 2>/dev/null || true
     ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
@@ -480,7 +526,7 @@ if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "    read back from AWS, without the bridge:"
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
 fi
-curl -fs "$PAGE"/api/ledger > "$OUT/ledger.json" || true
+curl -fs "$API"/api/ledger > "$OUT/ledger.json" || true
 
 if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   say "6t  AWS's own record (Audit tab): the events of the critical fix, of its first approval, of the tidy-up and of a cost check"
