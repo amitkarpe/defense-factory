@@ -10,6 +10,7 @@ import {
   AlertIcon,
   Banner,
   Button,
+  Checkbox,
   Drawer,
   Fields,
   FileField,
@@ -80,7 +81,7 @@ function SafeRows({ lines }: { lines: string[] }) {
 /** A recorded notice (M5 slice 5): the bridge (or the sample) keeps its match, so a fix names only its groups. */
 interface Recorded {
   matchId: string;
-  match: { groups: { id: string; critical?: string }[] };
+  match: { groups: { id: string; pkg: string; fixedVersion: string; critical?: string }[] };
 }
 interface Asked {
   command: { state: string; result?: { error?: unknown } | null };
@@ -91,12 +92,14 @@ const askedOrWhy = (a: Asked, said: string): string => {
   throw new Error(typeof a.command.result?.error === 'string' ? a.command.result.error : 'It was not asked.');
 };
 
-/** Fix it (M5 slice 5): record the notice, then ask to fix every group, or to decline. A manager who did not ask
- * decides in Approvals; a critical fix then needs a second manager there. */
+/** Fix it (M5 slice 5, G41 slice 2.2c): record the notice, then ask to fix the groups a person ticked, or to decline
+ * the whole list. A manager who did not ask decides in Approvals; a critical fix then needs a second manager there. */
 function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; text: string; mail: string }) {
   const [recorded, setRecorded] = useState<Recorded | null>(null),
     [busy, setBusy] = useState(false),
-    [done, setDone] = useState(false);
+    [done, setDone] = useState(false),
+    // A group that a person left out. All start ticked, and a new notice starts again with none left out.
+    [out, setOut] = useState<ReadonlySet<string>>(new Set());
   if (!kit.may('operations.notice-drop')) return null;
   const go = async (work: () => Promise<string>) => {
     setBusy(true);
@@ -125,9 +128,12 @@ function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; tex
           .catch(() => undefined);
       return 'Recorded. Ask to fix it, or to decline it.';
     });
+  const groups = recorded?.match.groups ?? [];
+  // Only the groups that a person ticked are asked for. A decline keeps the whole list, as it always did.
+  const ticked = groups.filter((g) => !out.has(g.id));
   const ask = (command: 'fix-run' | 'fix-decline', said: string) =>
     go(async () => {
-      const groupIds = recorded!.match.groups.map((g) => g.id);
+      const groupIds = command === 'fix-run' ? ticked.map((g) => g.id) : groups.map((g) => g.id);
       const input =
         command === 'fix-run'
           ? { matchId: recorded!.matchId, groupIds }
@@ -136,10 +142,36 @@ function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; tex
       setDone(true); // a list is decided once
       return words;
     });
-  const groups = recorded?.match.groups ?? [];
-  const critical = groups.filter((g) => g.critical).length;
   return (
     <section aria-label="Fix it">
+      {recorded && groups.length > 0 && !done && (
+        <Lines
+          label="The groups to fix"
+          lines={groups.map((g) => {
+            const label = `${g.pkg} → ${g.fixedVersion}${g.critical ? ', critical' : ''}`;
+            return {
+              id: g.id,
+              text: (
+                <label>
+                  <Checkbox
+                    label={label}
+                    checked={!out.has(g.id)}
+                    onChange={(event) =>
+                      setOut((was) => {
+                        const next = new Set(was);
+                        if (event.target.checked) next.delete(g.id);
+                        else next.add(g.id);
+                        return next;
+                      })
+                    }
+                  />{' '}
+                  {label}
+                </label>
+              ),
+            };
+          })}
+        />
+      )}
       <Actions>
         {!recorded && (
           <Button type="button" look="primary" disabled={busy} onClick={() => void record()}>
@@ -151,17 +183,17 @@ function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; tex
             <Button
               type="button"
               look="primary"
-              disabled={busy}
+              disabled={busy || ticked.length === 0}
               onClick={() =>
                 void ask(
                   'fix-run',
-                  critical
+                  ticked.some((g) => g.critical)
                     ? 'Asked. A manager decides in Approvals; a critical fix then needs a second manager.'
                     : 'Asked. A manager who did not ask decides, in Approvals.',
                 )
               }
             >
-              {`Ask to fix ${groups.length === 1 ? '1 group' : `${groups.length} groups`}`}
+              {`Ask to fix ${ticked.length === 1 ? '1 group' : `${ticked.length} groups`}`}
             </Button>
             <Button
               type="button"

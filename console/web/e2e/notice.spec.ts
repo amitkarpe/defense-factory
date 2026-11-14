@@ -1,6 +1,6 @@
 // The Notice page (docs/foundation/M2.md, slice 4), on the mock server: the sample notices, the detail of one,
 // and a pasted notice read in the drawer. The equality with the old page is proven on the server, in notice.test.ts.
-import { expect, findings, open, row, shot, test, total } from './kit.ts';
+import { as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
 
 test('Notice: the sample notices, the detail, and a pasted notice', async ({ page }) => {
   await open(page, '/notice');
@@ -77,4 +77,57 @@ test('Notice: the drawer shows the four answers, the handled rows and the same n
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-answers');
+});
+
+// Goal 41, slice 2.2c: the Fix-it step asks only for the groups a person ticks, and a new notice starts with every
+// group ticked again. The sample notice has three groups, and curl is the critical one. The request is answered here,
+// so this test reads the body that the page sends; the default (nothing unchecked) is the same body that the M5 test
+// in operations.spec.ts sends, unchanged.
+test('Notice: a person chooses the groups to fix, and another notice starts with all ticked', async ({
+  page,
+}) => {
+  let asked: { matchId: string; groupIds: string[] } | null = null;
+  await page.route('**/v1/operations/commands/fix-run', (route) => {
+    asked = (route.request().postDataJSON() as { input: { matchId: string; groupIds: string[] } }).input;
+    return route.fulfill({ json: { command: { state: 'asked' } } });
+  });
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+
+  // Every group starts ticked, and the critical group says so.
+  const boxes = drawer.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  for (const box of await boxes.all()) await expect(box).toBeChecked();
+  await expect(drawer.getByRole('checkbox', { name: /^curl → 8\.4\.0, critical$/ })).toBeChecked();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 3 groups' })).toBeEnabled();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+
+  // One group left out: the button counts the rest. None left: there is nothing to ask.
+  await drawer.getByRole('checkbox', { name: /^lodash/ }).uncheck();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 2 groups' })).toBeEnabled();
+  await drawer.getByRole('checkbox', { name: /^curl/ }).uncheck();
+  await drawer.getByRole('checkbox', { name: /^openssl/ }).uncheck();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 0 groups' })).toBeDisabled();
+  await drawer.getByRole('checkbox', { name: /^curl/ }).check();
+  await drawer.getByRole('checkbox', { name: /^openssl/ }).check();
+  await drawer.getByRole('button', { name: 'Ask to fix 2 groups' }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  // Exactly the two ticked groups, and the request still says how many groups it is.
+  expect(asked!.groupIds.slice().sort()).toEqual(['curl@8.4.0', 'openssl@3.0.7']);
+
+  // Another notice, read in the same drawer: nothing is left from the one before, so every group starts ticked.
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2023-38545,curl');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await expect(drawer.getByRole('checkbox')).toHaveCount(3);
+  for (const box of await drawer.getByRole('checkbox').all()) await expect(box).toBeChecked();
 });
