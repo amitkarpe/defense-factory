@@ -3,6 +3,7 @@ import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../..
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
+import { fileAsNotice, type ChosenFile } from './files.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
@@ -304,9 +305,11 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [open, setOpen] = useState(false),
     [text, setText] = useState(''),
     [busy, setBusy] = useState(false);
-  const [answer, setAnswer] = useState<NoticeRow | null>(null),
+  const [answers, setAnswers] = useState<NoticeRow[]>([]),
     [error, setError] = useState(''),
     [mail, setMail] = useState('');
+  /** The files chosen for this read, each with the text that its name stands for (Excel as CSV). */
+  const [chosen, setChosen] = useState<ChosenFile[]>([]);
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
   const live = kit.mode === 'LIVE';
@@ -318,26 +321,70 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   }, [kit, live, open]);
   // LIVE: the bridge reads it, for a signed-in person only.
   if (live && !kit.may('notice.match')) return null;
-  const change = (next: string, from = '') => {
+  const clear = () => {
     round.current += 1;
-    setText(next);
-    setMail(from);
-    setAnswer(null);
+    setAnswers([]);
     setError('');
     setBusy(false);
+  };
+  const change = (next: string, from = '') => {
+    // A pasted text, a scan or a mail part is the notice: it replaces the files chosen before.
+    setChosen([]);
+    setText(next);
+    setMail(from);
+    clear();
+  };
+  const choose = async (list: File[]) => {
+    if (!list.length) return;
+    const mine = ++round.current;
+    setBusy(true);
+    const files: ChosenFile[] = [];
+    for (const file of list) {
+      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read.
+      if (!/\.xlsx$/i.test(file.name) && file.size > MAX_BYTES) {
+        say(`${file.name} is larger than 256 KB.`, 'danger');
+        continue;
+      }
+      try {
+        const found = await fileAsNotice(file);
+        if (!found.text.trim()) {
+          say(`${file.name} is empty.`, 'danger');
+          continue;
+        }
+        files.push(found);
+      } catch (e) {
+        say(`${file.name}: ${e instanceof Error ? e.message : 'it could not be read.'}`, 'danger');
+      }
+    }
+    if (mine !== round.current) return;
+    if (files.length) {
+      setChosen((was) => [...was, ...files]);
+      setText('');
+      setMail('');
+      setAnswers([]);
+      setError('');
+    }
+    setBusy(false);
+  };
+  const remove = (at: number) => {
+    clear();
+    setChosen((was) => was.filter((_, i) => i !== at));
   };
   const read = async () => {
     const mine = ++round.current;
     setBusy(true);
     setError('');
-    setAnswer(null);
+    setAnswers([]);
     try {
       // LIVE: a table keeps a table name; prose goes to the AI reader (pasted.ts). MOCK reads tables only.
-      const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', {
-        name: live ? pastedName(text) : TABLE_NAME,
-        text,
-      });
-      if (mine === round.current) setAnswer(found);
+      // Several chosen files go in one body: MOCK answers one row per file, LIVE one row for the merged set.
+      const found = await kit.post<NoticeRow | NoticeRow[]>(
+        live ? '/v1/notice/match' : '/v1/notice/read',
+        chosen.length
+          ? { files: chosen.map((f) => ({ name: f.name, text: f.text })) }
+          : { name: live ? pastedName(text) : TABLE_NAME, text },
+      );
+      if (mine === round.current) setAnswers(Array.isArray(found) ? found : [found]);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
     } finally {
@@ -394,16 +441,37 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             onChange={(event) => change(event.target.value)}
           />
           <FileField
-            label="Or choose a file (CSV, JSON or text)"
-            accept=".csv,.json,.txt,.eml,text/csv,application/json,text/plain"
+            label="Or choose a file (CSV, JSON or text), or several files (Excel too)"
+            multiple
+            accept=".csv,.json,.txt,.eml,.md,.xlsx,text/csv,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
-              const file = event.target.files?.[0];
+              const list = Array.from(event.target.files ?? []);
               event.currentTarget.value = '';
-              if (!file) return;
-              if (file.size > MAX_BYTES) return say(`${file.name} is larger than 256 KB.`, 'danger');
-              void file.text().then((t) => change(t));
+              void choose(list);
             }}
           />
+          {chosen.length > 0 && (
+            <Lines
+              label="The files chosen"
+              lines={chosen.map((file, i) => ({
+                id: `${i}:${file.name}`,
+                part: 'chosen-file',
+                text: (
+                  <>
+                    <span data-file={file.name}>{file.name}</span>{' '}
+                    <Button
+                      look="quiet"
+                      label={`Remove ${file.name}`}
+                      disabled={busy}
+                      onClick={() => remove(i)}
+                    >
+                      Remove
+                    </Button>
+                  </>
+                ),
+              }))}
+            />
+          )}
           <Button
             type="button"
             onClick={() =>
@@ -431,7 +499,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             />
           )}
           {live && <Mail kit={kit} use={(part, name) => change(part.text, name)} />}
-          <Button type="submit" look="primary" disabled={busy || !text.trim()}>
+          <Button type="submit" look="primary" disabled={busy || (!chosen.length && !text.trim())}>
             {busy ? 'Reading' : 'Read'}
           </Button>
           {error && (
@@ -439,14 +507,29 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               {error}
             </Banner>
           )}
-          {answer && (
+          {answers.length > 0 && (
             <section aria-label="What the reader found">
-              <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
+              {answers.map((answer, i) => (
+                <div key={`${i}:${answer.id}`} data-part="answer" data-file={answer.id}>
+                  {answers.length > 1 && (
+                    <p>
+                      <b>{answer.id}</b>
+                    </p>
+                  )}
+                  <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
+                  {answer.safe && <SafeRows lines={answer.safe} />}
+                </div>
+              ))}
             </section>
           )}
-          {answer?.safe && <SafeRows lines={answer.safe} />}
-          {answer && answer.fixes.length > 0 && !pilot && (
-            <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} mail={mail} />
+          {/* One recorded notice only: several files are read, not recorded as one. */}
+          {answers.length === 1 && answers[0].fixes.length > 0 && !pilot && chosen.length <= 1 && (
+            <FixIt
+              kit={kit}
+              name={chosen[0]?.name ?? (live ? pastedName(text) : TABLE_NAME)}
+              text={chosen[0]?.text ?? text}
+              mail={chosen.length ? '' : mail}
+            />
           )}
         </Form>
       </Drawer>
