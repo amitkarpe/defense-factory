@@ -244,6 +244,24 @@ test('G7: a grid that nobody touches learns of a change by itself', async ({ pag
   await expect(row(page, 3).locator('[aria-colindex="4"]')).toHaveText(otherKind(line.kind));
 });
 
+test('G7: an open detail follows the source, so a word that fills in later shows without a click', async ({
+  page,
+  request,
+}) => {
+  await open(page);
+  const [line] = (await list(request, '?offset=3&limit=1')).data;
+  await row(page, 3).getByRole('button').click();
+  const detail = page.getByRole('dialog');
+  const value = (label: string) =>
+    detail.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+  await expect(value('Kind')).toHaveText(line.kind);
+  // The line changes while its detail is open (a fix's scanner check, minutes later): no click and no close.
+  await edit(request, line.id, otherKind(line.kind));
+  await expect(value('Kind')).toHaveText(otherKind(line.kind), { timeout: 12_000 });
+  await expect(value('Changes')).toHaveText(String(line.rev));
+  await expect(detail).toBeVisible();
+});
+
 test('G8: three rows on three pages stay selected through a sort', async ({ page }) => {
   await open(page);
   const ids: string[] = [];

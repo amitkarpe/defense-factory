@@ -227,7 +227,9 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
       if (error instanceof DoorError && error.status === 409) void cache.check();
     }
   };
-  const detail = open ? page.detail(open) : null;
+  // An open drawer follows the newest copy of its row: the list asks the source again every few seconds, so a proof
+  // that the scanner fills in later shows in the drawer without closing it (G41 slice 2.3b).
+  const detail = open ? page.detail(cache.find((row) => page.id(row) === page.id(open)) ?? open) : null;
   const firstError = cache.firstError();
 
   return (
