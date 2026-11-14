@@ -9,9 +9,10 @@ const KERNEL = 'console/server/kernel/';
 const MODULE = /^console\/server\/modules\/([^/]+)\//;
 const ACTIONS = /^console\/server\/modules\/[^/]+\/actions\.ts$/;
 const NODE_FOR_MODULES = ['node:fs', 'node:os', 'node:path', 'node:url'];
-// The long names are never ordinary words. The short ones count only as a call: "the last write" is prose.
+// The long names are never ordinary words, but may be part of a name ("automation.rename-tag"). The short ones count
+// only as a call: "the last write" is prose.
 const FS_WRITE =
-  /\b(appendFile|writeFile|createWriteStream|rename|rmdir|unlink|truncate|copyFile|mkdir|mkdtemp|symlink|chmod|chown|utimes)(Sync)?\b|\b(write|writev|rm|cp|link)(Sync)?\s*\(/;
+  /\b(appendFile|writeFile|createWriteStream|rename|rmdir|unlink|truncate|copyFile|mkdir|mkdtemp|symlink|chmod|chown|utimes)(Sync)?(?![\w-])|\b(write|writev|rm|cp|link)(Sync)?\s*\(/;
 // The page. A page module is a folder under modules/, or the test module in test/.
 const WEB = 'console/web/src/';
 const WEB_KERNEL = `${WEB}kernel/`;
@@ -32,7 +33,7 @@ type Rule = (file: string, text: string) => string | false;
 const RULES: Record<string, Rule> = {
   // A10: the console starts no program and names no AWS address or package.
   'no AWS call and no child process': (_file, text) =>
-    /child_process|@aws-sdk|aws-sdk|amazonaws\.com|\bexecve?\b|\bspawn\b/.test(text) &&
+    /child_process|@aws-sdk|aws-sdk|amazonaws\.com|\b(execve?|spawn)(?![\w-])/.test(text) &&
     'names AWS or a child process',
 
   // The server calls out only to the bridge: who acts in kernel/auth.ts, and the two read routes in kernel/bridge.ts (M3).
@@ -305,6 +306,89 @@ test('each rule lets the allowed form pass', () => {
     [`${WEB_KERNEL}grid/useGridQuery.ts`, `import { useSearchParams } from 'react-router';`],
   ];
   for (const [file, text] of fine) assert.deepEqual(problems(file, text), [], text);
+});
+
+// A look-alike of each rule's words that must pass: a name, a longer word or prose (the import rule once read the
+// action "operations.memory-import" as an import, M5 slice 6). Each rule has one, so a new rule cannot skip it.
+test('each rule lets a look-alike of its words pass', () => {
+  const audit = 'console/server/modules/audit/';
+  const alike: [rule: string, file: string, text: string][] = [
+    [
+      'no AWS call and no child process',
+      `${audit}index.ts`,
+      `const a = ['operations.exec-check', 'automation.spawn-fleet']; const t = 'It respawns and executes once.';`,
+    ],
+    [
+      'one call out',
+      `${audit}index.ts`,
+      `const a = 'operations.fetch-check'; const prefetch = 1; kit.bridge.fetchLog();`,
+    ],
+    [
+      'module imports',
+      `${audit}index.ts`,
+      `const a = 'audit.memory-import'; const t = 'Imported from the old page.';`,
+    ],
+    [
+      'a module writes no file',
+      `${audit}index.ts`,
+      `const a = ['automation.rename-tag', 'operations.chmod-check']; const t = 'renamed';`,
+    ],
+    ['kernel imports no module', `${KERNEL}http.ts`, `// the modules/ folder: import nothing from it`],
+    [
+      'roles in the policy table only',
+      `${audit}index.ts`,
+      `const t = ['operations', "managers", \`readers\`];`,
+    ],
+    [
+      'actions.ts is data',
+      `${audit}actions.ts`,
+      `import type { Policy } from '../../kernel/auth.ts';\nexport const A: Policy = { 'operations.function-check': ['ops'] };`,
+    ],
+    [
+      'a module opens no database',
+      `${audit}index.ts`,
+      `import type { Reader } from '../../kernel/db.ts'; // import the db.ts types`,
+    ],
+    [
+      'who acts is the kernel’s question',
+      `${audit}index.ts`,
+      `const t = 'The authorizations page'; const who = c.var.actor;`,
+    ],
+    [
+      'page module imports',
+      `${WEB}modules/audit/index.ts`,
+      `const a = 'audit.memory-import'; const t = 'Imported from the old page.';`,
+    ],
+    [
+      'a page module writes no look',
+      `${WEB}modules/audit/index.ts`,
+      `const t = ['classNames', 'styleguide', '12 pixels', 'Issue #214'];`,
+    ],
+    [
+      'the grid logic has no kit code',
+      `${WEB_KERNEL}grid/useGridKeys.ts`,
+      `// radix-ui and lucide-react stay behind kernel/ui`,
+    ],
+    [
+      'the kit stays behind kernel/ui',
+      `${WEB_KERNEL}shell/Shell.tsx`,
+      `import { MoonIcon } from '../ui/index.ts'; // lucide-react`,
+    ],
+    [
+      'one door from the page',
+      `${WEB}modules/audit/index.ts`,
+      `const r = await kit.fetch('/v1/x'); const prefetch = () => 1;`,
+    ],
+  ];
+  for (const [rule, file, text] of alike) {
+    assert.ok(Object.hasOwn(RULES, rule), rule);
+    assert.equal(RULES[rule](file, text), false, `"${rule}" read a look-alike as a break: ${text}`);
+  }
+  assert.deepEqual(
+    Object.keys(RULES).filter((name) => !alike.some(([rule]) => rule === name)),
+    [],
+    'each rule has a look-alike',
+  );
 });
 
 test('the console’s own source breaks no rule', () => {
