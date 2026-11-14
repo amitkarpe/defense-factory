@@ -8,7 +8,7 @@ import { consoleSource, read } from './source.ts';
 const KERNEL = 'console/server/kernel/';
 const MODULE = /^console\/server\/modules\/([^/]+)\//;
 const ACTIONS = /^console\/server\/modules\/[^/]+\/actions\.ts$/;
-const NODE_FOR_MODULES = ['node:fs', 'node:os', 'node:path'];
+const NODE_FOR_MODULES = ['node:fs', 'node:os', 'node:path', 'node:url'];
 // The long names are never ordinary words. The short ones count only as a call: "the last write" is prose.
 const FS_WRITE =
   /\b(appendFile|writeFile|createWriteStream|rename|rmdir|unlink|truncate|copyFile|mkdir|mkdtemp|symlink|chmod|chown|utimes)(Sync)?\b|\b(write|writev|rm|cp|link)(Sync)?\s*\(/;
@@ -44,7 +44,8 @@ const RULES: Record<string, Rule> = {
     'makes a network call outside kernel/auth.ts and kernel/bridge.ts',
 
   // Rule 1: a module imports the kernel, the contract, app/src/core, itself, and another module's api.ts.
-  // From Node it takes three parts that read a file and name a path, and nothing more.
+  // From Node it takes four parts that read a file or name a path, and nothing more. node:url turns a sample
+  // folder's URL into a real path, so a name with a `#` or a `?` is not read as a URL part (Issue #245).
   'module imports': (file, text) => {
     const own = MODULE.exec(file)?.[1];
     if (!own) return false;
