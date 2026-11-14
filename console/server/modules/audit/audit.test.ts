@@ -313,10 +313,15 @@ test('the copy keeps its rows: a log that goes away, and a damaged last line', a
 test('P5: a LIVE export is the old export: all lines, a selection, and a filter without two lines', async () => {
   put(text(rich()));
   const old = bridge.readStrict();
-  const s = live();
+  // A signed-in person gets the old export whole; a signed-out reader's export hides proof text (G41 M2.1, below).
+  const s = live(fakeBridge(person('Mei Tan', 'manager')).ask);
   const { rev } = await everything(s);
   const same = async (selection: unknown, lines: LedgerEntry[], what: string) => {
-    const r = await exported(s, selection);
+    const r = await s.call(
+      `${LIST}/export`,
+      { ...PAGE, 'x-df-session': 'token-1' },
+      post(JSON.stringify({ selection })),
+    );
     assert.equal(r.status, 200, what);
     const file = (await r.json()) as ReturnType<typeof makeExport>;
     assert.ok(!Number.isNaN(Date.parse(file.exportedAt)), what);
@@ -565,26 +570,75 @@ test('the log is where the bridge keeps it: the set path, the owner’s folder, 
   assert.throws(() => logFile({ DF_LAB_NAME: 'No Such Lab' }), /not a lab name/);
 });
 
-test('G41 M2.1: a fix that failed keeps its notes from a signed-out reader; a signed-in person reads them', async () => {
+test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an export; a signed-in person gets all', async () => {
   const path = '/Users/example/private/fix.log';
   const proof = {
-    plan: { files: ['lab-advisory.csv'] },
+    plan: { createdAt: minute(1), files: ['lab-advisory.csv'], targets: [{ how: path }], digest: 'abc' },
     results: [
-      { server: 'lab-a', pkg: 'rsync', fixedVersion: '3.4.1', status: 'fixed', note: 'checked' },
-      { server: 'lab-b', pkg: 'rsync', fixedVersion: '3.4.1', status: 'failed', note: `EACCES: ${path}` },
+      {
+        server: 'lab-a',
+        pkg: 'rsync',
+        fixedVersion: '3.4.1',
+        status: 'fixed',
+        checks: 1,
+        note: `checked ${path}`,
+      },
+      {
+        server: 'lab-b',
+        pkg: 'rsync',
+        fixedVersion: '3.4.1',
+        status: 'failed',
+        checks: 3,
+        note: `EACCES: ${path}`,
+      },
     ],
     finishedAt: minute(2),
     openItems: [`lab-b: rsync. EACCES: ${path}`],
-    undo: [{ server: 'lab-b', pkg: 'rsync', transaction: 7, state: 'failed', note: `EACCES: ${path}` }],
+    approver: 'Ben Tan',
+    critical: { why: [`rsync: read from ${path}`], receivedAt: minute(0) },
+    scanner: { state: 'agrees', at: minute(3), note: `The scanner read ${path}` },
+    summary: `The agent read ${path}`,
+    leftOut: [{ kind: 'unread', what: path, servers: [], cves: [], note: path }],
+    batches: [{ note: path }],
+    undo: [
+      {
+        server: 'lab-b',
+        pkg: 'rsync',
+        transaction: 7,
+        state: 'failed',
+        packages: [],
+        note: `EACCES: ${path}`,
+      },
+    ],
   } as unknown as LedgerEntry['proof'];
   put(text([entry(1, { kind: 'patched', proof })]));
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
   const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
-  const mine = await signedIn.call(LIST, { 'x-df-session': 'token-1' });
-  assert.ok((await mine.text()).includes(path), 'a signed-in person reads the notes');
-  const reader = await (await live().call(LIST)).text();
-  assert.ok(!reader.includes('/Users/'), 'no path reaches a signed-out reader');
-  const line = (JSON.parse(reader) as Page<LedgerEntry>).data[0];
-  assert.equal(line.proof?.results[0].note, 'checked', 'a fixed server keeps its note');
-  assert.equal(line.proof?.results[1].note, 'The work did not complete. Sign in to see why.');
+  const me = { 'x-df-session': 'token-1' };
+  assert.ok(
+    (await (await signedIn.call(LIST, me)).text()).includes(path),
+    'a signed-in person reads the notes',
+  );
+  const myFile = await signedIn.call(`${LIST}/export`, { ...PAGE, ...me }, post(selection));
+  assert.ok((await myFile.text()).includes(path), 'and exports them');
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ]) {
+    assert.ok(!body.includes('/Users/'), `no path reaches a signed-out reader in ${what}`);
+  }
+  const line = (JSON.parse(list) as Page<LedgerEntry>).data[0];
+  assert.deepEqual(
+    line.proof?.results.map((r) => [r.server, r.status, r.note]),
+    [
+      ['lab-a', 'fixed', ''],
+      ['lab-b', 'failed', 'The work did not complete. Sign in to see why.'],
+    ],
+  );
+  assert.equal(line.proof?.approver, 'Ben Tan', 'the approver is shown');
+  assert.equal(line.proof?.summary, 'Sign in to read this note.');
   assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
 });

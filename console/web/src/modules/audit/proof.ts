@@ -27,7 +27,11 @@ export function proofFields(p: Proof): { label: string; value: string }[] {
       ? [
           {
             label: 'Critical',
-            value: `${p.critical.why.join(' ')} This fix was finished ${span(Date.parse(p.finishedAt) - Date.parse(p.critical.receivedAt))} after the notice arrived. The limit is 7 days.`,
+            // A signed-out reader gets no "why" (the server's reader proof), so the clock stands alone.
+            value: [
+              ...p.critical.why,
+              `This fix was finished ${span(Date.parse(p.finishedAt) - Date.parse(p.critical.receivedAt))} after the notice arrived. The limit is 7 days.`,
+            ].join(' '),
           },
         ]
       : []),
