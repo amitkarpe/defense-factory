@@ -11,7 +11,17 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
-import { fromBridge, IN_LIVE, noticeModule, readNotice, sampleNotices } from './index.ts';
+import {
+  FILES_TOO_LARGE,
+  fromBridge,
+  IN_LIVE,
+  MAX_FILES,
+  MAX_FILES_BYTES,
+  noticeModule,
+  readNotice,
+  sampleNotices,
+  TOO_MANY_FILES,
+} from './index.ts';
 
 const memory = () => {
   const m = new Map<string, string>();
@@ -69,6 +79,88 @@ test('a pasted notice is read the same way, and nothing else is accepted', async
   assert.equal((await read(s, 'x'.repeat(256 * 1024 + 1))).status, 413);
   // Without the page's header the read is refused, as every route of the console.
   assert.equal((await s.call('/v1/notice/read', {}, post('{}'))).status, 403);
+});
+
+test('MOCK: several files are read one by one, and each has its own row', async () => {
+  const s = mock();
+  const files = [
+    {
+      name: 'first.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n',
+    },
+    {
+      name: 'second.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n',
+    },
+  ];
+  const r = await s.call('/v1/notice/read', PAGE, post(JSON.stringify({ files })));
+  assert.equal(r.status, 200);
+  const rows = (await r.json()) as NoticeRow[];
+  assert.deepEqual(
+    rows.map((row) => row.id),
+    ['first.csv', 'second.csv'],
+  );
+  assert.ok(rows[0].fixes.some((f) => f.pkg === 'curl'));
+  assert.ok(rows[1].fixes.some((f) => f.pkg === 'openssl'));
+});
+
+test('MOCK: over ten files, or over 1 MB of text, is a 400 with fixed words and no file text', async () => {
+  const s = mock();
+  const one = { name: 'a.csv', text: 'cve,package\nCVE-2023-38545,curl\n' };
+  const many = await s.call(
+    '/v1/notice/read',
+    PAGE,
+    post(
+      JSON.stringify({
+        files: Array.from({ length: MAX_FILES + 1 }, (_, i) => ({ ...one, name: `${i}.csv` })),
+      }),
+    ),
+  );
+  assert.equal(many.status, 400);
+  const manyText = await many.text();
+  assert.deepEqual(JSON.parse(manyText), { error: TOO_MANY_FILES });
+  assert.equal(manyText.includes('CVE-2023-38545'), false);
+
+  const secret = `${'SECRET-NOTICE-TEXT '.repeat(70_000)}`.slice(0, MAX_FILES_BYTES + 1);
+  const over = await s.call(
+    '/v1/notice/read',
+    PAGE,
+    post(JSON.stringify({ files: [{ name: 'big.txt', text: secret }] })),
+  );
+  assert.equal(over.status, 400);
+  const body = await over.text();
+  assert.deepEqual(JSON.parse(body), { error: FILES_TOO_LARGE });
+  assert.equal(body.includes('SECRET-NOTICE-TEXT'), false);
+});
+
+test('LIVE: several files go to the bridge in one match call, and the row answers for the set', async () => {
+  const fb = fakeBridge(async () => {
+    const call = fb.calls.at(-1)!;
+    if (call.url.endsWith('/api/signin/me')) return Response.json({ name: 'Mei Lin', role: 'manager' });
+    const { files } = JSON.parse(call.body ?? '{}') as { files: { name: string; text: string }[] };
+    return Response.json(await sampleBackend(SAMPLE_SERVERS, noProvider, memory()).drop(files, []));
+  });
+  const s = server('LIVE', fb.ask, undefined, [noticeModule()]);
+  const files = [
+    {
+      name: 'first.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n',
+    },
+    {
+      name: 'second.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n',
+    },
+  ];
+  const r = await s.call(
+    '/v1/notice/match',
+    { ...PAGE, 'x-df-session': 'mei-token' },
+    post(JSON.stringify({ files })),
+  );
+  assert.equal(r.status, 200);
+  assert.equal(((await r.json()) as NoticeRow).id, 'first.csv, second.csv');
+  const asked = fb.calls.filter((call) => call.url.endsWith('/api/match'));
+  assert.equal(asked.length, 1);
+  assert.deepEqual(JSON.parse(asked[0].body ?? '{}').files, files);
 });
 
 test('LIVE: no sample notice, and the sample reader says where the AI reader is', async () => {
