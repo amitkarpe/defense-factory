@@ -284,21 +284,97 @@ test('LIVE: every outcome of the bridge that needs a person is on the row, as th
       notHere: [],
       needsPerson: [{ server: 'srv-1', pkg: 'kernel', cves: ['CVE-1'], reason: 'It needs a restart.' }],
       register: [
-        { outcome: 'person', name: 'openssl', cves: ['CVE-2'], reason: 'Two products have this name.' },
+        {
+          outcome: 'person',
+          name: 'openssl',
+          cves: ['CVE-2024-2222'],
+          reason: 'Two products have this name.',
+        },
       ],
       unchecked: ['curl (CVE-3)'],
     },
   });
   assert.equal(row.state, 'person');
+  // G41 M2 slice 2.4b: a register row names its CVE numbers, as the old page's line did
+  // ("openssl (CVE-2024-2222): Two products have this name.").
   assert.deepEqual(row.person, [
     'srv-1: kernel. It needs a restart.',
-    'openssl. Two products have this name.',
+    'openssl (CVE-2024-2222). Two products have this name.',
     'curl (CVE-3). Could not be checked, because no lab server answered.',
   ]);
 });
 
 /** A row as JSON, for the checks that no text of the notice reached it. */
 const json = (row: NoticeRow): string => JSON.stringify(row);
+
+test('LIVE: a person line names the CVE numbers of its register row, as the old page did (G41 M2 slice 2.4b)', () => {
+  const one = fromBridge('chaser.txt', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        {
+          outcome: 'person',
+          product: 'GitLab',
+          name: 'gitlab',
+          cves: ['CVE-2023-7028', 'not a CVE number'],
+          reason: 'One source only. 16.7.1 is installed.',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(one.person, ['GitLab (CVE-2023-7028). One source only. 16.7.1 is installed.']);
+  // The old page's rule for more than one: the count, never the list.
+  const two = fromBridge('lab.csv', {
+    itemCount: 2,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        {
+          outcome: 'person',
+          name: 'openssl',
+          cves: ['CVE-2022-3602', 'CVE-2023-0286'],
+          reason: 'A person checks.',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(two.person, ['openssl (2 CVEs). A person checks.']);
+});
+
+test('LIVE: a notice that no reader could read is one item for a person, as the old page said (G41 M2 slice 2.4b)', () => {
+  const row = fromBridge('chaser.txt', {
+    itemCount: 0,
+    match: { groups: [], notHere: [], needsPerson: [] },
+    answers: [
+      {
+        file: 'chaser.txt',
+        rows: [
+          { outcome: 'person', name: 'The whole notice', cves: [], appliesTo: 'No CVE number was found.' },
+        ],
+        unread: 'No CVE number was found in this notice. A person reads it.',
+      },
+    ],
+  });
+  // The old review title was "🙋 1 item needs a person", and its "unread" line named the file: the console says the same.
+  assert.equal(row.state, 'person');
+  assert.equal(row.stateText, 'A person reads it');
+  assert.deepEqual(row.person, ['chaser.txt: A person reads it.']);
+  assert.deepEqual(row.answers, { fix: 0, hosted: 0, notOurs: 0, person: 1 });
+  // Fixed words and a plain name only: the agent's own text and a path never reach the row.
+  assert.equal(json(row).includes('No CVE number was found'), false);
+  const path = fromBridge('a.txt', {
+    itemCount: 0,
+    match: { groups: [], notHere: [], needsPerson: [] },
+    answers: [{ file: '/Users/mei/private/a.txt', rows: [], unread: 'A person reads it.' }],
+  });
+  assert.deepEqual(path.person, ['A notice: A person reads it.']);
+  assert.equal(json(path).includes('/Users/mei'), false);
+});
 
 test('LIVE: the four answers, the handled rows and the same notice are on the row, as the old review card showed them', () => {
   const row = fromBridge('lab.csv', {
