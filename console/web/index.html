@@ -3,7 +3,23 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
     <title>Defense Factory console</title>
+    <!-- The look before the first paint (#287): the styles and the bundle come later, and the shell's useDark()
+         (src/kernel/shell/theme.ts, the same key and the same rules) runs after the app root renders. Without this,
+         a person who chose dark, or whose system is dark, sees a white page first. -->
+    <script>
+      (function () {
+        var look = null;
+        try {
+          look = localStorage.getItem('df-console-look');
+        } catch (e) {
+          /* no storage: follow the system */
+        }
+        if (look === 'dark' || (look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
+          document.documentElement.classList.add('dark');
+      })();
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%230f766e'/%3E%3Cpath d='M16 7l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9v-6z' fill='none' stroke='white' stroke-width='2.2'/%3E%3C/svg%3E"
