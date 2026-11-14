@@ -55,7 +55,9 @@ export function Tile(props: {
         {props.label}
         <Mark aria-hidden className={cx('size-4 shrink-0', TEXT[tone])} />
       </span>
-      <span className={cx('tabular text-4xl font-bold tracking-tight', TEXT[tone])}>{props.value}</span>
+      <span className={cx('tabular text-3xl font-bold tracking-tight md:text-4xl', TEXT[tone])}>
+        {props.value}
+      </span>
       <span className="flex items-center gap-1 text-sm text-muted-foreground">
         {props.change && by !== 0 ? (
           <>
@@ -274,11 +276,12 @@ export function MeterList(props: {
     <ul className="flex flex-col gap-1">
       {props.rows.map((r) => (
         <li key={r.id}>
+          {/* On a phone the badge takes the room it needs and the name wraps, so no name is cut (#284). */}
           <Link
             to={r.to}
-            className="grid grid-cols-[1fr_12rem] items-center gap-x-3 gap-y-1.5 rounded-md px-2 py-1.5 hover:bg-muted"
+            className="grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1.5 rounded-md px-2 py-1.5 hover:bg-muted md:grid-cols-[1fr_12rem]"
           >
-            <span className="truncate font-medium">{r.label}</span>
+            <span className="min-w-0 font-medium md:truncate">{r.label}</span>
             <span className="justify-self-end">
               <Badge tone={r.tone}>{r.badge}</Badge>
             </span>
@@ -316,7 +319,7 @@ export function ItemList(props: {
         const body = (
           <>
             <span className="flex items-center justify-between gap-2">
-              <span className="truncate font-medium">{r.title}</span>
+              <span className="min-w-0 font-medium md:truncate">{r.title}</span>
               {r.badge && <Badge tone={r.badge.tone}>{r.badge.text}</Badge>}
             </span>
             <span className="line-clamp-2 text-sm text-muted-foreground">{r.text}</span>
