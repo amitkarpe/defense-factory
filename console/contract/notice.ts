@@ -33,12 +33,37 @@ export interface NoticeRow {
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
   agent?: string;
+  /** Pilot mode (Goal 41): each row of the notice gets one of the four answers, counted once per package. */
+  answers?: NoticeAnswers;
+  /** Pilot mode: the rows a second source closed, each with its source ("CVE: why"); an advisory id is a link. */
+  safe?: string[];
 }
+
+/** The four answers of a notice (Goal 4), as the old pilot page counted them. */
+export interface NoticeAnswers {
+  fix: number;
+  hosted: number;
+  notOurs: number;
+  person: number;
+}
+
+/** Pilot mode (Goal 41): the person's inventory, as the page shows it. Null when pilot mode is off. */
+export interface PilotInfo {
+  label: string;
+  /** False: the file cannot be read, and a notice is refused with `problems`. */
+  ok: boolean;
+  problems: string[];
+}
+
+/** A notice is only read in pilot mode: nothing is recorded, so nothing can be fixed. */
+export const PILOT_READS_ONLY = 'Pilot mode reads notices only: nothing is recorded or fixed.';
 
 /** How fresh each source of the fixed version is (LIVE: the bridge's /api/feeds). */
 export interface NoticeSources {
   alas: { fetchedAt: string | null; newestUpdated: string | null };
   inspector: { ok: boolean | null; at?: string };
+  /** Pilot mode: one line per cache on this Mac, as the old pilot page said it; a problem line sends its rows to a person. */
+  lines?: { id: string; text: string; problem: boolean }[];
 }
 
 /** The mail folder on the bridge's Mac (M5 slice 6): the mails that wait, by name. MOCK has none. */

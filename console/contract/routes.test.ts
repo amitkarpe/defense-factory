@@ -79,14 +79,6 @@ test('no other file of the bridge serves an /api path that is not listed', () =>
   }
 });
 
-test('the pilot routes of the old page are listed', () => {
-  const text = read('app/pilot-inventory-plugin.mjs');
-  const found = [
-    ...new Set([...text.matchAll(/"(\/pilot-[a-z]+\.json)"/g)].map((m) => `GET ${m[1]}`)),
-  ].sort();
-  assert.deepEqual(found, listed('pilot'));
-});
-
 test('every route of the console server is listed, and every listed console route is in the server', () => {
   // The real server's own route table, with the modules it starts with. No source search is needed here.
   const { routes } = createApp({

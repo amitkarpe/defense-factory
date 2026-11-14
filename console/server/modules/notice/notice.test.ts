@@ -96,6 +96,21 @@ test('the sample notices are found in a checkout whose path has a space', () => 
   assert.deepEqual(files.map((f) => f.name).slice(1), ['demo-notice.csv']);
 });
 
+test('a sample notice whose name holds # or ? is read by its path, not as a URL part', () => {
+  const folder = join(tempFolder(), 'scenarios');
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(join(folder, 'security #1-notice.csv'), 'package,fixed\ncurl,8.4.0\n');
+  writeFileSync(join(folder, 'security?2-notice.csv'), 'package,fixed\nvim,9.0.0\n');
+  const files = sampleNotices(pathToFileURL(folder + '/'));
+  assert.deepEqual(
+    files.slice(1).map((f) => [f.name, f.text]),
+    [
+      ['security #1-notice.csv', 'package,fixed\ncurl,8.4.0\n'],
+      ['security?2-notice.csv', 'package,fixed\nvim,9.0.0\n'],
+    ],
+  );
+});
+
 test('LIVE: the bridge reads it read-only, for the signed-in person, and the rows equal the old page', async () => {
   const fb = fakeBridge(async () => {
     const call = fb.calls.at(-1)!;
