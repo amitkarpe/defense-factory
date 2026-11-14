@@ -3,7 +3,7 @@
 //   GET <path>/facets?q&<filter>=a,b                    ->  { facets, total, rev, asOf }
 // and one way to say "these lines" for an action on a selection. The server decides again when the action runs.
 import { splitValues } from '../../contract/values.ts';
-import { Refusal } from './auth.ts';
+import { Refusal, type Actor } from './auth.ts';
 import type { Reader } from './db.ts';
 import type { Handler, Kit } from './module.ts';
 
@@ -35,6 +35,11 @@ export interface ListDef<T> {
   filters: Record<string, (row: T) => string | readonly string[]>;
   /** Free text. It returns the matching rows in the order it got them. */
   search?(rows: readonly T[], q: string): readonly T[];
+  /**
+   * What this person may see of a row, applied to the rows of the answer only (the kept rows are for everybody,
+   * so a filter, a sort and a count never depend on who asks). A row the person may see whole comes back as it is.
+   */
+  show?(row: T, actor: Actor): T;
 }
 
 /** What narrows a list: free text and filters. The same text is the page's address and a selection's query. */
@@ -282,7 +287,11 @@ export function listRoutes<T>(kit: Kit, path: string, action: string, def: ListD
   if (!Object.hasOwn(def.sorts, def.defaultSort.sort)) {
     throw new Error(`${path}: the default sort "${def.defaultSort.sort}" is not one of its sorts.`);
   }
-  kit.get(path, action, (c) => c.json(page(def, c.var.read, c.req.queries())));
+  kit.get(path, action, (c) => {
+    const answer = page(def, c.var.read, c.req.queries());
+    const show = def.show;
+    return c.json(show ? { ...answer, data: answer.data.map((row) => show(row, c.var.actor)) } : answer);
+  });
   kit.get(`${path}/facets`, action, (c) => c.json(facets(def, c.var.read, c.req.queries())));
 }
 
