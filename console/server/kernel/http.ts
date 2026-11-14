@@ -83,7 +83,8 @@ function bridgeProvider(): Provider {
       {
         apply: async (input: unknown, run: ProviderRun) => {
           if (!run.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
-          return run.bridge.post(name, input as object);
+          // A manager's own addition at the approval goes with the input; it was checked by the command.
+          return run.bridge.post(name, { ...(input as object), ...run.decision });
         },
       },
     ]),
@@ -302,7 +303,12 @@ export function createApp(kernel: Kernel): App {
       action: string,
       run: (
         c: OperationCommand,
-        r: { id: string; actor: Env['Variables']['actor']; bridge?: Bridge },
+        r: {
+          id: string;
+          actor: Env['Variables']['actor'];
+          bridge?: Bridge;
+          decision?: Record<string, unknown>;
+        },
       ) => Promise<unknown>,
     ) =>
       add(
@@ -312,8 +318,18 @@ export function createApp(kernel: Kernel): App {
         action,
         async (c) => {
           open(command);
-          const id = commandId(await body(c));
-          return c.json({ command: await run(command, { id, actor: c.var.actor, bridge: c.var.bridge }) });
+          const data = await body(c);
+          const id = commandId(data);
+          // What the approving person adds (M5): only a command that takes it, only at an approval.
+          let decision: Record<string, unknown> | undefined;
+          if (data.decision !== undefined) {
+            if (kind !== 'approvals' || !command.decision)
+              throw new Refusal(400, 'This request takes nothing more at its approval.');
+            decision = command.decision(data.decision);
+          }
+          return c.json({
+            command: await run(command, { id, actor: c.var.actor, bridge: c.var.bridge, decision }),
+          });
         },
         true,
       );

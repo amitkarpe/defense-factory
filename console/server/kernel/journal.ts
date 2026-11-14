@@ -250,7 +250,7 @@ export function createJournal(
     /** The approval, and then the run. The label is this server's own: a request can never name it. */
     async approve(
       command: OperationCommand,
-      request: { id: string; actor: Actor; bridge?: Bridge },
+      request: { id: string; actor: Actor; bridge?: Bridge; decision?: Record<string, unknown> },
     ): Promise<CommandView> {
       const provider = operation(command);
       // Steps 1 and 2: `approved`, then `started`. Each is committed with its audit line before the provider is called.
@@ -284,7 +284,15 @@ export function createJournal(
       const input: unknown = JSON.parse(started.input);
       let end: { state: 'done' | 'failed'; result: unknown };
       try {
-        end = { state: 'done', result: (await provider.apply(input, { bridge: request.bridge })) ?? null };
+        end = {
+          state: 'done',
+          result:
+            (await provider.apply(input, {
+              bridge: request.bridge,
+              who: request.actor.name,
+              decision: request.decision,
+            })) ?? null,
+        };
       } catch (error) {
         end = {
           state: 'failed',

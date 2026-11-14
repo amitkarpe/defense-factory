@@ -83,14 +83,18 @@ export interface CardCommand {
 }
 /** The server's answer to an ask or an approval: the journal's request. */
 export interface Answered {
-  command: { state: string; result?: { jobId?: unknown; error?: unknown } | null };
+  command: {
+    state: string;
+    result?: { jobId?: unknown; runId?: unknown; pendingId?: unknown; error?: unknown } | null;
+  };
 }
 /** `said` only when the answer confirms it: asked (a change), or done with a job (a start). Otherwise the
  * refusal's words: the journal answers 200 with "failed" when the bridge refused or did not answer. */
 export type Ends = 'job' | 'asked' | 'done';
 export function confirmed(answer: Answered, said: string, ends: Ends = 'job'): string {
   const { state, result } = answer.command;
-  const job = state === 'done' && typeof result?.jobId === 'string';
+  // A fix run of a notice answers a run id (slice 5); a card's work, a job id.
+  const job = state === 'done' && typeof (result?.jobId ?? result?.runId) === 'string';
   if (ends === 'job' ? job : state === ends) return said;
   if (typeof result?.error === 'string' && result.error) throw new Error(result.error);
   throw new Error(
@@ -98,6 +102,61 @@ export function confirmed(answer: Answered, said: string, ends: Ends = 'job'): s
       ? 'The bridge did not say whether the work started. Its page shows it.'
       : 'The work did not start.',
   );
+}
+
+/** What an approval's answer means (PR #270): a critical fix that waits for a second manager, a fix run to follow, a
+ * job that started, or a change that is done at once (`{ ok: true }`: a decline, a confirm, a roll-back). Anything
+ * that is not done throws the refusal's words. */
+export type Approved =
+  { kind: 'waits' } | { kind: 'run'; runId: string } | { kind: 'job' } | { kind: 'done' };
+export function approved(answer: Answered): Approved {
+  const { state, result } = answer.command;
+  if (state !== 'done') {
+    if (typeof result?.error === 'string' && result.error) throw new Error(result.error);
+    throw new Error(
+      state === 'unknown'
+        ? 'The bridge did not say whether the work started. Its page shows it.'
+        : 'The work did not start.',
+    );
+  }
+  if (typeof result?.pendingId === 'string') return { kind: 'waits' };
+  if (typeof result?.runId === 'string') return { kind: 'run', runId: result.runId };
+  if (typeof result?.jobId === 'string') return { kind: 'job' };
+  return { kind: 'done' };
+}
+
+/** The words after an approval that is done at once. The bridge answers a roll-back at once and goes on with it in the
+ * background (bridge/server.ts): it only started, and Audit shows its end (PR #270). */
+export const doneWords = (name: string): string =>
+  name === 'fix-rollback'
+    ? 'Approved. The roll-back started on the bridge; Audit shows when it ends.'
+    : 'Approved. Done.';
+
+/** One fix run of a notice, as the bridge (or the sample) answers it. */
+export interface RunAnswer {
+  state: string;
+  results?: { server: string; status: string }[];
+  error?: unknown;
+  proof?: { batches?: { state: string; sick?: string[] }[] };
+}
+/** How a finished run ended (PR #270). Only every server fixed and healthy is "ran"; an error, a server that was not
+ * healthy after its fix, a stop, or a server not fixed throws, so the page shows it as a problem. Counts servers. */
+export function runVerdict(run: RunAnswer): string {
+  if (typeof run.error === 'string' && run.error) throw new Error(`The fix did not complete: ${run.error}`);
+  const batches = run.proof?.batches ?? [];
+  const sick = [...new Set(batches.flatMap((b) => b.sick ?? []))];
+  if (sick.length)
+    throw new Error(`The fix stopped: ${sick.join(', ')} not healthy after the fix. A person looks.`);
+  if (batches.some((b) => b.state === 'unhealthy' || b.state === 'stopped'))
+    throw new Error('The fix stopped before every server was done. A person looks.');
+  const results = run.results ?? [];
+  const servers = [...new Set(results.map((r) => r.server))];
+  const open = [...new Set(results.filter((r) => r.status !== 'fixed').map((r) => r.server))];
+  if (open.length || !servers.length)
+    throw new Error(
+      `The fix ended: ${servers.length - open.length} of ${plural(servers.length, 'server')} fixed. A person looks${open.length ? ` at ${open.join(', ')}` : ''}.`,
+    );
+  return `The fix ran: ${plural(servers.length, 'server')} fixed and healthy.`;
 }
 
 /** A change's button: it waits for a manager who did not ask. `id` is the command's name. */

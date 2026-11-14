@@ -43,8 +43,12 @@ export type SelectionBody =
 export interface ActionKit {
   /** A read with a body, or a command. Every command gets its own idempotency key. */
   post<A>(path: string, body: unknown): Promise<A>;
+  /** A read, for an action that needs a row's whole record (M5: Approvals reads one request). */
+  get<A>(path: string): Promise<A>;
   /** Gives the person a JSON file to save. */
   save(name: string, data: unknown): void;
+  /** Aborted when the page that runs the action goes away: work that follows a run stops then (PR #270). */
+  signal?: AbortSignal;
 }
 
 /** Optional list tools receive capabilities and data, not a session, router, kit or role. */
@@ -66,8 +70,11 @@ export interface SelectionAction {
   icon: Icon;
   /** The action of the policy table, for example "audit.export". The button shows only for a role that has it. */
   action: string;
-  /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on. */
-  run(selection: SelectionBody, kit: ActionKit): Promise<string>;
+  /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on.
+   * `answer`: what the person wrote in the `ask` drawer. */
+  run(selection: SelectionBody, kit: ActionKit, answer?: string): Promise<string>;
+  /** One line of text to write before it runs (M5: a manager's own reason). The button opens a drawer for it. */
+  ask?: { label: string; about: string };
   /** One row at a time: the button is off for another count, so a request is never half done. */
   one?: boolean;
   /** MOCK only: the button is not there in LIVE, where the server refuses it. */

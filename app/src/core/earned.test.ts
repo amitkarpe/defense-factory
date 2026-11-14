@@ -1,7 +1,7 @@
 // Earned automation (Goal 11): the record of a fix type, the promotion, and what may start with no Approve.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { autoPick, earnedRecord, promoteProblem, recordText, CLEAN_FIXES } from "./earned.ts";
+import { autoPick, earnedRecord, promoteProblem, recordText, startsByItself, CLEAN_FIXES } from "./earned.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import type { FixGroup } from "./match.ts";
 
@@ -89,4 +89,10 @@ test("with no Approve: all fixes of the notice or none; never critical, never a 
   assert.match(autoPick(two, 1).why, /touches 2 servers, and the limit of the promotion is 1\. This notice waits for Approve\./);
   assert.match(autoPick([...two, g("kernel", ["a"], { restart: true })], 2).why, /needs a restart/);
   assert.deepEqual(autoPick([...two, g("rsync", ["a"], { critical: "rated critical" })], 2).groups, []);
+});
+
+test("a notice recorded from the console never starts a fix by itself (recordOnly)", () => {
+  assert.equal(startsByItself({ recordOnly: true }), false);
+  assert.equal(startsByItself({}), true, "the old page's drop: an earned type may start, as before");
+  assert.equal(startsByItself({ recordOnly: "true" }), true, "only the boolean counts");
 });

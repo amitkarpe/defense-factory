@@ -18,5 +18,13 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.container-rebuild': ['ops', 'manager'],
   'operations.function-check': ['ops', 'manager'],
   'operations.function-fix': ['ops', 'manager'],
+  'operations.notice-drop': ['ops', 'manager'],
+  'operations.fix-run': ['ops', 'manager'],
+  'operations.fix-second': ['ops', 'manager'],
+  'operations.fix-decline-second': ['ops', 'manager'],
+  'operations.fix-decline': ['ops', 'manager'],
+  'operations.notice-answer': ['ops', 'manager'],
+  'operations.fix-rollback': ['ops', 'manager'],
+  'operations.notice-replied': ['ops', 'manager'],
   'operations.decide': ['manager'],
 };

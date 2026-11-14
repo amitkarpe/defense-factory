@@ -38,7 +38,7 @@ import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/
 import { batchSizeProblem, batchSizeText, fleetSettings, windowDecision, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { hooks } from "./autohooks.ts";
-import { autoPick, autoWhy, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
+import { autoPick, autoWhy, startsByItself, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited } from "./aws.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
@@ -110,7 +110,7 @@ const fromPage = (list: unknown, max: number): string[] => {
 };
 
 /** `readOnly` (the console, M3): the same reading and matching, but no log line, no stored match and no auto-start. */
-async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = [], readOnly = false) {
+async function doMatch(inputs: { name: string; text: string }[], pageProblems: string[] = [], dropped: string[] = [], readOnly = false, recordOnly = false) {
   if (!Array.isArray(inputs) || inputs.length > 20) throw new Refusal(400, "Send between 1 and 20 files.");
   // A file the page could not open (a broken Excel file, a macro file) is an open item in the log too (validation #61/14).
   const problems: string[] = [...pageProblems];
@@ -279,7 +279,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const m: Match = { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers };
   matches.set(matchId, m);
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
-  const auto = await autoStart(m);
+  // A notice recorded from the console (recordOnly) never starts one: the console asks a manager (M5, PR #270).
+  const auto = startsByItself({ recordOnly }) ? await autoStart(m) : null;
   return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
 }
 
@@ -1212,7 +1213,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     }
     // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
     if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
-    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120), body.readOnly === true);
+    if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120), body.readOnly === true, body.recordOnly === true);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);
     if (path === "/api/answers") return confirmAnswer(body);

@@ -9,21 +9,24 @@ import type {
   Patching,
   Rules,
 } from '../../../../contract/operations.ts';
-import type { ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
+import type { ActionKit, ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
 import {
   CheckIcon,
   ContainerIcon,
   CostIcon,
+  DeclinedIcon,
+  FixIcon,
   FunctionIcon,
   ImageIcon,
   PatchIcon,
   RulesIcon,
+  say,
   time,
   WaitsIcon,
   type Tone,
 } from '../../kernel/ui/index.ts';
 import { cardView } from './Card.tsx';
-import { confirmed, type Answered } from './facts.ts';
+import { approved, confirmed, doneWords, runVerdict, type Answered, type RunAnswer } from './facts.ts';
 import { containersCommands, containersFacts } from './containers.ts';
 import { costsCommands, costsFacts } from './costs.ts';
 import { functionsCommands, functionsFacts } from './functions.ts';
@@ -39,6 +42,49 @@ const requestOf = (selection: SelectionBody): { name: string; command: string } 
   const dot = id.indexOf('.');
   return { name: id.slice(0, dot), command: id.slice(dot + 1) };
 };
+
+/** The critical fix that waits behind one approved request (and its window reason), or a refusal in plain words. */
+const waiting = async (selection: SelectionBody, kit: ActionKit): Promise<string> => {
+  const { name, command } = requestOf(selection);
+  const row = await kit.get<OperationRow>(
+    `/v1/operations/requests/${encodeURIComponent(`${name}.${command}`)}`,
+  );
+  if (!row.pendingId) throw new Error('This request has no critical fix that waits for a second approval.');
+  return row.pendingId;
+};
+
+const RUN_EVERY_MS = 2_000;
+const RUN_READS = 900; // 30 minutes
+/** A fix run of a notice (PR #270): read it until it ends, and say how it ended (`runVerdict`). The bridge goes on by
+ * itself; when the page goes away (`signal`), the page stops following and says nothing more. */
+async function followRun(kit: ActionKit, runId: string, signal?: AbortSignal): Promise<string> {
+  say('Approved. The fix runs; this page follows it to its end.', 'ok');
+  for (let i = 0; i < RUN_READS; i++) {
+    if (signal?.aborted) return '';
+    const run = await kit.get<RunAnswer>(`/v1/operations/runs/${encodeURIComponent(runId)}`);
+    if (signal?.aborted) return '';
+    if (run.state !== 'running') return runVerdict(run);
+    await new Promise((r) => setTimeout(r, RUN_EVERY_MS));
+  }
+  throw new Error('The fix still runs after 30 minutes. The bridge keeps following it.');
+}
+
+/** Approve, with or without the manager's own reason to restart outside the maintenance window (#264). */
+async function approve(selection: SelectionBody, kit: ActionKit, windowReason?: string): Promise<string> {
+  const { name, command } = requestOf(selection);
+  // Taken before the call: a page left during it never starts to follow.
+  const signal = kit.signal;
+  const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, {
+    command,
+    ...(windowReason ? { decision: { windowReason } } : {}),
+  });
+  const end = approved(answer);
+  if (end.kind === 'waits')
+    return 'Approved. A critical fix: nothing runs until a second manager approves. Ask for it here.';
+  if (end.kind === 'run') return signal?.aborted ? '' : followRun(kit, end.runId, signal);
+  if (end.kind === 'job') return 'Approved. The work started; its page follows it.';
+  return doneWords(name);
+}
 
 const approvals: ListPage<OperationRow> = {
   kind: 'list',
@@ -83,10 +129,52 @@ const approvals: ListPage<OperationRow> = {
       icon: CheckIcon,
       action: 'operations.decide',
       one: true,
+      run: (selection, kit) => approve(selection, kit),
+    },
+    {
+      // A fix that restarts a server outside the maintenance window: the approving manager writes the reason, at
+      // each approval. It is never the asker's and never taken from a stored request (#264, FUTURE row 40).
+      id: 'approve-outside',
+      title: 'Approve outside the window',
+      icon: CheckIcon,
+      action: 'operations.decide',
+      one: true,
+      ask: {
+        label: 'Your reason to restart outside the maintenance window',
+        about:
+          'Only for a fix that restarts a server outside its window. The reason is yours: the bridge records it with your approval.',
+      },
+      run: (selection, kit, answer) => approve(selection, kit, answer),
+    },
+    {
+      id: 'second',
+      title: 'Ask for the second approval',
+      icon: FixIcon,
+      action: 'operations.fix-second',
+      one: true,
       run: async (selection, kit) => {
-        const { name, command } = requestOf(selection);
-        const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, { command });
-        return confirmed(answer, 'Approved. The work started; its page follows it.');
+        const answer = await kit.post<Answered>('/v1/operations/commands/fix-second', {
+          input: { pendingId: await waiting(selection, kit) },
+        });
+        return confirmed(
+          answer,
+          'Asked. A manager who did not approve it first decides, in this list.',
+          'asked',
+        );
+      },
+    },
+    {
+      id: 'decline-critical',
+      title: 'Ask to decline it',
+      icon: DeclinedIcon,
+      action: 'operations.fix-decline-second',
+      one: true,
+      run: async (selection, kit) => {
+        const pendingId = await waiting(selection, kit);
+        const answer = await kit.post<Answered>('/v1/operations/commands/fix-decline-second', {
+          input: { pendingId, reason: 'Declined in Approvals' },
+        });
+        return confirmed(answer, 'Asked. A manager decides, in this list. Nothing runs.', 'asked');
       },
     },
   ],

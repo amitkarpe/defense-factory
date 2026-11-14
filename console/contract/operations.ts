@@ -34,6 +34,15 @@ export const BRIDGE_OPERATIONS = {
   'container-rebuild': { path: '/api/containers/rebuild', readOnly: false },
   'function-check': { path: '/api/functions/check', readOnly: true },
   'function-fix': { path: '/api/functions/fix', readOnly: false },
+  // The fix run of a notice (slice 5). Recording a notice only reads: it writes the drop's log line, changes no server.
+  'notice-drop': { path: '/api/match', readOnly: true },
+  'fix-run': { path: '/api/runs', readOnly: false },
+  'fix-second': { path: '/api/runs/second', readOnly: false },
+  'fix-decline-second': { path: '/api/runs/second/decline', readOnly: false },
+  'fix-decline': { path: '/api/decline', readOnly: false },
+  'notice-answer': { path: '/api/answers', readOnly: false },
+  'fix-rollback': { path: '/api/rollbacks', readOnly: false },
+  'notice-replied': { path: '/api/replied', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>
@@ -55,6 +64,8 @@ export interface OperationRow {
   stateText: string;
   decidedBy: string;
   /** The bridge's job, once the change started. */
+  /** A critical fix after its first approval: it waits for a second manager (slice 5). */
+  pendingId?: string;
   jobId?: string;
   /** The words of a refusal: the bridge's own, or the sample's. */
   said?: string;

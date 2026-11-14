@@ -4,11 +4,12 @@
 // LIVE: the bridge's read route of the card, with the person's session. The bridge reads AWS; the console does not.
 import { CARDS, type Card } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
-import { READER, Refusal } from '../../kernel/auth.ts';
+import { READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import { listRoutes } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import type { Reader } from '../../kernel/db.ts';
 import { COMMANDS, operationRows } from './commands.ts';
+import { FIX_SAMPLE } from './fixes.ts';
 import { OPERATIONS_ACTIONS } from './actions.ts';
 
 export { OPERATIONS_ACTIONS };
@@ -25,6 +26,12 @@ const JOBS: Partial<Record<Card, (id: string) => unknown>> = {
 };
 /** A job id: the sample's short ones in MOCK; the bridge seam checks the LIVE ones again. */
 const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
+/** A signed-out reader sees that work ended with an error, never its words: they can name a file on this Mac (PR #270). */
+export const HIDDEN_ERROR = 'The work did not complete. Sign in to see why.';
+const forReader = (actor: Actor, body: unknown): unknown =>
+  actor.role === READER.role && body && typeof body === 'object' && 'error' in body && body.error
+    ? { ...body, error: HIDDEN_ERROR }
+    : body;
 
 /** The old card's sample answer. Only the read functions: nothing of the sample changes. */
 const SAMPLE: Record<Card, () => unknown> = {
@@ -87,15 +94,29 @@ export function operationsModule(): ServerModule {
           if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
           if (!live) {
             try {
-              return c.json(job(id));
+              return c.json(forReader(c.var.actor, job(id)));
             } catch {
               throw new Refusal(404, 'No such job.');
             }
           }
           if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
-          return c.json(await c.var.bridge.job(card, id));
+          return c.json(forReader(c.var.actor, await c.var.bridge.job(card, id)));
         });
       }
+      // A fix run of a notice (slice 5): MOCK, the sample's run here; LIVE, the bridge's read route.
+      kit.get('/v1/operations/runs/:id', 'operations.read', async (c) => {
+        const id = c.req.param('id') ?? '';
+        if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
+        if (!live) {
+          try {
+            return c.json(forReader(c.var.actor, FIX_SAMPLE.run(id)));
+          } catch {
+            throw new Refusal(404, 'No such run.');
+          }
+        }
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        return c.json(forReader(c.var.actor, await c.var.bridge.run(id)));
+      });
       // Every request of every Operations command, newest first: the second person decides in Requests.
       const asked = (read: Reader) =>
         COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action))).sort((a, b) =>
@@ -111,6 +132,12 @@ export function operationsModule(): ServerModule {
         sorts: { askedAt: (row) => row.askedAt, name: (row) => row.name },
         defaultSort: { sort: 'askedAt', order: 'desc' },
         filters: { state: (row) => row.stateText },
+      });
+      // One request, by its row id: Approvals reads it to ask for a critical fix's second approval (slice 5).
+      kit.get('/v1/operations/requests/:id', 'operations.read', (c) => {
+        const row = asked(c.var.read).find((r) => r.id === c.req.param('id'));
+        if (!row) throw new Refusal(404, 'No such request.');
+        return c.json(row);
       });
     },
   };

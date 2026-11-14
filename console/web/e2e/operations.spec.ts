@@ -253,12 +253,86 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   // Slice 4: a function check runs at once; after it, the fix is on offer (it waits for a manager, as above).
   await page.goto('/functions');
   await as(page, ops);
+  // A job that ends with an error says so (#269): the bridge's words, not a page that only stops following.
+  const jobs = '**/v1/operations/functions/jobs/**';
+  await page.route(jobs, (route) =>
+    route.fulfill({ json: { state: 'done', error: 'OSV does not answer.' } }),
+  );
   await page.getByRole('button', { name: 'Check now' }).click();
   await expect(note(page, 'Check started.')).toBeVisible();
+  await expect(note(page, 'The work did not complete: OSV does not answer.')).toBeVisible({
+    timeout: 20_000,
+  });
+  await page.unroute(jobs);
   await expect(page.getByRole('button', { name: /^Ask to fix \d+ functions?$/ })).toBeVisible({
     timeout: 20_000,
   });
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'functions-after-check-light');
+});
+
+// Slice 5: a notice is fixed from the console. Its critical fix needs a second approval before anything runs.
+test('M5: a notice is recorded and fixed; the critical fix waits for a second approval, then runs', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  // The bridge's rule: a critical fix's second approval is by another manager (Codex P1 on #270).
+  const second = may('operations.decide').find((n) => n !== ops && n !== manager)!;
+
+  await page.goto('/notice');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-fix-asked-light');
+  await page.keyboard.press('Escape');
+
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Fix a notice');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'A critical fix: nothing runs until a second manager approves.')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Waits for a second manager');
+
+  // The one who asked asks for the second approval; the manager decides it, and the run starts.
+  await as(page, ops);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="second"]').click();
+  await expect(note(page, 'Asked. A manager who did not approve it first decides')).toBeVisible();
+  await expect(row(page, 0)).toContainText('Second approval of a critical fix');
+  // The second manager approves with their own reason to restart outside the window (#264): a drawer asks for it.
+  await as(page, second);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve-outside"]').click();
+  const reason = page.getByRole('dialog');
+  await reason
+    .getByLabel('Your reason to restart outside the maintenance window')
+    .fill('The patch cannot wait');
+  await reason.getByRole('button', { name: 'Approve outside the window' }).click();
+  // The page follows the run to its end, and says it only when every server is fixed and healthy (PR #270).
+  await expect(note(page, 'Approved. The fix runs; this page follows it')).toBeVisible();
+  await expect(note(page, /The fix ran: \d+ servers? fixed and healthy\./)).toBeVisible({ timeout: 60_000 });
+  await expect(row(page, 0)).toContainText('Started on the bridge');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'approvals-critical-light');
 });

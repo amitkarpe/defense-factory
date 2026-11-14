@@ -55,7 +55,8 @@ const RULES: Record<string, Rule> = {
       path.startsWith('app/src/core/') ||
       /^console\/server\/modules\/[^/]+\/api\.ts$/.test(path) ||
       // M4: the Operations pages in MOCK show the old cards' own sample, not a second copy of it.
-      (own === 'operations' && path === 'app/src/sampleOps.ts');
+      // M5 slice 5: the fix run in MOCK is the old page's own sample backend (M5.md, decision 8: it stays).
+      (own === 'operations' && (path === 'app/src/sampleOps.ts' || path === 'app/src/backend.ts'));
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },
