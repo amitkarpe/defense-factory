@@ -7,10 +7,14 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
+**Current: Goal 41 — the lab loop and pilot mode on the console, then the old page leaves** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md) (the chief's order after Goal 40). Five milestones, one PR per slice.
+
+- [ ] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop · 5 The old page leaves.
+
 **Done: Goal 40, M5 — the fixed commands, the switch, the old page as a test harness** — [#214](https://github.com/amitkarpe/defense-factory/issues/214). Plan and close-out: [`docs/foundation/M5.md`](docs/foundation/M5.md).
 
 - [x] 1 Patching (#264) · 2 Images (#267) · 3 Rules and Costs (#268) · 4 Containers and Functions (#269) · 5 The fix run (#270) · 6 to 8 Nothing is lost, the switch, the harness (#272) · 9 Close-out (14 Nov 2026, 16:03 SGT LIVE look: 28 routes = the closed list; 0 `aws` calls by the console; the lab files unchanged).
-- Next: [#271](https://github.com/amitkarpe/defense-factory/issues/271), port `lab/e2e.sh` and pilot mode to the console, then delete the old page. Small review notes: [#245](https://github.com/amitkarpe/defense-factory/issues/245).
+- Small review notes: [#245](https://github.com/amitkarpe/defense-factory/issues/245).
 
 **Done: Goal 40, M4 — the Operations cards as read pages** (PRs 256 to 262, close-out 14 Nov 2026, 02:35 SGT). Plan: [`docs/foundation/M4.md`](docs/foundation/M4.md).
 
