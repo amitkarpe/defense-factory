@@ -65,6 +65,28 @@ test('G11: at 200% zoom nothing scrolls sideways, and the grid still works', asy
   await context.close();
 });
 
+test('on a phone the pages sit behind one menu button (#253)', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+  const page = await context.newPage();
+  await open(page);
+  const nav = page.getByRole('navigation', { name: 'Console' });
+  // The page links are not stacked over the page: the menu bar is one line high.
+  await expect(nav.getByRole('link')).toHaveCount(0);
+  expect((await nav.boundingBox())!.height).toBeLessThan(80);
+  const menu = nav.getByRole('button', { name: 'Pages' });
+  await menu.click();
+  // Every page is a choice, the one on screen ticked; a choice goes to its page.
+  const list = page.getByRole('menu', { name: 'Pages' });
+  await expect(list).toBeVisible();
+  await expect(list.getByRole('menuitemradio', { name: 'Lines' })).toBeChecked();
+  await expect(list.getByRole('menuitemradio')).toHaveCount(await page.locator('nav a').count());
+  await list.getByRole('menuitemradio', { name: 'Empty list' }).click();
+  await expect(page).toHaveURL(/\/none$/);
+  await expect(page.getByText('No lines yet')).toBeVisible();
+  expect(await sideways(page)).toBe(0);
+  await context.close();
+});
+
 test('who uses the console: a button that the role may not use is not shown', async ({ page, request }) => {
   // For this test the page gets a policy table in which the export needs the role of the edit.
   // (The server's own table is not changed. The server decides every request by itself.)

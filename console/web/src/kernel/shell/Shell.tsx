@@ -2,7 +2,7 @@
 // when the server does not answer. Every page of every module sits inside it.
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, useSyncExternalStore, type ReactNode } from 'react';
-import { NavLink, useNavigate } from 'react-router';
+import { NavLink, useLocation, useNavigate } from 'react-router';
 import { freshness } from '../data/providers.ts';
 import { useSession } from '../data/session.tsx';
 import { signOut } from '../data/signin.ts';
@@ -17,6 +17,7 @@ import {
   DarkIcon,
   DownIcon,
   LightIcon,
+  ListIcon,
   Menu,
   MenuChoice,
   MenuItem,
@@ -42,6 +43,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   // LIVE (M3 slice 3): the pages read the console's copy of the lab's log. Its time is always on screen.
   const fresh = freshness(meta.followedAt, Date.now());
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const [signing, setSigning] = useState(false);
   const signedIn = meta.signedIn;
   const client = useQueryClient();
@@ -77,7 +79,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
       to={page.path}
       className={({ isActive }) =>
         cx(
-          'flex h-control items-center gap-3 rounded-lg px-3 text-sm font-medium md:h-10 md:text-base',
+          'hidden h-control items-center gap-3 rounded-lg px-3 text-sm font-medium md:flex md:h-10 md:text-base',
           isActive
             ? 'bg-sidebar-accent text-sidebar-foreground'
             : 'text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground',
@@ -121,7 +123,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
     <div className="flex min-h-dvh flex-col md:h-dvh md:flex-row">
       <nav
         aria-label="Console"
-        className="flex shrink-0 flex-wrap items-center gap-1 bg-sidebar p-2 text-sidebar-foreground md:w-menu md:flex-col md:flex-nowrap md:items-stretch md:p-3"
+        className="flex shrink-0 items-center justify-between gap-1 bg-sidebar p-2 text-sidebar-foreground md:w-menu md:flex-col md:flex-nowrap md:items-stretch md:justify-start md:p-3"
       >
         <div className="flex items-center gap-3 px-2 py-1 md:mb-5">
           <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
@@ -131,6 +133,30 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             <span className="font-bold">Defense Factory</span>
             <span className="text-xs text-sidebar-muted">AWS operations console</span>
           </span>
+        </div>
+        {/* On a phone the pages sit behind one menu button (#253); the links below show from md up. */}
+        <div className="md:hidden">
+          <Menu
+            label="Pages"
+            trigger={
+              <button
+                type="button"
+                aria-label="Pages"
+                className="grid size-9 place-items-center rounded-md text-sidebar-foreground hover:bg-sidebar-accent"
+              >
+                <ListIcon aria-hidden className="size-5" />
+              </button>
+            }
+          >
+            <MenuChoice
+              value={pathname}
+              onChange={(path) => void navigate(path)}
+              options={[...main, ...operations, ...rest].map((page) => ({
+                value: page.path,
+                label: page.title,
+              }))}
+            />
+          </Menu>
         </div>
         {main.map(link)}
         {operations.length > 0 && heading('Operations')}

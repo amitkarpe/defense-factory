@@ -186,6 +186,20 @@ export function isTableFile(name: string, text: string): boolean {
   try { JSON.parse(text); return true; } catch { return false; } // a mail that starts with "[EXTERNAL]" is still free text
 }
 
+// A Microsoft security update export: Product, Max Severity, Article (the KB number) and Details (the CVE number). It has no version column.
+const MICROSOFT = ["product", "article", "details"];
+const KNOWN = new Set(Object.values(ALIASES).flat());
+
+/**
+ * The first line of a CSV names the columns we read: it is a table for the table reader, not free text (#253).
+ * Exact rule: at least two of its cells are column names we know (or it is a Microsoft export). One word that is
+ * also a column name ("Description", "Name") is a heading of prose, not a table.
+ */
+export function namesColumns(text: string): boolean {
+  const header = (splitCsv(text)[0] ?? []).map(norm);
+  return MICROSOFT.every((h) => header.includes(h)) || header.filter((h) => KNOWN.has(h)).length >= 2;
+}
+
 /** A reason that is about the columns of a table that was read: only then does the column hint help. */
 export const isColumnProblem = (problem: string): boolean => /: (the first line must name the columns|no column for )/.test(problem);
 
@@ -220,10 +234,8 @@ export function parseAdvisory(text: string, source: string): ParseResult {
   } else {
     const rows = splitCsv(clean);
     const header = (rows[0] ?? []).map(norm);
-    const known = new Set(Object.values(ALIASES).flat());
-    // A Microsoft security update export: Product, Max Severity, Article (the KB number) and Details (the CVE number). It has no version column.
-    const microsoft = ["product", "article", "details"].every((h) => header.includes(h));
-    if (!microsoft && !header.some((h) => known.has(h))) {
+    const microsoft = MICROSOFT.every((h) => header.includes(h));
+    if (!microsoft && !header.some((h) => KNOWN.has(h))) {
       return { items: [], problems: [`${source}: the first line must name the columns (${COLUMNS})`] };
     }
     // The three columns every row needs. Without one of them no row can be read: say it once, not for every row.
