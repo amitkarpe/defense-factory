@@ -1,7 +1,7 @@
 // The Overview: the console's home page. One answer from the server (/v1/overview/summary), drawn with the
 // dashboard parts of kernel/ui. Every number leads to the list behind it.
 import { useEffect, useState } from 'react';
-import type { Overview } from '../../../../contract/overview.ts';
+import type { LabNow, Overview } from '../../../../contract/overview.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
 import {
   BarList,
@@ -30,6 +30,64 @@ const week = (t: { value: number; before: number }) => ({
   by: t.value - t.before,
   text: 'vs the week before',
 });
+
+const STEP_TONES = { running: 'warn', done: 'ok', failed: 'danger' } as const;
+
+/** LIVE (M5 slice 6): the bridge's health and the AI agent's recent steps, read again every 10 seconds. */
+function LabPanel({ kit }: { kit: ViewKit }) {
+  const [lab, setLab] = useState<LabNow | null>(null);
+  useEffect(() => {
+    let current = true;
+    const load = () =>
+      kit.get<LabNow>('/v1/overview/lab').then(
+        (l) => current && setLab(l),
+        () => undefined,
+      );
+    void load();
+    const timer = setInterval(() => void load(), 10_000);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [kit]);
+  if (!lab) return null;
+  const h = lab.health;
+  return (
+    <Panels>
+      <Panel title="The lab" hint={h ? `${h.region} · ${h.role || 'no role'}` : lab.words}>
+        <ItemList
+          empty={lab.words || 'The bridge answers.'}
+          rows={
+            h
+              ? [
+                  { id: 'sent', title: 'Commands sent', text: String(h.commandsSent) },
+                  {
+                    id: 'approval',
+                    title: 'Approval',
+                    text: [h.approval, h.approver].filter(Boolean).join(' · '),
+                  },
+                ]
+              : []
+          }
+        />
+      </Panel>
+      <Panel title="The AI agent" hint="its recent steps">
+        <ItemList
+          empty="No step yet."
+          rows={lab.steps
+            .slice(-6)
+            .reverse()
+            .map((st, i) => ({
+              id: `${i}`,
+              title: `${st.step} · ${st.what}`,
+              text: [st.seconds === null ? '' : `${st.seconds} s`, st.note].filter(Boolean).join(' · '),
+              badge: { text: st.state, tone: STEP_TONES[st.state] },
+            }))}
+        />
+      </Panel>
+    </Panels>
+  );
+}
 
 function OverviewView({ kit }: { kit: ViewKit }) {
   const [answer, setAnswer] = useState<Overview | null>(null),
@@ -156,6 +214,7 @@ function OverviewView({ kit }: { kit: ViewKit }) {
           />
         </Panel>
       </Panels>
+      {kit.mode === 'LIVE' && <LabPanel kit={kit} />}
     </>
   );
 }

@@ -105,7 +105,7 @@ all of them with "Live changes still run in the old page."
 In LIVE mode the server asks the old bridge of the same lab who a session is. It makes no other call out.
 The Audit module reads the lab's log file on this Mac; a source rule fails when a module writes a file.
 
-Ports: the console page is the lab's page port + 7, the console server is + 8 (`lab/labs.json`).
+Ports: the console page is the lab's page port (since M5 slice 7: `npm run lab` and `npm run dev` start the console there); the console server is + 8 (`lab/labs.json`). `DF_PAGE_PORT` or `DF_CONSOLE_PORT` moves the page.
 
 **When you add or remove a route in the bridge, the pilot plugin, the Estate server or the console server,**
 change `contract/routes.json` in the same pull request. The test names the route that is missing.

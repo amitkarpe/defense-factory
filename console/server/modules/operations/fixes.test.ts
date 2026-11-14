@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from '../../../../app/src/core/samplenotice.ts';
+import { makeExport } from '../../../../app/src/core/transfer.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { HIDDEN_ERROR, operationsModule } from './index.ts';
 
@@ -145,6 +146,7 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     ['notice-answer', '/api/answers', { matchId: 'm-1', outcome: 'not-ours' }],
     ['fix-rollback', '/api/rollbacks', { entryId: 'e-1' }],
     ['notice-replied', '/api/replied', { dropId: 'd-1', file: 'notice.csv' }],
+    ['memory-import', '/api/memory/import', { file: makeExport([], new Date('2026-11-14T00:00:00Z')) }],
   ] as const) {
     const before = posts().length;
     const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', { input });

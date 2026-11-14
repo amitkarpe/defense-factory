@@ -37,10 +37,12 @@ export interface FleetRow {
   at: string;
 }
 
-/** A request to promote a fix type (M3 slice 5): one person asks, a second person decides. */
+/** A request of the Automation module (M3 slice 5, M5 slice 6): one person asks, a second person decides. */
 export interface PromoteRow {
-  /** The request's id in the kernel's journal. */
+  /** `<command>.<journal id>`, for example "demote.4f…": one row, and the route to decide it. */
   id: string;
+  ask: 'promote' | 'demote' | 'fleet';
+  /** The fix type, or the fleet setting ("batch" or "window"). */
   type: string;
   name: string;
   askedBy: string;

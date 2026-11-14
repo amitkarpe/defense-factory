@@ -1,5 +1,6 @@
 // The Audit page: the lines of the log, newest first. The same lines, order, filters and search as the Audit
-// tab of the old page (docs/foundation/M1.md, section 5.1); the server does all of it. This page only reads.
+// tab of the old page (docs/foundation/M1.md, section 5.1); the server does all of it. M5 slice 6: AWS's record of a
+// line, and a memory import that a manager approves.
 import {
   NO_APPROVAL,
   whoShown,
@@ -7,7 +8,9 @@ import {
   type LedgerEntry,
 } from '../../../../../app/src/core/ledger.ts';
 import type { ListPage, PageModule } from '../../kernel/module.ts';
-import { DownloadIcon, LogIcon, time, type Tone } from '../../kernel/ui/index.ts';
+import { DownloadIcon, LogIcon, SourcesIcon, time, type Tone } from '../../kernel/ui/index.ts';
+import type { Trail } from '../../../../../app/src/core/trail.ts';
+import { ImportTool } from './ImportTool.tsx';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
 const TONES: Partial<Record<EntryKind, Tone>> = {
@@ -34,6 +37,7 @@ const audit: ListPage<LedgerEntry> = {
   kind: 'list',
   group: 'main',
   path: '/audit',
+  Tools: ImportTool,
   title: 'Audit',
   icon: LogIcon,
   source: '/v1/audit/entries',
@@ -87,6 +91,22 @@ const audit: ListPage<LedgerEntry> = {
         // The server names the format: a mock file says "mock" in its name too.
         kit.save(`${file.format}-${file.exportedAt.slice(0, 10)}.json`, file);
         return `Exported ${file.entries.length.toLocaleString('en-SG')} lines.`;
+      },
+    },
+    {
+      // AWS's own record of what this line did (CloudTrail, read by the bridge). It reads only.
+      id: 'trail',
+      title: 'AWS’s record',
+      icon: SourcesIcon,
+      action: 'audit.trail',
+      one: true,
+      run: async (selection, kit) => {
+        if (!('ids' in selection)) throw new Error('Pick one line.');
+        const t = await kit.get<Trail>(`/v1/audit/entries/${encodeURIComponent(selection.ids[0])}/trail`);
+        const writes = t.writes.map(
+          (w) => `${w.name} (${w.service})${w.failed ? ` failed: ${w.failed}` : ''}`,
+        );
+        return [`AWS’s record: ${t.note}`, ...writes.slice(0, 5)].join(' · ');
       },
     },
   ],

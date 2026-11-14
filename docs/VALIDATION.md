@@ -7,7 +7,7 @@ A builder has blind spots when testing their own work (Amit, 11 Nov 2026). So ea
 - **Black-box.** Read `INTENT.md`, `SPEC.md`, the READMEs and closed goal Issues only. Not the code, not the tests, not the builder's session.
 - **Persona:** a cloud ops engineer, new to the page, in a hurry, plain English.
 - **Files:** [`demo-files/`](../demo-files/README.md). Each file there says what the page should do.
-- **Sample mode:** start with `npx vite --host 127.0.0.1 --port 4410 --strictPort` in `app/`. Never use or stop another worker's ports (4400, 4401). If the header ever says "Lab", click "Use sample data" at once and record it. **Never press Approve in Lab mode during a sample cycle.**
+- **Sample mode:** start the console with `DF_LAB_NAME=validator npm run dev` in `console/` (page 4410, its server 4418). Never use or stop another worker's ports (4400, 4401, 4408). The header says **MOCK · SAMPLE DATA**; a MOCK console cannot reach the lab. (Since M5 the old page is a test harness only.)
 - **Lab mode:** only in a lab cycle that the manager or Amit names, under `POLICY.md`. Approve only the files in `demo-files/`, only on this project's lab servers.
 - **Sizes:** 1280×850, then 375 (phone). Reset the viewport at the end.
 - **Report:** one Issue, label `validation`, title "Independent validation, cycle N: X findings". Do not re-report known findings: mark them "seen again".

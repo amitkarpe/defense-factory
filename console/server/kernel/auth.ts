@@ -20,6 +20,8 @@ export class Refusal extends Error {
 
 /** No named person: this Mac's page may read, as in the old app. */
 export const READER: Actor = { name: 'This Mac', role: 'reader' };
+/** What a signed-out reader sees in place of the words of work that failed (they can hold a file path). */
+export const HIDDEN_ERROR = 'The work did not complete. Sign in to see why.';
 
 /** The one door for "who acts". It gets the request's headers and nothing else. */
 export interface AuthPort {
@@ -32,7 +34,8 @@ export interface AuthPort {
   signOut?(token: string): Promise<boolean>;
 }
 
-export type SignInStep = 'password' | 'challenge' | 'verify';
+/** The steps of the bridge's sign-in. `enrol-challenge` and `register`: a new passkey, with a one-time code. */
+export type SignInStep = 'password' | 'challenge' | 'verify' | 'enrol-challenge' | 'register';
 /** The bridge's session token of a request. The console's cookie holds only its own id; http.ts maps it. */
 export const tokenOf = (header: (name: string) => string | undefined): string | undefined =>
   header('x-df-session') || undefined;

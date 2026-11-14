@@ -23,7 +23,8 @@ const VIRTUAL = '@tanstack/react-virtual';
 
 /** The paths that a file imports, from the root. A package keeps its own name. */
 function imports(file: string, text: string): string[] {
-  const found = [...text.matchAll(/(?:\bfrom|\bimport)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
+  // Not a word inside a name, such as the action "operations.memory-import" (M5 slice 6).
+  const found = [...text.matchAll(/(?<![\w$.-])(?:from|import)\s*\(?\s*['"]([^'"]+)['"]/g)].map((m) => m[1]);
   return found.map((name) => (name.startsWith('.') ? posix.join(posix.dirname(file), name) : name));
 }
 
@@ -278,6 +279,11 @@ test('each rule lets the allowed form pass', () => {
       `import { readFileSync, statSync } from 'node:fs';\nimport { join } from 'node:path';`,
     ],
     [`${audit}source.ts`, `// The time of its last write, and a link to the form (see the notes).`],
+    [
+      `${audit}actions.ts`,
+      `import type { Policy } from '../../kernel/auth.ts';\nexport const ACTIONS: Policy = { 'audit.memory-import': ['ops'] };`,
+    ],
+    [`${audit}index.ts`, `const asked = change('memory-import', (raw) => raw);`],
     [`${audit}index.ts`, `import type { Reader, Tx } from '../../kernel/db.ts';`],
     [`${audit}index.ts`, `import { saved } from '../views/api.ts';\nconst who = c.var.actor.name;`],
     [`${audit}index.ts`, `import type { Route } from '../../../contract/routes.ts';`],

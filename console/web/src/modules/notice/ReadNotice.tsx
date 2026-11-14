@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
-import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
-import type { NoticeRow } from '../../../../contract/notice.ts';
+import type { MailFolder, MailPart, MailRead, NoticeRow } from '../../../../contract/notice.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
@@ -10,6 +9,7 @@ import {
   Button,
   Drawer,
   Fields,
+  FileField,
   Form,
   say,
   TextArea,
@@ -47,7 +47,7 @@ const askedOrWhy = (a: Asked, said: string): string => {
 
 /** Fix it (M5 slice 5): record the notice, then ask to fix every group, or to decline. A manager who did not ask
  * decides in Approvals; a critical fix then needs a second manager there. */
-function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: string }) {
+function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; text: string; mail: string }) {
   const [recorded, setRecorded] = useState<Recorded | null>(null),
     [busy, setBusy] = useState(false),
     [done, setDone] = useState(false);
@@ -72,6 +72,11 @@ function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: str
       if (a.command.state !== 'done' || !r?.matchId)
         throw new Error(r?.error ?? 'The notice was not recorded.');
       setRecorded(r);
+      // A notice from the mail folder: once recorded, its mail moves into "read", as on the old page.
+      if (mail)
+        await kit
+          .post('/v1/operations/commands/mail-done', { input: { names: [mail] } })
+          .catch(() => undefined);
       return 'Recorded. Ask to fix it, or to decline it.';
     });
   const ask = (command: 'fix-run' | 'fix-decline', said: string) =>
@@ -126,21 +131,113 @@ function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: str
   );
 }
 
+/** The bytes of a file as base64, in pieces, so a large scan does not overflow the call stack. */
+async function base64Of(file: File): Promise<string> {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = '';
+  for (let i = 0; i < bytes.length; i += 32_768)
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32_768));
+  return btoa(binary);
+}
+
+/** LIVE: the mail folder on the bridge's Mac (Goal 18). Read one mail, then use one of its parts as the notice. */
+function Mail({ kit, use }: { kit: ListToolsKit; use(part: MailPart, mail: string): void }) {
+  const [folder, setFolder] = useState<MailFolder | null>(null),
+    [mail, setMail] = useState<MailRead | null>(null),
+    [busy, setBusy] = useState(false);
+  const go = async (work: () => Promise<void>) => {
+    setBusy(true);
+    try {
+      await work();
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'It failed.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const look = () => go(async () => setFolder(await kit.get<MailFolder>('/v1/notice/mail')));
+  const pull = () =>
+    go(async () => {
+      const a = await kit.post<{
+        command: { state: string; result: { fetched?: number; error?: string } | null };
+      }>('/v1/operations/commands/mail-pull', { input: {} });
+      if (a.command.state !== 'done') throw new Error(a.command.result?.error ?? 'No mail was copied.');
+      say(`${a.command.result?.fetched ?? 0} new mail copied to the mail folder.`, 'ok');
+      setFolder(await kit.get<MailFolder>('/v1/notice/mail'));
+    });
+  const read = (name: string) =>
+    go(async () => setMail(await kit.post<MailRead>('/v1/notice/mail/read', { name })));
+  return (
+    <section aria-label="Mail folder">
+      <Actions>
+        <Button type="button" disabled={busy} onClick={() => void look()}>
+          Open the mail folder
+        </Button>
+        {folder?.mailbox && (
+          <Button type="button" disabled={busy} onClick={() => void pull()}>
+            Get new mail
+          </Button>
+        )}
+      </Actions>
+      {folder && (
+        <Fields
+          fields={[
+            { label: 'Mails that wait', value: folder.words || String(folder.waiting) },
+            ...(folder.tooBig.length
+              ? [{ label: 'Over 8 MB: a person reads', value: folder.tooBig.join(', ') }]
+              : []),
+          ]}
+        />
+      )}
+      {folder && folder.files.length > 0 && (
+        <Actions>
+          {folder.files.map((f) => (
+            <Button key={f.name} type="button" disabled={busy} onClick={() => void read(f.name)}>
+              {`Read ${f.name}`}
+            </Button>
+          ))}
+        </Actions>
+      )}
+      {mail && (
+        <>
+          <Fields
+            fields={[
+              { label: 'Subject', value: mail.subject || mail.name },
+              { label: 'From', value: mail.from },
+              ...(mail.skipped.length ? [{ label: 'Not read', value: mail.skipped.join(', ') }] : []),
+              ...mail.problems.map((p, i) => ({ label: `Problem ${i + 1}`, value: p })),
+            ]}
+          />
+          <Actions>
+            {mail.parts.map((p) => (
+              <Button key={p.name} type="button" onClick={() => use(p, mail.name)}>
+                {`Use ${p.name}`}
+              </Button>
+            ))}
+          </Actions>
+        </>
+      )}
+    </section>
+  );
+}
+
 /** "Read a notice": paste a table, and see the rows read and the servers they match. It changes nothing. */
 export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [open, setOpen] = useState(false),
     [text, setText] = useState(''),
     [busy, setBusy] = useState(false);
   const [answer, setAnswer] = useState<NoticeRow | null>(null),
-    [error, setError] = useState('');
+    [error, setError] = useState(''),
+    [mail, setMail] = useState('');
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
   const live = kit.mode === 'LIVE';
   // LIVE: the bridge reads it, for a signed-in person only.
   if (live && !kit.may('notice.match')) return null;
-  const change = (next: string) => {
+  const change = (next: string, from = '') => {
     round.current += 1;
     setText(next);
+    setMail(from);
     setAnswer(null);
     setError('');
     setBusy(false);
@@ -190,9 +287,33 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             autoFocus
             onChange={(event) => change(event.target.value)}
           />
-          <Button type="button" onClick={() => change(SAMPLE_ADVISORY_CSV)}>
+          <Button
+            type="button"
+            onClick={() =>
+              void kit
+                .get<{ text: string }>('/v1/notice/example')
+                .then((e) => change(e.text))
+                .catch((e: Error) => say(e.message, 'danger'))
+            }
+          >
             Use the example
           </Button>
+          {live && (
+            <FileField
+              label="Or read a scanned PDF (on the bridge's Mac)"
+              accept=".pdf,application/pdf"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.currentTarget.value = '';
+                if (!file) return;
+                void base64Of(file)
+                  .then((data) => kit.post<{ text: string }>('/v1/notice/scan', { name: file.name, data }))
+                  .then((r) => change(r.text))
+                  .catch((e: Error) => say(e.message, 'danger'));
+              }}
+            />
+          )}
+          {live && <Mail kit={kit} use={(part, name) => change(part.text, name)} />}
           <Button type="submit" look="primary" disabled={busy || !text.trim()}>
             {busy ? 'Reading' : 'Read'}
           </Button>
@@ -207,7 +328,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             </section>
           )}
           {answer && answer.fixes.length > 0 && (
-            <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} />
+            <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} mail={mail} />
           )}
         </Form>
       </Drawer>

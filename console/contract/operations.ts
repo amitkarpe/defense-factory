@@ -16,8 +16,8 @@ export type Card = (typeof CARDS)[number];
 
 /**
  * The fixed changes that the console may ask of the bridge (docs/foundation/M5.md, decision 1). A closed list:
- * each name posts one bridge route, and nothing else can be posted. `readOnly`: a check that only reads AWS,
- * which one person may run without a second look (decision 2).
+ * each name posts one bridge route, and nothing else can be posted. `readOnly`: a check that only reads AWS, or a
+ * change of the bridge's own mail folder, which one person may run without a second look (decision 2).
  */
 export const BRIDGE_OPERATIONS = {
   'patch-scan': { path: '/api/patching/scan', readOnly: true },
@@ -43,6 +43,16 @@ export const BRIDGE_OPERATIONS = {
   'notice-answer': { path: '/api/answers', readOnly: false },
   'fix-rollback': { path: '/api/rollbacks', readOnly: false },
   'notice-replied': { path: '/api/replied', readOnly: false },
+  // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.
+  'earned-promote': { path: '/api/earned/promote', readOnly: false },
+  'earned-demote': { path: '/api/earned/demote', readOnly: false },
+  'fleet-set': { path: '/api/fleet', readOnly: false },
+  // The mail folder (slice 6): move the mails of a recorded notice into "read", and copy new mail from the test
+  // mailbox. Each changes only the folder on the bridge's Mac: no server, no AWS, no log of a fix. One person.
+  'mail-done': { path: '/api/inbox/done', readOnly: true },
+  'mail-pull': { path: '/api/inbox/pull', readOnly: true },
+  // The memory of another Mac (slice 6): its lab lines join this log, marked as imported. It changes no server.
+  'memory-import': { path: '/api/memory/import', readOnly: false },
 } as const;
 export type BridgeOperation = keyof typeof BRIDGE_OPERATIONS;
 export const isBridgeOperation = (name: string): name is BridgeOperation =>

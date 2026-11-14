@@ -13,12 +13,22 @@ const table = {
   },
 };
 
+test('the switch (M5 slice 7): the console page is on the lab’s page port; DF_PAGE_PORT moves it', () => {
+  assert.deepEqual(readConfig({}, table).pagePort, 4400);
+  assert.deepEqual(readConfig({ DF_LAB_NAME: 'fixer' }, table).pagePort, 4420);
+  const own = readConfig(
+    { DF_LAB_NAME: 'soak', DF_PAGE_PORT: '4450', DF_BRIDGE_PORT: '4451', DF_CONSOLE_SERVER_PORT: '4458' },
+    table,
+  );
+  assert.deepEqual([own.pagePort, own.port], [4450, 4458]);
+});
+
 test('MOCK is the default, and a MOCK server is not given the bridge address', () => {
   const config = readConfig({}, table);
   assert.equal(config.mode, 'MOCK');
   assert.equal(config.port, 4408);
   assert.deepEqual(config.hosts, ['127.0.0.1:4408', 'localhost:4408']);
-  assert.deepEqual(config.origins, ['http://127.0.0.1:4407', 'http://localhost:4407']);
+  assert.deepEqual(config.origins, ['http://127.0.0.1:4400', 'http://localhost:4400']);
   assert.deepEqual(config.auth, { mode: 'MOCK' });
   // Also when the environment names one: the text never reaches the configuration.
   const named = readConfig({ DF_BRIDGE_PORT: '4999', DF_CONSOLE_MODE: 'MOCK' }, table);
@@ -34,7 +44,7 @@ test('LIVE gets the bridge of the same lab row, on this Mac', () => {
   const fixer = readConfig({ DF_CONSOLE_MODE: 'LIVE', DF_LAB_NAME: 'fixer' }, table);
   assert.equal(fixer.port, 4428);
   assert.deepEqual(fixer.auth, { mode: 'LIVE', bridgeUrl: 'http://127.0.0.1:4421' });
-  assert.deepEqual(fixer.origins, ['http://127.0.0.1:4427', 'http://localhost:4427']);
+  assert.deepEqual(fixer.origins, ['http://127.0.0.1:4420', 'http://localhost:4420']);
 });
 
 test('the ports can be set for a preview, and a bad value stops the start', () => {
@@ -58,9 +68,10 @@ test('the ports can be set for a preview, and a bad value stops the start', () =
     { DF_CONSOLE_PORT: '4402' },
     { DF_CONSOLE_SERVER_PORT: '4421' },
     { DF_CONSOLE_PORT: '4428' },
-    // A lab that is not in the table has no console ports until both are set.
+    // A lab that is not in the table has no console server port until it is set.
     { DF_LAB_NAME: 'soak', DF_PAGE_PORT: '4450', DF_BRIDGE_PORT: '4451' },
     { DF_LAB_NAME: 'soak', DF_PAGE_PORT: '4450', DF_BRIDGE_PORT: '4451', DF_CONSOLE_PORT: '4457' },
+    // The console page takes the lab's page port; the server never does.
   ];
   for (const env of bad) assert.throws(() => readConfig(env, table), Error, JSON.stringify(env));
 });
@@ -69,9 +80,9 @@ test('a MOCK preview can have one more name under .localhost, and nothing else',
   const named = readConfig({ DF_CONSOLE_NAME: 'df.localhost' }, table);
   assert.deepEqual(named.hosts, ['127.0.0.1:4408', 'localhost:4408', 'df.localhost:4408']);
   assert.deepEqual(named.origins, [
-    'http://127.0.0.1:4407',
-    'http://localhost:4407',
-    'http://df.localhost:4407',
+    'http://127.0.0.1:4400',
+    'http://localhost:4400',
+    'http://df.localhost:4400',
   ]);
   const bad: Record<string, string>[] = [
     // Never in LIVE.

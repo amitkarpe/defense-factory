@@ -381,6 +381,29 @@ test('P6: mock lines stay mock: the list, the export, and what the old import do
   assert.deepEqual([forged.add.length, forged.refused], [0, 5]);
 });
 
+test('LIVE: AWS’s record of a line comes from the bridge, for a signed-in person, by a checked id', async () => {
+  const trail = {
+    state: 'none',
+    writes: [],
+    reads: 0,
+    note: 'No record.',
+    readAt: '2026-11-14T00:00:00.000Z',
+  };
+  const fb = fakeBridge(() =>
+    fb.calls.at(-1)!.url.endsWith('/api/signin/me') ? person('Ben Tan', 'ops')() : Response.json(trail),
+  );
+  const s = live(fb.ask);
+  const id = '2026-11-14T01:00:00.000Z-ab12cd';
+  assert.equal((await s.call(`${LIST}/${id}/trail`)).status, 403, 'a signed-out reader');
+  const r = await s.call(`${LIST}/${id}/trail`, { 'x-df-session': 'ben-token' });
+  assert.deepEqual(await r.json(), trail);
+  assert.equal(fb.calls.at(-1)!.url, `http://127.0.0.1:4401/api/trail?entry=${encodeURIComponent(id)}`);
+  assert.equal(
+    (await s.call(`${LIST}/${encodeURIComponent('a b')}/trail`, { 'x-df-session': 'ben-token' })).status,
+    400,
+  );
+});
+
 // ---------- the authority tests again, on the module's routes ----------
 
 test('A1, A12: Audit declares no command, so no Audit route changes anything', async () => {
@@ -392,6 +415,7 @@ test('A1, A12: Audit declares no command, so no Audit route changes anything', a
   const mine = s.routes.filter((r) => r.module === 'audit');
   assert.deepEqual(mine.map((r) => `${r.method} ${r.path}`).sort(), [
     `GET ${LIST}`,
+    `GET ${LIST}/:id/trail`,
     `GET ${LIST}/facets`,
     `POST ${LIST}/export`,
   ]);
@@ -448,7 +472,10 @@ test('A7: each Audit route with each role, through plain HTTP, by the policy tab
   const body = post(JSON.stringify({ selection: { ids: ['nothing'] } }));
   // The module's own table: the old page shows and exports the log for everyone on this Mac.
   // A second table, for the test only, shows that the kernel refuses in front of the module's handlers.
-  const tables = [undefined, { 'audit.read': ['manager'], 'audit.export': ['ops', 'manager'] }] as const;
+  const tables = [
+    undefined,
+    { 'audit.read': ['manager'], 'audit.export': ['ops', 'manager'], 'audit.trail': ['manager'] },
+  ] as const;
   for (const actions of tables) {
     const module = auditModule(ENV);
     const s = server('MOCK', undefined, undefined, [
@@ -463,12 +490,13 @@ test('A7: each Audit route with each role, through plain HTTP, by the policy tab
             ? await s.call(route.path, { ...as[role], ...PAGE }, body)
             : await s.call(route.path, as[role]);
         // An allowed export of a line that is not there gets past the role check, to the list's own answer (409).
-        const yes = route.method === 'POST' ? 409 : 200;
+        // AWS's record of a sample line: MOCK says that sample lines ran nowhere (409).
+        const yes = route.method === 'POST' || route.path.endsWith('/trail') ? 409 : 200;
         assert.equal(r.status, may ? yes : 403, `${role} ${route.method} ${route.path}`);
         if (!may) refused += 1;
       }
     }
-    assert.equal(refused, actions ? 5 : 0);
+    assert.equal(refused, actions ? 7 : 1);
   }
 });
 

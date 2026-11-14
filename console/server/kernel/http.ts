@@ -379,7 +379,9 @@ export function createApp(kernel: Kernel): App {
       const data = await body(c);
       const sent = Object.fromEntries(fields.map((f) => [f, typeof data[f] === 'string' ? data[f] : '']));
       const { token, ...answer } = await kernel.auth.signIn(step, sent);
-      if (step === 'challenge') return c.json(answer);
+      // A challenge, or a new passkey (M5 slice 6): no session yet. The person signs in with the passkey next.
+      if (step === 'challenge' || step === 'enrol-challenge') return c.json(answer);
+      if (step === 'register') return c.json({ ok: true, name: answer.name });
       if (typeof token !== 'string' || !token) throw new Refusal(503, 'The sign-in service gave no session.');
       const id = randomBytes(32).toString('base64url');
       sessions.set(id, { token, until: Date.now() + SESSION_MS });
@@ -390,6 +392,8 @@ export function createApp(kernel: Kernel): App {
   signIn('password', ['email', 'password']);
   signIn('challenge', ['name']);
   signIn('verify', ['name', 'challenge', 'credentialId', 'clientDataJSON', 'authenticatorData', 'signature']);
+  signIn('enrol-challenge', ['name', 'code']);
+  signIn('register', ['name', 'code', 'challenge', 'credentialId', 'publicKey', 'clientDataJSON']);
   routes.push({ method: 'POST', path: '/v1/session/out', action: null, module: 'kernel', changes: false });
   app.post('/v1/session/out', async (c) => {
     const token = tokenOf(headersOf(c));

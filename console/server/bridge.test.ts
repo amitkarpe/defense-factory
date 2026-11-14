@@ -123,6 +123,13 @@ test('LIVE asks the real bridge who the session is', async () => {
       headers: { ...page, ...(cookie ? { cookie } : {}) },
       body: JSON.stringify(body),
     });
+  // M5 slice 6: a new passkey needs the one-time code. With none, the bridge's own words come through, and no cookie.
+  for (const step of ['enrol-challenge', 'register']) {
+    const r = await send(`/v1/session/${step}`, { name: 'Asha Rao', code: 'WRONG-CODE-0000' });
+    assert.equal(r.status, 403, step);
+    assert.match(((await r.json()) as { error: string }).error, /code/, step);
+    assert.equal(r.headers.get('set-cookie'), null);
+  }
   const wrong = await send('/v1/session/password', { email: 'mei@example.test', password: 'not-it' });
   assert.equal(wrong.status, 401);
   assert.equal(wrong.headers.get('set-cookie'), null);

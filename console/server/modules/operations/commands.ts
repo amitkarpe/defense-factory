@@ -3,6 +3,7 @@
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
 import type { OperationRow } from '../../../contract/operations.ts';
 import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
+import { readImport } from '../../../../app/src/core/transfer.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import { FIX_COMMANDS, FIX_SAMPLE } from './fixes.ts';
@@ -97,6 +98,18 @@ export const functionFix = change(
   () => 'functions:fix',
 );
 
+/** The memory file of another Mac (the Audit export's format). Its lines join the log after the second look. */
+export const memoryImport = change(
+  'memory-import',
+  (raw) => {
+    const file = fields(raw).file;
+    const read = readImport(file, new Set());
+    if (read.problem) throw new Refusal(400, read.problem);
+    return { file: file as object };
+  },
+  (input) => `memory:import ${(input.file as { entries: unknown[] }).entries.length} lines`,
+);
+
 export const COMMANDS = [
   patchScan,
   patchInstall,
@@ -113,6 +126,7 @@ export const COMMANDS = [
   functionCheck,
   functionFix,
   ...FIX_COMMANDS,
+  memoryImport,
 ];
 
 /** MOCK: the old card's sample does the work, in this process only. */
@@ -149,6 +163,10 @@ export const OPERATIONS_MOCK: Provider = {
     apply: (input) => Promise.resolve(sampleOps.functionFix((input as { set: string }).set)),
   },
   ...FIX_SAMPLE.provider,
+  'memory-import': {
+    apply: () =>
+      Promise.reject(new Error('Sample data: a memory file joins the lab’s log only. Nothing changed.')),
+  },
 };
 
 const NAMES: Record<string, string> = {
@@ -174,6 +192,9 @@ const NAMES: Record<string, string> = {
   'operations.notice-answer': 'Confirm: no action needed',
   'operations.fix-rollback': 'Roll back a fix',
   'operations.notice-replied': 'The reply was sent',
+  'operations.mail-done': 'Move mail into "read"',
+  'operations.mail-pull': 'Get new mail',
+  'operations.memory-import': 'Import the memory of another Mac',
 };
 const STATES: Record<string, string> = {
   asked: 'Waits for a second person',

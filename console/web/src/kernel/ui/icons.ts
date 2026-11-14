@@ -28,6 +28,7 @@ export {
   CircleAlert as AlertIcon,
   CircleUser as PersonIcon,
   Download as DownloadIcon,
+  Upload as UploadIcon,
   FileText as NoticeIcon,
   Inbox as EmptyIcon,
   KeyRound as PasskeyIcon,

@@ -76,6 +76,8 @@ const view = (row: Row): CommandView => ({
 /** A request as a list shows it: who asked, when, and where it is now. */
 export interface RequestView {
   id: string;
+  /** The order of asking in this database: a later request has a higher one, even in the same millisecond. */
+  seq: number;
   target: string;
   state: State;
   askedBy: string;
@@ -86,15 +88,21 @@ export interface RequestView {
 }
 /** The requests of one action, newest first. A module reads the journal through this, never with its own SQL. */
 export const requestsOf = (read: Reader, action: string): RequestView[] =>
-  read.all<Row>('SELECT * FROM commands WHERE action = ? ORDER BY asked_at DESC, id', action).map((r) => ({
-    id: r.id,
-    target: r.target,
-    state: r.state,
-    askedBy: r.asked_by,
-    askedAt: r.asked_at ?? '',
-    decidedBy: r.approved_by,
-    result: r.result === null ? null : JSON.parse(r.result),
-  }));
+  read
+    .all<Row & { seq: number }>(
+      'SELECT rowid AS seq, * FROM commands WHERE action = ? ORDER BY asked_at DESC, rowid DESC',
+      action,
+    )
+    .map((r) => ({
+      id: r.id,
+      seq: r.seq,
+      target: r.target,
+      state: r.state,
+      askedBy: r.asked_by,
+      askedAt: r.asked_at ?? '',
+      decidedBy: r.approved_by,
+      result: r.result === null ? null : JSON.parse(r.result),
+    }));
 
 /** JSON with the keys in order, so the same body always has the same hash. */
 export function stable(value: unknown): string {

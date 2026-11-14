@@ -3,9 +3,10 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { Overview } from '../../../contract/overview.ts';
+import type { LabNow, Overview } from '../../../contract/overview.ts';
 import { foldLog, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
-import { fakeBridge, server } from '../../test/app.ts';
+import { HIDDEN_ERROR } from '../../kernel/auth.ts';
+import { fakeBridge, PAGE, person, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { auditModule } from '../audit/index.ts';
 import { mockText } from '../audit/mock.ts';
@@ -113,4 +114,73 @@ test('LIVE: the clean record follows the clock with no new line (#243)', async (
   assert.equal(await state(), 'promoted');
   clock = new Date(started + 4 * 3600_000); // the same log, three hours after the run began
   assert.equal(await state(), 'earning');
+});
+
+test('the lab and its AI agent: MOCK says why there is none; LIVE folds the bridge’s recent steps', async () => {
+  const mock = server('MOCK', undefined, undefined, [overviewModule({})]);
+  assert.deepEqual(await (await mock.call('/v1/overview/lab')).json(), {
+    health: null,
+    steps: [],
+    words: 'Sample data: no lab and no AI agent here.',
+  });
+  const run = { threadId: 't-1', runId: 'r-1' };
+  const events = [
+    { type: 'RUN_STARTED', ...run, timestamp: 1000, what: 'notice.txt' },
+    { type: 'STEP_STARTED', ...run, timestamp: 1000, stepName: 'EXTRACT' },
+    { type: 'STEP_FINISHED', ...run, timestamp: 3000, stepName: 'EXTRACT' },
+    { type: 'RUN_STARTED', threadId: 't-2', runId: 'r-2', timestamp: 4000, what: 'scan.pdf' },
+    { type: 'STEP_STARTED', threadId: 't-2', runId: 'r-2', timestamp: 4000, stepName: 'EXTRACT' },
+    {
+      type: 'RUN_ERROR',
+      threadId: 't-2',
+      runId: 'r-2',
+      timestamp: 5000,
+      message: 'Cannot read /Users/someone/.lab/scan.pdf',
+    },
+  ];
+  const fb = fakeBridge(() =>
+    fb.calls.at(-1)!.url.endsWith('/api/signin/me')
+      ? person('Ben Tan', 'ops')()
+      : fb.calls.at(-1)!.url.endsWith('/api/health')
+        ? Response.json({
+            ok: true,
+            mode: 'LAB',
+            region: 'ap-southeast-1',
+            role: 'df-bridge',
+            approval: 'A',
+            approver: 'B',
+            commandsSent: 3,
+          })
+        : new Response(
+            `retry: 3000\n\n${events.map((e, i) => `id: ${i + 1}\ndata: ${JSON.stringify(e)}\n\n`).join('')}`,
+            {
+              headers: { 'content-type': 'text/event-stream' },
+            },
+          ),
+  );
+  const live = server('LIVE', fb.ask, undefined, [overviewModule({})]);
+  const lab = (await (await live.call('/v1/overview/lab', PAGE)).json()) as LabNow;
+  assert.deepEqual(lab.health, {
+    region: 'ap-southeast-1',
+    role: 'df-bridge',
+    approval: 'A',
+    approver: 'B',
+    commandsSent: 3,
+  });
+  assert.deepEqual(
+    lab.steps.map((s) => [s.what, s.step, s.state, s.seconds]),
+    [
+      ['scan.pdf', 'Reading the notice', 'failed', null],
+      ['notice.txt', 'Reading the notice', 'done', 2],
+    ],
+  );
+  // A failed step's words can hold a file path: a signed-out reader gets none; a signed-in person gets them.
+  assert.equal(lab.steps[0].note, HIDDEN_ERROR);
+  assert.doesNotMatch(JSON.stringify(lab), /Users/);
+  const signed = (await (
+    await live.call('/v1/overview/lab', { ...PAGE, 'x-df-session': 'ben-token' })
+  ).json()) as LabNow;
+  assert.match(signed.steps[0].note, /\/Users\/someone\/\.lab\/scan\.pdf/);
+  assert.equal(fb.calls.filter((c) => c.url.endsWith('/api/agent/events')).length, 2);
+  assert.equal(fb.calls.at(-1)!.url, 'http://127.0.0.1:4401/api/agent/events');
 });

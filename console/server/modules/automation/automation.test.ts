@@ -163,17 +163,66 @@ test("MOCK: the old card's sample record, and the settings of the generated line
   ]);
 });
 
-test('the lists only read: one command (promote), and a filter or sort the list does not have is refused', async () => {
+test('the lists only read: a filter or sort the list does not have is refused', async () => {
   const s = mock();
   assert.equal((await s.call('/v1/automation/types?state=Earning')).status, 200);
   assert.equal((await s.call('/v1/automation/types?kind=x')).status, 400);
   assert.equal((await s.call('/v1/automation/fleet?sort=who')).status, 400);
-  assert.equal((await s.call('/v1/automation/commands/demote', PAGE, post('{}'))).status, 404);
-  // LIVE: the promote command is not open; the old page still promotes in the lab.
-  const live = server('LIVE', fakeBridge(person('Ben Tan', 'ops')).ask, undefined, [automationModule()]);
-  const headers = { ...PAGE, 'x-df-session': 'ben-token', 'idempotency-key': 'promote-key-live-0001' };
-  const r = await live.call('/v1/automation/commands/promote', headers, post('{"input":{"type":"package"}}'));
-  assert.equal(r.status, 409);
+});
+
+test('LIVE: promote, stop and a fleet setting each post one bridge route, as the manager who decided', async () => {
+  const PEOPLE: Record<string, () => Response> = {
+    'ben-token': person('Ben Tan', 'ops'),
+    'mei-token': person('Mei Lin', 'manager'),
+  };
+  const fb = fakeBridge(() => {
+    const call = fb.calls.at(-1)!;
+    if (call.url.endsWith('/api/signin/me')) return PEOPLE[call.headers['x-df-session']]();
+    return Response.json({ ok: true });
+  });
+  const s = server('LIVE', fb.ask, undefined, [automationModule()]);
+  let n = 0;
+  const send = async (path: string, token: string, body: unknown) => {
+    const headers = { ...PAGE, 'x-df-session': token, 'idempotency-key': `automation-live-${++n}-key` };
+    const r = await s.call(path, headers, post(JSON.stringify(body)));
+    return {
+      status: r.status,
+      command: ((await r.json()) as { command?: { id: string; state: string } }).command,
+    };
+  };
+  const posts = () =>
+    fb.calls
+      .filter((c) => c.method === 'POST' && !c.url.endsWith('/api/signin/me'))
+      .map((c) => [c.url.replace(/^http:\/\/[^/]+/, ''), c.headers['x-df-session'], c.body]);
+  for (const [name, path, input, sent] of [
+    ['promote', '/api/earned/promote', { type: 'package' }, { type: 'package', limit: 2 }],
+    ['demote', '/api/earned/demote', { type: 'package', reason: 'A bad week' }, null],
+    ['fleet', '/api/fleet', { batchSize: 3 }, null],
+    ['fleet', '/api/fleet', { window: { start: 2, end: 5 } }, null],
+    ['fleet', '/api/fleet', { window: null }, null],
+  ] as const) {
+    const before = posts().length;
+    const asked = await send(`/v1/automation/commands/${name}`, 'ben-token', { input });
+    assert.equal(asked.command?.state, 'asked', name);
+    assert.equal(posts().length, before, `asking ${name} posts nothing`);
+    const done = await send(`/v1/automation/approvals/${name}`, 'mei-token', { command: asked.command!.id });
+    assert.equal(done.command?.state, 'done', name);
+    assert.deepEqual(posts().at(-1), [path, 'mei-token', JSON.stringify(sent ?? input)]);
+  }
+  for (const [name, input] of [
+    ['promote', { type: 'nope' }],
+    ['promote', { type: 'package-restart' }],
+    ['promote', { type: 'package', limit: 11 }],
+    ['fleet', { batchSize: 9 }],
+    ['fleet', { window: { start: 3, end: 3 } }],
+    ['fleet', { batchSize: 2, window: null }],
+    ['fleet', {}],
+  ] as const)
+    assert.equal(
+      (await send(`/v1/automation/commands/${name}`, 'ben-token', { input })).status,
+      400,
+      JSON.stringify(input),
+    );
 });
 
 test('MOCK: promote a fix type. One person asks, a second person decides, and the type shows it', async () => {
@@ -211,7 +260,9 @@ test('MOCK: promote a fix type. One person asks, a second person decides, and th
     'the reader may not ask',
   );
   assert.equal((await ask('Ben Tan', 'package-restart')).status, 400, 'a type that always waits');
-  assert.equal((await ask('Ben Tan', 'weekly-patch')).status, 400, 'a type with no clean record');
+  // The sample's own rule, as the bridge's: no clean record, no promotion.
+  const early = await ask('Ben Tan', 'weekly-patch');
+  assert.equal((await decide('Dev Kumar', early.data.command!.id)).data.command?.state, 'failed');
   const asked = await ask('Ben Tan', 'package');
   assert.equal(asked.data.command?.state, 'asked');
   const id = asked.data.command!.id;
@@ -227,13 +278,59 @@ test('MOCK: promote a fix type. One person asks, a second person decides, and th
   assert.equal(row?.state, 'promoted');
   assert.equal(row?.promoted, 'Promoted by a second look: Ben Tan asked, Dev Kumar decided.');
   const requests = ((await (await s.call('/v1/automation/requests')).json()) as Page<PromoteRow>).data;
-  assert.deepEqual(requests.map((r) => [r.askedBy, r.stateText, r.decidedBy]).sort(), [
-    ['Ben Tan', 'Promoted', 'Dev Kumar'],
-    ['Mei Lin', 'Waits for a second person', ''],
+  assert.deepEqual(requests.map((r) => [r.name, r.askedBy, r.stateText, r.decidedBy]).sort(), [
+    ['Promote: Package update, no restart', 'Ben Tan', 'Done', 'Dev Kumar'],
+    ['Promote: Package update, no restart', 'Mei Lin', 'Waits for a second person', ''],
+    ['Promote: Weekly patches, no restart', 'Ben Tan', 'Did not work', 'Dev Kumar'],
   ]);
   assert.equal(
     (await decide('Dev Kumar', id)).data.command?.state,
     'done',
     'the same approval again only reads',
+  );
+});
+
+test('MOCK: stop a promoted type and change a fleet setting, each with a second look', async () => {
+  const s = server('MOCK', undefined, undefined, [automationModule()]);
+  let n = 0;
+  const send = async (path: string, who: string, body: unknown) => {
+    const headers = {
+      ...PAGE,
+      'x-df-person': encodeURIComponent(who),
+      'idempotency-key': `automation-mock-${++n}-key`,
+    };
+    const r = await s.call(path, headers, post(JSON.stringify(body)));
+    return ((await r.json()) as { command: { id: string; state: string } }).command;
+  };
+  const decide = async (name: string, input: unknown) => {
+    const asked = await send(`/v1/automation/commands/${name}`, 'Ben Tan', { input });
+    return send(`/v1/automation/approvals/${name}`, 'Dev Kumar', { command: asked.id });
+  };
+  const rows = async <T>(list: string) =>
+    ((await (await s.call(`/v1/automation/${list}?limit=200`)).json()) as Page<T>).data;
+  assert.equal((await decide('promote', { type: 'package', limit: 3 })).state, 'done');
+  assert.equal((await decide('demote', { type: 'package', reason: 'A bad week' })).state, 'done');
+  const pkg = (await rows<FixTypeRow>('types')).find((t) => t.id === 'package')!;
+  assert.deepEqual(
+    [pkg.state, pkg.demoted],
+    ['ready', 'Stopped by a second look: Ben Tan asked, Dev Kumar decided.'],
+  );
+  assert.equal((await decide('fleet', { batchSize: 3 })).state, 'done');
+  assert.equal((await decide('fleet', { window: { start: 2, end: 5 } })).state, 'done');
+  assert.deepEqual(
+    (await rows<FleetRow>('fleet')).map((f) => [f.value, f.who]),
+    [
+      ['3 servers at a time', 'Ben Tan, approved by Dev Kumar'],
+      [windowText({ start: 2, end: 5 }), 'Ben Tan, approved by Dev Kumar'],
+    ],
+  );
+  assert.deepEqual(
+    (await rows<PromoteRow>('requests')).map((r) => r.name),
+    [
+      'Fleet: restart window',
+      'Fleet: batch size',
+      'Stop: Package update, no restart',
+      'Promote: Package update, no restart',
+    ],
   );
 });

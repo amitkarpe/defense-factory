@@ -2,7 +2,7 @@
 // After a sign-in the page loads again, so nothing of the reader before lives on under the new person.
 import { useState, type FormEvent } from 'react';
 import { useSession } from '../data/session.tsx';
-import { passkeyHere, PASSKEY_HOST, signInPasskey, signInPassword } from '../data/signin.ts';
+import { passkeyHere, PASSKEY_HOST, registerPasskey, signInPasskey, signInPassword } from '../data/signin.ts';
 import { Button, Drawer, Form, PasskeyIcon, SignInIcon, TextField } from '../ui/index.ts';
 
 export function SignIn(props: { open: boolean; onClose(): void }) {
@@ -11,19 +11,25 @@ export function SignIn(props: { open: boolean; onClose(): void }) {
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState('');
   const [error, setError] = useState('');
-  const run = (step: () => Promise<unknown>) => async (event: FormEvent) => {
-    event.preventDefault();
-    setBusy(true);
-    setError('');
-    try {
-      await step();
-      location.reload();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'The sign-in did not work.');
+  const [done, setDone] = useState('');
+  /** `then`: what follows a step that worked. A sign-in loads the page again; a new passkey says so. */
+  const run =
+    (step: () => Promise<unknown>, then: () => void = () => location.reload()) =>
+    async (event: FormEvent) => {
+      event.preventDefault();
+      setBusy(true);
+      setError('');
+      setDone('');
+      try {
+        await step();
+        then();
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'The sign-in did not work.');
+      }
       setBusy(false);
-    }
-  };
+    };
   return (
     <Drawer
       open={props.open}
@@ -67,6 +73,32 @@ export function SignIn(props: { open: boolean; onClose(): void }) {
           </Button>
           {!passkeyHere() && <p className="text-xs text-muted-foreground">{PASSKEY_HOST}</p>}
         </Form>
+        <Form
+          onSubmit={run(
+            () => registerPasskey(door, name, code),
+            () => {
+              setCode('');
+              setDone('Your passkey is registered. Use it above.');
+            },
+          )}
+        >
+          <p className="text-sm font-semibold">A new passkey, with the one-time code you were given</p>
+          <TextField
+            label="One-time code"
+            autoComplete="one-time-code"
+            required
+            value={code}
+            onChange={(e) => setCode(e.target.value)}
+          />
+          <Button icon={PasskeyIcon} type="submit" disabled={busy || !passkeyHere() || !name}>
+            Register a passkey
+          </Button>
+        </Form>
+        {done && (
+          <p role="status" className="text-sm">
+            {done}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

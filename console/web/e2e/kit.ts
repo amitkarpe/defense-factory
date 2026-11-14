@@ -200,3 +200,11 @@ export async function saved(page: Page): Promise<{ name: string; file: unknown }
   for await (const part of stream) parts.push(part as Buffer);
   return { name: download.suggestedFilename(), file: JSON.parse(Buffer.concat(parts).toString('utf8')) };
 }
+
+/** The MOCK person switch, as a person uses it. */
+export async function as(page: Page, name: string): Promise<void> {
+  const who = page.locator('[data-part="person"]');
+  await who.click();
+  await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
+  await expect(who).toContainText(name);
+}

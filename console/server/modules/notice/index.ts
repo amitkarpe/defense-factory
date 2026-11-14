@@ -26,7 +26,12 @@ import {
   SAMPLE_FILE_NAME,
   SAMPLE_SERVERS,
 } from '../../../../app/src/core/samplenotice.ts';
+import { MAX_EML_BYTES, parseMail } from '../../../../app/src/core/eml.ts';
+import { isXlsx, xlsxToCsv } from '../../../../app/src/core/xlsx.ts';
+import type { Bridge } from '../../kernel/bridge.ts';
+import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, Refusal } from '../../kernel/auth.ts';
+import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 
@@ -154,6 +159,55 @@ const textOf = (raw: unknown): { name: string; text: string } => {
   return { name: file, text };
 };
 
+/** A scanned PDF, as base64: at most 5 MB, as the bridge reads it. */
+const MAX_SCAN = Math.ceil((5 * 1024 * 1024 * 4) / 3) + 4;
+const LAB_MAC = 'Sample data: the mail folder and the scan reader are on the lab Mac.';
+const named = (raw: unknown): string => {
+  const name = (raw as { name?: unknown } | null)?.name;
+  if (typeof name !== 'string' || !MAIL_NAME.test(name)) throw new Refusal(400, 'Name a mail file.');
+  return name;
+};
+const textOfScan = async (bridge: Bridge, name: string, data: string): Promise<string> => {
+  const r = (await bridge.scan(name, data)) as { text?: unknown };
+  return typeof r.text === 'string' ? r.text : '';
+};
+/** One mail of the folder, read the old page's way (core/eml.ts): its words, and each attachment as text. A scan
+ * (PDF) is read by the bridge, on its Mac. A part that cannot be read is named in `problems`. */
+async function readMail(bridge: Bridge, name: string): Promise<MailRead> {
+  const { data } = (await bridge.inboxRead(name)) as { data?: unknown };
+  if (typeof data !== 'string' || data.length > (MAX_EML_BYTES * 4) / 3 + 4)
+    throw new Refusal(503, 'The bridge did not send the mail.');
+  const mail = parseMail(Buffer.from(data, 'base64'));
+  const parts: MailPart[] = mail.text.trim()
+    ? [{ name: `${name.replace(/\.eml$/i, '')}.txt`, text: mail.text }]
+    : [];
+  const problems: string[] = [];
+  for (const file of mail.files) {
+    try {
+      const bytes = file.bytes;
+      const text = /\.pdf$/i.test(file.name)
+        ? await textOfScan(bridge, file.name, Buffer.from(bytes).toString('base64'))
+        : isXlsx(file)
+          ? await xlsxToCsv(bytes.slice().buffer)
+          : new TextDecoder().decode(bytes);
+      if (text.trim())
+        parts.push({ name: file.name.replace(/\.xlsx$/i, '.csv').replace(/\.pdf$/i, '.txt'), text });
+      else problems.push(`${file.name}: no text in it.`);
+    } catch (e) {
+      problems.push(`${file.name}: ${e instanceof Error ? e.message : 'it could not be read.'}`);
+    }
+  }
+  return {
+    name,
+    subject: mail.subject,
+    from: mail.from,
+    date: mail.date,
+    parts,
+    skipped: mail.skipped,
+    problems,
+  };
+}
+
 export function noticeModule(): ServerModule {
   return {
     id: 'notice',
@@ -183,6 +237,62 @@ export function noticeModule(): ServerModule {
         const { name, text } = textOf(await c.req.json().catch(() => undefined));
         return c.json(fromBridge(name, await c.var.bridge.match([{ name, text }])));
       });
+      // The example notice: the old page's own in MOCK; the lab's (lab/scenarios) in LIVE, from the bridge.
+      kit.get('/v1/notice/example', 'notice.read', async (c) => {
+        if (!live) return c.json(sampleNotices()[0]);
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        const r = (await c.var.bridge.example()) as { name?: unknown; text?: unknown };
+        if (typeof r.name !== 'string' || typeof r.text !== 'string')
+          throw new Refusal(503, 'The bridge did not send the example.');
+        return c.json({ name: r.name, text: r.text });
+      });
+      // The mail folder on the bridge's Mac (Goal 18): the mails that wait, by name only.
+      kit.get('/v1/notice/mail', 'notice.match', async (c) => {
+        if (!live || !c.var.bridge)
+          return c.json({
+            files: [],
+            waiting: 0,
+            tooBig: [],
+            mailbox: false,
+            words: LAB_MAC,
+          } satisfies MailFolder);
+        const r = (await c.var.bridge.inbox()) as Partial<MailFolder>;
+        const files = (Array.isArray(r.files) ? r.files : []).filter(
+          (f) => typeof f?.name === 'string' && MAIL_NAME.test(f.name),
+        );
+        return c.json({
+          files: files.map((f) => ({ name: f.name, bytes: Number(f.bytes) || 0, at: String(f.at ?? '') })),
+          waiting: Number(r.waiting) || 0,
+          tooBig: Array.isArray(r.tooBig) ? r.tooBig.filter((n) => typeof n === 'string') : [],
+          mailbox: r.mailbox === true,
+          words: '',
+        } satisfies MailFolder);
+      });
+      kit.query('/v1/notice/mail/read', 'notice.match', async (c) => {
+        const name = named(await c.req.json().catch(() => undefined));
+        if (!live || !c.var.bridge) throw new Refusal(409, LAB_MAC);
+        return c.json(await readMail(c.var.bridge, name));
+      });
+      // A scanned PDF: the bridge reads its text on its Mac. It reads only.
+      kit.query(
+        '/v1/notice/scan',
+        'notice.match',
+        async (c) => {
+          const { name, data } = ((await c.req.json().catch(() => undefined)) ?? {}) as Record<
+            string,
+            unknown
+          >;
+          if (!live || !c.var.bridge) throw new Refusal(409, LAB_MAC);
+          if (typeof data !== 'string' || !data || data.length > MAX_SCAN)
+            throw new Refusal(413, 'The scan is larger than 5 MB.');
+          const file = typeof name === 'string' && /^[\w .()-]{1,120}\.pdf$/i.test(name) ? name : 'scan.pdf';
+          return c.json({
+            name: file.replace(/\.pdf$/i, '.txt'),
+            text: await textOfScan(c.var.bridge, file, data),
+          });
+        },
+        7 * MAX_BODY,
+      );
       kit.get('/v1/notice/sources', 'notice.read', async (c) => {
         if (!live || !c.var.bridge) return c.json(SAMPLE_SOURCES);
         const f = (await c.var.bridge.feeds()) as Partial<NoticeSources>;

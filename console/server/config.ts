@@ -1,5 +1,6 @@
 // What this server is given at start: its mode, its ports and, in LIVE only, the bridge's address.
-// The lab's row in lab/labs.json gives the ports, by the same rules as the old page and bridge (labFor).
+// The lab's row in lab/labs.json gives the ports, by the same rules as the bridge (labFor). The page is the lab's
+// page port (M5 slice 7); the server is the row's consoleServer.
 // DF_CONSOLE_SERVER_PORT and DF_CONSOLE_PORT set the two console ports for a preview.
 // DF_CONSOLE_NAME gives a MOCK preview one more name on this Mac, for example df.localhost.
 import { readFileSync } from 'node:fs';
@@ -45,13 +46,14 @@ export function readConfig(
   const lab = labFor(table, env);
   const row = Object.hasOwn(table.labs, lab.name) ? table.labs[lab.name] : undefined;
   const server = port('DF_CONSOLE_SERVER_PORT', env.DF_CONSOLE_SERVER_PORT, row?.consoleServer);
-  const page = port('DF_CONSOLE_PORT', env.DF_CONSOLE_PORT, row?.console);
+  // M5 slice 7, the switch: the console's page is the lab's page, on the lab's page port (DF_PAGE_PORT wins).
+  const page = port('DF_CONSOLE_PORT', env.DF_CONSOLE_PORT, lab.page);
   if (server === page) throw new Error('The console page and the console server need two different ports.');
-  // A port of the old page or bridge, or of another lab, is not ours, also when it is set by hand.
+  // The bridge's ports, or a port of another lab, are not ours, also when they are set by hand.
   const mine = [server, page];
-  if ([lab.page, lab.bridge, lab.spare].some((p) => mine.includes(p))) {
+  if ([lab.bridge, lab.spare].some((p) => mine.includes(p)) || server === lab.page) {
     throw new Error(
-      `The console ports (${mine.join(', ')}) clash with the page, the bridge or the spare port.`,
+      `The console ports (${mine.join(', ')}) clash with the bridge, its spare port or the page.`,
     );
   }
   for (const [other, entry] of Object.entries(table.labs)) {

@@ -53,4 +53,36 @@ export async function signInPasskey(door: Door, name: string): Promise<SignedIn>
   });
 }
 
+/** A new passkey for `name`, with the one-time code that `node bridge/enrol.ts` printed (the old page's way). */
+export async function registerPasskey(door: Door, name: string, code: string): Promise<void> {
+  if (!passkeyHere()) throw new Error(PASSKEY_HOST);
+  const c = await door.post<{ challenge: string; rpId: string; rpName: string; user: string; name: string }>(
+    '/v1/session/enrol-challenge',
+    { name, code },
+  );
+  const credential = (await navigator.credentials.create({
+    publicKey: {
+      challenge: fromB64u(c.challenge),
+      rp: { id: c.rpId, name: c.rpName },
+      timeout: 60_000,
+      user: { id: fromB64u(c.user), name: c.name, displayName: c.name },
+      pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
+      authenticatorSelection: { residentKey: 'preferred', userVerification: 'required' },
+      attestation: 'none',
+    },
+  })) as PublicKeyCredential | null;
+  if (!credential) throw new Error('No passkey was made.');
+  const r = credential.response as AuthenticatorAttestationResponse;
+  const key = r.getPublicKey();
+  if (!key) throw new Error('This browser cannot give the public key of the passkey.');
+  await door.post('/v1/session/register', {
+    name,
+    code,
+    challenge: c.challenge,
+    credentialId: credential.id,
+    publicKey: b64u(key),
+    clientDataJSON: b64u(r.clientDataJSON),
+  });
+}
+
 export const signOut = (door: Door) => door.post<{ out: true }>('/v1/session/out', {});
