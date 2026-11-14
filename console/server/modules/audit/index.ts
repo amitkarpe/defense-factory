@@ -14,20 +14,35 @@ import { fileSource, logFile, storedSource, type Source } from './source.ts';
 /** A note that is not an error (the scanner's words, the AI agent's summary), hidden from a signed-out reader. */
 export const HIDDEN_NOTE = 'Sign in to read this note.';
 
+/** A CVE number as an advisory writes it: CVE-2026-1234 or longer. Anything else is not a number to show. */
+const CVE = /^CVE-\d{4}-\d{4,}$/;
+/** A file as a person names it: no folder, no space, short. A path is not a file name. */
+const FILE_NAME = /^[\w-][\w.-]{0,119}$/;
+const isCve = (v: unknown): v is string => typeof v === 'string' && CVE.test(v);
+const isFileName = (v: unknown): v is string =>
+  typeof v === 'string' && FILE_NAME.test(v) && !v.includes('..');
+
 /**
  * The proof that a signed-out reader sees (G41 M2.1, as #277): built from a short list of safe fields (counts, states,
- * server and package names, CVE numbers, times, the approvers' names), never by masking a copy. Every text that can
+ * server and package names, CVE numbers, times, the approvers' names), never by masking a copy. A value that an
+ * import may hold in one of those fields is checked too, not copied: a file name stays a file name, a CVE number stays
+ * a CVE number, an approval stays one of the two states, and a transaction stays a number (#286). Every text that can
  * hold a value of this Mac (a failed note, the scanner's note, the AI agent's summary, why a fix was critical, what
  * was left out, the batches) is gone or says HIDDEN_ERROR or HIDDEN_NOTE. A field added to Proof later stays hidden.
  */
 function readerProof(p: Proof): Proof {
   return {
-    plan: { createdAt: p.plan.createdAt, files: p.plan.files, targets: [], digest: p.plan.digest },
+    plan: {
+      createdAt: p.plan.createdAt,
+      files: p.plan.files.filter(isFileName),
+      targets: [],
+      digest: p.plan.digest,
+    },
     results: p.results.map((r) => ({
       server: r.server,
       pkg: r.pkg,
       fixedVersion: r.fixedVersion,
-      ...(r.cves ? { cves: r.cves } : {}),
+      ...(r.cves ? { cves: r.cves.filter(isCve) } : {}),
       status: r.status,
       checks: r.checks,
       note: r.status === 'fixed' ? '' : HIDDEN_ERROR,
@@ -35,7 +50,7 @@ function readerProof(p: Proof): Proof {
     finishedAt: p.finishedAt,
     openItems: p.openItems.map(() => HIDDEN_ERROR),
     ...(p.mode ? { mode: p.mode } : {}),
-    ...(p.approval ? { approval: p.approval } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
     ...(p.approver ? { approver: p.approver } : {}),
     ...(p.secondApprover ? { secondApprover: p.secondApprover } : {}),
     ...(p.doer ? { doer: p.doer } : {}),
@@ -48,7 +63,8 @@ function readerProof(p: Proof): Proof {
           undo: p.undo.map((u) => ({
             server: u.server,
             pkg: u.pkg,
-            transaction: u.transaction,
+            transaction:
+              typeof u.transaction === 'number' && Number.isFinite(u.transaction) ? u.transaction : 0,
             state: u.state,
             packages: [],
             note: HIDDEN_ERROR,
