@@ -40,6 +40,31 @@ const id = (cache: GridCache<Row>, index: number): string => {
   return cell.state === 'ready' ? cell.row.id : cell.state;
 };
 
+/** A source whose rows keep their id and change their words: one line of the log that a later step fills in. */
+function live() {
+  const asks: Ask[] = [];
+  const tick = () => new Promise<void>((done) => setImmediate(done));
+  const load = (page: number, size: number) =>
+    new Promise<Answer<Row & { text: string }>>((resolve, reject) => {
+      asks.push({
+        page,
+        size,
+        answer: async (rev, total = 1000) => {
+          const from = page * size;
+          const count = Math.max(0, Math.min(size, total - from));
+          const data = Array.from({ length: count }, (_, i) => ({ id: `row-${from + i}`, text: rev }));
+          resolve({ data, total, rev, asOf: `time-${rev}` });
+          await tick();
+        },
+        fail: async (words) => {
+          reject(new Error(words));
+          await tick();
+        },
+      });
+    });
+  return { asks, load };
+}
+
 test('the rows in view are asked for by page, once', async () => {
   const s = source();
   const cache = new GridCache(s.load, 100);
@@ -156,6 +181,33 @@ test('a late failure of the old revision does not mark a page of the new one as 
   assert.equal(cache.problem(150), null);
   await s.asks[3].answer('r2');
   assert.equal(id(cache, 150), 'r2-150');
+});
+
+test('G41 slice 2.3b: find gives the newest copy of one row, so an open detail follows the source', async () => {
+  const s = live();
+  const cache = new GridCache(s.load, 100);
+  cache.want(0, 2);
+  await s.asks[0].answer('waiting');
+  const has = (row: Row): boolean => row.id === 'row-1';
+  assert.equal(cache.find(has)?.text, 'waiting', 'the row as it was loaded');
+  assert.equal(
+    cache.find((row) => row.id === 'row-999'),
+    null,
+    'a row that is not loaded: nothing',
+  );
+
+  // The same line changes later: the scanner's second check arrives minutes after the fix.
+  const check = cache.check();
+  await s.asks[1].answer('agrees');
+  await check;
+  assert.equal(cache.updates, 1);
+  assert.equal(
+    cache.find(has),
+    null,
+    'the rows of the old revision are gone until the pages are asked again',
+  );
+  await s.asks[2].answer('agrees');
+  assert.equal(cache.find(has)?.text, 'agrees', 'the newest words of the same row');
 });
 
 test('a late answer to "which revision" from before a drop changes nothing', async () => {
