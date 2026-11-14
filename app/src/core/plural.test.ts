@@ -33,7 +33,7 @@ const PLURALS: Record<string, string> = {
   "vulnerable library": "vulnerable libraries",
 };
 
-/** The word of each `plural(count, "word")` call; the count may be any expression, with calls inside calls. */
+/** The word of each `plural(count, "word")` call, or of each `plurals("word")` call; the count may be any expression. */
 function countedWords(text: string): string[] {
   const found: string[] = [];
   for (const m of text.matchAll(/\bplurals?\(/g)) {
@@ -44,7 +44,9 @@ function countedWords(text: string): string[] {
       if (text[i] === "(") depth++;
       else if (text[i] === ")") depth--;
     }
-    const w = /,\s*["']([^"']+)["']\s*$/.exec(text.slice(start, i - 1));
+    const inside = text.slice(start, i - 1);
+    const w =
+      /,\s*["']([^"']+)["']\s*$/.exec(inside) ?? /^\s*["']([^"']+)["']\s*$/.exec(inside);
     if (w) found.push(w[1]);
   }
   return found;
@@ -54,7 +56,9 @@ test("every word the code counts has a plural a person checked", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const { FIX_TYPES } = await import("./earned.ts");
   const root = new URL("../../../", import.meta.url);
-  assert.deepEqual(countedWords(`plural(Math.max(1, Math.ceil((a - b) / DAY)), 'day') + plurals("fix")`), ["day"], "a nested count");
+  assert.deepEqual(countedWords(`plural(Math.max(1, Math.ceil((a - b) / DAY)), 'day')`), ["day"], "a nested count");
+  assert.deepEqual(countedWords(`plurals("fix")`), ["fix"], "one word, with no count");
+  assert.deepEqual(countedWords(`plural(1, "patch") + plurals('old image')`), ["patch", "old image"], "both forms");
   const words = new Set(FIX_TYPES.map((t) => t.unit));
   for (const dir of ["app/src", "console/web/src", "console/server", "console/contract", "bridge"]) {
     const files = readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
