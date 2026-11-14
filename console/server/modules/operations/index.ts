@@ -31,10 +31,26 @@ export { HIDDEN_ERROR };
 /** The same for the Requests list (#276): a failed command keeps its name, state and time; its words stay hidden. */
 const unsaid = (row: OperationRow, actor: Actor): OperationRow =>
   actor.role === READER.role && row.said ? { ...row, said: HIDDEN_ERROR } : row;
-const forReader = (actor: Actor, body: unknown): unknown =>
-  actor.role === READER.role && body && typeof body === 'object' && 'error' in body && body.error
-    ? { ...body, error: HIDDEN_ERROR }
-    : body;
+/** Words that hold an absolute path (a file on this Mac) or a home path. */
+const PATH_WORDS = /(^|[\s"'(=:])(\/(?!v1\/)[\w.-]+\/[\w.-]|~\/)/;
+/** A signed-out reader gets a job or run without the words of its error, and without any text that names a path (a step's note can). */
+const unpath = (value: unknown): unknown =>
+  typeof value === 'string'
+    ? PATH_WORDS.test(value)
+      ? HIDDEN_ERROR
+      : value
+    : Array.isArray(value)
+      ? value.map(unpath)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(Object.entries(value).map(([k, v]) => [k, unpath(v)]))
+        : value;
+const forReader = (actor: Actor, body: unknown): unknown => {
+  if (actor.role !== READER.role) return body;
+  const masked = unpath(body);
+  return masked && typeof masked === 'object' && 'error' in masked && masked.error
+    ? { ...masked, error: HIDDEN_ERROR }
+    : masked;
+};
 
 /** The old card's sample answer. Only the read functions: nothing of the sample changes. */
 const SAMPLE: Record<Card, () => unknown> = {
