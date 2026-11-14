@@ -473,3 +473,46 @@ test('Notice: a notice with no fix but a hosted row is recorded, so its Confirm 
   await expect(note(page, 'Asked. A manager decides.')).toBeVisible();
   expect(asked).toEqual([{ matchId: 'm-1', outcome: 'hosted' }]);
 });
+
+// Goal 41, slice 2.2h: a fix that takes effect only after a restart starts unticked, as the old review card said
+// ("Everything that needs no restart is already ticked"), so nobody asks for a server restart by accident. The recorded
+// notice is answered here, with the groups that the bridge sends: a restart group carries `restart`
+// (app/src/core/match.ts, FixGroup).
+test('Notice: a fix that needs a restart starts unticked, and the others start ticked', async ({ page }) => {
+  const group = (id: string, restart = false) => ({
+    id,
+    pkg: id.replace(/@.*$/, ''),
+    fixedVersion: id.replace(/^.*@/, ''),
+    urgency: 'soon',
+    cves: 'CVE-2024-1111',
+    servers: [{ name: 'lab-a', installed: '1.0' }],
+    why: '',
+    ...(restart ? { restart } : {}),
+  });
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: confirmAnswer([]) }));
+  await page.route('**/v1/operations/commands/notice-drop', (route) =>
+    route.fulfill({
+      json: {
+        command: {
+          state: 'done',
+          result: {
+            matchId: 'm-1',
+            match: { groups: [group('openssl@3.0.7'), group('kernel@5.15.149', true)] },
+          },
+        },
+      },
+    }),
+  );
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  const drawer = await readAndRecord(page);
+  // The restart fix waits for a person; the rest is ready, as on the old card.
+  await expect(drawer.getByRole('checkbox', { name: /^kernel → / })).not.toBeChecked();
+  await expect(drawer.getByRole('checkbox', { name: /^openssl → / })).toBeChecked();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 1 group' })).toBeEnabled();
+  // Ticked on purpose, it is asked for with the rest.
+  await drawer.getByRole('checkbox', { name: /^kernel → / }).check();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 2 groups' })).toBeEnabled();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+});
