@@ -21,6 +21,7 @@ import {
   countServers,
   matchAdvisory,
   type FixGroup,
+  type Handled,
   type MatchResult,
 } from '../../../../app/src/core/match.ts';
 import {
@@ -34,7 +35,7 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
-import { answersFor, countOutcomes } from '../../../../app/src/core/notice.ts';
+import { answersFor, countOutcomes, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
@@ -99,9 +100,42 @@ const personOf = (match: MatchResult): string[] =>
     .filter((left) => left.kind === 'person')
     .map((left) => `${left.servers.length ? `${left.servers.join(', ')}: ` : ''}${left.what}. ${left.note}`);
 
+/** A day, in Singapore time: the day of an earlier proof, as a plain day. */
+const dayOf = (iso: string | undefined): string => {
+  const at = Date.parse(iso ?? '');
+  return Number.isNaN(at) ? '' : new Date(at + 8 * 3600_000).toISOString().slice(0, 10);
+};
+
+/** A name as a line of the drawer may show it. A notice writes its own package names, so a path is not a name. */
+const plain = (name: string, fallback: string): string =>
+  /^[^\u0000-\u001f/\\]{1,120}$/.test(name) ? name : fallback;
+
+/** The rows that were handled before, one line each: the package, its CVE numbers, and the day of that proof. */
+const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): string[] => {
+  const days = new Map<string, string>();
+  for (const h of before ?? []) days.set(h.entryId, dayOf(h.at));
+  return answers.flatMap((a) =>
+    a.rows
+      .filter((r) => r.outcome === 'handled')
+      .map((r) => {
+        const day =
+          days.get(r.entryId ?? '') ??
+          dayOf(before?.find((h) => h.pkg.toLowerCase() === r.name.toLowerCase())?.at);
+        const cves = r.cves.filter((c) => /^CVE-\d{4}-\d{4,}$/i.test(c));
+        return `${plain(r.name, 'A row with no plain name')}${cves.length ? ` (${cves.join(', ')})` : ''}: handled before${day ? ` on ${day}` : ''}.`;
+      }),
+  );
+};
+
 /** LIVE: the bridge's answer (read-only /api/match) as a row. A server that a person must check is a problem to read. */
 export function fromBridge(name: string, answer: unknown): NoticeRow {
-  const a = answer as { itemCount?: number; problems?: string[]; match?: MatchResult; agent?: string };
+  const a = answer as {
+    itemCount?: number;
+    problems?: string[];
+    match?: MatchResult;
+    agent?: string;
+    answers?: NoticeAnswer[];
+  };
   const match = a.match ?? { groups: [], needsPerson: [], notHere: [] };
   const row = rowOf(
     name,
@@ -113,7 +147,25 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     personOf(match),
     (g) => g.critical ?? '',
   );
-  return { ...row, ...(a.agent ? { agent: a.agent } : {}) };
+  // Goal 41, slice 2.2: the four answers, "handled before" and "the same notice as", as the old review card showed them.
+  // Only counts and the lines built from names, CVE numbers and days: no free text and no path of the notice.
+  const answers = Array.isArray(a.answers) ? a.answers : [];
+  const n = countOutcomes(answers);
+  const handled = handledLines(answers, match.handled);
+  const same = answers.find((ans) => ans.sameAs)?.sameAs;
+  const sameDay = dayOf(same?.at);
+  const sameAs = same
+    ? `Read as the same advice as ${plain(same.file, 'an earlier notice')}${sameDay ? ` (${sameDay})` : ''}. Its items were checked again.`
+    : '';
+  return {
+    ...row,
+    ...(a.agent ? { agent: a.agent } : {}),
+    ...(Array.isArray(a.answers)
+      ? { answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person } }
+      : {}),
+    ...(handled.length ? { handled } : {}),
+    ...(sameAs ? { sameAs } : {}),
+  };
 }
 
 /** MOCK: sample facts. LIVE: the bridge's facts, as they are. */

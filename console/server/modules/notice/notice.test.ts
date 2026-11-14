@@ -177,3 +177,125 @@ test('LIVE: every outcome of the bridge that needs a person is on the row, as th
     'curl (CVE-3). Could not be checked, because no lab server answered.',
   ]);
 });
+
+/** A row as JSON, for the checks that no text of the notice reached it. */
+const json = (row: NoticeRow): string => JSON.stringify(row);
+
+test('LIVE: the four answers, the handled rows and the same notice are on the row, as the old review card showed them', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 6,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      handled: [
+        {
+          pkg: 'glibc',
+          cves: ['CVE-2024-1111'],
+          servers: ['srv-1'],
+          at: '2026-11-10T03:00:00Z',
+          entryId: 'l-9',
+        },
+      ],
+    },
+    answers: [
+      {
+        file: 'lab.csv',
+        rows: [
+          { outcome: 'fix', name: 'curl', cves: ['CVE-2023-38545'], appliesTo: '2 servers: srv-1, srv-2.' },
+          { outcome: 'fix', name: 'vim', cves: ['CVE-2024-2222'], appliesTo: '1 server: srv-1.' },
+          { outcome: 'hosted', name: 'openssl', cves: [], appliesTo: 'A product we run.' },
+          { outcome: 'not-ours', name: 'nginx', cves: [], appliesTo: 'No server has it.' },
+          {
+            outcome: 'person',
+            name: 'kernel',
+            cves: ['CVE-2024-3333'],
+            appliesTo: 'srv-1: it needs a restart.',
+          },
+          {
+            outcome: 'handled',
+            name: 'glibc',
+            cves: ['CVE-2024-1111'],
+            appliesTo: '1 server: srv-1.',
+            entryId: 'l-9',
+          },
+        ],
+      },
+    ],
+  });
+  assert.deepEqual(row.answers, { fix: 2, hosted: 1, notOurs: 1, person: 1 });
+  assert.equal(row.handled?.length, 1);
+  assert.match(row.handled[0], /glibc/);
+  assert.match(row.handled[0], /CVE-2024-1111/);
+  assert.match(row.handled[0], /2026-11-10/);
+});
+
+test('LIVE: a notice read as the same advice says so, and an older bridge without answers does not crash', () => {
+  const same = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+    answers: [
+      {
+        file: 'lab.csv',
+        rows: [{ outcome: 'person', name: 'The whole notice', cves: [], appliesTo: 'No row could be read.' }],
+        sameAs: {
+          dropId: 'd-1',
+          file: 'advisory-9.csv',
+          at: '2026-11-01T03:00:00Z',
+          reason: 'It names no CVE number.',
+        },
+      },
+    ],
+  });
+  assert.equal(
+    same.sameAs,
+    'Read as the same advice as advisory-9.csv (2026-11-01). Its items were checked again.',
+  );
+  // Older bridge: no answers array at all. The row is as it was, with no answers key.
+  const older = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+  });
+  assert.equal('answers' in older, false);
+  assert.equal(older.handled, undefined);
+  assert.equal(older.sameAs, undefined);
+});
+
+test('LIVE: a notice’s own free text and paths never reach the row', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      handled: [
+        {
+          pkg: 'glibc',
+          cves: ['CVE-2024-4444'],
+          servers: ['srv-1'],
+          at: '2026-11-10T03:00:00Z',
+          entryId: 'l-1',
+        },
+      ],
+    },
+    answers: [
+      {
+        file: 'lab.csv',
+        unread: '/home/mei/private/model-notice.csv cannot be read',
+        rows: [
+          {
+            outcome: 'handled',
+            name: '/home/mei/private/model.csv',
+            cves: ['CVE-2024-4444'],
+            appliesTo: 'See /home/mei/private/notes.txt for the quote.',
+            entryId: 'l-1',
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(json(row).includes('/home/mei'), false);
+  assert.equal(json(row).includes('cannot be read'), false);
+  assert.equal(json(row).includes('for the quote'), false);
+  assert.match(row.handled?.[0] ?? '', /CVE-2024-4444/);
+});

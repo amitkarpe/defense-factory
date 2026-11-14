@@ -39,6 +39,9 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
           { label: '🙋 Needs a person', value: String(n.answers.person) },
         ]
       : []),
+    // LIVE (Goal 41, slice 2.2): what the old review card showed under the answers, when the bridge said it.
+    ...(n.handled ?? []).map((line, i) => ({ label: `♻️ Handled before ${i + 1}`, value: line })),
+    ...(n.sameAs ? [{ label: '🤖 The same notice', value: n.sameAs }] : []),
     ...(n.notHere.length ? [{ label: 'No server has', value: n.notHere.join(', ') }] : []),
     ...n.person.map((p, i) => ({ label: `A person checks ${i + 1}`, value: p })),
     ...n.problems.map((p, i) => ({ label: `For a person ${i + 1}`, value: p })),
