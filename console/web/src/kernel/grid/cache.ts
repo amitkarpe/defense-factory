@@ -75,6 +75,19 @@ export class GridCache<T> {
     return row === undefined ? { state: 'loading' } : { state: 'ready', row };
   }
 
+  /**
+   * The loaded copy of one row. A view asks with every redraw, so an open detail shows the newest words of the source
+   * (a fix whose scanner check arrives minutes later) without being closed. Null: that row is not loaded.
+   */
+  find(has: (row: T) => boolean): T | null {
+    for (const page of this.pages.values()) {
+      if (page.state !== 'ready') continue;
+      const row = page.rows.find(has);
+      if (row) return row;
+    }
+    return null;
+  }
+
   /** The page of a row that could not be loaded: its rows (counted from 1) and the server's words. */
   problem(index: number): { page: number; from: number; to: number; error: string } | null {
     const number = Math.floor(index / this.size);
