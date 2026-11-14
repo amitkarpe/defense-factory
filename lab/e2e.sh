@@ -90,7 +90,8 @@ CONSOLE=""
 if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
   # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
-  for step in PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
+  # The ten pairs and the memory tools came off it with slice 2.4b (their specs run on the console).
+  for step in EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
     export "DF_E2E_SKIP_$step=1"
   done
 fi

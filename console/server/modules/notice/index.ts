@@ -16,7 +16,6 @@ import {
   TEXT_IN_LAB,
 } from '../../../../app/src/core/advisory.ts';
 import { criticalCves, criticalWhy } from '../../../../app/src/core/critical.ts';
-import { leftOutOf } from '../../../../app/src/core/ledger.ts';
 import {
   countServers,
   matchAdvisory,
@@ -92,14 +91,24 @@ const rowOf = (
   };
 };
 
+/** The CVE numbers of a register row, as the old page wrote them: "CVE-1", or "2 CVEs". */
+const cveText = (cves: string[]): string => {
+  const known = cves.filter((cve) => /^CVE-\d{4}-\d{4,}$/i.test(cve));
+  return known.length ? ` (${known.length === 1 ? known[0] : `${known.length} CVEs`})` : '';
+};
+
 /**
  * What a person must check, as the old page's own list of what a fix leaves open: a server's package, a register
- * row that needs a person, and a row that no server answered for.
+ * row that needs a person (with its CVE numbers, as the old page's "person source" line showed them), and a row that
+ * no server answered for.
  */
-const personOf = (match: MatchResult): string[] =>
-  leftOutOf(match, [], [], '')
-    .filter((left) => left.kind === 'person')
-    .map((left) => `${left.servers.length ? `${left.servers.join(', ')}: ` : ''}${left.what}. ${left.note}`);
+const personOf = (match: MatchResult): string[] => [
+  ...(match.needsPerson ?? []).map((p) => `${p.server}: ${p.pkg}. ${p.reason}`),
+  ...(match.register ?? [])
+    .filter((r) => r.outcome === 'person')
+    .map((r) => `${productName(r.product ?? r.name)}${cveText(r.cves)}. ${r.reason}`),
+  ...(match.unchecked ?? []).map((u) => `${u}. Could not be checked, because no lab server answered.`),
+];
 
 /** A day, in Singapore time: the day of an earlier proof, as a plain day. */
 const dayOf = (iso: string | undefined): string => {
@@ -153,6 +162,12 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     answers?: NoticeAnswer[];
   };
   const match = a.match ?? { groups: [], needsPerson: [], notHere: [] };
+  const answers = Array.isArray(a.answers) ? a.answers : [];
+  // LIVE (Goal 41, slice 2.4b): a notice that no reader could read is one item for a person, as the old page's line
+  // said ("<file>: A person reads it"). Fixed words, never the agent's own text, and a plain file name only.
+  const unread = answers
+    .filter((ans) => ans.unread)
+    .map((ans) => `${plain(ans.file, 'A notice')}: A person reads it.`);
   const row = rowOf(
     name,
     0,
@@ -160,12 +175,11 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     match.groups,
     match.notHere,
     a.problems ?? [],
-    personOf(match),
+    [...personOf(match), ...unread],
     (g) => g.critical ?? '',
   );
   // Goal 41, slice 2.2: the four answers, "handled before" and "the same notice as", as the old review card showed them.
   // Only counts and the lines built from names, CVE numbers and days: no free text and no path of the notice.
-  const answers = Array.isArray(a.answers) ? a.answers : [];
   const n = countOutcomes(answers);
   const handled = handledLines(answers, match.handled);
   const same = answers.find((ans) => ans.sameAs)?.sameAs;
