@@ -9,7 +9,8 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 **Current: Goal 41 — the lab loop and pilot mode on the console, then the old page leaves** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md) (the chief's order after Goal 40). Five milestones, one PR per slice.
 
-- [ ] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop · 5 The old page leaves.
+- [x] 1 Pilot mode on the console (M1 PR, 14 Nov 2026: 1 · 1 · 1 · 3 on the example; `ci.sh` 7d; 0 `aws` calls).
+- [ ] 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop · 5 The old page leaves.
 
 **Done: Goal 40, M5 — the fixed commands, the switch, the old page as a test harness** — [#214](https://github.com/amitkarpe/defense-factory/issues/214). Plan and close-out: [`docs/foundation/M5.md`](docs/foundation/M5.md).
 
