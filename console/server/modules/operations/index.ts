@@ -2,7 +2,7 @@
 // M5: their fixed changes, in commands.ts. A change has the second look; the bridge does the work in LIVE.
 // MOCK: the old cards' own sample, from a fresh start (app/src/sampleOps.ts, its read functions only).
 // LIVE: the bridge's read route of the card, with the person's session. The bridge reads AWS; the console does not.
-import { CARDS, type Card } from '../../../contract/operations.ts';
+import { CARDS, type Card, type OperationRow } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import { listRoutes } from '../../kernel/list.ts';
@@ -28,6 +28,9 @@ const JOBS: Partial<Record<Card, (id: string) => unknown>> = {
 const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
 /** A signed-out reader sees that work ended with an error, never its words: they can name a file on this Mac (PR #270). */
 export { HIDDEN_ERROR };
+/** The same for the Requests list (#276): a failed command keeps its name, state and time; its words stay hidden. */
+const unsaid = (row: OperationRow, actor: Actor): OperationRow =>
+  actor.role === READER.role && row.said ? { ...row, said: HIDDEN_ERROR } : row;
 const forReader = (actor: Actor, body: unknown): unknown =>
   actor.role === READER.role && body && typeof body === 'object' && 'error' in body && body.error
     ? { ...body, error: HIDDEN_ERROR }
@@ -132,12 +135,13 @@ export function operationsModule(): ServerModule {
         sorts: { askedAt: (row) => row.askedAt, name: (row) => row.name },
         defaultSort: { sort: 'askedAt', order: 'desc' },
         filters: { state: (row) => row.stateText },
+        show: unsaid,
       });
       // One request, by its row id: Approvals reads it to ask for a critical fix's second approval (slice 5).
       kit.get('/v1/operations/requests/:id', 'operations.read', (c) => {
         const row = asked(c.var.read).find((r) => r.id === c.req.param('id'));
         if (!row) throw new Refusal(404, 'No such request.');
-        return c.json(row);
+        return c.json(unsaid(row, c.var.actor));
       });
     },
   };

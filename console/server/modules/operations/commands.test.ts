@@ -13,7 +13,7 @@ import type {
 } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
-import { operationsModule } from './index.ts';
+import { HIDDEN_ERROR, operationsModule } from './index.ts';
 
 type Answer = {
   status: number;
@@ -274,6 +274,24 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
   assert.deepEqual(failed.data.command?.result, {
     error: 'The list of patches changed. Scan again, then approve.',
   });
+  // The Requests list and one request (#276): a signed-out reader sees that the command failed, never its words
+  // (they can name a file on this Mac); a signed-in person sees them. Name, state and time stay for both.
+  const words = 'The list of patches changed. Scan again, then approve.';
+  for (const [who, headers, said] of [
+    ['signed in', { 'x-df-session': 'ben-token' }, words],
+    ['signed out', PAGE, HIDDEN_ERROR],
+  ] as const) {
+    const listBody = await (await s.call('/v1/operations/requests', headers)).text();
+    const row = (JSON.parse(listBody) as { data: OperationRow[] }).data.find(
+      (r) => r.command === again.data.command!.id,
+    );
+    assert.equal(row?.said, said, `${who}: the list`);
+    assert.equal(row?.state, 'failed', `${who}: the state stays`);
+    assert.ok(row?.askedAt, `${who}: the time stays`);
+    const one = (await (await s.call(`/v1/operations/requests/${row!.id}`, headers)).json()) as OperationRow;
+    assert.equal(one.said, said, `${who}: one request`);
+    assert.equal(listBody.includes(words), who === 'signed in', `${who}: the raw words in the list body`);
+  }
   // The job read route is the bridge's, with the session; a job id that is not one is refused here.
   refuse = false;
   const r = await s.call('/v1/operations/patching/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40', {
