@@ -33,8 +33,12 @@ export interface NoticeRow {
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
   agent?: string;
-  /** Pilot mode (Goal 41): each row of the notice gets one of the four answers, counted once per package. */
+  /** Pilot mode and LIVE (Goal 41): each row of the notice gets one of the four answers, counted once per package. */
   answers?: NoticeAnswers;
+  /** LIVE: one line per row that was handled before: the package, its CVE numbers, and the day of that proof. */
+  handled?: string[];
+  /** LIVE: the AI reader read the notice as the same advice as an earlier one, whose items were checked again. */
+  sameAs?: string;
   /** Pilot mode: the rows a second source closed, each with its source ("CVE: why"); an advisory id is a link. */
   safe?: string[];
 }
