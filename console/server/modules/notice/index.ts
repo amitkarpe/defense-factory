@@ -298,13 +298,51 @@ export function sampleNotices(folder = new URL('../../../../lab/scenarios/', imp
   ];
 }
 
-const textOf = (raw: unknown): { name: string; text: string } => {
-  const { name, text } = (raw ?? {}) as { name?: unknown; text?: unknown };
+/** The drawer reads several files in one go: at most ten, and 1 MB of text in all (Goal 41, slice 2.2e). */
+export const MAX_FILES = 10;
+export const MAX_FILES_BYTES = 1024 * 1024;
+export const TOO_MANY_FILES = `Send ${MAX_FILES} files at most.`;
+export const FILES_TOO_LARGE = 'The files are larger than 1 MB in all.';
+
+/**
+ * The bridge picks its reader from the name's extension, so a name is cleaned, never replaced: each character outside
+ * [\w .-] becomes `_`, the name is cut to 80 characters, and the extension stays (`Notice (1).txt` -> `Notice _1_.txt`).
+ */
+const nameOf = (raw: unknown): string => {
+  const name = (raw as { name?: unknown } | null)?.name;
+  if (typeof name !== 'string' || !name.trim()) return 'pasted.csv';
+  const ext = /\.(txt|eml|csv|json|xlsx)$/i.exec(name)?.[0] ?? '';
+  const base = name.slice(0, name.length - ext.length).replace(/[^\w .-]/g, '_');
+  return `${base.slice(0, 80 - ext.length)}${ext}`;
+};
+
+const fileOf = (raw: unknown): { name: string; text: string } => {
+  const { text } = (raw ?? {}) as { text?: unknown };
   if (typeof text !== 'string' || !text.trim()) throw new Refusal(400, 'Paste the text of a notice.');
-  if (new TextEncoder().encode(text).length > MAX_BYTES)
+  return { name: nameOf(raw), text };
+};
+
+const textOf = (raw: unknown): { name: string; text: string } => {
+  const file = fileOf(raw);
+  if (new TextEncoder().encode(file.text).length > MAX_BYTES)
     throw new Refusal(413, 'The notice is larger than 256 KB.');
-  const file = typeof name === 'string' && /^[\w .-]{1,80}$/.test(name) ? name : 'pasted.csv';
-  return { name: file, text };
+  return file;
+};
+
+/**
+ * The read body: the old one-file shape, or `{ files: [...] }` for several. A multi-file read holds ten files and
+ * 1 MB of text in all; over a limit is one fixed sentence, so no text of a file reaches the answer.
+ */
+const filesOf = (raw: unknown): { files: { name: string; text: string }[]; many: boolean } => {
+  const body = (raw ?? {}) as { files?: unknown };
+  if (body.files === undefined) return { files: [textOf(raw)], many: false };
+  if (!Array.isArray(body.files)) throw new Refusal(400, 'Send the files as a list.');
+  if (!body.files.length) throw new Refusal(400, 'Paste the text of a notice.');
+  if (body.files.length > MAX_FILES) throw new Refusal(400, TOO_MANY_FILES);
+  const files = body.files.map(fileOf);
+  const bytes = files.reduce((n, f) => n + new TextEncoder().encode(f.text).length, 0);
+  if (bytes > MAX_FILES_BYTES) throw new Refusal(400, FILES_TOO_LARGE);
+  return { files, many: true };
 };
 
 /** A scanned PDF, as base64: at most 5 MB, as the bridge reads it. */
@@ -375,25 +413,41 @@ export function noticeModule(): ServerModule {
         search: (rows, q) => rows.filter((row) => row.id.toLowerCase().includes(q.toLowerCase())),
       };
       listRoutes(kit, '/v1/notice/samples', 'notice.read', list);
-      // A read with a body: the pasted notice. It changes nothing.
-      kit.query('/v1/notice/read', 'notice.read', async (c) => {
-        if (live) throw new Refusal(409, IN_LIVE);
-        const { name, text } = textOf(await c.req.json().catch(() => undefined));
-        const inv = pilot ? pilotInventory() : null;
-        const reader = c.var.actor.role === READER.role;
-        return c.json(inv ? await readPilot(name, text, inv, reader) : readNotice(name, text));
-      });
+      // A read with a body: the pasted notice, or several chosen files. It changes nothing.
+      kit.query(
+        '/v1/notice/read',
+        'notice.read',
+        async (c) => {
+          if (live) throw new Refusal(409, IN_LIVE);
+          const { files, many } = filesOf(await c.req.json().catch(() => undefined));
+          const inv = pilot ? pilotInventory() : null;
+          const reader = c.var.actor.role === READER.role;
+          const rows: NoticeRow[] = [];
+          for (const [order, f] of files.entries())
+            rows.push(inv ? await readPilot(f.name, f.text, inv, reader) : readNotice(f.name, f.text, order));
+          // The old one-file body still gives one row; the files body gives one row per file.
+          return c.json(many ? rows : rows[0]);
+        },
+        2 * MAX_BODY,
+      );
       // Pilot mode: the inventory's label and the lines of the file that were not used. Null when it is off.
       kit.get('/v1/notice/pilot', 'notice.read', (c) => {
         const inv = pilot ? pilotInventory() : null;
         return c.json(inv ? pilotInfo(inv, c.var.actor.role === READER.role) : null);
       });
       // LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab's servers. Read-only.
-      kit.query('/v1/notice/match', 'notice.match', async (c) => {
-        if (!live || !c.var.bridge) throw new Refusal(409, IN_MOCK);
-        const { name, text } = textOf(await c.req.json().catch(() => undefined));
-        return c.json(fromBridge(name, await c.var.bridge.match([{ name, text }])));
-      });
+      // Several files go in one match call: the bridge merges them, so the row answers for the set.
+      kit.query(
+        '/v1/notice/match',
+        'notice.match',
+        async (c) => {
+          if (!live || !c.var.bridge) throw new Refusal(409, IN_MOCK);
+          const { files } = filesOf(await c.req.json().catch(() => undefined));
+          const name = files.map((f) => f.name).join(', ');
+          return c.json(fromBridge(name, await c.var.bridge.match(files)));
+        },
+        2 * MAX_BODY,
+      );
       // The example notice: the old page's own in MOCK; the lab's (lab/scenarios) in LIVE, from the bridge.
       kit.get('/v1/notice/example', 'notice.read', async (c) => {
         if (!live) return c.json(sampleNotices()[0]);

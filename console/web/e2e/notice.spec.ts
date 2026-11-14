@@ -1,5 +1,6 @@
 // The Notice page (docs/foundation/M2.md, slice 4), on the mock server: the sample notices, the detail of one,
 // and a pasted notice read in the drawer. The equality with the old page is proven on the server, in notice.test.ts.
+import { readFileSync } from 'node:fs';
 import { as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
 
 test('Notice: the sample notices, the detail, and a pasted notice', async ({ page }) => {
@@ -199,4 +200,53 @@ test('Notice: a person chooses the groups to fix, and another notice starts with
   await expect(note(page, 'Recorded.')).toBeVisible();
   await expect(drawer.getByRole('checkbox')).toHaveCount(3);
   for (const box of await drawer.getByRole('checkbox').all()) await expect(box).toBeChecked();
+});
+
+// Goal 41, slice 2.2e: the drawer takes several files at once, an Excel file included. Each chosen file has its own
+// line, and MOCK reads each one on the sample servers, so each has its own answer.
+test('Notice: two text files and an Excel sheet, each chosen, listed and read', async ({ page }) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles([
+      {
+        name: 'first.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n'),
+      },
+      {
+        name: 'second.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n'),
+      },
+      {
+        name: 'vulnerability-sheet.xlsx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        buffer: readFileSync('../../lab/scenarios/vulnerability-sheet.xlsx'),
+      },
+    ]);
+  const files = drawer.getByRole('list', { name: 'The files chosen' });
+  await expect(files.getByRole('listitem')).toHaveCount(3);
+  for (const name of ['first.csv', 'second.csv', 'vulnerability-sheet.xlsx'])
+    await expect(files).toContainText(name);
+
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found.locator('[data-part="answer"]')).toHaveCount(3);
+  const sheet = found.locator('[data-part="answer"][data-file="vulnerability-sheet.xlsx"]');
+  await expect(sheet).toContainText('Rows read');
+  await expect(sheet).toContainText('5');
+  await expect(found).toContainText('curl → 8.4.0');
+  await expect(found).toContainText('openssl → 3.0.7');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-several-files');
+
+  // The line of a file that is removed goes away, and so does the answer that was read from it.
+  await drawer.getByRole('button', { name: 'Remove second.csv' }).click();
+  await expect(files.getByRole('listitem')).toHaveCount(2);
+  await expect(files).not.toContainText('second.csv');
+  await expect(found).toBeHidden();
 });

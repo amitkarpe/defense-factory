@@ -5,7 +5,8 @@ import { defineConfig } from '@playwright/test';
 import base from './playwright.config.ts';
 
 const page = process.env.DF_CONSOLE_PORT;
-if (process.env.DF_E2E_LAB && !page)
+// A real run needs the lab's page port. `--list` only names the specs, so it needs no page and no port.
+if (process.env.DF_E2E_LAB && !page && !process.argv.includes('--list'))
   throw new Error('Set DF_CONSOLE_PORT to the lab page port (lab/e2e.sh does).');
 
 export default defineConfig({
