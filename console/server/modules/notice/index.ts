@@ -124,6 +124,9 @@ const cveLine = (entry: string): string => {
 const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): string[] => {
   const days = new Map<string, string>();
   for (const h of before ?? []) days.set(h.entryId, dayOf(h.at));
+  const fixed = (r: { name: string; entryId?: string }): Handled | undefined =>
+    before?.find((h) => h.entryId === r.entryId) ??
+    before?.find((h) => h.pkg.toLowerCase() === r.name.toLowerCase());
   return answers.flatMap((a) =>
     a.rows
       .filter((r) => r.outcome === 'handled')
@@ -132,7 +135,10 @@ const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): s
           days.get(r.entryId ?? '') ??
           dayOf(before?.find((h) => h.pkg.toLowerCase() === r.name.toLowerCase())?.at);
         const cves = r.cves.filter((c) => /^CVE-\d{4}-\d{4,}$/i.test(c));
-        return `${plain(r.name, 'A row with no plain name')}${cves.length ? ` (${cves.join(', ')})` : ''}: handled before${day ? ` on ${day}` : ''}.`;
+        // The servers of that fix, as the old review card counted them ("on 2 servers"), and the day of its proof.
+        const servers = fixed(r)?.servers.length ?? 0;
+        const on = servers ? ` on ${servers} server${servers === 1 ? '' : 's'}` : '';
+        return `${plain(r.name, 'A row with no plain name')}${cves.length ? ` (${cves.join(', ')})` : ''}${on}: handled before${day ? ` on ${day}` : ''}.`;
       }),
   );
 };
