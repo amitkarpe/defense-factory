@@ -8,12 +8,12 @@ import { test } from 'node:test';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { filterLog, makeExport, namesOn, readImport, searchLog } from '../../../../app/src/core/transfer.ts';
 import { joinValues } from '../../../contract/values.ts';
-import { can, ROLES, type Role } from '../../kernel/auth.ts';
+import { can, READER, ROLES, type Role } from '../../kernel/auth.ts';
 import type { Facets, Page } from '../../kernel/list.ts';
 import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { MODULES } from '../index.ts';
-import { auditModule } from './index.ts';
+import { auditModule, forViewer } from './index.ts';
 import { MOCK_FORMAT, MOCK_LINES, mockExport, mockText } from './mock.ts';
 import { logFile } from './source.ts';
 
@@ -214,7 +214,8 @@ test('P2: 20 seeded pairs of filter and search give what the old two functions g
 
   let found = 0;
   for (const { kind, who, q } of pairs) {
-    const expected = filterLog(searchLog(old, q), kind, who);
+    // These reads are a signed-out reader's: a failed fix's notes come back hidden (G41 M2.1), the rest as the old page.
+    const expected = filterLog(searchLog(old, q), kind, who).map((e) => forViewer(e, READER));
     const query =
       (q ? `&q=${encodeURIComponent(q)}` : '') +
       (kind ? `&kind=${encodeURIComponent(joinValues([kind]))}` : '') +
@@ -562,4 +563,28 @@ test('the log is where the bridge keeps it: the set path, the owner’s folder, 
     join(home, '.local/share/defense-factory/labs/validator/ledger.jsonl'),
   );
   assert.throws(() => logFile({ DF_LAB_NAME: 'No Such Lab' }), /not a lab name/);
+});
+
+test('G41 M2.1: a fix that failed keeps its notes from a signed-out reader; a signed-in person reads them', async () => {
+  const path = '/Users/example/private/fix.log';
+  const proof = {
+    plan: { files: ['lab-advisory.csv'] },
+    results: [
+      { server: 'lab-a', pkg: 'rsync', fixedVersion: '3.4.1', status: 'fixed', note: 'checked' },
+      { server: 'lab-b', pkg: 'rsync', fixedVersion: '3.4.1', status: 'failed', note: `EACCES: ${path}` },
+    ],
+    finishedAt: minute(2),
+    openItems: [`lab-b: rsync. EACCES: ${path}`],
+    undo: [{ server: 'lab-b', pkg: 'rsync', transaction: 7, state: 'failed', note: `EACCES: ${path}` }],
+  } as unknown as LedgerEntry['proof'];
+  put(text([entry(1, { kind: 'patched', proof })]));
+  const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  const mine = await signedIn.call(LIST, { 'x-df-session': 'token-1' });
+  assert.ok((await mine.text()).includes(path), 'a signed-in person reads the notes');
+  const reader = await (await live().call(LIST)).text();
+  assert.ok(!reader.includes('/Users/'), 'no path reaches a signed-out reader');
+  const line = (JSON.parse(reader) as Page<LedgerEntry>).data[0];
+  assert.equal(line.proof?.results[0].note, 'checked', 'a fixed server keeps its note');
+  assert.equal(line.proof?.results[1].note, 'The work did not complete. Sign in to see why.');
+  assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
 });

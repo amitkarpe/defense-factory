@@ -131,8 +131,26 @@ fi
 "$HERE/bridge-role.sh" up >> "$OUT/steps.log" 2>&1
 START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
+# Each browser step: the old page's spec, or on the console the same step's spec (defined before its first use).
+pw() {
+  if [ -z "$CONSOLE" ]; then (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; return; fi
+  # On the console: the same step's spec in console/web/e2e/lab/, with the lab config. A spec that is not there yet is skipped.
+  local args=() spec="" x
+  for x in "$@"; do
+    case "$x" in
+      e2e/lab.spec.ts) spec="fix.spec.ts"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      e2e/*.spec.ts) spec="${x#e2e/}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      *) args+=("$x") ;;
+    esac
+  done
+  if [ -n "$spec" ] && [ ! -f "$ROOT/console/web/e2e/lab/$spec" ]; then say "    not on the console yet: $spec (Goal 41)"; return 0; fi
+  (cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_CONSOLE_PORT="$PAGE_PORT" DF_E2E_PEOPLE="$OUT/test-people.json" DF_E2E_OUT="$OUT/playwright" "${args[@]}") 2>&1 | tee -a "$OUT/browser-test.log"
+}
+
 say "2/7 Starting the bridge (test approvals) and the page"
 if curl -fs "127.0.0.1:$BRIDGE_PORT/api/health" > "$OUT/health.json" 2>/dev/null; then
+  # A console run makes its own test people and fake Cognito with the bridge it starts: a bridge already running knows none of them.
+  [ -z "$CONSOLE" ] || { echo "STOP: a bridge is already running on port $BRIDGE_PORT. A console run starts its own: stop that bridge first." >&2; exit 1; }
   grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: a bridge is running without test approvals. Stop it first." >&2; exit 1; }
 else
   # The test keeps its own log file, so test approvals do not mix with the owner's real log.
@@ -145,7 +163,9 @@ else
     # The console needs a person who signs in. A fake Cognito on this lab's spare console port (page + 7) and three test people,
     # with a new test password each run, in the evidence folder (outside Git). The bridge reads the people file as always.
     COGNITO="$OUT/cognito.json"; COGNITO_PORT="$((PAGE_PORT + 7))"
-    node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env"
+    # The test passwords stay private: the evidence folder and the shell file are the owner's only (as test-people.json, 0600).
+    chmod 700 "$OUT"
+    (umask 077 && node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env")
     # shellcheck disable=SC1091
     . "$OUT/fake-cognito.env"
     (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
@@ -155,8 +175,9 @@ else
 fi
 if [ -n "$CONSOLE" ]; then
   # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
+  # Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
   # The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
-  (cd "$ROOT/console" && DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/console" && DF_APPROVER=test-agent DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
   (cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 elif ! curl -fs -o /dev/null "$PAGE/"; then
   (cd "$ROOT/app" && DF_OLD_PAGE=1 VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
@@ -194,20 +215,6 @@ versions() { # the installed versions on both servers, read from AWS without the
     | sed -E 's/(^|[^a-z0-9])(i|ip)-[0-9a-f-]{8,}[a-z0-9.-]*/\1(server)/g'
 }
 
-pw() {
-  if [ -z "$CONSOLE" ]; then (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; return; fi
-  # On the console: the same step's spec in console/web/e2e/lab/, with the lab config. A spec that is not there yet is skipped.
-  local args=() spec="" x
-  for x in "$@"; do
-    case "$x" in
-      e2e/lab.spec.ts) spec="fix.spec.ts"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
-      e2e/*.spec.ts) spec="${x#e2e/}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
-      *) args+=("$x") ;;
-    esac
-  done
-  if [ -n "$spec" ] && [ ! -f "$ROOT/console/web/e2e/lab/$spec" ]; then say "    not on the console yet: $spec (Goal 41)"; return 0; fi
-  (cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_CONSOLE_PORT="$PAGE_PORT" DF_E2E_PEOPLE="$OUT/test-people.json" DF_E2E_OUT="$OUT/playwright" "${args[@]}") 2>&1 | tee -a "$OUT/browser-test.log"
-}
 # The main fix comes from the PDF notice. The memory step drops the same file again.
 MAIN_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"
 MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"

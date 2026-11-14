@@ -4,12 +4,31 @@
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
-import { Refusal } from '../../kernel/auth.ts';
+import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
 import { followLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
 import { mockExport, mockSource } from './mock.ts';
 import { fileSource, logFile, storedSource, type Source } from './source.ts';
+
+/**
+ * What a signed-out reader sees of a fix's proof (G41 M2.1, as #277 for the Requests list): a server that was not
+ * fixed and a roll-back keep their server, package and state; their notes, which can name a file on this Mac, become
+ * HIDDEN_ERROR. A signed-in person, and a line with no proof, get the line as it is.
+ */
+export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
+  const p = entry.proof;
+  if (actor.role !== READER.role || !p) return entry;
+  return {
+    ...entry,
+    proof: {
+      ...p,
+      results: p.results.map((r) => (r.status === 'fixed' ? r : { ...r, note: HIDDEN_ERROR })),
+      openItems: p.openItems.map(() => HIDDEN_ERROR),
+      ...(p.undo ? { undo: p.undo.map((u) => ({ ...u, note: HIDDEN_ERROR })) } : {}),
+    },
+  };
+}
 
 /**
  * The log as a list. Its rows are the fold's rows, newest first. The kernel breaks a tie of a sort by the
@@ -25,6 +44,7 @@ export function auditList(source: Source): ListDef<LedgerEntry> {
     // `who`: the person who wrote the line and the people who approved it. Each of them finds it.
     filters: { kind: (entry) => entry.kind, who: namesOn },
     search: (rows, q) => searchLog(rows as LedgerEntry[], q),
+    show: forViewer,
   };
 }
 
