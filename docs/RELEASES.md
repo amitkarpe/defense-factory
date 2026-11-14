@@ -7,7 +7,7 @@
 3. The **gatekeeper** tags and publishes a **GitHub Release** (tag, title, "Latest" badge), **after the goal's close-out PR merges**. Tag the close-out commit.
 4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
 5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
-6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; the screenshots are also release assets (`use-light.png`, `use-dark.png`; add a GIF asset when a flow changes) and are shown in the notes. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
+6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; the screenshots are also release assets (the files in `docs/releases/<version>/`; add a GIF asset when a flow changes) and are shown in the notes. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
 7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
 ## The shape (Amit, 14 Nov 2026)
