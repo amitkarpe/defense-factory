@@ -16,6 +16,7 @@ export function Badge(props: { tone?: Tone; icon?: Icon; children: ReactNode; cl
   const Mark = props.icon;
   return (
     <span
+      data-part="badge"
       className={cx(
         'inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold whitespace-nowrap',
         TONES[props.tone ?? 'plain'],
