@@ -45,6 +45,16 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
     ...(n.handled ?? []).map((line, i) => ({ label: `♻️ Handled before ${i + 1}`, value: line })),
     ...(n.sameAs ? [{ label: '🤖 The same notice', value: n.sameAs }] : []),
     ...(n.notHere.length ? [{ label: 'No server has', value: n.notHere.join(', ') }] : []),
+    // LIVE (Goal 41, slice 2.2f): the scanner may not be finished with a server, as the old page said it.
+    ...(n.behind
+      ? [
+          {
+            label: 'The scanner',
+            value:
+              '⏳ The scanner may not be finished with these servers. Read the notice again in a few minutes.',
+          },
+        ]
+      : []),
     ...n.person.map((p, i) => ({ label: `A person checks ${i + 1}`, value: p })),
     ...n.problems.map((p, i) => ({ label: `For a person ${i + 1}`, value: p })),
     ...(n.agent ? [{ label: 'AI reader', value: n.agent }] : []),
@@ -197,6 +207,7 @@ function FixIt({
   text,
   mail,
   recorded,
+  fixable,
   onRecorded,
 }: {
   kit: ListToolsKit;
@@ -204,6 +215,8 @@ function FixIt({
   text: string;
   mail: string;
   recorded: Recorded | null;
+  /** True when the notice offers a fix. False: it is recorded to answer a hosted or a not-ours row. */
+  fixable: boolean;
   onRecorded: (recorded: Recorded | null) => void;
 }) {
   const [busy, setBusy] = useState(false),
@@ -236,7 +249,9 @@ function FixIt({
         await kit
           .post('/v1/operations/commands/mail-done', { input: { names: [mail] } })
           .catch(() => undefined);
-      return 'Recorded. Ask to fix it, or to decline it.';
+      return fixable
+        ? 'Recorded. Ask to fix it, or to decline it.'
+        : 'Recorded. Confirm the answer, or leave it open.';
     });
   const groups = recorded?.match.groups ?? [];
   // Only the groups that a person ticked are asked for. A decline keeps the whole list, as it always did.
@@ -285,7 +300,7 @@ function FixIt({
       <Actions>
         {!recorded && (
           <Button type="button" look="primary" disabled={busy} onClick={() => void record()}>
-            Record it to fix it
+            {fixable ? 'Record it to fix it' : 'Record it to answer it'}
           </Button>
         )}
         {recorded && groups.length > 0 && !done && (
@@ -483,6 +498,16 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     clear();
     setChosen((was) => was.filter((_, i) => i !== at));
   };
+  // LIVE (Goal 41, slice 2.2f): a notice is recorded to fix its groups, or to answer a hosted or a not-ours row: a
+  // confirmation names the record of its notice. A notice with no fix at all (Confluence is hosted) can be recorded too.
+  const toAnswer = (answers[0]?.register ?? []).filter(
+    (r) => (r.outcome === 'hosted' || r.outcome === 'not-ours') && !r.before,
+  );
+  const recordable =
+    answers.length === 1 &&
+    !pilot &&
+    chosen.length <= 1 &&
+    ((answers[0]?.fixes.length ?? 0) > 0 || toAnswer.length > 0);
   const read = async () => {
     const mine = ++round.current;
     setBusy(true);
@@ -637,13 +662,14 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             </section>
           )}
           {/* One recorded notice only: several files are read, not recorded as one. */}
-          {answers.length === 1 && answers[0].fixes.length > 0 && !pilot && chosen.length <= 1 && (
+          {recordable && (
             <FixIt
               kit={kit}
               name={chosen[0]?.name ?? (live ? pastedName(text) : TABLE_NAME)}
               text={chosen[0]?.text ?? text}
               mail={chosen.length ? '' : mail}
               recorded={recorded}
+              fixable={(answers[0]?.fixes.length ?? 0) > 0}
               onRecorded={setRecorded}
             />
           )}

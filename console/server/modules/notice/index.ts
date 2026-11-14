@@ -195,6 +195,8 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
   return {
     ...row,
     ...(a.agent ? { agent: a.agent } : {}),
+    // Goal 41, slice 2.2f: the scanner may not be finished with a server, as the old page said in its needs-a-person box.
+    ...(match.scannerBehind ? { behind: true } : {}),
     ...(Array.isArray(a.answers)
       ? { answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person } }
       : {}),

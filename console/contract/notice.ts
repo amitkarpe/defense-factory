@@ -52,6 +52,9 @@ export interface NoticeRow {
   }[];
   /** LIVE (Goal 41, slice 2.2b): rows that could not be checked, because no lab server answered ("name (CVE-…)"). */
   unchecked?: string[];
+  /** LIVE (Goal 41, slice 2.2f): a server runs an older version than the notice asks for, although the scanner
+   * lists nothing: the scanner may not have finished, so a person reads the notice again in a few minutes. */
+  behind?: boolean;
 }
 
 /** The four answers of a notice (Goal 4), as the old pilot page counted them. */

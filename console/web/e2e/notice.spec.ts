@@ -391,3 +391,85 @@ test('Notice: the sample refusal of a Confirm shows its words, with no console e
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
 });
+
+// Goal 41, slice 2.2f: a server that the scanner has not caught up with is said in the drawer, as the old page said it,
+// so the lab's notices step can wait and read the notice again instead of failing on a row that will close by itself.
+test('Notice: a server the scanner has not caught up with is said in the drawer', async ({ page }) => {
+  const answer = {
+    id: 'lab.csv',
+    order: 0,
+    state: 'person',
+    stateText: 'A person reads it',
+    items: 1,
+    fixes: [],
+    servers: 0,
+    notHere: [],
+    problems: [],
+    person: ['srv-a: curl. The notice asks for a newer version than the server has.'],
+    behind: true,
+  };
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2024-1111,curl');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found.getByText('The scanner', { exact: true }).locator('xpath=..')).toContainText(
+    'The scanner may not be finished with these servers. Read the notice again in a few minutes.',
+  );
+  // A notice with no server behind says nothing about the scanner.
+  await page.unroute('**/v1/notice/read');
+  await page.route('**/v1/notice/read', (route) =>
+    route.fulfill({
+      status: 200,
+      json: { ...answer, state: 'fixes', stateText: 'Fixes found', behind: undefined },
+    }),
+  );
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(found.getByText('The scanner', { exact: true })).toHaveCount(0);
+});
+
+// Goal 41, slice 2.2f: the outcomes step confirms a notice that has no fix at all (Confluence is hosted). The drawer
+// records such a notice too, so its Confirm: no action can be asked; it asks to fix nothing.
+test('Notice: a notice with no fix but a hosted row is recorded, so its Confirm can be asked', async ({
+  page,
+}) => {
+  const answer = {
+    ...confirmAnswer([{ outcome: 'hosted', name: 'Confluence', cves: ['CVE-2023-22515'], before: false }]),
+    state: 'nothing',
+    stateText: 'Nothing to fix',
+    items: 1,
+    fixes: [],
+    servers: 0,
+    answers: { fix: 0, hosted: 1, notOurs: 0, person: 0 },
+  };
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  // A record of a notice with no fix: the sample backend would read the text again, so this test answers the record.
+  await page.route('**/v1/operations/commands/notice-drop', (route) =>
+    route.fulfill({
+      json: { command: { state: 'done', result: { matchId: 'm-1', match: { groups: [] } } } },
+    }),
+  );
+  const asked: { matchId: string; outcome: string }[] = [];
+  await page.route('**/v1/operations/commands/notice-answer', (route) => {
+    asked.push((route.request().postDataJSON() as { input: { matchId: string; outcome: string } }).input);
+    return route.fulfill({ json: { command: { state: 'asked' } } });
+  });
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('Subject: Confluence CVE-2023-22515');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to answer it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  // There is no fix to ask for, and the hosted row can be confirmed.
+  await expect(drawer.getByRole('button', { name: /^Ask to fix/ })).toHaveCount(0);
+  const hosted = drawer
+    .getByRole('region', { name: 'What the reader found' })
+    .getByRole('region', { name: '☁️ Hosted, no action' });
+  await hosted.getByRole('button', { name: 'Confirm: no action' }).click();
+  await expect(note(page, 'Asked. A manager decides.')).toBeVisible();
+  expect(asked).toEqual([{ matchId: 'm-1', outcome: 'hosted' }]);
+});

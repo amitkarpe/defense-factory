@@ -11,6 +11,10 @@ export const SHOTS = process.env.DF_E2E_SHOTS ?? '../../.e2e-results/lab';
 export const SCENARIOS = '../../lab/scenarios';
 /** A path that lab/e2e.sh names from app/ (for example ../lab/scenarios/agency-notice.pdf), from console/web. */
 export const fromLab = (path: string): string => path.replace(/^\.\.\/lab\//, '../../lab/');
+/** The console server: the page port + 8 (lab/labs.json), or DF_CONSOLE_SERVER_PORT. The page port serves only the page. */
+export const SERVER = `http://127.0.0.1:${
+  process.env.DF_CONSOLE_SERVER_PORT ?? Number(process.env.DF_CONSOLE_PORT ?? '4400') + 8
+}`;
 
 interface TestPerson {
   name: string;
@@ -93,4 +97,23 @@ export async function auditLine(page: Page, text: string | RegExp, timeout = 35 
     await expect(line).toBeVisible({ timeout: 5_000 });
   }).toPass({ timeout, intervals: [15_000] });
   return line;
+}
+
+/** How many commands the bridge has sent to servers since it started, as the console's lab panel reads it. Every
+ * command goes through one function in the bridge, so an unchanged count proves that a click sent nothing. */
+export async function commandsSent(page: Page): Promise<number> {
+  const answer = await page.request.get(`${SERVER}/v1/overview/lab`);
+  if (answer.status() !== 200) throw new Error(`The console's lab answer is ${answer.status()}.`);
+  const lab = (await answer.json()) as { health?: { commandsSent?: number } | null };
+  if (typeof lab.health?.commandsSent !== 'number')
+    throw new Error('The bridge did not answer the console: there is no command count.');
+  return lab.health.commandsSent;
+}
+
+/** The number of lines of one kind in the log, as the console's own list counts them (the old page counted them on
+ * its Audit tab). */
+export async function linesOf(page: Page, kind: string): Promise<number> {
+  const answer = await page.request.get(`${SERVER}/v1/audit/entries?kind=${kind}&limit=200`);
+  if (answer.status() !== 200) throw new Error(`The log's ${kind} lines: ${answer.status()}.`);
+  return ((await answer.json()) as { total: number }).total;
 }
