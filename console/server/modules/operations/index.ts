@@ -4,7 +4,7 @@
 // LIVE: the bridge's read route of the card, with the person's session. The bridge reads AWS; the console does not.
 import { CARDS, type Card } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
-import { Refusal, type Actor } from '../../kernel/auth.ts';
+import { READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import { listRoutes } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import type { Reader } from '../../kernel/db.ts';
@@ -29,7 +29,7 @@ const JOB_ID = /^[A-Za-z0-9-]{1,64}$/;
 /** A signed-out reader sees that work ended with an error, never its words: they can name a file on this Mac (PR #270). */
 export const HIDDEN_ERROR = 'The work did not complete. Sign in to see why.';
 const forReader = (actor: Actor, body: unknown): unknown =>
-  actor.role === 'reader' && body && typeof body === 'object' && 'error' in body && body.error
+  actor.role === READER.role && body && typeof body === 'object' && 'error' in body && body.error
     ? { ...body, error: HIDDEN_ERROR }
     : body;
 
