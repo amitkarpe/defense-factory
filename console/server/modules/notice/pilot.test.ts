@@ -13,6 +13,7 @@ import { PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { operationsModule } from '../operations/index.ts';
 import { noticeModule } from './index.ts';
+import { PILOT_HIDDEN } from './pilot.ts';
 
 const DIR = new URL('../../../../lab/pilot/', import.meta.url);
 const INVENTORY = readFileSync(new URL('pilot-inventory.example.json', DIR), 'utf8');
@@ -30,15 +31,17 @@ function pilot(inventory = INVENTORY) {
     DF_OSV_DIR: join(dir, 'osv'),
   });
   const s = server('MOCK', undefined, undefined, [noticeModule(), operationsModule()]);
-  const read = async () => {
+  // Ben signs in (MOCK: the person switch); a call without him is the signed-out reader.
+  const read = async (who: 'Ben Tan' | null = 'Ben Tan') => {
     const r = await s.call(
       '/v1/notice/read',
-      PAGE,
+      who ? { ...PAGE, 'x-df-person': encodeURIComponent(who) } : PAGE,
       post(JSON.stringify({ name: 'advisory-pilot-example.csv', text: NOTICE })),
     );
     return { status: r.status, body: (await r.json()) as NoticeRow & { error?: string } };
   };
-  const get = async <T>(path: string) => (await (await s.call(path)).json()) as T;
+  const get = async <T>(path: string, who: 'Ben Tan' | null = 'Ben Tan') =>
+    (await (await s.call(path, who ? { 'x-df-person': encodeURIComponent(who) } : {})).json()) as T;
   /** An Amazon Linux cache that says `curl` is fixed in `version` for CVE-2023-38545, fetched `days` ago. */
   const alas = (version: string, days = 0, id = 'ALAS2023-2023-412') => {
     const [v, release] = version.split('-');
@@ -144,6 +147,9 @@ test('pilot: a file that cannot be read is said, and a notice is refused; a line
     body.error,
     'The pilot inventory file cannot be read: The inventory file is not valid JSON. Fix the file and reload.',
   );
+  // A signed-out reader gets fixed words, in both places.
+  assert.equal((await p.read(null)).body.error, PILOT_HIDDEN);
+  assert.deepEqual((await p.get<PilotInfo>('/v1/notice/pilot', null)).problems, [PILOT_HIDDEN]);
   // The file is read again at each request: a fixed file needs no restart.
   const odd = JSON.parse(INVENTORY) as { servers: { packages: unknown[] }[] };
   odd.servers[0].packages.push({ name: 'openssl', version: '3.0.9' }, { name: 'bad name', version: '1' });
@@ -152,6 +158,18 @@ test('pilot: a file that cannot be read is said, and a notice is refused; a line
   assert.equal(info.label, 'Pilot inventory: 4 servers, 2 register entries');
   assert.equal(info.problems.length, 2);
   assert.ok(info.problems.includes('pilot-web-1: openssl is listed twice. The first line is used.'));
+});
+
+test('pilot: a line of the file can hold a value of the file itself (a path): a signed-out reader never gets it', async () => {
+  const inv = JSON.parse(INVENTORY) as { register: { products: { version?: string }[] } };
+  inv.register.products[0].version = '/Users/example/private/product-build';
+  const p = pilot(JSON.stringify(inv));
+  const mine = await p.get<PilotInfo>('/v1/notice/pilot');
+  assert.equal(mine.problems.length, 1);
+  assert.match(mine.problems[0], /\/Users\/example\/private\/product-build/);
+  const reader = await p.get<PilotInfo>('/v1/notice/pilot', null);
+  assert.deepEqual(reader.problems, ['Line 1 of the inventory file was not used. Sign in to see why.']);
+  assert.doesNotMatch(JSON.stringify(reader), /Users/);
 });
 
 test('pilot mode is MOCK only, and off without the variable', async () => {

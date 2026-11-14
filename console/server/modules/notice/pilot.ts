@@ -43,10 +43,20 @@ export function pilotInventory(env: NodeJS.ProcessEnv = process.env): Inventory 
   return inv.servers.length ? inv : refuse(inv.problems.join(' '));
 }
 
-export const pilotInfo = (inv: Inventory): PilotInfo =>
+/** The words a signed-out reader gets for an inventory that cannot be read: a line of the file can hold a value of
+ * the file itself (a register version can be a path), so only a signed-in person reads the lines (as #272, #277). */
+export const PILOT_HIDDEN = 'The pilot inventory file cannot be read. Sign in to see why.';
+const hiddenLine = (_: string, i: number): string =>
+  `Line ${i + 1} of the inventory file was not used. Sign in to see why.`;
+
+export const pilotInfo = (inv: Inventory, reader = false): PilotInfo =>
   inv.servers.length
-    ? { label: inventoryLabel(inv), ok: true, problems: inv.problems }
-    : { label: 'Pilot inventory cannot be read', ok: false, problems: inv.problems };
+    ? { label: inventoryLabel(inv), ok: true, problems: reader ? inv.problems.map(hiddenLine) : inv.problems }
+    : {
+        label: 'Pilot inventory cannot be read',
+        ok: false,
+        problems: reader ? [PILOT_HIDDEN] : inv.problems,
+      };
 
 /** The second sources for these rows: the ALAS cache, and the OSV.dev cache for the npm, pip and maven parts. */
 export async function pilotSources(

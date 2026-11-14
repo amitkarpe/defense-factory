@@ -23,6 +23,6 @@ For the read-only pilot in [`docs/discovery/pilot-plan.md`](../../docs/discovery
 - A file that cannot be read is **said in the drawer** and a notice is refused. An empty inventory is never used: it would call every package "not ours".
 - With no `register`, nothing is called "hosted" or "not ours". A package that no server has goes to a person.
 - A notice as free text, a PDF or a mail shows "Could not read" and goes to a person: the AI reader is off.
-- A line that cannot be used (a bad name, a package listed twice on one server) is dropped, and the drawer lists it.
+- A line that cannot be used (a bad name, a package listed twice on one server) is dropped, and the drawer lists it. The drawer shows the lines to a named person only (pick your name at the top): a line can hold a value of the file itself, such as a path. Signed out, it says only that a line was not used.
 - A row that the notice alone calls fixed is **not** called safe, even when the inventory shows a higher version: it is "Needs a person (one source only)". The notice is the only source of the fixed version here, and a notice can be wrong. The answers are only as current as your table.
 - A notice is **only read**: nothing is recorded and nothing is fixed, and no sample notice is listed. Only the Notice page uses the inventory; the other pages still show their invented sample data.
