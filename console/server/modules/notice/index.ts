@@ -112,8 +112,7 @@ const plain = (name: string, fallback: string): string =>
   /^[^\u0000-\u001f/\\]{1,120}$/.test(name) ? name : fallback;
 
 /** A product name as a line of the drawer may show it: a plain name, or "a product" when it could hold a path. */
-const productName = (name: string): string =>
-  /^[\w@.+:/-]{1,100}$/.test(name) && !name.startsWith('/') ? name : 'a product';
+const productName = (name: string): string => plain(name, 'a product');
 
 /** One row of a match ("name (CVE-…)"): its plain name and its CVE number, and nothing else of the notice. */
 const cveLine = (entry: string): string => {

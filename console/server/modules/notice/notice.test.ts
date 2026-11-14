@@ -381,3 +381,30 @@ test('LIVE: a notice’s own free text and paths never reach the row', () => {
   assert.equal(json(row).includes('for the quote'), false);
   assert.match(row.handled?.[0] ?? '', /CVE-2024-4444/);
 });
+
+test('LIVE: a product name with spaces stays, and a relative or Windows path is "a product"', () => {
+  const entry = (name: string, cve: string) => ({
+    outcome: 'hosted',
+    name,
+    names: [name],
+    cves: [cve],
+    reason: 'Hosted.',
+  });
+  const row = fromBridge('lab.csv', {
+    itemCount: 3,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        entry('GitLab Runner', 'CVE-2024-1001'),
+        entry('C:/Users/mei/x', 'CVE-2024-1002'),
+        entry('a/b/c', 'CVE-2024-1003'),
+      ],
+    },
+  });
+  assert.deepEqual(
+    row.register?.map((r) => r.name),
+    ['GitLab Runner', 'a product', 'a product'],
+  );
+});
