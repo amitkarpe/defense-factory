@@ -30,7 +30,9 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
     { label: 'Servers that need a fix', value: String(n.servers) },
     ...n.fixes.map((f, i) => ({
       label: `Fix ${i + 1} · ${f.urgency}`,
-      value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical}` : ''}`,
+      // A critical fix says so, and that it needs two approvals (G41 slice 2.3a): the old review card's warning,
+      // before a person records or asks for anything.
+      value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical} It needs two approvals.` : ''}`,
     })),
     // Pilot mode (Goal 41): the four answers of the notice, as the old pilot page counted them.
     ...(n.answers
