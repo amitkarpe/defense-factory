@@ -184,7 +184,7 @@ const STATES: Record<string, string> = {
   unknown: 'Result not known',
 };
 /** The job a change started, or the words of its refusal. */
-const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'said' | 'windowReason'> => {
+const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'said'> => {
   const result = r.result as {
     jobId?: unknown;
     runId?: unknown;
@@ -197,10 +197,6 @@ const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'sa
     ...(typeof job === 'string' ? { jobId: job } : {}),
     ...(typeof result?.pendingId === 'string' ? { pendingId: result.pendingId } : {}),
     ...(typeof result?.error === 'string' ? { said: result.error } : {}),
-    // A fix outside the maintenance window: the reason goes on with its second approval (Codex P1 on #270).
-    ...(typeof (r.input as { windowReason?: unknown } | null)?.windowReason === 'string'
-      ? { windowReason: (r.input as { windowReason: string }).windowReason }
-      : {}),
   };
 };
 export const operationRows = (action: string, requests: RequestView[]): OperationRow[] =>

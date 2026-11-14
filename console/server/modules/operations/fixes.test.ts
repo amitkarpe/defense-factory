@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from '../../../../app/src/core/samplenotice.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
-import { operationsModule } from './index.ts';
+import { HIDDEN_ERROR, operationsModule } from './index.ts';
 
-type Command = { id: string; state: string; result: Record<string, unknown> | null };
+type Command = { id: string; state: string; target?: string; result: Record<string, unknown> | null };
 let n = 0;
 const key = () => `fixes-key-${String(++n).padStart(6, '0')}`;
 const sender =
@@ -118,6 +118,9 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     const call = fb.calls.at(-1)!;
     if (call.url.endsWith('/api/signin/me')) return PEOPLE[call.headers['x-df-session']]();
     if (call.url.endsWith('/api/match')) return Response.json({ matchId: 'm-1', match: { groups: [] } });
+    // A run and a job that ended with an error naming a file on the bridge's Mac.
+    if (call.url.endsWith(`/api/runs/${RUN}`) || call.url.endsWith(`/api/functions/jobs/${RUN}`))
+      return Response.json({ state: 'done', results: [], error: 'Failed: /Users/someone/.lab/run.json' });
     return Response.json({ runId: RUN });
   });
   const s = server('LIVE', fb.ask, undefined, [operationsModule()]);
@@ -131,12 +134,12 @@ test('LIVE: each step posts its one bridge route with the session of the person 
   assert.deepEqual(posts().at(-1), [
     '/api/match',
     'ben-token',
-    JSON.stringify({ files: [NOTICE], names: [NOTICE.name] }),
+    // recordOnly: the bridge never starts a fix by itself for a notice recorded here, also of an earned type.
+    JSON.stringify({ files: [NOTICE], names: [NOTICE.name], recordOnly: true }),
   ]);
   for (const [name, path, input] of [
-    // The window reason goes on to the bridge, which asks for it when a fix restarts a server outside the window.
-    ['fix-run', '/api/runs', { matchId: 'm-1', groupIds: ['@scope/name@1.2.3'], windowReason: 'Urgent' }],
-    ['fix-second', '/api/runs/second', { pendingId: 'p-1', windowReason: 'Urgent' }],
+    ['fix-run', '/api/runs', { matchId: 'm-1', groupIds: ['@scope/name@1.2.3'] }],
+    ['fix-second', '/api/runs/second', { pendingId: 'p-1' }],
     ['fix-decline-second', '/api/runs/second/decline', { pendingId: 'p-1', reason: 'Not now' }],
     ['fix-decline', '/api/decline', { matchId: 'm-1', groupIds: ['curl@8.4.0'], reason: 'Not now' }],
     ['notice-answer', '/api/answers', { matchId: 'm-1', outcome: 'not-ours' }],
@@ -150,8 +153,41 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     assert.equal(done.command?.state, 'done', name);
     assert.deepEqual(posts().at(-1), [path, 'mei-token', JSON.stringify(input)]);
   }
+  // The reason to restart outside the window is the approving manager's own, at the approval (#264). An asker's
+  // reason is not kept; a command that takes nothing more refuses one.
+  for (const name of ['fix-run', 'fix-second'] as const) {
+    const input = name === 'fix-run' ? { matchId: 'm-1', groupIds: ['curl@8.4.0'] } : { pendingId: 'p-1' };
+    const asked = await send(`/v1/operations/commands/${name}`, 'Ben Tan', {
+      input: { ...input, windowReason: 'The asker wrote this' },
+    });
+    const done = await send(`/v1/operations/approvals/${name}`, 'Mei Lin', {
+      command: asked.command!.id,
+      decision: { windowReason: 'Mei: the patch cannot wait' },
+    });
+    assert.equal(done.command?.state, 'done', name);
+    assert.deepEqual(JSON.parse(String(posts().at(-1)![2])), {
+      ...input,
+      windowReason: 'Mei: the patch cannot wait',
+    });
+    assert.doesNotMatch(String(asked.command!.target), /asker/, 'no free text in the request');
+  }
+  const decline = await send('/v1/operations/commands/fix-decline', 'Ben Tan', {
+    input: { matchId: 'm-1', groupIds: ['curl@8.4.0'], reason: 'Not now' },
+  });
+  const extra = await send('/v1/operations/approvals/fix-decline', 'Mei Lin', {
+    command: decline.command!.id,
+    decision: { windowReason: 'x' },
+  });
+  assert.equal(extra.status, 400);
+
   const run = await s.call(`/v1/operations/runs/${RUN}`, { 'x-df-session': 'ben-token' });
   assert.equal(run.status, 200);
   assert.equal(fb.calls.at(-1)!.url.replace(/^http:\/\/[^/]+/, ''), `/api/runs/${RUN}`);
+  // A signed-out reader sees that the work ended with an error, never its words; a signed-in person sees them.
+  assert.match(((await run.json()) as { error: string }).error, /run\.json/);
+  for (const path of [`/v1/operations/runs/${RUN}`, `/v1/operations/functions/jobs/${RUN}`]) {
+    const unsigned = (await (await s.call(path, PAGE)).json()) as { error: string };
+    assert.equal(unsigned.error, HIDDEN_ERROR, path);
+  }
   assert.equal((await s.call('/v1/operations/runs/x', { 'x-df-session': 'ben-token' })).status, 400);
 });

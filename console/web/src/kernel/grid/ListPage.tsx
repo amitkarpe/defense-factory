@@ -28,6 +28,8 @@ import {
   RefreshIcon,
   say,
   SearchField,
+  Form,
+  TextField,
 } from '../ui/index.ts';
 import type { Answer, Load } from './cache.ts';
 import { GridView } from './GridView.tsx';
@@ -205,9 +207,11 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const visible = query.columns?.length
     ? page.columns.filter((c) => c.opens || query.columns!.includes(c.id))
     : page.columns;
-  const run = async (action: SelectionAction) => {
+  const run = async (action: SelectionAction, answer?: string) => {
     try {
-      say(await action.run(forServer(selection), kit), 'ok');
+      // An empty answer says nothing: the action stopped by itself (a page that the person left).
+      const words = await action.run(forServer(selection), kit, answer);
+      if (words) say(words, 'ok');
       // A command may have changed the list (M3: Approve): look again, so the grid shows it now.
       void cache.check();
     } catch (error) {
@@ -370,23 +374,53 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 function ActionButton(props: {
   action: SelectionAction;
   disabled: boolean;
-  onRun(action: SelectionAction): Promise<void>;
+  onRun(action: SelectionAction, answer?: string): Promise<void>;
 }) {
   const may = useMay(props.action.action);
   const [busy, setBusy] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [answer, setAnswer] = useState('');
   if (!may) return null;
+  const go = (written?: string) => {
+    setBusy(true);
+    void props.onRun(props.action, written).finally(() => setBusy(false));
+  };
+  const { ask } = props.action;
   return (
-    <Button
-      look="primary"
-      icon={props.action.icon}
-      disabled={props.disabled || busy}
-      data-action={props.action.id}
-      onClick={() => {
-        setBusy(true);
-        void props.onRun(props.action).finally(() => setBusy(false));
-      }}
-    >
-      {props.action.title}
-    </Button>
+    <>
+      <Button
+        look="primary"
+        icon={props.action.icon}
+        disabled={props.disabled || busy}
+        data-action={props.action.id}
+        onClick={() => (ask ? setAsking(true) : go())}
+      >
+        {props.action.title}
+      </Button>
+      {ask && (
+        <Drawer open={asking} onClose={() => setAsking(false)} title={props.action.title} about={ask.about}>
+          <Form
+            onSubmit={(event) => {
+              event.preventDefault();
+              setAsking(false);
+              go(answer.trim());
+              setAnswer('');
+            }}
+          >
+            <TextField
+              label={ask.label}
+              required
+              maxLength={200}
+              autoFocus
+              value={answer}
+              onChange={(event) => setAnswer(event.target.value)}
+            />
+            <Button look="primary" icon={props.action.icon} type="submit" disabled={!answer.trim()}>
+              {props.action.title}
+            </Button>
+          </Form>
+        </Drawer>
+      )}
+    </>
   );
 }

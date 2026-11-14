@@ -224,6 +224,10 @@ export function promoteProblem(r: TypeRecord): string {
  * All or nothing: when one fix of the notice needs a restart or is critical, or the notice touches more servers
  * than the limit, nothing starts by itself and `why` says so. Then the whole notice waits for Approve, as before.
  */
+/** A notice recorded from the console (`recordOnly`) never starts a fix by itself, also of a promoted type: the console
+ * asks a manager for every fix (M5, gatekeeper on PR #270). Recording a notice must not start work. */
+export const startsByItself = (body: { recordOnly?: unknown }): boolean => body.recordOnly !== true;
+
 export function autoPick(groups: FixGroup[], limit: number): { groups: FixGroup[]; why: string } {
   if (!groups.length) return { groups: [], why: "" };
   const wait = (reason: string) => ({ groups: [], why: `Not started by itself: ${reason} This notice waits for Approve.` });

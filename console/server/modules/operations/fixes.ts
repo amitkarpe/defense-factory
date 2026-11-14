@@ -29,13 +29,14 @@ const groups = (raw: unknown): string[] => {
   return list as string[];
 };
 const reason = (raw: unknown): string => text(raw, 80) || 'No reason';
-/** Why a fix that restarts a server may run outside the maintenance window. The bridge asks for it only then. */
+/** The approving manager's own reason to restart outside the maintenance window (#264, FUTURE row 40): given at each
+ * approval, never by the asker and never taken from a stored request. The bridge asks for it only then. */
 const windowOf = (raw: unknown): { windowReason?: string } => {
-  const w = text(raw, 200);
+  const w = text(fields(raw).windowReason, 200);
+  if (fields(raw).windowReason !== undefined && !w)
+    throw new Refusal(400, 'Write the reason, in 200 characters at most.');
   return w ? { windowReason: w } : {};
 };
-const outside = (input: { windowReason?: string }) =>
-  input.windowReason ? `, outside the window: ${input.windowReason}` : '';
 
 /** Record a notice and match it: the bridge writes the drop's log line and keeps the match for a fix. */
 export const noticeDrop = {
@@ -45,23 +46,21 @@ export const noticeDrop = {
     const name = text(f.name, 120);
     const body = typeof f.text === 'string' && f.text.length <= MAX_BYTES ? f.text : '';
     if (!name || !body.trim()) throw new Refusal(400, 'Paste the notice.');
-    return { files: [{ name, text: body }], names: [name] };
+    // recordOnly: the bridge records the notice and never starts a fix by itself, also of an earned type (PR #270).
+    return { files: [{ name, text: body }], names: [name], recordOnly: true };
   },
 };
 export const fixRun = change(
   'fix-run',
-  (raw) => ({
-    matchId: id(fields(raw).matchId, 'notice'),
-    groupIds: groups(fields(raw).groupIds),
-    ...windowOf(fields(raw).windowReason),
-  }),
-  (input) =>
-    `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}${outside(input)}`,
+  (raw) => ({ matchId: id(fields(raw).matchId, 'notice'), groupIds: groups(fields(raw).groupIds) }),
+  (input) => `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}`,
+  windowOf,
 );
 export const fixSecond = change(
   'fix-second',
-  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), ...windowOf(fields(raw).windowReason) }),
-  (input) => `notice:the second approval of a critical fix${outside(input)}`,
+  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
+  () => 'notice:the second approval of a critical fix',
+  windowOf,
 );
 export const fixDeclineSecond = change(
   'fix-decline-second',
@@ -175,7 +174,8 @@ export function fixSample() {
     },
     'fix-run': {
       apply: async (input, run) => {
-        const i = input as { matchId: string; groupIds: string[]; windowReason?: string };
+        const i = input as { matchId: string; groupIds: string[] };
+        const windowReason = run.decision?.windowReason as string | undefined;
         const { answer, chosen: picked } = chosen(i);
         // A critical fix: this approval is the first one. Nothing runs; it waits for a second manager.
         if (picked.some((g) => g.critical)) {
@@ -183,17 +183,18 @@ export function fixSample() {
             answer,
             picked,
             () => undefined,
-            i.windowReason,
+            windowReason,
           )) as PendingFix;
           waiting.set(pending.pendingId, { ...pending, firstWho: run.who ?? '' });
           return pending;
         }
-        return start((onUpdate) => backend.approve(answer, picked, onUpdate, i.windowReason));
+        return start((onUpdate) => backend.approve(answer, picked, onUpdate, windowReason));
       },
     },
     'fix-second': {
       apply: async (input, run) => {
-        const i = input as { pendingId: string; windowReason?: string };
+        const i = input as { pendingId: string };
+        const windowReason = run.decision?.windowReason as string | undefined;
         const p = pendingOf(i.pendingId);
         // The bridge's rule: the manager who gave the first approval cannot give the second one.
         if (!run.who || run.who === p.firstWho)
@@ -201,7 +202,7 @@ export function fixSample() {
         waiting.delete(p.pendingId);
         // The old sample backend names one second approver, the Team leader; the proof says who decided here.
         return start(async (onUpdate) => ({
-          ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, i.windowReason)),
+          ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, windowReason)),
           secondApprover: run.who!,
         }));
       },

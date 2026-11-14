@@ -67,6 +67,9 @@ export interface OperationCommand<I = unknown> extends CommandBase<I> {
   readOnly?: true;
   /** Records the provider's result in this database, in the same transaction as the end state. */
   applied?(tx: Tx, input: I, result: unknown): void;
+  /** What the person who approves adds at the approval, checked (M5: a manager's own reason to restart outside the
+   * window). It goes to the provider only, never into the stored request. A command without it takes nothing. */
+  decision?(raw: unknown): Record<string, unknown>;
 }
 export type Command = ChangeCommand | OperationCommand;
 
@@ -75,6 +78,8 @@ export interface ProviderRun {
   bridge?: Bridge;
   /** The name of the person who decided. MOCK keeps the bridge's rules with it (a critical fix's second manager). */
   who?: string;
+  /** What that person added at the approval (`OperationCommand.decision`), checked. */
+  decision?: Record<string, unknown>;
 }
 /** The part that does a change outside this Mac. MOCK: a mock one. LIVE: only the kernel's own, which posts the
  * contract's closed list of bridge routes (M5); a LIVE server is never given one. */

@@ -13,7 +13,6 @@ import {
   Form,
   say,
   TextArea,
-  TextField,
 } from '../../kernel/ui/index.ts';
 
 /** What one notice says: the fixes, the servers, and what a person must read. */
@@ -51,8 +50,7 @@ const askedOrWhy = (a: Asked, said: string): string => {
 function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: string }) {
   const [recorded, setRecorded] = useState<Recorded | null>(null),
     [busy, setBusy] = useState(false),
-    [done, setDone] = useState(false),
-    [windowReason, setWindowReason] = useState('');
+    [done, setDone] = useState(false);
   if (!kit.may('operations.notice-drop')) return null;
   const go = async (work: () => Promise<string>) => {
     setBusy(true);
@@ -81,7 +79,7 @@ function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: str
       const groupIds = recorded!.match.groups.map((g) => g.id);
       const input =
         command === 'fix-run'
-          ? { matchId: recorded!.matchId, groupIds, ...(windowReason.trim() ? { windowReason } : {}) }
+          ? { matchId: recorded!.matchId, groupIds }
           : { matchId: recorded!.matchId, groupIds, reason: 'Declined on the Notice page' };
       const words = askedOrWhy(await kit.post<Asked>(`/v1/operations/commands/${command}`, { input }), said);
       setDone(true); // a list is decided once
@@ -91,14 +89,6 @@ function FixIt({ kit, name, text }: { kit: ListToolsKit; name: string; text: str
   const critical = groups.filter((g) => g.critical).length;
   return (
     <section aria-label="Fix it">
-      {recorded && groups.length > 0 && !done && (
-        <TextField
-          label="Why it may restart a server outside the window (only if a fix needs it)"
-          value={windowReason}
-          maxLength={200}
-          onChange={(event) => setWindowReason(event.target.value)}
-        />
-      )}
       <Actions>
         {!recorded && (
           <Button type="button" look="primary" disabled={busy} onClick={() => void record()}>

@@ -83,8 +83,6 @@ export interface RequestView {
   decidedBy: string | null;
   /** What the provider answered (a job id), or the words of its failure. */
   result: unknown;
-  /** The checked input of the request, as the command's own normalizer kept it. */
-  input: unknown;
 }
 /** The requests of one action, newest first. A module reads the journal through this, never with its own SQL. */
 export const requestsOf = (read: Reader, action: string): RequestView[] =>
@@ -96,7 +94,6 @@ export const requestsOf = (read: Reader, action: string): RequestView[] =>
     askedAt: r.asked_at ?? '',
     decidedBy: r.approved_by,
     result: r.result === null ? null : JSON.parse(r.result),
-    input: JSON.parse(r.input),
   }));
 
 /** JSON with the keys in order, so the same body always has the same hash. */
@@ -253,7 +250,7 @@ export function createJournal(
     /** The approval, and then the run. The label is this server's own: a request can never name it. */
     async approve(
       command: OperationCommand,
-      request: { id: string; actor: Actor; bridge?: Bridge },
+      request: { id: string; actor: Actor; bridge?: Bridge; decision?: Record<string, unknown> },
     ): Promise<CommandView> {
       const provider = operation(command);
       // Steps 1 and 2: `approved`, then `started`. Each is committed with its audit line before the provider is called.
@@ -289,7 +286,12 @@ export function createJournal(
       try {
         end = {
           state: 'done',
-          result: (await provider.apply(input, { bridge: request.bridge, who: request.actor.name })) ?? null,
+          result:
+            (await provider.apply(input, {
+              bridge: request.bridge,
+              who: request.actor.name,
+              decision: request.decision,
+            })) ?? null,
         };
       } catch (error) {
         end = {

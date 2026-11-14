@@ -319,12 +319,18 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await page.locator('[data-action="second"]').click();
   await expect(note(page, 'Asked. A manager who did not approve it first decides')).toBeVisible();
   await expect(row(page, 0)).toContainText('Second approval of a critical fix');
+  // The second manager approves with their own reason to restart outside the window (#264): a drawer asks for it.
   await as(page, second);
   await row(page, 0).getByRole('checkbox').check();
-  await page.locator('[data-action="approve"]').click();
-  // The page follows the run to its end (Codex P1 on #270).
+  await page.locator('[data-action="approve-outside"]').click();
+  const reason = page.getByRole('dialog');
+  await reason
+    .getByLabel('Your reason to restart outside the maintenance window')
+    .fill('The patch cannot wait');
+  await reason.getByRole('button', { name: 'Approve outside the window' }).click();
+  // The page follows the run to its end, and says it only when every server is fixed and healthy (PR #270).
   await expect(note(page, 'Approved. The fix runs; this page follows it')).toBeVisible();
-  await expect(note(page, /The fix ran: \d+ of \d+ servers fixed\./)).toBeVisible({ timeout: 60_000 });
+  await expect(note(page, /The fix ran: \d+ servers? fixed and healthy\./)).toBeVisible({ timeout: 60_000 });
   await expect(row(page, 0)).toContainText('Started on the bridge');
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);

@@ -16,6 +16,7 @@ export const change = <I>(
   operation: BridgeOperation,
   input: (raw: unknown) => I,
   target: (input: I) => string,
+  decision?: (raw: unknown) => Record<string, unknown>,
 ) =>
   ({
     kind: 'operation',
@@ -25,6 +26,7 @@ export const change = <I>(
     operation,
     input,
     target,
+    ...(decision ? { decision } : {}),
   }) satisfies OperationCommand<I>;
 export const nothing = () => ({});
 
