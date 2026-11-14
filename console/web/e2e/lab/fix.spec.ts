@@ -2,8 +2,8 @@
 // Ben reads the notice and asks to fix it; Mei, a manager who did not ask, approves; the bridge runs the fixed
 // command through Systems Manager and reads the versions back; the Audit line holds the proof. Runs only from
 // lab/e2e.sh (DF_E2E_LAB=1). DF_E2E_FILE is the notice (default: the lab table); DF_E2E_EXPECT names the fixes it
-// must offer; DF_E2E_GROUPS limits the ask to those fixes (the restart fix: kernel). DF_E2E_AGENT=1 also expects the
-// AI agent's summary on the proof.
+// must offer; DF_E2E_AGENT=1 also expects the AI agent's summary on the proof. The old page's other run of its spec
+// (the restart fix, DF_E2E_GROUPS=kernel) is its own spec here: e2e/lab/restart.spec.ts.
 import { expect, test } from '@playwright/test';
 import {
   approveNewest,
@@ -24,8 +24,11 @@ const expected = (process.env.DF_E2E_EXPECT ?? '').split(',').filter(Boolean);
 const only = (process.env.DF_E2E_GROUPS ?? '').split(',').filter(Boolean);
 
 test.skip(!LAB, 'Set DF_E2E_LAB=1 to run against the lab (lab/e2e.sh does).');
-// Choosing some groups of a notice (the restart fix: the kernel alone) comes with the next slice of M2.
-test.skip(only.length > 0, 'DF_E2E_GROUPS: the console asks to fix every group of a notice.');
+// A run for some groups of a notice (the restart fix: the kernel alone) is e2e/lab/restart.spec.ts.
+test.skip(
+  only.length > 0,
+  'DF_E2E_GROUPS: this run is e2e/lab/restart.spec.ts (lab/e2e.sh runs that step there).',
+);
 
 test('lab: read, ask, a manager approves, real fix, read-back, proof, audit', async ({ browser }) => {
   const ben = await signedIn(browser, 'Ben Tan');

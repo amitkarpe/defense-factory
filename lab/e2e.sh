@@ -90,7 +90,7 @@ CONSOLE=""
 if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
   # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
-  for step in FAILURE CRITICAL RESTART PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
+  for step in FAILURE CRITICAL PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
     export "DF_E2E_SKIP_$step=1"
   done
 fi
@@ -138,14 +138,18 @@ fi
 "$HERE/bridge-role.sh" up >> "$OUT/steps.log" 2>&1
 START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# Each browser step: the old page's spec, or on the console the same step's spec (defined before its first use).
+# Each browser step: the old page's spec, or on the console the same step's spec (defined before its first use). A step
+# whose console spec has its own name (one run of a spec that the old page runs twice, as the restart fix is) names it
+# first: pw --console-spec restart.spec.ts env ... npx playwright test e2e/lab.spec.ts
 pw() {
+  local named=""
+  if [ "${1:-}" = "--console-spec" ]; then named="$2"; shift 2; fi
   if [ -z "$CONSOLE" ]; then (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; return; fi
   # On the console: the same step's spec in console/web/e2e/lab/, with the lab config. A spec that is not there yet is skipped.
   local args=() spec="" x
   for x in "$@"; do
     case "$x" in
-      e2e/lab.spec.ts) spec="fix.spec.ts"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      e2e/lab.spec.ts) spec="${named:-fix.spec.ts}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
       e2e/*.spec.ts) spec="${x#e2e/}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
       *) args+=("$x") ;;
     esac
@@ -281,7 +285,9 @@ fi
 if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
   say "4r  Restart fix (the kernel, from the table file): one server at a time, the next one only after the first is back"
   mkdir -p "$OUT/restart"
-  pw env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
+  # The restart fix is its own console spec (Goal 41, slice 2.2h): the same old spec, run with the kernel alone. Its
+  # groups come from the drawer, so the console asks for the kernel only and leaves the rest for its own ask.
+  pw --console-spec restart.spec.ts env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
   grep -E "(update|check) $STACK-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
 fi
 
@@ -315,6 +321,12 @@ fi
 
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
 pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab.spec.ts
+if [ -n "$CONSOLE" ]; then
+  # The reply for the sender of the notice (the old spec reads it here, and with DF_E2E_REPLY_CLOSED=1 also expects
+  # every row closed) has no console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a console run never
+  # looks complete on it.
+  say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
+fi
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"

@@ -149,7 +149,16 @@ function AnswerRows({
 /** A recorded notice (M5 slice 5): the bridge (or the sample) keeps its match, so a fix names only its groups. */
 interface Recorded {
   matchId: string;
-  match: { groups: { id: string; pkg: string; fixedVersion: string; critical?: string }[] };
+  match: {
+    groups: {
+      id: string;
+      pkg: string;
+      fixedVersion: string;
+      critical?: string;
+      /** True when the fix takes effect only after a restart: such a group starts unticked (slice 2.2h). */
+      restart?: boolean;
+    }[];
+  };
 }
 interface Asked {
   command: { state: string; result?: { error?: unknown } | null };
@@ -200,7 +209,9 @@ function ConfirmAnswer({
 }
 
 /** Fix it (M5 slice 5, G41 slice 2.2c): record the notice, then ask to fix the groups a person ticked, or to decline
- * the whole list. A manager who did not ask decides in Approvals; a critical fix then needs a second manager there. */
+ * the whole list. A manager who did not ask decides in Approvals; a critical fix then needs a second manager there.
+ * A group that needs a restart starts unticked (G41 slice 2.2h), as the old review card said: a server restart is
+ * chosen by a person, never by a click that meant the rest. */
 function FixIt({
   kit,
   name,
@@ -221,7 +232,8 @@ function FixIt({
 }) {
   const [busy, setBusy] = useState(false),
     [done, setDone] = useState(false),
-    // A group that a person left out. All start ticked, and a new notice starts again with none left out.
+    // A group that a person left out. Every group starts ticked, and a new notice starts again with none left out,
+    // except a group whose fix needs a restart (set when the notice is recorded).
     [out, setOut] = useState<ReadonlySet<string>>(new Set());
   if (!kit.may('operations.notice-drop')) return null;
   const go = async (work: () => Promise<string>) => {
@@ -244,6 +256,8 @@ function FixIt({
       if (a.command.state !== 'done' || !r?.matchId)
         throw new Error(r?.error ?? 'The notice was not recorded.');
       onRecorded(r);
+      // A fix that needs a restart starts unticked: it takes a server down, so a person ticks it on purpose.
+      setOut(new Set(r.match.groups.filter((g) => g.restart).map((g) => g.id)));
       // A notice from the mail folder: once recorded, its mail moves into "read", as on the old page.
       if (mail)
         await kit
