@@ -65,6 +65,9 @@
 #   DF_E2E_PAGE=console        Goal 41 (#271): the steps run on the console (LIVE) instead of the old page. A fake Cognito and three
 #                              test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
 #                              critical fix's second approval. A step that is not on the console yet is skipped, with one line.
+#   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   (console only) also check a row that is already safe: the notice
+#                              drawer names its source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas,
+#                              and to DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
 #   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
 #                              Two runs with two names run at the same time and never touch each other's servers.
 set -euo pipefail
@@ -280,6 +283,34 @@ if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
   mkdir -p "$OUT/restart"
   pw env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
   grep -E "(update|check) $STACK-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
+fi
+
+if [ -n "$CONSOLE" ]; then
+  # The source of a row that is already safe (Goal 20 phase B, console only): a notice for a package that the fresh
+  # servers already have above Amazon's fix, with the scanner silent. It runs before the main fix closes that package in
+  # the log, or the row is "handled before", not "safe". The old page ran this spec by hand, after the servers were
+  # patched. It needs a fresh Amazon feed (ALAS) or Amazon Inspector; in this free lab account Inspector is not there
+  # (FUTURE row 39). DF_E2E_SOURCE_FILE names the notice, so DF_E2E_FILE (the main fix's) stays as it is.
+  if [ -z "${DF_E2E_SOURCE:-}" ]; then
+    say "4s  The source of a row already safe: not run (set DF_E2E_SOURCE=inspector|alas; DF_E2E_SOURCE_FILE names the notice)"
+  else
+    SOURCE_FILE="${DF_E2E_SOURCE_FILE:-}"
+    if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "alas" ]; then SOURCE_FILE="../lab/scenarios/alas-curl-notice.csv"; fi
+    if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "inspector" ]; then SOURCE_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"; fi
+    if [ -z "$SOURCE_FILE" ]; then
+      say "4s  The source of a row already safe: not run (DF_E2E_SOURCE=$DF_E2E_SOURCE is not inspector|alas)"
+    else
+      if [ "$DF_E2E_SOURCE" = "alas" ]; then
+        say "4s  The Amazon Linux advisories: read from Amazon's public feed (read-only, no AWS account)"
+        DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" --force >> "$OUT/steps.log" 2>&1 \
+          || { echo "STOP: the ALAS feed could not be read, so the source rows cannot be checked." >&2; exit 1; }
+      fi
+      say "4s  The source of a row already safe ($DF_E2E_SOURCE): the notice drawer names its source. Nothing is approved"
+      pw env DF_E2E_SOURCE="$DF_E2E_SOURCE" DF_E2E_FILE="$SOURCE_FILE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab-source.spec.ts
+      # The rest of the run stays "one source only" (the memory pairs, M4): the cache was only for this step.
+      if [ "$DF_E2E_SOURCE" = "alas" ]; then /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"; fi
+    fi
+  fi
 fi
 
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
@@ -538,22 +569,6 @@ if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
 fi
 curl -fs "$API"/api/ledger > "$OUT/ledger.json" || true
-
-if [ -n "$CONSOLE" ]; then
-  # The source of a row that is already safe: the old page ran this spec by hand, after the fix. It needs a fresh
-  # Amazon feed (ALAS) or Amazon Inspector; in this free lab account Inspector is not there (FUTURE row 39).
-  if [ -n "${DF_E2E_SOURCE:-}" ] && [ -n "${DF_E2E_FILE:-}" ]; then
-    if [ "$DF_E2E_SOURCE" = "alas" ]; then
-      say "6s  The Amazon Linux advisories: read from Amazon's public feed (read-only, no AWS account)"
-      DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" --force >> "$OUT/steps.log" 2>&1 \
-        || { echo "STOP: the ALAS feed could not be read, so the source rows cannot be checked." >&2; exit 1; }
-    fi
-    say "6s  The source of a row already safe ($DF_E2E_SOURCE): the notice drawer names its source. Nothing is approved"
-    pw env DF_E2E_SOURCE="$DF_E2E_SOURCE" DF_E2E_FILE="$DF_E2E_FILE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab-source.spec.ts
-  else
-    say "6s  The source of a row already safe: not run (set DF_E2E_SOURCE=inspector|alas and DF_E2E_FILE)"
-  fi
-fi
 
 if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   say "6t  AWS's own record (Audit page): the fix under the manager's session, and a drop that started nothing (reads only)"

@@ -1,9 +1,10 @@
 // A row that is already safe names its source, on the console (Goal 41, M2): the checks of the old page's
 // app/e2e/lab-source.spec.ts. On patched lab servers where the scanner is silent, a row is "already safe" only with a
 // fixed version from a source the notice cannot write. The notice drawer must say which source, and an Amazon Linux
-// advisory is a link to Amazon's own page. Reads only; nothing is approved. Run after the lab fix, near the end of
-// lab/e2e.sh (console only):
-//   DF_E2E_SOURCE=alas DF_E2E_FILE=../lab/scenarios/alas-curl-notice.csv (with DF_E2E_PAGE=console)
+// advisory is a link to Amazon's own page. Reads only; nothing is approved. Run before the main fix (or the row is
+// "handled before"), with a fresh second source:
+//   DF_E2E_SOURCE=alas DF_E2E_FILE=../lab/scenarios/alas-curl-notice.csv (lab/e2e.sh sets both: the notice comes from
+//   DF_E2E_SOURCE_FILE, so the main fix's DF_E2E_FILE is not touched)
 import { expect, test } from '@playwright/test';
 import { fromLab, LAB, readNotice, SHOTS, signedIn } from './kit.ts';
 
