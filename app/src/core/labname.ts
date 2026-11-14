@@ -115,7 +115,9 @@ export function fleetRoom(quota: number, running: number, mine: number, want: nu
   if (!(FLEET_SIZES as readonly number[]).includes(want)) return { ok: false, why: `A fleet has ${FLEET_SIZES.join(", ")} servers, not ${want}.` };
   // A count that is negative or fractional is a mistake, never "room" (a negative `mine` would add servers to the need silently).
   const whole = (n: number) => Number.isInteger(n) && n >= 0;
-  if (!whole(mine) || !whole(running) || !whole(quota)) return { ok: false, why: "The number of servers this lab runs, the vCPUs in use and the quota must be whole numbers from 0. Nothing was changed." };
+  if (!whole(mine) || !whole(running)) return { ok: false, why: "The number of servers this lab runs and the vCPUs in use must be whole numbers from 0. Nothing was changed." };
+  // A quota of 0 is no room at all: this lab's own fleet would "fit" and look like room that is not there.
+  if (!Number.isInteger(quota) || quota < 1) return { ok: false, why: `The account's vCPU quota must be a whole number of 1 or more, not ${quota}. Nothing was changed.` };
   const need = Math.max(0, want - mine) * VCPUS_PER_SERVER;
   if (running + need <= quota) return { ok: true, why: "" };
   const room = Math.max(0, Math.floor((quota - running) / VCPUS_PER_SERVER));
