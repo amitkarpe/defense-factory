@@ -174,6 +174,8 @@ test('LIVE: each step posts its one bridge route with the session of the person 
   const decline = await send('/v1/operations/commands/fix-decline', 'Ben Tan', {
     input: { matchId: 'm-1', groupIds: ['curl@8.4.0'], reason: 'Not now' },
   });
+  // A decline's reason is free text: it never goes into the public target.
+  assert.equal(decline.command!.target, 'notice:decline');
   const extra = await send('/v1/operations/approvals/fix-decline', 'Mei Lin', {
     command: decline.command!.id,
     decision: { windowReason: 'x' },

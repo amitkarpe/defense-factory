@@ -190,6 +190,13 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     () => ({ post: (path, body) => door.post(path, body, newKey()), get: door.get, save: saveFile }),
     [door],
   );
+  // The page's lifetime: an action that follows work stops when the person leaves this page (PR #270).
+  const life = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    life.current = controller;
+    return () => controller.abort();
+  }, []);
   const tools: ListToolsKit = {
     ...kit,
     source: page.source,
@@ -210,7 +217,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const run = async (action: SelectionAction, answer?: string) => {
     try {
       // An empty answer says nothing: the action stopped by itself (a page that the person left).
-      const words = await action.run(forServer(selection), kit, answer);
+      const words = await action.run(forServer(selection), { ...kit, signal: life.current?.signal }, answer);
       if (words) say(words, 'ok');
       // A command may have changed the list (M3: Approve): look again, so the grid shows it now.
       void cache.check();

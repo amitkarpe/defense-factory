@@ -1,7 +1,7 @@
 // What Approvals says after an approval, and after a fix run (PR #270, the gatekeeper's items 5 and 6).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { approved, runVerdict } from './facts.ts';
+import { approved, doneWords, runVerdict } from './facts.ts';
 
 const answer = (state: string, result: unknown) =>
   ({ command: { state, result } }) as Parameters<typeof approved>[0];
@@ -47,4 +47,9 @@ test('a fix run: only every server fixed and healthy is "ran"', () => {
   );
   assert.throws(() => runVerdict({ state: 'done', error: 'SSM said no.' }), /did not complete: SSM said no/);
   assert.throws(() => runVerdict({ state: 'done', results: [] }), /0 of 0 servers/);
+});
+
+test('a roll-back that the bridge answers at once has only started', () => {
+  assert.match(doneWords('fix-rollback'), /roll-back started/);
+  assert.equal(doneWords('fix-decline'), 'Approved. Done.');
 });

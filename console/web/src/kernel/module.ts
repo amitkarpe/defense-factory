@@ -47,6 +47,8 @@ export interface ActionKit {
   get<A>(path: string): Promise<A>;
   /** Gives the person a JSON file to save. */
   save(name: string, data: unknown): void;
+  /** Aborted when the page that runs the action goes away: work that follows a run stops then (PR #270). */
+  signal?: AbortSignal;
 }
 
 /** Optional list tools receive capabilities and data, not a session, router, kit or role. */

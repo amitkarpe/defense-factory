@@ -65,7 +65,8 @@ export const fixSecond = change(
 export const fixDeclineSecond = change(
   'fix-decline-second',
   (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), reason: reason(fields(raw).reason) }),
-  (input) => `notice:decline a critical fix (${input.reason})`,
+  // A fixed target: the reason is free text, and the request list is public to signed-out readers (PR #270).
+  () => 'notice:decline a critical fix',
 );
 export const fixDecline = change(
   'fix-decline',
@@ -74,7 +75,7 @@ export const fixDecline = change(
     groupIds: groups(fields(raw).groupIds),
     reason: reason(fields(raw).reason),
   }),
-  (input) => `notice:decline (${input.reason})`,
+  () => 'notice:decline',
 );
 export const noticeAnswer = change(
   'notice-answer',

@@ -125,6 +125,13 @@ export function approved(answer: Answered): Approved {
   return { kind: 'done' };
 }
 
+/** The words after an approval that is done at once. The bridge answers a roll-back at once and goes on with it in the
+ * background (bridge/server.ts): it only started, and Audit shows its end (PR #270). */
+export const doneWords = (name: string): string =>
+  name === 'fix-rollback'
+    ? 'Approved. The roll-back started on the bridge; Audit shows when it ends.'
+    : 'Approved. Done.';
+
 /** One fix run of a notice, as the bridge (or the sample) answers it. */
 export interface RunAnswer {
   state: string;

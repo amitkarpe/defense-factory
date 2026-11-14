@@ -79,7 +79,13 @@ export function operationsModule(): ServerModule {
         kit.get(`/v1/operations/${card}`, 'operations.read', async (c) => {
           if (!live) return c.json(SAMPLE[card]());
           if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
-          return c.json(await c.var.bridge.card(card));
+          const answer = await c.var.bridge.card(card);
+          // The Costs answer names the owner's list file (a path on this Mac). A signed-out reader never sees a file path (#265).
+          if (card === 'costs' && c.var.actor === READER && answer && typeof answer === 'object') {
+            const { listFile: _path, ...rest } = answer as Record<string, unknown>;
+            return c.json(rest);
+          }
+          return c.json(answer);
         });
       }
       for (const [card, job] of Object.entries(JOBS) as [Card, (id: string) => unknown][]) {

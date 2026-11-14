@@ -26,7 +26,7 @@ import {
   type Tone,
 } from '../../kernel/ui/index.ts';
 import { cardView } from './Card.tsx';
-import { approved, confirmed, runVerdict, type Answered, type RunAnswer } from './facts.ts';
+import { approved, confirmed, doneWords, runVerdict, type Answered, type RunAnswer } from './facts.ts';
 import { containersCommands, containersFacts } from './containers.ts';
 import { costsCommands, costsFacts } from './costs.ts';
 import { functionsCommands, functionsFacts } from './functions.ts';
@@ -55,15 +55,14 @@ const waiting = async (selection: SelectionBody, kit: ActionKit): Promise<string
 
 const RUN_EVERY_MS = 2_000;
 const RUN_READS = 900; // 30 minutes
-/** A fix run of a notice (PR #270): read it until it ends, and say how it ended (`runVerdict`). The bridge goes on
- * by itself; when the person leaves this page, the page stops following and says nothing more. */
-async function followRun(kit: ActionKit, runId: string): Promise<string> {
-  const here = location.pathname;
+/** A fix run of a notice (PR #270): read it until it ends, and say how it ended (`runVerdict`). The bridge goes on by
+ * itself; when the page goes away (`signal`), the page stops following and says nothing more. */
+async function followRun(kit: ActionKit, runId: string, signal?: AbortSignal): Promise<string> {
   say('Approved. The fix runs; this page follows it to its end.', 'ok');
   for (let i = 0; i < RUN_READS; i++) {
-    if (location.pathname !== here) return '';
+    if (signal?.aborted) return '';
     const run = await kit.get<RunAnswer>(`/v1/operations/runs/${encodeURIComponent(runId)}`);
-    if (location.pathname !== here) return '';
+    if (signal?.aborted) return '';
     if (run.state !== 'running') return runVerdict(run);
     await new Promise((r) => setTimeout(r, RUN_EVERY_MS));
   }
@@ -73,6 +72,8 @@ async function followRun(kit: ActionKit, runId: string): Promise<string> {
 /** Approve, with or without the manager's own reason to restart outside the maintenance window (#264). */
 async function approve(selection: SelectionBody, kit: ActionKit, windowReason?: string): Promise<string> {
   const { name, command } = requestOf(selection);
+  // Taken before the call: a page left during it never starts to follow.
+  const signal = kit.signal;
   const answer = await kit.post<Answered>(`/v1/operations/approvals/${name}`, {
     command,
     ...(windowReason ? { decision: { windowReason } } : {}),
@@ -80,9 +81,9 @@ async function approve(selection: SelectionBody, kit: ActionKit, windowReason?: 
   const end = approved(answer);
   if (end.kind === 'waits')
     return 'Approved. A critical fix: nothing runs until a second manager approves. Ask for it here.';
-  if (end.kind === 'run') return followRun(kit, end.runId);
+  if (end.kind === 'run') return signal?.aborted ? '' : followRun(kit, end.runId, signal);
   if (end.kind === 'job') return 'Approved. The work started; its page follows it.';
-  return 'Approved. Done.';
+  return doneWords(name);
 }
 
 const approvals: ListPage<OperationRow> = {
