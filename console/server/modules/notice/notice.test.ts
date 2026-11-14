@@ -549,3 +549,30 @@ test('LIVE: a product name with spaces stays, and a relative or Windows path is 
     ['GitLab Runner', 'a product', 'a product'],
   );
 });
+
+test('LIVE: a server that the scanner has not caught up with is said on the row, as the old page said it', () => {
+  // Goal 41, slice 2.2f: the old notices step waited while the scanner was behind. The drawer needs the same signal,
+  // so a lab test reads the notice again instead of failing on a person row that will close by itself.
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [
+        {
+          server: 'srv-a',
+          pkg: 'curl',
+          cves: ['CVE-2024-1111'],
+          reason: 'The notice asks for a newer version than the server has.',
+        },
+      ],
+      scannerBehind: true,
+    },
+  });
+  assert.equal(row.behind, true);
+  const plain = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+  });
+  assert.equal(plain.behind, undefined);
+});
