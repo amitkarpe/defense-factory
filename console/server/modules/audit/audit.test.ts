@@ -642,3 +642,67 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
   assert.equal(line.proof?.summary, 'Sign in to read this note.');
   assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
 });
+
+test('#286: the reader’s proof keeps only a safe value in plan.files, cves, approval and undo.transaction', async () => {
+  // A memory import takes any string in these four fields, and an import is a person's own file. So a path or a
+  // note pasted into one of them must not reach a signed-out reader, in the list or in an export (#286).
+  const secret = '/Users/example/notes/why-rsync.txt';
+  const proofOf = (files: string[], cves: string[], approval: unknown, transaction: unknown) =>
+    ({
+      plan: { createdAt: minute(1), files, targets: [], digest: 'abc' },
+      results: [
+        {
+          server: 'lab-a',
+          pkg: 'rsync',
+          fixedVersion: '3.4.1',
+          status: 'not-fixed',
+          checks: 1,
+          cves,
+          note: `checked ${secret}`,
+        },
+      ],
+      finishedAt: minute(2),
+      openItems: [],
+      approval,
+      undo: [{ server: 'lab-a', pkg: 'rsync', transaction, state: 'failed', packages: [], note: secret }],
+    }) as unknown as LedgerEntry['proof'];
+  const forged = proofOf(
+    ['lab-advisory.csv', secret, '..', 'a b.csv', '../up.csv', 'C:\\Users\\x.csv'],
+    ['CVE-2026-0007', secret, 'CVE-2026-12', 'see the note'],
+    secret,
+    secret,
+  );
+  const normal = proofOf(['lab-advisory.csv'], ['CVE-2026-0007', 'CVE-2026-123456'], 'HUMAN', 7);
+  put(text([entry(1, { kind: 'patched', proof: forged }), entry(2, { kind: 'patched', proof: normal })]));
+
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (
+    await reader.call(`${LIST}/export`, PAGE, post(JSON.stringify({ selection: { ids: ['id-1'] } })))
+  ).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ]) {
+    assert.ok(!body.includes('/Users/'), `no path reaches a signed-out reader in ${what}`);
+    assert.ok(!body.includes('C:'), `no path of another kind either, in ${what}`);
+    assert.ok(!body.includes('see the note'), `no note reaches a signed-out reader in ${what}`);
+  }
+
+  // What a signed-out reader gets: a safe value in each of the four fields, and nothing else.
+  const lines = (JSON.parse(list) as Page<LedgerEntry>).data;
+  const seen = lines.find((l) => l.id === 'id-1')!.proof!;
+  assert.deepEqual(seen.plan.files, ['lab-advisory.csv'], 'only a file name stays');
+  assert.deepEqual(seen.results[0].cves, ['CVE-2026-0007'], 'only a CVE number stays');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.undo?.[0].transaction, 0, 'a transaction that is not a number is dropped');
+  // A normal value passes unchanged.
+  const was = lines.find((l) => l.id === 'id-2')!.proof!;
+  assert.deepEqual(was.plan.files, ['lab-advisory.csv']);
+  assert.deepEqual(was.results[0].cves, ['CVE-2026-0007', 'CVE-2026-123456']);
+  assert.equal(was.approval, 'HUMAN');
+  assert.equal(was.undo?.[0].transaction, 7);
+  // A signed-in person still reads the imported line as it is: the check is the reader's view only.
+  const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  assert.ok((await (await signedIn.call(LIST, { 'x-df-session': 'token-1' })).text()).includes(secret));
+});
