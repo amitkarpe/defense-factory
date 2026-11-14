@@ -74,6 +74,9 @@ export function readConfig(
   const auth: AuthConfig = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: `http://127.0.0.1:${lab.bridge}` };
   // MOCK data is a cache. LIVE data is kept where the bridge keeps the lab's log. A lab that is not the default has its own folder.
   const base = join(homedir(), mode === 'MOCK' ? '.cache' : '.local/share', 'defense-factory');
+  // Pilot mode (Goal 41) is sample data on a person's inventory: there is no bridge, so it is MOCK only.
+  if (env.DF_PILOT_INVENTORY && mode !== 'MOCK')
+    throw new Error('DF_PILOT_INVENTORY is for MOCK only: pilot mode has no bridge.');
   const dir = env.DF_CONSOLE_DIR || join(labDataDir(lab, table, base), 'console');
   const label: Label = env.DF_APPROVER === 'test-agent' ? 'TEST' : 'HUMAN';
   return {

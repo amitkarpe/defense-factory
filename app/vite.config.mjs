@@ -7,7 +7,7 @@ import { labFor } from "./src/core/labname.ts";
 const lab = labFor(JSON.parse(readFileSync(new URL("../lab/labs.json", import.meta.url), "utf8")), process.env);
 
 // M5 slice 8: this old page is a test harness only (README.md, Issue #271). The console is the page; a plain `npx vite` here
-// stops with one line. lab/e2e.sh and ./ci.sh set DF_OLD_PAGE=1; `npm run pilot` has its own config.
+// stops with one line. lab/e2e.sh and ./ci.sh set DF_OLD_PAGE=1. Pilot mode moved to the console (Goal 41): `npm run pilot` in console/.
 if (process.env.DF_OLD_PAGE !== "1") throw new Error("app/ is the old page, kept as a test harness only. Start the console: npm run dev (sample data) or npm run lab.");
 
 // The page is for the owner's Mac only: bind to loopback, never to the network.

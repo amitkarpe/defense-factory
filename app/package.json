@@ -4,10 +4,9 @@
   "type": "module",
   "scripts": {
     "dev": "npm --prefix ../console run dev",
-    "pilot": "vite --config vite.pilot.config.mjs",
     "bridge": "node ../bridge/server.ts",
     "lab": "npm --prefix ../console run lab",
-    "test": "node --test src/core/*.test.ts pilot-inventory-plugin.test.mjs",
+    "test": "node --test src/core/*.test.ts",
     "ci": "sh ../ci.sh"
   },
   "dependencies": {

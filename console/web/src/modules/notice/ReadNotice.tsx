@@ -1,5 +1,7 @@
-import { useRef, useState } from 'react';
-import type { MailFolder, MailPart, MailRead, NoticeRow } from '../../../../contract/notice.ts';
+import { useEffect, useRef, useState } from 'react';
+import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
+import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
+import { osvUrl } from '../../../../../app/src/core/osv.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
@@ -11,6 +13,9 @@ import {
   Fields,
   FileField,
   Form,
+  Lines,
+  More,
+  OutLink,
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
@@ -24,11 +29,48 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       label: `Fix ${i + 1} · ${f.urgency}`,
       value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical}` : ''}`,
     })),
+    // Pilot mode (Goal 41): the four answers of the notice, as the old pilot page counted them.
+    ...(n.answers
+      ? [
+          { label: '🩹 Fix', value: String(n.answers.fix) },
+          { label: '☁️ Hosted, no action', value: String(n.answers.hosted) },
+          { label: '🚫 Not ours', value: String(n.answers.notOurs) },
+          { label: '🙋 Needs a person', value: String(n.answers.person) },
+        ]
+      : []),
     ...(n.notHere.length ? [{ label: 'No server has', value: n.notHere.join(', ') }] : []),
     ...n.person.map((p, i) => ({ label: `A person checks ${i + 1}`, value: p })),
     ...n.problems.map((p, i) => ({ label: `For a person ${i + 1}`, value: p })),
     ...(n.agent ? [{ label: 'AI reader', value: n.agent }] : []),
   ];
+}
+
+/** An advisory id: Amazon Linux 2023, GitHub, or the Python advisory database. Only an id becomes a link, and the
+ * link is built from the id alone, as on the old page (AdvisoryText.tsx). */
+const ADVISORY = /\b(ALAS2023-\d{4}-\d{3,5}|GHSA(?:-[2-9cfghjmpqrvwx]{4}){3}|PYSEC-\d{4}-\d{1,6})\b/g;
+/** Pilot mode: the rows a second source closed, each with its source; one click opens the advisory. */
+function SafeRows({ lines }: { lines: string[] }) {
+  if (!lines.length) return null;
+  return (
+    <section aria-label="Already safe, with the source">
+      <Lines
+        label="The rows a second source closed"
+        lines={lines.map((line) => ({
+          id: line,
+          part: 'safe-source',
+          text: line.split(ADVISORY).map((part, i) =>
+            i % 2 ? (
+              <OutLink key={i} href={part.startsWith('ALAS') ? advisoryUrl(part) : osvUrl(part)}>
+                {part}
+              </OutLink>
+            ) : (
+              part
+            ),
+          ),
+        }))}
+      />
+    </section>
+  );
 }
 
 /** A recorded notice (M5 slice 5): the bridge (or the sample) keeps its match, so a fix names only its groups. */
@@ -232,6 +274,12 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
   const live = kit.mode === 'LIVE';
+  // Pilot mode (Goal 41, MOCK only): the person's inventory, read again when the drawer opens.
+  const [pilot, setPilot] = useState<PilotInfo | null>(null);
+  useEffect(() => {
+    if (live || !open) return;
+    kit.get<PilotInfo | null>('/v1/notice/pilot').then(setPilot, () => setPilot(null));
+  }, [kit, live, open]);
   // LIVE: the bridge reads it, for a signed-in person only.
   if (live && !kit.may('notice.match')) return null;
   const change = (next: string, from = '') => {
@@ -272,9 +320,31 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
         about={
           live
             ? 'LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab’s servers. Nothing is written and nothing runs.'
-            : 'Sample data: a table (CSV or JSON) is read and matched to the sample servers. Nothing runs.'
+            : pilot
+              ? `📋 ${pilot.label}. A table (CSV or JSON) is read and matched to your inventory. Nothing is recorded and nothing runs.`
+              : 'Sample data: a table (CSV or JSON) is read and matched to the sample servers. Nothing runs.'
         }
       >
+        {pilot && !pilot.ok && (
+          <Banner tone="danger" icon={AlertIcon}>
+            {pilot.problems.join(' ')}
+          </Banner>
+        )}
+        {pilot?.ok && pilot.problems.length > 0 && (
+          <More
+            part="pilot-problems"
+            title={
+              pilot.problems.length === 1
+                ? '1 line of the inventory file was not used'
+                : `${pilot.problems.length} lines of the inventory file were not used`
+            }
+          >
+            <Lines
+              label="The lines not used"
+              lines={pilot.problems.slice(0, 20).map((p) => ({ id: p, text: p }))}
+            />
+          </More>
+        )}
         <Form
           onSubmit={(event) => {
             event.preventDefault();
@@ -327,7 +397,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
             </section>
           )}
-          {answer && answer.fixes.length > 0 && (
+          {answer?.safe && <SafeRows lines={answer.safe} />}
+          {answer && answer.fixes.length > 0 && !pilot && (
             <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} mail={mail} />
           )}
         </Form>
