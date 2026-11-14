@@ -7,6 +7,8 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 ## Goal
 
+*How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
+
 **Current: Goal 41 — the lab loop and pilot mode on the console, then the old page leaves** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md) (the chief's order after Goal 40). Five milestones, one PR per slice.
 
 - [x] 1 Pilot mode on the console (M1 PR, 14 Nov 2026: 1 · 1 · 1 · 3 on the example; `ci.sh` 7d; 0 `aws` calls).

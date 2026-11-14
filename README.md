@@ -29,6 +29,7 @@ For agents, `AGENTS.md` is the single entry point (Claude Code reaches it throug
 | `intent/` | Change-level intent records, and the first interview | When a change needs one |
 | `app/`, `bridge/`, `lab/` | The page, the local bridge to the lab, and the lab from code. Each has a README | To run or change the product |
 | `demo-files/` | Every file to drop on the page in a demo or a test, with what the page should do | To demo or validate |
+| `ARCHITECTURE.md`, `docs/adr/` | One page, one picture of the parts; one short file for each technology decision ([index](docs/adr/README.md)). Releases: `docs/RELEASES.md` | To know why it is built this way |
 | `docs/` | Lifecycle (`docs/AI_NATIVE_SDLC.md`), the future register (`docs/FUTURE.md`), cloud setup, `docs/archive/` | On a trigger |
 
 For optional laptop-free deployment of a Codex Cloud app, see [Cloud-first quickstart](docs/CLOUD_FIRST_QUICKSTART.md). It is a reference workflow, not an extra approval or bootstrap gate.
