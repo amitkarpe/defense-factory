@@ -157,9 +157,13 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
   const sameAs = same
     ? `Read as the same advice as ${plain(same.file, 'an earlier notice')}${sameDay ? ` (${sameDay})` : ''}. Its items were checked again.`
     : '';
+  // Goal 41, M2 slice 2.4a: a row that a second source closed says which source, as the old Security tab did. The
+  // bridge builds these words from its own sources (Amazon advisories, Amazon Inspector, OSV.dev), never from the notice.
+  const safe = Object.entries(match.safeBecause ?? {});
   return {
     ...row,
     ...(a.agent ? { agent: a.agent } : {}),
+    ...(safe.length ? { safe: safe.map(([cve, why]) => `${cve}: ${why}`) } : {}),
     ...(Array.isArray(a.answers)
       ? { answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person } }
       : {}),

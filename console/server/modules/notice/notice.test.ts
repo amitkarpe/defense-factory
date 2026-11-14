@@ -261,6 +261,28 @@ test('LIVE: a notice read as the same advice says so, and an older bridge withou
   assert.equal(older.sameAs, undefined);
 });
 
+test('LIVE: a row a second source closed names that source, as the old Security tab did', () => {
+  // Goal 41, M2 slice 2.4a: the drawer says where a fixed version came from, and it is a link on the ALAS id.
+  const why =
+    'ALAS2023-2023-412 (Amazon) fixed in 8.3.0-1.amzn2023.0.2, installed 8.5.0, feed from 12 Nov 2026.';
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      safeBecause: { 'CVE-2023-38545': why },
+    },
+  });
+  assert.deepEqual(row.safe, [`CVE-2023-38545: ${why}`]);
+  // A notice with no row closed by a second source says nothing about one.
+  const plain = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+  });
+  assert.equal(plain.safe, undefined);
+});
+
 test('LIVE: a notice’s own free text and paths never reach the row', () => {
   const row = fromBridge('lab.csv', {
     itemCount: 1,
