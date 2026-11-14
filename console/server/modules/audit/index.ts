@@ -21,24 +21,70 @@ const FILE_NAME = /^[\w-][\w.-]{0,119}$/;
 const isCve = (v: unknown): v is string => typeof v === 'string' && CVE.test(v);
 const isFileName = (v: unknown): v is string =>
   typeof v === 'string' && FILE_NAME.test(v) && !v.includes('..');
+/**
+ * A server or a package as the log writes it: no folder, no path. A package may keep one scope or group
+ * ("@scope/name"), never a second folder; ".." is not a name.
+ */
+const NAME = /^[\p{L}\p{N}@][\p{L}\p{N} ._+@:()-]{0,99}(\/[\p{L}\p{N}._+-]{1,99})?$/u;
+const isName = (v: unknown): v is string => typeof v === 'string' && NAME.test(v);
+/** A version as a package manager writes it: "3.4.1", "1:3.4.1-2.amzn2023". No folder, no path. */
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9.+:~_-]{0,59}$/;
+const isVersion = (v: unknown): v is string => typeof v === 'string' && VERSION.test(v);
+/**
+ * A person, or the tool that did the work, as the proof writes it: "Asha Rao (Ops engineer)",
+ * "AWS Systems Manager, fixed command ...". No folder, no path.
+ */
+const PERSON = /^[\p{L}\p{N}][\p{L}\p{N} .,'()_+@:;#-]{0,299}$/u;
+const isPerson = (v: unknown): v is string => typeof v === 'string' && PERSON.test(v);
+/** A time as the log writes it: the date and the time, as ISO 8601 writes them. No folder, no path. */
+const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})$/;
+const isTime = (v: unknown): v is string =>
+  typeof v === 'string' && TIME.test(v) && !Number.isNaN(Date.parse(v));
+/** A plan's digest: a SHA-256, in lower-case hex, as the plan writes it. */
+const DIGEST = /^[0-9a-f]{64}$/;
+const isDigest = (v: unknown): v is string => typeof v === 'string' && DIGEST.test(v);
+/** The words a proof may hold for the state of a check, of a roll-back, and for a mode. Anything else is not shown. */
+const TARGET_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'applying',
+  'checking',
+  'fixed',
+  'not-fixed',
+  'needs-person',
+  'not-started',
+  'rolled-back',
+]);
+const UNDO_STATE: ReadonlySet<string> = new Set(['offered', 'running', 'done', 'failed', 'unknown']);
+const SCANNER_STATE: ReadonlySet<string> = new Set(['waiting', 'agrees', 'disagrees', 'not-checked']);
+const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
+  typeof v === 'string' && words.has(v);
 
 /**
  * The proof that a signed-out reader sees (G41 M2.1, as #277): built from a short list of safe fields (counts, states,
  * server and package names, CVE numbers, times, the approvers' names), never by masking a copy. A value that an
  * import may hold in one of those fields is checked too, not copied: a file name stays a file name, a CVE number stays
- * a CVE number, an approval stays one of the two states, and a transaction stays a number (#286). Every text that can
+ * a CVE number, an approval stays one of the two states, and a transaction stays a number (#286); a status, a state
+ * and a mode stay a known word, a time stays a date, a server, a package, a version and a person stay a name, and the
+ * digest stays hex (#299). A result or a roll-back whose own values are not safe is not shown. Every text that can
  * hold a value of this Mac (a failed note, the scanner's note, the AI agent's summary, why a fix was critical, what
  * was left out, the batches) is gone or says HIDDEN_ERROR or HIDDEN_NOTE. A field added to Proof later stays hidden.
  */
 function readerProof(p: Proof): Proof {
+  // A row is one server's fix: without a safe name, a version and a known status there is no row to show.
+  const results = p.results.filter(
+    (r) => isName(r.server) && isName(r.pkg) && isVersion(r.fixedVersion) && isOneOf(TARGET_STATUS, r.status),
+  );
+  const undo = (p.undo ?? []).filter(
+    (u) => isName(u.server) && isName(u.pkg) && isOneOf(UNDO_STATE, u.state),
+  );
   return {
     plan: {
-      createdAt: p.plan.createdAt,
+      createdAt: isTime(p.plan.createdAt) ? p.plan.createdAt : '',
       files: p.plan.files.filter(isFileName),
       targets: [],
-      digest: p.plan.digest,
+      digest: isDigest(p.plan.digest) ? p.plan.digest : '',
     },
-    results: p.results.map((r) => ({
+    results: results.map((r) => ({
       server: r.server,
       pkg: r.pkg,
       fixedVersion: r.fixedVersion,
@@ -47,20 +93,25 @@ function readerProof(p: Proof): Proof {
       checks: r.checks,
       note: r.status === 'fixed' ? '' : HIDDEN_ERROR,
     })),
-    finishedAt: p.finishedAt,
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
     openItems: p.openItems.map(() => HIDDEN_ERROR),
-    ...(p.mode ? { mode: p.mode } : {}),
+    ...(p.mode === 'MOCK' || p.mode === 'LAB' ? { mode: p.mode } : {}),
     ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
-    ...(p.approver ? { approver: p.approver } : {}),
-    ...(p.secondApprover ? { secondApprover: p.secondApprover } : {}),
-    ...(p.doer ? { doer: p.doer } : {}),
-    ...(p.reviewer ? { reviewer: p.reviewer } : {}),
-    ...(p.critical ? { critical: { why: [], receivedAt: p.critical.receivedAt } } : {}),
-    ...(p.scanner ? { scanner: { state: p.scanner.state, at: p.scanner.at, note: HIDDEN_NOTE } } : {}),
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(isPerson(p.secondApprover) ? { secondApprover: p.secondApprover } : {}),
+    ...(isPerson(p.doer) ? { doer: p.doer } : {}),
+    ...(isPerson(p.reviewer) ? { reviewer: p.reviewer } : {}),
+    // The clock of a critical notice is the two times together: without a safe pair there is no clock to show.
+    ...(p.critical && isTime(p.critical.receivedAt) && isTime(p.finishedAt)
+      ? { critical: { why: [], receivedAt: p.critical.receivedAt } }
+      : {}),
+    ...(p.scanner && isOneOf(SCANNER_STATE, p.scanner.state) && isTime(p.scanner.at)
+      ? { scanner: { state: p.scanner.state, at: p.scanner.at, note: HIDDEN_NOTE } }
+      : {}),
     ...(p.summary ? { summary: HIDDEN_NOTE } : {}),
     ...(p.undo
       ? {
-          undo: p.undo.map((u) => ({
+          undo: undo.map((u) => ({
             server: u.server,
             pkg: u.pkg,
             transaction:

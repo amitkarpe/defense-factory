@@ -587,7 +587,7 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
         server: 'lab-b',
         pkg: 'rsync',
         fixedVersion: '3.4.1',
-        status: 'failed',
+        status: 'not-fixed',
         checks: 3,
         note: `EACCES: ${path}`,
       },
@@ -635,7 +635,7 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
     line.proof?.results.map((r) => [r.server, r.status, r.note]),
     [
       ['lab-a', 'fixed', ''],
-      ['lab-b', 'failed', 'The work did not complete. Sign in to see why.'],
+      ['lab-b', 'not-fixed', 'The work did not complete. Sign in to see why.'],
     ],
   );
   assert.equal(line.proof?.approver, 'Ben Tan', 'the approver is shown');
@@ -702,6 +702,110 @@ test('#286: the reader’s proof keeps only a safe value in plan.files, cves, ap
   assert.deepEqual(was.results[0].cves, ['CVE-2026-0007', 'CVE-2026-123456']);
   assert.equal(was.approval, 'HUMAN');
   assert.equal(was.undo?.[0].transaction, 7);
+  // A signed-in person still reads the imported line as it is: the check is the reader's view only.
+  const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  assert.ok((await (await signedIn.call(LIST, { 'x-df-session': 'token-1' })).text()).includes(secret));
+});
+
+test('#299: the reader’s proof checks the rest of the copied values too, by shape', async () => {
+  // #298 closed four channels of #286. The other values that readerProof copies are checked too: a state, a status or
+  // a mode is one of the known words; a time is a date; a server, a package, a version, a person and the tool that did
+  // the work are names; the digest is hex. A memory import is a person's own file, so a path may sit in any of them.
+  const secret = '/Users/example/notes/why-rsync.txt';
+  const hex = 'ab'.repeat(32);
+  const forged = {
+    plan: { createdAt: secret, files: ['lab-advisory.csv'], targets: [], digest: `C:\\Users\\${secret}` },
+    results: [
+      {
+        server: secret,
+        pkg: `C:\\Users\\rsync`,
+        fixedVersion: `../${secret}`,
+        status: secret,
+        checks: 1,
+        note: '',
+      },
+    ],
+    finishedAt: secret,
+    openItems: [],
+    mode: secret,
+    approver: secret,
+    secondApprover: secret,
+    doer: secret,
+    reviewer: secret,
+    critical: { why: [], receivedAt: secret },
+    scanner: { state: secret, at: secret, note: '' },
+    undo: [{ server: secret, pkg: secret, transaction: 7, state: secret, packages: [], note: '' }],
+  } as unknown as LedgerEntry['proof'];
+  const normal = {
+    plan: { createdAt: minute(1), files: ['lab-advisory.csv'], targets: [], digest: hex },
+    results: [{ server: 'lab-a', pkg: 'rsync', fixedVersion: '3.4.1', status: 'fixed', checks: 1, note: '' }],
+    finishedAt: minute(2),
+    openItems: [],
+    mode: 'LAB',
+    approver: 'Asha Rao (Ops engineer)',
+    secondApprover: 'Mei Lin (Manager)',
+    doer: 'AWS Systems Manager, fixed command DefenseFactory-UpdatePackages',
+    reviewer: 'Version read back from each server, then Amazon Inspector',
+    critical: { why: [], receivedAt: minute(0) },
+    scanner: { state: 'agrees', at: minute(3), note: '' },
+    undo: [{ server: 'lab-a', pkg: 'rsync', transaction: 7, state: 'failed', packages: [], note: '' }],
+  } as unknown as LedgerEntry['proof'];
+  put(text([entry(1, { kind: 'patched', proof: forged }), entry(2, { kind: 'patched', proof: normal })]));
+
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (
+    await reader.call(`${LIST}/export`, PAGE, post(JSON.stringify({ selection: { ids: ['id-1'] } })))
+  ).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ]) {
+    assert.ok(!body.includes('/Users/'), `no path reaches a signed-out reader in ${what}`);
+    assert.ok(!body.includes('C:'), `no path of another kind either, in ${what}`);
+  }
+
+  // What a signed-out reader gets: every value that is not of the known shape is gone.
+  const lines = (JSON.parse(list) as Page<LedgerEntry>).data;
+  const seen = lines.find((l) => l.id === 'id-1')!.proof!;
+  assert.deepEqual(seen.results, [], 'a result whose own values are not names is not shown');
+  assert.deepEqual(seen.undo, [], 'a roll-back whose own values are not names is not shown');
+  assert.deepEqual(seen.plan.files, ['lab-advisory.csv'], 'a file name that is safe still stays');
+  assert.equal(seen.plan.createdAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.plan.digest, '', 'a digest that is not hex is dropped');
+  assert.equal(seen.finishedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.mode, undefined, 'a mode that is not MOCK or LAB is dropped');
+  assert.equal(seen.approver, undefined, 'an approver that is not a name is dropped');
+  assert.equal(seen.secondApprover, undefined, 'a second approver that is not a name is dropped');
+  assert.equal(seen.doer, undefined, 'a doer that is not a name is dropped');
+  assert.equal(seen.reviewer, undefined, 'a reviewer that is not a name is dropped');
+  assert.equal(seen.critical, undefined, 'a notice time that is not a date drops the critical block');
+  assert.equal(
+    seen.scanner,
+    undefined,
+    'a scanner state and time that are not known words or dates drop the block',
+  );
+
+  // A normal value passes unchanged, including the long words that the lab writes.
+  const was = lines.find((l) => l.id === 'id-2')!.proof!;
+  assert.deepEqual(
+    was.results.map((r) => [r.server, r.pkg, r.fixedVersion, r.status]),
+    [['lab-a', 'rsync', '3.4.1', 'fixed']],
+  );
+  assert.equal(was.plan.createdAt, minute(1));
+  assert.equal(was.plan.digest, hex);
+  assert.equal(was.finishedAt, minute(2));
+  assert.equal(was.mode, 'LAB');
+  assert.equal(was.approver, 'Asha Rao (Ops engineer)');
+  assert.equal(was.secondApprover, 'Mei Lin (Manager)');
+  assert.equal(was.doer, 'AWS Systems Manager, fixed command DefenseFactory-UpdatePackages');
+  assert.equal(was.reviewer, 'Version read back from each server, then Amazon Inspector');
+  assert.equal(was.critical?.receivedAt, minute(0));
+  assert.deepEqual([was.scanner?.state, was.scanner?.at], ['agrees', minute(3)]);
+  assert.deepEqual(
+    was.undo?.map((u) => [u.server, u.pkg, u.state]),
+    [['lab-a', 'rsync', 'failed']],
+  );
   // A signed-in person still reads the imported line as it is: the check is the reader's view only.
   const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
   assert.ok((await (await signedIn.call(LIST, { 'x-df-session': 'token-1' })).text()).includes(secret));
