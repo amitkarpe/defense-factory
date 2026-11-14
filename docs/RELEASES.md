@@ -7,7 +7,7 @@
 3. The **gatekeeper** tags and publishes a **GitHub Release** (tag, title, "Latest" badge), **after the goal's close-out PR merges**. Tag the close-out commit.
 4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
 5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
-6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; a GIF may also be attached as a release asset. The newest release is "Latest" (`gh` does this by default).
+6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; the screenshots are also release assets (`use-light.png`, `use-dark.png`; add a GIF asset when a flow changes) and are shown in the notes. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
 7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
 ## The shape (Amit, 14 Nov 2026)
@@ -15,8 +15,8 @@
 | Part | What goes in |
 |---|---|
 | **Headline** | One line: what the goal finished |
-| **A person can now** | At most 5 bullets |
-| **Blast radius** | 3 lines: parts **touched**; parts **NOT touched**; **risk** and how it was proven |
+| **A person can now** | At most 5 bullets. Each starts with a user-visible verb (Added, Fixed, Changed, or what the person does) and says what the person sees, not the file changed |
+| **Blast radius** | 3 lines: parts **touched**; parts **NOT touched**; **risk and proof**: one line naming what was run and its result, taken from the actual run, not memory (for example "`./ci.sh` green; console browser tests 87/87; live look: 0 AWS calls"). If only `./ci.sh` ran, say only that |
 | **Visual** | Screenshots, light and dark (before and after when a screen changed). A short GIF of the main flow when the change is a flow. A small diagram when a backend or architecture piece is new. Images live in `docs/releases/<version>/` |
 | **Links** | The Issue and the PRs, one line |
 | **Not in this release** | What a reader might expect and does not get |
@@ -32,7 +32,7 @@ Template (copy into the release page and the GitHub release):
 **Blast radius**
 - Touched: ...
 - Not touched: ...
-- Risk and proof: ...
+- Risk and proof: <what was run: result>
 
 ![before / after or light / dark](docs/releases/<version>/<name>.png)   <!-- GIF for a flow; a mermaid diagram for a backend piece -->
 
@@ -57,7 +57,7 @@ Title: **v0.1.0: the new console (Goal 40)**. Notes to paste (the images are in 
 > **Blast radius**
 > - **Touched:** a new `console/` (page and server, own SQLite file); small seams in `bridge/` for sign-in and fixed commands.
 > - **Not touched:** the lab's log writer (still only the bridge), AWS resources, the old page (still a test harness).
-> - **Risk and proof:** the console makes **0 AWS calls**. The live look posted 28 routes, a fake `aws` refused every call, and the lab's files were unchanged.
+> - **Risk and proof:** `./ci.sh` green; live look: the console makes **0 AWS calls**. The live look posted 28 routes, a fake `aws` refused every call, and the lab's files were unchanged.
 >
 > ![Console, light](https://github.com/amitkarpe/defense-factory/blob/main/docs/releases/v0.1.0/console-light.png?raw=true)
 > ![Console, dark](https://github.com/amitkarpe/defense-factory/blob/main/docs/releases/v0.1.0/console-dark.png?raw=true)
@@ -86,3 +86,7 @@ gh release create v0.N.0 --target <close-out merge> --title "v0.N.0: <headline>"
 ## v0.2.0: Goal 41 (waits for the close-out)
 
 At Goal 41's close-out the architect writes these notes in the same shape, with the second layer: what moved to the console (`lab/e2e.sh` and pilot mode), what is deleted (the old page's code, `ADR 0009`), and the blast radius.
+
+## Maybe later
+
+- Immutable releases (a repository setting; Amit decides). Claude Code marks its releases immutable.
