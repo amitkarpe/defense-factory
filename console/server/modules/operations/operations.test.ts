@@ -62,13 +62,32 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
   const r = await live.call('/v1/operations/images', { 'x-df-session': 'mei-token' });
   assert.equal(r.status, 503);
   assert.equal(((await r.json()) as { error: string }).error, 'AWS did not answer in time.');
-  // A signed-out reader never sees the bridge's words (they can hold a file path): only "does not answer".
+  // A signed-out reader never sees the bridge's words (they can hold a file path): "could not do this",
+  // not "does not answer" — the bridge did answer (#253).
   const unsigned = await live.call('/v1/operations/images');
   assert.equal(unsigned.status, 503);
   assert.equal(
     ((await unsigned.json()) as { error: string }).error,
-    'The bridge on this Mac does not answer.',
+    'The bridge on this Mac could not do this.',
   );
+  // An answer without words, or one nobody can read, is still an answer: "could not do this" for everyone.
+  for (const odd of [
+    Response.json({}, { status: 502 }),
+    new Response('<html>Bad Gateway</html>', { status: 502 }),
+  ]) {
+    const silent = fakeBridge(() =>
+      silent.calls.at(-1)!.url.endsWith('/api/signin/me') ? person('Mei Lin', 'manager')() : odd.clone(),
+    );
+    const on = server('LIVE', silent.ask, undefined, [operationsModule()]);
+    for (const headers of [{ 'x-df-session': 'mei-token' }, {}] as Record<string, string>[]) {
+      const r2 = await on.call('/v1/operations/images', headers);
+      assert.equal(r2.status, 503, odd.statusText);
+      assert.equal(
+        ((await r2.json()) as { error: string }).error,
+        'The bridge on this Mac could not do this.',
+      );
+    }
+  }
 });
 
 test('LIVE: the Costs answer names its list file only to a signed-in person, never to a signed-out reader (#265)', async () => {
