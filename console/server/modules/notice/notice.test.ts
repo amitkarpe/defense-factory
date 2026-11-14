@@ -380,6 +380,88 @@ test('LIVE: a notice read as the same advice says so, and an older bridge withou
   assert.equal(older.sameAs, undefined);
 });
 
+test('LIVE: the hosted, not ours, second-source and unchecked rows are on the row, as the old review card showed them', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 4,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        {
+          outcome: 'hosted',
+          name: 'gitlab',
+          names: ['gitlab'],
+          cves: ['CVE-2024-1111'],
+          product: 'GitLab',
+          reason: 'GitLab is hosted.',
+        },
+        {
+          outcome: 'hosted',
+          name: 'n8n',
+          names: ['n8n'],
+          cves: ['CVE-2024-2222'],
+          product: 'n8n',
+          reason: 'n8n is hosted.',
+        },
+        {
+          outcome: 'not-ours',
+          name: 'nginx',
+          names: ['nginx'],
+          cves: ['CVE-2024-3333'],
+          reason: 'Not in the product register.',
+          before: { dropId: 'd-1', file: 'earlier.csv', at: '2026-11-01T03:00:00Z' },
+        },
+      ],
+      safeBecause: {
+        'CVE-2024-4444': 'ALAS2023-2024-1 (Amazon) fixed in 1.2.3, installed 1.2.4, feed from 2026-11-13.',
+      },
+      safe: ['openssl (CVE-2024-4444)'],
+      unchecked: ['curl (CVE-2024-5555)'],
+    },
+  });
+  assert.deepEqual(row.register, [
+    { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: false },
+    { outcome: 'hosted', name: 'n8n', cves: ['CVE-2024-2222'], before: false },
+    { outcome: 'not-ours', name: 'nginx', cves: ['CVE-2024-3333'], before: true },
+  ]);
+  assert.deepEqual(row.safe, [
+    'CVE-2024-4444: ALAS2023-2024-1 (Amazon) fixed in 1.2.3, installed 1.2.4, feed from 2026-11-13.',
+  ]);
+  assert.deepEqual(row.unchecked, ['curl (CVE-2024-5555)']);
+});
+
+test('LIVE: a bridge answer with none of those rows gives none of those keys', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+  });
+  for (const key of ['register', 'safe', 'unchecked']) assert.equal(key in row, false, key);
+});
+
+test('LIVE: a register name that could be a path leaves no path in the row', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        {
+          outcome: 'hosted',
+          name: '/Users/mei/private/product.json',
+          names: ['/Users/mei/private/product.json'],
+          cves: ['CVE-2024-6666'],
+          reason: 'See /Users/mei/private/notes.txt.',
+        },
+      ],
+    },
+  });
+  assert.equal(json(row).includes('/Users/mei'), false);
+  assert.equal(row.register?.[0].name, 'a product');
+  assert.deepEqual(row.register?.[0].cves, ['CVE-2024-6666']);
+});
+
 test('LIVE: a row a second source closed names that source, as the old Security tab did', () => {
   // Goal 41, M2 slice 2.4a: the drawer says where a fixed version came from, and it is a link on the ALAS id.
   const why =
@@ -439,4 +521,31 @@ test('LIVE: a notice’s own free text and paths never reach the row', () => {
   assert.equal(json(row).includes('cannot be read'), false);
   assert.equal(json(row).includes('for the quote'), false);
   assert.match(row.handled?.[0] ?? '', /CVE-2024-4444/);
+});
+
+test('LIVE: a product name with spaces stays, and a relative or Windows path is "a product"', () => {
+  const entry = (name: string, cve: string) => ({
+    outcome: 'hosted',
+    name,
+    names: [name],
+    cves: [cve],
+    reason: 'Hosted.',
+  });
+  const row = fromBridge('lab.csv', {
+    itemCount: 3,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      register: [
+        entry('GitLab Runner', 'CVE-2024-1001'),
+        entry('C:/Users/mei/x', 'CVE-2024-1002'),
+        entry('a/b/c', 'CVE-2024-1003'),
+      ],
+    },
+  });
+  assert.deepEqual(
+    row.register?.map((r) => r.name),
+    ['GitLab Runner', 'a product', 'a product'],
+  );
 });

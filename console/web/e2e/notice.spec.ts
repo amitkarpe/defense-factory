@@ -80,6 +80,75 @@ test('Notice: the drawer shows the four answers, the handled rows and the same n
   await shot(page, 'notice-answers');
 });
 
+// Goal 41, slice 2.2b: under the four answers, the drawer shows the hosted rows, the not-ours rows, the rows a second
+// source closed and the rows that could not be checked, as the old review card did. The server's mapping is proven in
+// notice.test.ts; here the read is answered with the row that the server builds from the bridge's answer.
+test('Notice: the drawer shows the hosted, not ours, second-source and unchecked rows', async ({ page }) => {
+  const answer = {
+    id: 'lab.csv',
+    order: 0,
+    state: 'nothing',
+    stateText: 'Nothing to fix',
+    items: 4,
+    fixes: [],
+    servers: 0,
+    notHere: [],
+    problems: [],
+    person: [],
+    answers: { fix: 0, hosted: 2, notOurs: 1, person: 0 },
+    register: [
+      { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: false },
+      { outcome: 'hosted', name: 'n8n', cves: ['CVE-2024-2222'], before: false },
+      { outcome: 'not-ours', name: 'nginx', cves: ['CVE-2024-3333'], before: true },
+    ],
+    safe: ['CVE-2024-4444: ALAS2023-2024-1 (Amazon) fixed in 1.2.3, installed 1.2.4, feed from 2026-11-13.'],
+    unchecked: ['curl (CVE-2024-5555)'],
+  };
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2024-1111,gitlab');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  const hosted = found.getByRole('region', { name: '☁️ Hosted, no action' });
+  await expect(hosted).toContainText('GitLab');
+  await expect(hosted).toContainText('CVE-2024-1111');
+  await expect(hosted).toContainText('n8n');
+  await expect(hosted).toContainText('CVE-2024-2222');
+  const notOurs = found.getByRole('region', { name: '🚫 Not ours' });
+  await expect(notOurs).toContainText('nginx');
+  await expect(notOurs).toContainText('CVE-2024-3333');
+  await expect(notOurs).toContainText('confirmed before');
+  await expect(found.getByRole('region', { name: 'Checked by a second source' })).toContainText(
+    'CVE-2024-4444',
+  );
+  await expect(found.getByRole('region', { name: 'Could not be checked' })).toContainText('CVE-2024-5555');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-rows');
+
+  // A notice with none of those rows shows none of those sections.
+  await page.unroute('**/v1/notice/read');
+  const bare = {
+    ...answer,
+    answers: { fix: 0, hosted: 0, notOurs: 0, person: 0 },
+    register: undefined,
+    safe: undefined,
+    unchecked: undefined,
+  };
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: bare }));
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2024-1111,gitlab');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  for (const name of [
+    '☁️ Hosted, no action',
+    '🚫 Not ours',
+    'Checked by a second source',
+    'Could not be checked',
+  ])
+    await expect(found.getByRole('region', { name })).toHaveCount(0);
+});
+
 // Goal 41, slice 2.2c: the Fix-it step asks only for the groups a person ticks, and a new notice starts with every
 // group ticked again. The sample notice has three groups, and curl is the critical one. The request is answered here,
 // so this test reads the body that the page sends; the default (nothing unchecked) is the same body that the M5 test

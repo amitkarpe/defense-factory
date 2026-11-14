@@ -54,13 +54,13 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
 /** An advisory id: Amazon Linux 2023, GitHub, or the Python advisory database. Only an id becomes a link, and the
  * link is built from the id alone, as on the old page (AdvisoryText.tsx). */
 const ADVISORY = /\b(ALAS2023-\d{4}-\d{3,5}|GHSA(?:-[2-9cfghjmpqrvwx]{4}){3}|PYSEC-\d{4}-\d{1,6})\b/g;
-/** Pilot mode: the rows a second source closed, each with its source; one click opens the advisory. */
+/** Pilot mode and LIVE (Goal 41): the rows a second source closed, each with its source; one click opens the advisory. */
 function SafeRows({ lines }: { lines: string[] }) {
   if (!lines.length) return null;
   return (
-    <section aria-label="Already safe, with the source">
+    <section aria-label="Checked by a second source">
       <Lines
-        label="The rows a second source closed"
+        label="Checked by a second source"
         lines={lines.map((line) => ({
           id: line,
           part: 'safe-source',
@@ -76,6 +76,48 @@ function SafeRows({ lines }: { lines: string[] }) {
         }))}
       />
     </section>
+  );
+}
+
+/** One register row, as a line: its product name, its CVE numbers, and whether a person confirmed it before. */
+const registerLine = (r: NonNullable<NoticeRow['register']>[number]): string =>
+  `${r.name}${r.cves.length ? ` (${r.cves.join(', ')})` : ''}${r.before ? ': confirmed before' : ''}`;
+
+/** LIVE (Goal 41, slice 2.2b): the rows under the four answers, as the old review card showed them. Each section is there
+ * only when it has rows. Names, CVE numbers and "confirmed before" only: no reason and no free text of the notice. */
+function AnswerRows({ answer }: { answer: NoticeRow }) {
+  const register = answer.register ?? [];
+  const hosted = register.filter((r) => r.outcome === 'hosted');
+  const notOurs = register.filter((r) => r.outcome === 'not-ours');
+  const unchecked = answer.unchecked ?? [];
+  return (
+    <>
+      {hosted.length > 0 && (
+        <section aria-label="☁️ Hosted, no action">
+          <Lines
+            label="☁️ Hosted, no action"
+            lines={hosted.map((r, i) => ({ id: `hosted-${i}`, text: registerLine(r) }))}
+          />
+        </section>
+      )}
+      {notOurs.length > 0 && (
+        <section aria-label="🚫 Not ours">
+          <Lines
+            label="🚫 Not ours"
+            lines={notOurs.map((r, i) => ({ id: `not-ours-${i}`, text: registerLine(r) }))}
+          />
+        </section>
+      )}
+      {answer.safe && <SafeRows lines={answer.safe} />}
+      {unchecked.length > 0 && (
+        <section aria-label="Could not be checked">
+          <Lines
+            label="Could not be checked, because no lab server answered"
+            lines={unchecked.map((line, i) => ({ id: `unchecked-${i}`, text: line }))}
+          />
+        </section>
+      )}
+    </>
   );
 }
 
@@ -517,7 +559,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                     </p>
                   )}
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
-                  {answer.safe && <SafeRows lines={answer.safe} />}
+                  <AnswerRows answer={answer} />
                 </div>
               ))}
             </section>
