@@ -1,6 +1,7 @@
 // The Notice page (docs/foundation/M2.md, slice 4), on the mock server: the sample notices, the detail of one,
 // and a pasted notice read in the drawer. The equality with the old page is proven on the server, in notice.test.ts.
 import { readFileSync } from 'node:fs';
+import type { Locator, Page } from '@playwright/test';
 import { as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
 
 test('Notice: the sample notices, the detail, and a pasted notice', async ({ page }) => {
@@ -249,4 +250,144 @@ test('Notice: two text files and an Excel sheet, each chosen, listed and read', 
   await expect(files.getByRole('listitem')).toHaveCount(2);
   await expect(files).not.toContainText('second.csv');
   await expect(found).toBeHidden();
+});
+
+// The drawer's answer for the Confirm tests (Goal 41, slice 2.2d): one fix, so the notice can be recorded, and the
+// register rows that the old review card confirmed with one click.
+const confirmAnswer = (register: { outcome: string; name: string; cves: string[]; before: boolean }[]) => ({
+  id: 'lab.csv',
+  order: 0,
+  state: 'fixes',
+  stateText: 'Fixes found',
+  items: 3,
+  fixes: [
+    {
+      pkg: 'openssl',
+      fixedVersion: '3.0.7',
+      urgency: 'soon',
+      servers: 1,
+      cves: 'CVE-2022-3602',
+      critical: '',
+    },
+  ],
+  servers: 1,
+  notHere: [],
+  problems: [],
+  person: [],
+  answers: { fix: 1, hosted: 2, notOurs: 1, person: 0 },
+  register,
+});
+
+/** Opens the drawer, reads the mocked answer, and records the notice: a confirmation is only there after that. */
+async function readAndRecord(page: Page): Promise<Locator> {
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2022-3602,openssl');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  return drawer;
+}
+
+// Goal 41, slice 2.2d: the two buttons of the old review card ask the server, one outcome at a time. Each is there only
+// after the notice is recorded and only while one of its rows was not confirmed before. The request is answered here, so
+// this test reads the body that the page sends; a manager decides on the Requests page.
+test('Notice: Confirm no action and Confirm not ours are asked once, after the notice is recorded', async ({
+  page,
+}) => {
+  const answer = confirmAnswer([
+    { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: false },
+    { outcome: 'hosted', name: 'n8n', cves: ['CVE-2024-2222'], before: true },
+    { outcome: 'not-ours', name: 'nginx', cves: ['CVE-2024-3333'], before: false },
+  ]);
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  const asked: { matchId: string; outcome: string }[] = [];
+  await page.route('**/v1/operations/commands/notice-answer', (route) => {
+    asked.push((route.request().postDataJSON() as { input: { matchId: string; outcome: string } }).input);
+    return route.fulfill({ json: { command: { state: 'asked' } } });
+  });
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  const drawer = await readAndRecord(page);
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  const hosted = found.getByRole('region', { name: '☁️ Hosted, no action' });
+  const notOurs = found.getByRole('region', { name: '🚫 Not ours' });
+
+  // The hosted rows include one that was not confirmed before, so both outcomes can be confirmed.
+  await expect(hosted.getByRole('button', { name: 'Confirm: no action' })).toBeVisible();
+  await expect(notOurs.getByRole('button', { name: 'Confirm: not ours' })).toBeVisible();
+  await hosted.getByRole('button', { name: 'Confirm: no action' }).click();
+  await expect(note(page, 'Asked. A manager decides.')).toBeVisible();
+  await expect(hosted.getByRole('button', { name: 'Asked. A manager decides.' })).toBeDisabled();
+  expect(asked).toHaveLength(1);
+  expect(asked[0]).toEqual({ matchId: expect.any(String), outcome: 'hosted' });
+
+  // The other outcome asks on its own, for the same recorded notice.
+  await notOurs.getByRole('button', { name: 'Confirm: not ours' }).click();
+  await expect(notOurs.getByRole('button', { name: 'Asked. A manager decides.' })).toBeDisabled();
+  expect(asked).toHaveLength(2);
+  expect(asked[1]).toEqual({ matchId: asked[0].matchId, outcome: 'not-ours' });
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-confirm');
+});
+
+// Goal 41, slice 2.2d: a notice that no one has to read again has nothing to confirm.
+test('Notice: no Confirm button when every row of its outcome was confirmed before', async ({ page }) => {
+  const answer = confirmAnswer([
+    { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: true },
+    { outcome: 'not-ours', name: 'nginx', cves: ['CVE-2024-3333'], before: true },
+  ]);
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  const drawer = await readAndRecord(page);
+  await expect(drawer.getByRole('button', { name: /^Confirm:/ })).toHaveCount(0);
+});
+
+// Goal 41, slice 2.2d: a signed-out reader never gets a confirmation, as they cannot record the notice either.
+test('Notice: a signed-out reader sees no Confirm button', async ({ page }) => {
+  const answer = confirmAnswer([
+    { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: false },
+  ]);
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('cve,package\nCVE-2022-3602,openssl');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toContainText('GitLab');
+  await expect(drawer.getByRole('button', { name: 'Record it to fix it' })).toHaveCount(0);
+  await expect(drawer.getByRole('button', { name: /^Confirm:/ })).toHaveCount(0);
+});
+
+// Goal 41, slice 2.2d: the sample (MOCK) refuses a confirmation when a manager decides it. The page shows the refusal's
+// words and stays usable; it never takes the refusal for a request.
+test('Notice: the sample refusal of a Confirm shows its words, with no console error', async ({ page }) => {
+  const refusal = 'Sample data: this is for the lab only. Nothing changed on a server here.';
+  const errors: string[] = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  page.on('console', (message) => {
+    if (message.type() === 'error') errors.push(message.text());
+  });
+  const answer = confirmAnswer([
+    { outcome: 'hosted', name: 'GitLab', cves: ['CVE-2024-1111'], before: false },
+  ]);
+  await page.route('**/v1/notice/read', (route) => route.fulfill({ status: 200, json: answer }));
+  await page.route('**/v1/operations/commands/notice-answer', (route) =>
+    route.fulfill({ json: { command: { state: 'failed', result: { error: refusal } } } }),
+  );
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  const drawer = await readAndRecord(page);
+  const hosted = drawer
+    .getByRole('region', { name: 'What the reader found' })
+    .getByRole('region', { name: '☁️ Hosted, no action' });
+  await hosted.getByRole('button', { name: 'Confirm: no action' }).click();
+  await expect(note(page, refusal)).toBeVisible();
+  // Nothing was asked, so the button keeps its words and can be tried again.
+  await expect(hosted.getByRole('button', { name: 'Confirm: no action' })).toBeEnabled();
+  expect(errors).toEqual([]);
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
 });
