@@ -167,3 +167,40 @@ test('the mode shows on every page, and the address keeps the question', async (
   await page.goto('/nowhere');
   await expect(page.getByText('This page does not exist')).toBeVisible();
 });
+
+test('#253: a phone has a menu button, so the page starts at the top of the screen', async ({ browser }) => {
+  // A common phone: 390 by 844 CSS pixels, touch, no wider than the menu was tall before.
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    isMobile: true,
+    hasTouch: true,
+  });
+  const page = await context.newPage();
+  await open(page, '/notice');
+  const nav = page.getByRole('navigation', { name: 'Console' });
+  const menu = nav.getByRole('button', { name: 'Menu' });
+  await expect(menu).toBeVisible();
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  // The menu is closed: the menu bar is one header, not 40% of the first screen.
+  await expect(nav.getByRole('link', { name: 'Notice' })).toBeHidden();
+  expect((await nav.boundingBox())!.height, 'the closed menu is one bar').toBeLessThan(90);
+  const top = (await page.getByRole('heading', { level: 1, name: 'Notice' }).boundingBox())!.y;
+  expect(top, 'the page title is in the top quarter of the first screen').toBeLessThan(210);
+  // The grid still has the room that is left, and nothing scrolls sideways.
+  const grid = (await page.getByRole('grid').boundingBox())!;
+  expect(grid.height).toBeGreaterThan(300);
+  expect(await sideways(page)).toBe(0);
+  expect(await findings(page)).toEqual([]);
+  // The button opens the menu, and a page from it closes the menu again.
+  await menu.click();
+  await expect(menu).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Notice' })).toBeVisible();
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'phone-menu-open');
+  await nav.getByRole('link', { name: 'Sources' }).click();
+  await expect(page).toHaveURL(/\/sources$/);
+  await expect(menu).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('link', { name: 'Sources' })).toBeHidden();
+  expect(await sideways(page)).toBe(0);
+  await context.close();
+});

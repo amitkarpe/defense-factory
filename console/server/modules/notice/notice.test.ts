@@ -9,6 +9,7 @@ import type { NoticeRow } from '../../../contract/notice.ts';
 import { sampleBackend } from '../../../../app/src/backend.ts';
 import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
+import { BRIDGE_FAILED, NO_BRIDGE } from '../../kernel/bridge.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { fromBridge, IN_LIVE, noticeModule, readNotice, sampleNotices } from './index.ts';
@@ -140,6 +141,37 @@ test('LIVE: the bridge reads it read-only, for the signed-in person, and the row
     (await m.call('/v1/notice/match', { ...PAGE, 'x-df-person': 'Mei%20Lin' }, post('{"text":"x"}'))).status,
     409,
   );
+});
+
+test('LIVE: a bridge that answered but failed shows its own words, never "does not answer" (#253)', async () => {
+  const who = (fb: { calls: { url: string }[] }) => fb.calls.at(-1)!.url.endsWith('/api/signin/me');
+  const ask = (match: () => Response | Promise<Response>) => {
+    const fb = fakeBridge(() => (who(fb) ? Response.json({ name: 'Mei Lin', role: 'manager' }) : match()));
+    return server('LIVE', fb.ask, undefined, [noticeModule()]);
+  };
+  const read = (s: ReturnType<typeof ask>) =>
+    s.call(
+      '/v1/notice/match',
+      { ...PAGE, 'x-df-session': 'mei-token' },
+      post(JSON.stringify({ name: 'pasted.csv', text: 'cve,package\nCVE-2023-38545,curl' })),
+    );
+  // The bridge's own check of the lab account failed: it answered 502, in its own words.
+  const said = await read(
+    ask(() =>
+      Response.json({ error: 'This is not the personal lab account. Nothing was run.' }, { status: 502 }),
+    ),
+  );
+  assert.equal(said.status, 503);
+  const { error } = (await said.json()) as { error: string };
+  assert.equal(error, 'This is not the personal lab account. Nothing was run.', 'the bridge’s own words');
+  // A bridge that answered without words of its own did answer: it says that it could not do this.
+  const plain = await read(ask(() => new Response('bad gateway', { status: 502 })));
+  assert.equal(plain.status, 503);
+  assert.equal(((await plain.json()) as { error: string }).error, BRIDGE_FAILED);
+  // Only a connection that was refused says "does not answer".
+  const gone = await read(ask(() => Promise.reject(new Error('ECONNREFUSED'))));
+  assert.equal(gone.status, 503);
+  assert.equal(((await gone.json()) as { error: string }).error, NO_BRIDGE);
 });
 
 test('LIVE: every outcome of the bridge that needs a person is on the row, as the old page leaves it open', () => {

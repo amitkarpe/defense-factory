@@ -136,6 +136,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
   const live = kit.mode === 'LIVE';
+  // LIVE: a table keeps a table name; prose goes to the AI reader (pasted.ts). MOCK reads tables only.
+  const name = live ? pastedName(text) : TABLE_NAME;
   // LIVE: the bridge reads it, for a signed-in person only.
   if (live && !kit.may('notice.match')) return null;
   const change = (next: string) => {
@@ -151,11 +153,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setError('');
     setAnswer(null);
     try {
-      // LIVE: a table keeps a table name; prose goes to the AI reader (pasted.ts). MOCK reads tables only.
-      const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', {
-        name: live ? pastedName(text) : TABLE_NAME,
-        text,
-      });
+      const found = await kit.post<NoticeRow>(live ? '/v1/notice/match' : '/v1/notice/read', { name, text });
       if (mine === round.current) setAnswer(found);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
@@ -174,7 +172,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
         title="Read a notice"
         about={
           live
-            ? 'LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab’s servers. Nothing is written and nothing runs.'
+            ? 'LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab’s servers. A paste whose first line names the columns is read as a table; any other text goes to the AI reader. Nothing is written and nothing runs.'
             : 'Sample data: a table (CSV or JSON) is read and matched to the sample servers. Nothing runs.'
         }
       >
@@ -206,9 +204,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
             </section>
           )}
-          {answer && answer.fixes.length > 0 && (
-            <FixIt kit={kit} name={live ? pastedName(text) : TABLE_NAME} text={text} />
-          )}
+          {answer && answer.fixes.length > 0 && <FixIt kit={kit} name={name} text={text} />}
         </Form>
       </Drawer>
     </>

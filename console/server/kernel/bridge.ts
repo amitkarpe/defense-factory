@@ -22,7 +22,10 @@ export interface Bridge {
 const JOB_ID = /^[0-9a-f-]{36}$/;
 export type BridgePort = (token: string | undefined) => Bridge;
 
-const NO_BRIDGE = 'The bridge on this Mac does not answer.';
+/** The bridge is off, or the connection to it failed: it did not answer at all. */
+export const NO_BRIDGE = 'The bridge on this Mac does not answer.';
+/** The bridge answered but could not do it, and its own words cannot be shown (#253, finding 1). */
+export const BRIDGE_FAILED = 'The bridge could not do this.';
 
 export function bridgePort(options: {
   bridgeUrl: string;
@@ -55,21 +58,23 @@ export function bridgePort(options: {
         signal: AbortSignal.timeout(options.timeoutMs ?? 180_000),
       });
     } catch {
+      // A refused connection, or no answer in time: only here does the bridge "not answer".
       throw new Refusal(503, NO_BRIDGE);
     }
     const json = (await answer.json().catch(() => null)) as { error?: unknown } | null;
     if (answer.status === 200 && json && typeof json === 'object') return json;
-    // The bridge's own refusal, in its own words. Anything else: it does not answer.
+    // The bridge's own refusal, in its own words.
     const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
     if (said && [400, 401, 403, 409, 413].includes(answer.status))
       throw new Refusal(answer.status as 400 | 401 | 403 | 409 | 413, said);
-    // The bridge answered but could not do it (an AWS read that failed): its words go to a signed-in person only
-    // (they can hold a file path). A signed-out reader gets "does not answer"; the words stay in the server log.
+    // It answered, so it never "does not answer" (#253, finding 1). A bridge that could not do the work (an AWS
+    // read that failed) is shown in its own words to a signed-in person; they can hold a file path, so a
+    // signed-out reader gets "The bridge could not do this." and the words stay in the server log.
     if (said && answer.status >= 500) {
       if (token) throw new Refusal(503, said);
       console.error(`bridge ${answer.status}: ${said}`);
     }
-    throw new Refusal(503, NO_BRIDGE);
+    throw new Refusal(503, BRIDGE_FAILED);
   };
   return (token) => ({
     match: (files) => call('/api/match', { files, readOnly: true }, token),

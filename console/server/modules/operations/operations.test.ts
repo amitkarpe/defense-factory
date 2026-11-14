@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { CARDS } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
+import { BRIDGE_FAILED, NO_BRIDGE } from '../../kernel/bridge.ts';
 import { fakeBridge, person, server } from '../../test/app.ts';
 import { operationsModule } from './index.ts';
 
@@ -51,7 +52,13 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
     CARDS.map((card) => ['GET', `/api/${card}`, 'mei-token']),
   );
   down = true;
-  assert.equal((await s.call('/v1/operations/patching')).status, 503);
+  const off = await s.call('/v1/operations/patching');
+  assert.equal(off.status, 503);
+  assert.equal(
+    ((await off.json()) as { error: string }).error,
+    NO_BRIDGE,
+    'a refused connection is the only "does not answer"',
+  );
   // The bridge answers, but its AWS read failed: an error in the bridge's own words (M4.md, decision 4).
   const failed = fakeBridge(() =>
     failed.calls.at(-1)!.url.endsWith('/api/signin/me')
@@ -62,13 +69,21 @@ test('LIVE: each page is the bridge’s read route, with the session; a bridge t
   const r = await live.call('/v1/operations/images', { 'x-df-session': 'mei-token' });
   assert.equal(r.status, 503);
   assert.equal(((await r.json()) as { error: string }).error, 'AWS did not answer in time.');
-  // A signed-out reader never sees the bridge's words (they can hold a file path): only "does not answer".
+  // A signed-out reader never sees the bridge's words (they can hold a file path): the bridge did answer, so it
+  // says "could not do this", never "does not answer" (#253, finding 1).
   const unsigned = await live.call('/v1/operations/images');
   assert.equal(unsigned.status, 503);
-  assert.equal(
-    ((await unsigned.json()) as { error: string }).error,
-    'The bridge on this Mac does not answer.',
+  assert.equal(((await unsigned.json()) as { error: string }).error, BRIDGE_FAILED);
+  // A bridge that answered with no words of its own did answer too: still not "does not answer".
+  const mute = fakeBridge(() =>
+    mute.calls.at(-1)!.url.endsWith('/api/signin/me')
+      ? person('Mei Lin', 'manager')()
+      : new Response('<html>bad gateway</html>', { status: 502 }),
   );
+  const quiet = server('LIVE', mute.ask, undefined, [operationsModule()]);
+  const plain = await quiet.call('/v1/operations/patching', { 'x-df-session': 'mei-token' });
+  assert.equal(plain.status, 503);
+  assert.equal(((await plain.json()) as { error: string }).error, BRIDGE_FAILED);
 });
 
 test('LIVE: the Costs answer names its list file only to a signed-in person, never to a signed-out reader (#265)', async () => {

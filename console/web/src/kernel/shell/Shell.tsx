@@ -13,10 +13,12 @@ import {
   BrandIcon,
   Button,
   clock,
+  CloseIcon,
   cx,
   DarkIcon,
   DownIcon,
   LightIcon,
+  ListIcon,
   Menu,
   MenuChoice,
   MenuItem,
@@ -43,6 +45,8 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const fresh = freshness(meta.followedAt, Date.now());
   const navigate = useNavigate();
   const [signing, setSigning] = useState(false);
+  // A phone: the menu is a button, so the first screen holds the page and not the menu (#253, finding 3).
+  const [menu, setMenu] = useState(false);
   const signedIn = meta.signedIn;
   const client = useQueryClient();
   // Signed out here in every case. When the sign-in service did not confirm it, the person reads why, and the
@@ -71,13 +75,16 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
     },
   ];
 
+  // A phone shows the pages only when the menu button is open; a wide window always shows them.
   const link = (page: (typeof pages)[number]) => (
     <NavLink
       key={page.path}
       to={page.path}
+      onClick={() => setMenu(false)}
       className={({ isActive }) =>
         cx(
-          'flex h-control items-center gap-3 rounded-lg px-3 text-sm font-medium md:h-10 md:text-base',
+          menu ? 'flex' : 'hidden md:flex',
+          'h-control items-center gap-3 rounded-lg px-3 text-sm font-medium max-md:w-full md:h-10 md:text-base',
           isActive
             ? 'bg-sidebar-accent text-sidebar-foreground'
             : 'text-sidebar-muted hover:bg-sidebar-accent hover:text-sidebar-foreground',
@@ -123,7 +130,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
         aria-label="Console"
         className="flex shrink-0 flex-wrap items-center gap-1 bg-sidebar p-2 text-sidebar-foreground md:w-menu md:flex-col md:flex-nowrap md:items-stretch md:p-3"
       >
-        <div className="flex items-center gap-3 px-2 py-1 md:mb-5">
+        <div className="flex w-full items-center gap-3 px-2 py-1 md:mb-5 md:w-auto">
           <span className="grid size-9 place-items-center rounded-lg bg-primary text-primary-foreground">
             <BrandIcon aria-hidden className="size-5" />
           </span>
@@ -131,6 +138,16 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
             <span className="font-bold">Defense Factory</span>
             <span className="text-xs text-sidebar-muted">AWS operations console</span>
           </span>
+          {/* #253, finding 3: on a phone the menu is a button, so the page starts near the top. */}
+          <Button
+            look="quiet"
+            className="ml-auto text-sidebar-foreground hover:bg-sidebar-accent md:hidden"
+            icon={menu ? CloseIcon : ListIcon}
+            aria-expanded={menu}
+            onClick={() => setMenu(!menu)}
+          >
+            Menu
+          </Button>
         </div>
         {main.map(link)}
         {operations.length > 0 && heading('Operations')}
