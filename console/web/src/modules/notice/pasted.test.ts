@@ -33,6 +33,18 @@ test('a paste whose first line names the columns keeps a table name, rows or non
     'a broken JSON object still belongs to the table reader',
   );
   assert.equal(
+    pastedName('cve,package,severity\nCVE-2023-38545,curl,high'),
+    TABLE_NAME,
+    'a table with no fixed_version column: the table reader says which column is missing',
+  );
+  assert.equal(
+    pastedName('Description\nPlease patch openssl on the lab servers, CVE-2025-15467.'),
+    PROSE_NAME,
+    'a prose heading that is also a column name is not a table',
+  );
+  assert.equal(pastedName('Name\nopenssl needs a patch'), PROSE_NAME, 'one known word is not enough');
+  assert.equal(pastedName('Dear team, please patch\nopenssl today.'), PROSE_NAME, 'comma prose is not a table');
+  assert.equal(
     pastedName('[EXTERNAL] please see the attached advisory'),
     PROSE_NAME,
     'a mail that starts with a bracket is still free text',

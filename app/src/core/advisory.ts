@@ -190,10 +190,14 @@ export function isTableFile(name: string, text: string): boolean {
 const MICROSOFT = ["product", "article", "details"];
 const KNOWN = new Set(Object.values(ALIASES).flat());
 
-/** The first line of a CSV names the columns we read: it is a table for the table reader, not free text (#253). */
+/**
+ * The first line of a CSV names the columns we read: it is a table for the table reader, not free text (#253).
+ * Exact rule: at least two of its cells are column names we know (or it is a Microsoft export). One word that is
+ * also a column name ("Description", "Name") is a heading of prose, not a table.
+ */
 export function namesColumns(text: string): boolean {
   const header = (splitCsv(text)[0] ?? []).map(norm);
-  return MICROSOFT.every((h) => header.includes(h)) || header.some((h) => KNOWN.has(h));
+  return MICROSOFT.every((h) => header.includes(h)) || header.filter((h) => KNOWN.has(h)).length >= 2;
 }
 
 /** A reason that is about the columns of a table that was read: only then does the column hint help. */
