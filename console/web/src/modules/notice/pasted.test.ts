@@ -43,7 +43,11 @@ test('a paste whose first line names the columns keeps a table name, rows or non
     'a prose heading that is also a column name is not a table',
   );
   assert.equal(pastedName('Name\nopenssl needs a patch'), PROSE_NAME, 'one known word is not enough');
-  assert.equal(pastedName('Dear team, please patch\nopenssl today.'), PROSE_NAME, 'comma prose is not a table');
+  assert.equal(
+    pastedName('Dear team, please patch\nopenssl today.'),
+    PROSE_NAME,
+    'comma prose is not a table',
+  );
   assert.equal(
     pastedName('[EXTERNAL] please see the attached advisory'),
     PROSE_NAME,
