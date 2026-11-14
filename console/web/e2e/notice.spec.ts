@@ -18,6 +18,8 @@ test('Notice: the sample notices, the detail, and a pasted notice', async ({ pag
 
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
+  // Pilot mode is off without DF_PILOT_INVENTORY: no pilot words, and the record button is there.
+  await expect(drawer).not.toContainText('Pilot inventory');
   await drawer.getByRole('button', { name: 'Use the example' }).click();
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(drawer.getByRole('region', { name: 'What the reader found' })).toContainText('Fixes found');

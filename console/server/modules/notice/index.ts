@@ -32,8 +32,12 @@ import { MAX_EML_BYTES, parseMail } from '../../../../app/src/core/eml.ts';
 import { isXlsx, xlsxToCsv } from '../../../../app/src/core/xlsx.ts';
 import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
-import { namedActions, Refusal } from '../../kernel/auth.ts';
+import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
+import { answersFor, countOutcomes } from '../../../../app/src/core/notice.ts';
+import { pilotMatch } from '../../../../app/src/core/pilot.ts';
+import type { Inventory } from '../../../../app/src/core/inventory.ts';
+import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 
@@ -118,13 +122,17 @@ const SAMPLE_SOURCES: NoticeSources = {
   inspector: { ok: true, at: '2026-11-13T00:05:00.000Z' },
 };
 
-/** One notice, as the old page reads one file on sample data. */
-export function readNotice(name: string, text: string, order = 0): NoticeRow {
-  const read = looksBinary(text)
+/** A file as sample data reads it: a table only. */
+const readTable = (name: string, text: string) =>
+  looksBinary(text)
     ? { items: [], problems: [`${name}: ${NOT_TEXT_SAMPLE}`] }
     : isTableFile(name, text)
       ? parseAdvisory(text, name)
       : { items: [], problems: [`${name}: ${TEXT_IN_LAB}`] };
+
+/** One notice, as the old page reads one file on sample data. */
+export function readNotice(name: string, text: string, order = 0): NoticeRow {
+  const read = readTable(name, text);
   const result = mergeAdvisories([read]);
   const found = matchAdvisory(result.items, SAMPLE_SERVERS);
   const critical = criticalCves(result.items, new Map());
@@ -138,6 +146,52 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
     personOf(found),
     (g) => criticalWhy(g.cves, critical),
   );
+}
+
+/**
+ * Pilot mode (Goal 41): one notice on the person's inventory, as the old pilot page read it (backend.ts, sampleBackend
+ * with a pilot): the inventory is the one source of what is installed and of the register; a row that nothing can
+ * answer goes to a person. Every row gets one of the four answers. An inventory that cannot be read refuses the notice.
+ */
+export async function readPilot(
+  name: string,
+  text: string,
+  inv: Inventory,
+  reader = false,
+): Promise<NoticeRow> {
+  // A signed-out reader gets fixed words: a line of the file can hold a value of the file itself.
+  if (!inv.servers.length) throw new Refusal(409, reader ? PILOT_HIDDEN : inv.problems.join(' '));
+  const read = readTable(name, text);
+  const result = mergeAdvisories([read]);
+  const { alas, osv } = await pilotSources(result.items, inv);
+  const found = pilotMatch(
+    result.items,
+    matchAdvisory(result.items, inv.servers),
+    inv,
+    alas,
+    new Date(),
+    osv,
+  );
+  const critical = criticalCves(result.items, new Map());
+  const unread = read.items.length
+    ? {}
+    : { unread: result.problems.find((p) => p.startsWith(`${name}:`)) ?? `${name}: no row could be read.` };
+  const n = countOutcomes(answersFor([{ file: name, items: read.items, ...unread }], found));
+  const row = rowOf(
+    name,
+    0,
+    result.items.length,
+    found.groups,
+    found.notHere,
+    result.problems,
+    personOf(found),
+    (g) => criticalWhy(g.cves, critical),
+  );
+  return {
+    ...row,
+    answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person },
+    safe: Object.entries(found.safeBecause ?? {}).map(([cve, why]) => `${cve}: ${why}`),
+  };
 }
 
 /** The sample notices: the old page's own example, then the lab's sample notices that are text. */
@@ -218,7 +272,9 @@ export function noticeModule(): ServerModule {
     actions: NOTICE_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
-      const rows = live ? [] : sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
+      // Pilot mode (MOCK only): the person brings the notices, so the invented sample notices are not listed.
+      const pilot = !live && !!process.env.DF_PILOT_INVENTORY;
+      const rows = live || pilot ? [] : sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
       const list: ListDef<NoticeRow> = {
         rev: () => 'sample',
         rows: () => rows,
@@ -233,7 +289,14 @@ export function noticeModule(): ServerModule {
       kit.query('/v1/notice/read', 'notice.read', async (c) => {
         if (live) throw new Refusal(409, IN_LIVE);
         const { name, text } = textOf(await c.req.json().catch(() => undefined));
-        return c.json(readNotice(name, text));
+        const inv = pilot ? pilotInventory() : null;
+        const reader = c.var.actor.role === READER.role;
+        return c.json(inv ? await readPilot(name, text, inv, reader) : readNotice(name, text));
+      });
+      // Pilot mode: the inventory's label and the lines of the file that were not used. Null when it is off.
+      kit.get('/v1/notice/pilot', 'notice.read', (c) => {
+        const inv = pilot ? pilotInventory() : null;
+        return c.json(inv ? pilotInfo(inv, c.var.actor.role === READER.role) : null);
       });
       // LIVE: the bridge reads it (the AI reader for free text) and matches it to the lab's servers. Read-only.
       kit.query('/v1/notice/match', 'notice.match', async (c) => {
@@ -298,6 +361,7 @@ export function noticeModule(): ServerModule {
         7 * MAX_BODY,
       );
       kit.get('/v1/notice/sources', 'notice.read', async (c) => {
+        if (pilot) return c.json(await pilotFeeds());
         if (!live || !c.var.bridge) return c.json(SAMPLE_SOURCES);
         const f = (await c.var.bridge.feeds()) as Partial<NoticeSources>;
         return c.json({

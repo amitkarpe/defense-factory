@@ -58,7 +58,9 @@ const RULES: Record<string, Rule> = {
       /^console\/server\/modules\/[^/]+\/api\.ts$/.test(path) ||
       // M4: the Operations pages in MOCK show the old cards' own sample, not a second copy of it.
       // M5 slice 5: the fix run in MOCK is the old page's own sample backend (M5.md, decision 8: it stays).
-      (own === 'operations' && (path === 'app/src/sampleOps.ts' || path === 'app/src/backend.ts'));
+      (own === 'operations' && (path === 'app/src/sampleOps.ts' || path === 'app/src/backend.ts')) ||
+      // Goal 41: pilot mode reads the two caches of the second sources on this Mac, as the old pilot server did.
+      (own === 'notice' && (path === 'bridge/alas.ts' || path === 'bridge/osv.ts'));
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },

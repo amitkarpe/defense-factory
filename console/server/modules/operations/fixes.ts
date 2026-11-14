@@ -13,7 +13,7 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { Provider } from '../../kernel/module.ts';
-import { MAIL_NAME } from '../../../contract/notice.ts';
+import { MAIL_NAME, PILOT_READS_ONLY } from '../../../contract/notice.ts';
 import { change, check, fields, text } from './kinds.ts';
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -183,6 +183,8 @@ export function fixSample() {
   const provider: Provider = {
     'notice-drop': {
       apply: async (input) => {
+        // Pilot mode (Goal 41): a notice is read on the person's inventory, never recorded on the invented servers.
+        if (process.env.DF_PILOT_INVENTORY) throw new Error(PILOT_READS_ONLY);
         const i = input as { files: { name: string; text: string }[]; names: string[] };
         const answer = await backend.drop(i.files, [], i.names);
         const matchId = next('match');

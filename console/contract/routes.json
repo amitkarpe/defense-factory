@@ -5,10 +5,6 @@
       "prefix": "/api/",
       "what": "The old bridge (bridge/server.ts, bridge/signin.ts), behind the old page's /api proxy"
     },
-    "pilot": {
-      "prefix": "/pilot-",
-      "what": "The old page's dev server in pilot mode (app/pilot-inventory-plugin.mjs)"
-    },
     "console": {
       "prefix": "/v1/",
       "what": "The new console server (console/server), on its own port. The test compares this list with the server's own route table"
@@ -77,10 +73,6 @@
     { "method": "POST", "path": "/api/images/replace", "owner": "bridge" },
     { "method": "POST", "path": "/api/images/rollback", "owner": "bridge" },
     { "method": "POST", "path": "/api/images/delete", "owner": "bridge" },
-    { "method": "GET", "path": "/pilot-inventory.json", "owner": "pilot" },
-    { "method": "GET", "path": "/pilot-alas.json", "owner": "pilot" },
-    { "method": "GET", "path": "/pilot-osv.json", "owner": "pilot" },
-    { "method": "GET", "path": "/pilot-feeds.json", "owner": "pilot" },
     { "method": "GET", "path": "/v1/meta", "owner": "console" },
     { "method": "POST", "path": "/v1/session/password", "owner": "console" },
     { "method": "POST", "path": "/v1/session/challenge", "owner": "console" },
@@ -114,6 +106,7 @@
     { "method": "GET", "path": "/v1/notice/sources", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/example", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/mail", "owner": "console" },
+    { "method": "GET", "path": "/v1/notice/pilot", "owner": "console" },
     { "method": "POST", "path": "/v1/notice/mail/read", "owner": "console" },
     { "method": "POST", "path": "/v1/notice/scan", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/containers", "owner": "console" },

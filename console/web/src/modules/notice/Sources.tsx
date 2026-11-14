@@ -6,6 +6,7 @@ import {
   CleanIcon,
   ErrorState,
   Lead,
+  Lines,
   NoticeIcon,
   Skeleton,
   Tile,
@@ -27,11 +28,15 @@ export function SourcesView({ kit }: { kit: ViewKit }) {
   }, [kit]);
   if (error) return <ErrorState title="The sources could not be read" text={error} />;
   if (!answer) return <Skeleton />;
-  const { alas, inspector } = answer;
+  const { alas, inspector, lines } = answer;
   return (
     <>
       <Lead>
-        {kit.mode === 'MOCK' ? 'Sample facts. ' : 'From the bridge on this Mac. '}
+        {lines
+          ? 'Pilot mode: the caches on this Mac. '
+          : kit.mode === 'MOCK'
+            ? 'Sample facts. '
+            : 'From the bridge on this Mac. '}
         The fixed version of a notice comes from these sources.
       </Lead>
       <Tiles>
@@ -58,6 +63,17 @@ export function SourcesView({ kit }: { kit: ViewKit }) {
           to="/notice"
         />
       </Tiles>
+      {lines && (
+        <Lines
+          label="The caches"
+          lines={lines.map((l) => ({
+            id: l.id,
+            part: `feed-${l.id}`,
+            problem: l.problem,
+            text: `${l.problem ? '⚠️' : '✅'} ${l.text}`,
+          }))}
+        />
+      )}
     </>
   );
 }

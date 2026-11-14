@@ -44,8 +44,8 @@ const notices: ListPage<NoticeRow> = {
   detail: (n) => ({ title: n.id, about: n.stateText, fields: noticeFields(n) }),
   actions: [],
   empty: {
-    title: 'No sample notices in LIVE',
-    text: 'Sign in, then use "Read a notice": the bridge reads it and matches it to the lab’s servers. Nothing runs.',
+    title: 'No sample notices here',
+    text: 'LIVE: sign in, then use "Read a notice": the bridge reads it and matches it to the lab’s servers. Pilot mode: use "Read a notice" with a notice you bring. Nothing runs.',
   },
 };
 

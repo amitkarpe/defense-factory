@@ -19,13 +19,11 @@ PORT="${DF_CI_PORT:-4490}"
 OUT="${DF_CI_OUT:-$HOME/.AGENTS-temp/defense-factory/ci/$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }
-PAGE=""
 SIGNIN_BRIDGE=""
 SIGNIN_PAGE=""
 FAKE_COGNITO=""
 EMU_DIR="$OUT/emulator"
 cleanup() {
-  [ -z "$PAGE" ] || kill "$PAGE" 2>/dev/null || true
   [ -z "$SIGNIN_BRIDGE" ] || kill "$SIGNIN_BRIDGE" 2>/dev/null || true
   [ -z "$SIGNIN_PAGE" ] || kill "$SIGNIN_PAGE" 2>/dev/null || true
   [ -z "$FAKE_COGNITO" ] || kill "$FAKE_COGNITO" 2>/dev/null || true
@@ -84,15 +82,6 @@ else
 fi
 
 if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "7/7 Skipped: browser tests"; say "Done. Evidence: $OUT"; exit 0; fi
-# M5 slice 8: the old page is a test harness only (app/README.md). Its one sample-mode test left is pilot mode's.
-say "7/7 Browser test of the old page harness: pilot mode (page on $PORT, no bridge)"
-if curl -fs -o /dev/null "127.0.0.1:$PORT/"; then echo "STOP: port $PORT is in use. Set DF_CI_PORT." >&2; exit 1; fi
-DF_OLD_PAGE=1 DF_PAGE_PORT="$PORT" DF_BRIDGE_PORT="$((PORT + 1))" npx vite > "$OUT/page.log" 2>&1 & PAGE=$!
-for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$PORT/" && break; sleep 1; done
-curl -fs -o /dev/null "127.0.0.1:$PORT/" || { echo "STOP: the page did not start." >&2; tail -20 "$OUT/page.log" >&2; exit 1; }
-DF_E2E_URL="http://127.0.0.1:$PORT" DF_E2E_OUT="$OUT/playwright" npx playwright test e2e/pilot.spec.ts > "$OUT/browser.log" 2>&1 || { tail -60 "$OUT/browser.log"; exit 1; }
-say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser.log" | tr -s ' ' | tr '\n' ' ')"
-
 # Goal 27 (Issue #151): real sign-in with passkeys. The REAL bridge starts without AWS (the AWS profile points at nothing), the page is
 # opened as localhost (a passkey is tied to that name), and two browser windows act as two people with a virtual passkey each.
 # Goal 28 (Issue #166): the same bridge also takes an e-mail and a password; a fake Cognito (lab/tools/fake-cognito.ts, no AWS) answers for them.
@@ -129,4 +118,9 @@ for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STO
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test) > "$OUT/browser-console.log" 2>&1 || { tail -60 "$OUT/browser-console.log"; exit 1; }
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
+# Goal 41 M1: pilot mode moved from the old page to the console. The same ports, the example inventory, no bridge.
+say "7d/7 Browser tests of the console in pilot mode (page on $CP, console server on $CS, the example inventory, no bridge)"
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }
+if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: pilot mode called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
+say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-pilot.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
 say "Done. Every check passed. Evidence: $OUT"
