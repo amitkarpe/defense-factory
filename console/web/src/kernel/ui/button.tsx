@@ -4,7 +4,7 @@ import type { Icon } from './icons.ts';
 
 export type ButtonLook = 'primary' | 'plain' | 'quiet';
 const LOOKS: Record<ButtonLook, string> = {
-  primary: 'bg-primary text-primary-foreground hover:opacity-90',
+  primary: 'bg-primary text-primary-foreground hover:bg-primary-hover',
   plain: 'border bg-card text-foreground hover:bg-muted',
   quiet: 'text-foreground hover:bg-muted',
 };

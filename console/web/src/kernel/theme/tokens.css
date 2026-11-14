@@ -29,6 +29,8 @@
   --card: #ffffff;
   --popover: #ffffff;
   --primary: #315eea;
+  /* The primary button under the pointer (Issue #237). A deeper blue, not a faded one: the words keep AA. */
+  --primary-hover: #2649c9;
   --primary-foreground: #ffffff;
   --muted: #eef2f9;
   --muted-foreground: #56637a;
@@ -62,6 +64,8 @@
   --card: #141c2d;
   --popover: #1a2437;
   --primary: #8aa6ff;
+  /* Under the pointer: a paler blue, so the dark words keep AA on it too. */
+  --primary-hover: #a5bbff;
   --primary-foreground: #0b1226;
   --muted: #1a263b;
   --muted-foreground: #a9b5cb;

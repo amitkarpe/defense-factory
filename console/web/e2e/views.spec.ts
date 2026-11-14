@@ -25,6 +25,9 @@ test('saved views: filters, comma names, sort and columns survive reload; use an
   const drawer = page.getByRole('dialog', { name: 'Save this grid view' });
   await drawer.getByRole('textbox', { name: 'View name' }).fill('Factory patch scans');
   expect(await findings(page)).toEqual([]);
+  // #237: the primary button keeps AA colours with the pointer on it, not only at rest.
+  await drawer.getByRole('button', { name: 'Save view', exact: true }).hover();
+  expect(await findings(page)).toEqual([]);
   await shot(page, 'views-save-light');
   await drawer.getByRole('button', { name: 'Save view', exact: true }).click();
   await expect(drawer).not.toBeVisible();
@@ -46,6 +49,13 @@ test('saved views: filters, comma names, sort and columns survive reload; use an
   await page.getByRole('button', { name: 'Use the dark look' }).click();
   expect(await findings(page)).toEqual([]);
   await shot(page, 'views-use-dark');
+  // #237: and in the dark look, on the same primary button under the pointer.
+  await page.getByRole('button', { name: 'Save view', exact: true }).click();
+  const again = page.getByRole('dialog', { name: 'Save this grid view' });
+  await again.getByRole('textbox', { name: 'View name' }).fill('Dark check');
+  await again.getByRole('button', { name: 'Save view', exact: true }).hover();
+  expect(await findings(page)).toEqual([]);
+  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Delete view', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Delete view', exact: true })).toHaveCount(0);
   expect(new URL(page.url()).search).toBe(query);
