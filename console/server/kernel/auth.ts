@@ -20,6 +20,8 @@ export class Refusal extends Error {
 
 /** No named person: this Mac's page may read, as in the old app. */
 export const READER: Actor = { name: 'This Mac', role: 'reader' };
+/** What a signed-out reader sees in place of the words of work that failed (they can hold a file path). */
+export const HIDDEN_ERROR = 'The work did not complete. Sign in to see why.';
 
 /** The one door for "who acts". It gets the request's headers and nothing else. */
 export interface AuthPort {

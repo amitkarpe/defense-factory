@@ -5,7 +5,7 @@ import type { LabNow, Overview } from '../../../contract/overview.ts';
 import { foldSteps, type AgentEvent } from '../../../../app/src/core/agentsteps.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
-import { namedActions } from '../../kernel/auth.ts';
+import { HIDDEN_ERROR, namedActions, READER } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { logSource } from '../audit/api.ts';
 import { fleetRows, typeRows } from '../automation/api.ts';
@@ -163,6 +163,8 @@ export function overviewModule(
         const h = (await c.var.bridge.health().catch(() => null)) as Record<string, unknown> | null;
         const events = await c.var.bridge.agentEvents().catch(() => []);
         const word = (v: unknown) => (typeof v === 'string' ? v : '');
+        // A failed step's note holds the error's words (they can hold a file path): a signed-out reader gets none.
+        const reader = c.var.actor.role === READER.role;
         return c.json({
           health: h
             ? {
@@ -178,7 +180,7 @@ export function overviewModule(
             step: r.step,
             state: r.state,
             seconds: r.seconds ?? null,
-            note: r.note,
+            note: reader && r.state === 'failed' ? HIDDEN_ERROR : r.note,
           })),
           words: h ? '' : 'The bridge on this Mac does not answer.',
         } satisfies LabNow);
