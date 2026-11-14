@@ -163,6 +163,33 @@ test('LIVE: several files go to the bridge in one match call, and the row answer
   assert.deepEqual(JSON.parse(asked[0].body ?? '{}').files, files);
 });
 
+test('LIVE: a file name with brackets keeps its extension, so the bridge picks the right reader', async () => {
+  const fb = fakeBridge(async () => {
+    const call = fb.calls.at(-1)!;
+    if (call.url.endsWith('/api/signin/me')) return Response.json({ name: 'Mei Lin', role: 'manager' });
+    const { files } = JSON.parse(call.body ?? '{}') as { files: { name: string; text: string }[] };
+    return Response.json(await sampleBackend(SAMPLE_SERVERS, noProvider, memory()).drop(files, []));
+  });
+  const s = server('LIVE', fb.ask, undefined, [noticeModule()]);
+  const text = 'cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n';
+  const long = `${'a'.repeat(120)}.json`;
+  const files = [
+    { name: 'Notice (1).txt', text },
+    { name: 'mail [copy].EML', text },
+    { name: long, text },
+    { name: '../../x/y.csv', text },
+  ];
+  const r = await s.call(
+    '/v1/notice/match',
+    { ...PAGE, 'x-df-session': 'mei-token' },
+    post(JSON.stringify({ files })),
+  );
+  assert.equal(r.status, 200);
+  const asked = fb.calls.filter((call) => call.url.endsWith('/api/match'));
+  const names = (JSON.parse(asked[0].body ?? '{}').files as { name: string }[]).map((f) => f.name);
+  assert.deepEqual(names, ['Notice _1_.txt', 'mail _copy_.EML', `${'a'.repeat(75)}.json`, '.._.._x_y.csv']);
+});
+
 test('LIVE: no sample notice, and the sample reader says where the AI reader is', async () => {
   let calls = 0;
   const bridge = fakeBridge(() => {

@@ -340,7 +340,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(true);
     const files: ChosenFile[] = [];
     for (const file of list) {
-      // The old page's limit for one notice. An Excel file is checked by its own reader.
+      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read.
       if (!/\.xlsx$/i.test(file.name) && file.size > MAX_BYTES) {
         say(`${file.name} is larger than 256 KB.`, 'danger');
         continue;

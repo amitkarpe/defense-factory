@@ -24,3 +24,18 @@ test('a text file chosen in the drawer keeps its own text', async () => {
     text,
   });
 });
+
+test('an Excel file over 1 MB is refused before its bytes are read', async () => {
+  let read = false;
+  const big = {
+    name: 'big.xlsx',
+    size: 1024 * 1024 + 1,
+    text: async () => '',
+    arrayBuffer: async () => {
+      read = true;
+      return new ArrayBuffer(0);
+    },
+  };
+  await assert.rejects(fileAsNotice(big), /larger than 1 MB/);
+  assert.equal(read, false);
+});

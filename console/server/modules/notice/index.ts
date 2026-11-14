@@ -266,9 +266,16 @@ export const MAX_FILES_BYTES = 1024 * 1024;
 export const TOO_MANY_FILES = `Send ${MAX_FILES} files at most.`;
 export const FILES_TOO_LARGE = 'The files are larger than 1 MB in all.';
 
+/**
+ * The bridge picks its reader from the name's extension, so a name is cleaned, never replaced: each character outside
+ * [\w .-] becomes `_`, the name is cut to 80 characters, and the extension stays (`Notice (1).txt` -> `Notice _1_.txt`).
+ */
 const nameOf = (raw: unknown): string => {
   const name = (raw as { name?: unknown } | null)?.name;
-  return typeof name === 'string' && /^[\w .-]{1,80}$/.test(name) ? name : 'pasted.csv';
+  if (typeof name !== 'string' || !name.trim()) return 'pasted.csv';
+  const ext = /\.(txt|eml|csv|json|xlsx)$/i.exec(name)?.[0] ?? '';
+  const base = name.slice(0, name.length - ext.length).replace(/[^\w .-]/g, '_');
+  return `${base.slice(0, 80 - ext.length)}${ext}`;
 };
 
 const fileOf = (raw: unknown): { name: string; text: string } => {
