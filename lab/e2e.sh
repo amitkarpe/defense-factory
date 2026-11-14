@@ -90,7 +90,7 @@ CONSOLE=""
 if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
   # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
-  for step in FAILURE CRITICAL PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
+  for step in PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
     export "DF_E2E_SKIP_$step=1"
   done
 fi
@@ -250,6 +250,12 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
   "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
+  if [ -n "$CONSOLE" ]; then
+    # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
+    # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
+    # below proves it.
+    say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
+  fi
   pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
@@ -272,8 +278,14 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   }
   rsync_now > "$OUT/critical-before.txt"
   # The people list is there only for this step: sample names. With it every action carries a name, and a critical fix needs two approvals.
+  # On the console the run's own test people are that list: Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
   [ -n "$CONSOLE" ] || cp "$HERE/scenarios/people.json" "$OUT/people.json"
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/critical.spec.ts
+  if [ -n "$CONSOLE" ]; then
+    # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
+    # Said out loud, so a console run never looks complete on them.
+    say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
+  fi
   [ -n "$CONSOLE" ] || rm -f "$OUT/people.json"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \

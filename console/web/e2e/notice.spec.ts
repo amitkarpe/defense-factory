@@ -168,6 +168,10 @@ test('Notice: a person chooses the groups to fix, and another notice starts with
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('button', { name: 'Use the example' }).click();
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  // Goal 41, slice 2.3a: the read answer says that a critical fix needs two approvals, as the old review card did
+  // before a person asked for anything (the critical spec of the lab reads the same words).
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found).toContainText('CVE-2023-38545 is rated critical. It needs two approvals.');
   await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
   await expect(note(page, 'Recorded.')).toBeVisible();
 
