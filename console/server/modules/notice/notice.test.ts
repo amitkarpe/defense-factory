@@ -311,7 +311,7 @@ test('LIVE: the four answers, the handled rows and the same notice are on the ro
         {
           pkg: 'glibc',
           cves: ['CVE-2024-1111'],
-          servers: ['srv-1'],
+          servers: ['srv-1', 'srv-2'],
           at: '2026-11-10T03:00:00Z',
           entryId: 'l-9',
         },
@@ -335,7 +335,7 @@ test('LIVE: the four answers, the handled rows and the same notice are on the ro
             outcome: 'handled',
             name: 'glibc',
             cves: ['CVE-2024-1111'],
-            appliesTo: '1 server: srv-1.',
+            appliesTo: '2 servers: srv-1, srv-2.',
             entryId: 'l-9',
           },
         ],
@@ -344,9 +344,8 @@ test('LIVE: the four answers, the handled rows and the same notice are on the ro
   });
   assert.deepEqual(row.answers, { fix: 2, hosted: 1, notOurs: 1, person: 1 });
   assert.equal(row.handled?.length, 1);
-  assert.match(row.handled[0], /glibc/);
-  assert.match(row.handled[0], /CVE-2024-1111/);
-  assert.match(row.handled[0], /2026-11-10/);
+  // The old review card's line, word for word: the package, its CVE numbers, the servers of that fix, and its day.
+  assert.equal(row.handled[0], 'glibc (CVE-2024-1111) on 2 servers: handled before on 2026-11-10.');
 });
 
 test('LIVE: a notice read as the same advice says so, and an older bridge without answers does not crash', () => {
