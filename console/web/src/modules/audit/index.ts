@@ -12,6 +12,7 @@ import { DownloadIcon, LogIcon, SourcesIcon, time, type Tone } from '../../kerne
 import type { Trail } from '../../../../../app/src/core/trail.ts';
 import { ImportTool } from './ImportTool.tsx';
 import { approvalWords, proofFields } from './proof.ts';
+import { trailWords } from './trail.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
 const TONES: Partial<Record<EntryKind, Tone>> = {
@@ -108,10 +109,7 @@ const audit: ListPage<LedgerEntry> = {
       run: async (selection, kit) => {
         if (!('ids' in selection)) throw new Error('Pick one line.');
         const t = await kit.get<Trail>(`/v1/audit/entries/${encodeURIComponent(selection.ids[0])}/trail`);
-        const writes = t.writes.map(
-          (w) => `${w.name} (${w.service})${w.failed ? ` failed: ${w.failed}` : ''}`,
-        );
-        return [`AWS’s record: ${t.note}`, ...writes.slice(0, 5)].join(' · ');
+        return trailWords(t);
       },
     },
   ],

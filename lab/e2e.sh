@@ -87,10 +87,14 @@ CONSOLE=""
 if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
   # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
-  for step in FAILURE CRITICAL RESTART PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES TRAIL; do
+  for step in FAILURE CRITICAL RESTART PAIRS EARNED LOOP FLEET WAYS RULES S3 CONTAINERS FUNCTIONS COSTS PATCHING IMAGES; do
     export "DF_E2E_SKIP_$step=1"
   done
 fi
+# The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
+# A console run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
+ALAS_FILE="$OUT/no-alas.xml.gz"
+if [ -n "$CONSOLE" ] && [ -n "${DF_E2E_SOURCE:-}" ]; then ALAS_FILE="$OUT/alas.xml.gz"; fi
 STARTED=()
 TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"
 GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
@@ -171,7 +175,7 @@ else
     (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
     export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
   fi
-  (cd "$ROOT/app" && DF_ALAS_FILE="$OUT/no-alas.xml.gz" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  (cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
 if [ -n "$CONSOLE" ]; then
   # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
@@ -535,16 +539,37 @@ if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
 fi
 curl -fs "$API"/api/ledger > "$OUT/ledger.json" || true
 
-if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
-  say "6t  AWS's own record (Audit tab): the events of the critical fix, of its first approval, of the tidy-up and of a cost check"
-  pw env DF_E2E_TRAIL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/trail.spec.ts
-  say "    read back from AWS CloudTrail, without the bridge:"
-  if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
-    python3 "$HERE/tools/trail-readback.py" "test-agent-as-Sample-Manager@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
+if [ -n "$CONSOLE" ]; then
+  # The source of a row that is already safe: the old page ran this spec by hand, after the fix. It needs a fresh
+  # Amazon feed (ALAS) or Amazon Inspector; in this free lab account Inspector is not there (FUTURE row 39).
+  if [ -n "${DF_E2E_SOURCE:-}" ] && [ -n "${DF_E2E_FILE:-}" ]; then
+    if [ "$DF_E2E_SOURCE" = "alas" ]; then
+      say "6s  The Amazon Linux advisories: read from Amazon's public feed (read-only, no AWS account)"
+      DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" --force >> "$OUT/steps.log" 2>&1 \
+        || { echo "STOP: the ALAS feed could not be read, so the source rows cannot be checked." >&2; exit 1; }
+    fi
+    say "6s  The source of a row already safe ($DF_E2E_SOURCE): the notice drawer names its source. Nothing is approved"
+    pw env DF_E2E_SOURCE="$DF_E2E_SOURCE" DF_E2E_FILE="$DF_E2E_FILE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab-source.spec.ts
+  else
+    say "6s  The source of a row already safe: not run (set DF_E2E_SOURCE=inspector|alas and DF_E2E_FILE)"
   fi
-  python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
-  if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
-    python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
+fi
+
+if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
+  say "6t  AWS's own record (Audit page): the fix under the manager's session, and a drop that started nothing (reads only)"
+  pw env DF_E2E_TRAIL=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/trail.spec.ts
+  say "    read back from AWS CloudTrail, without the bridge:"
+  if [ -n "$CONSOLE" ]; then
+    # On the console the main fix runs under the approving manager's session: Ben asks, Mei decides.
+    python3 "$HERE/tools/trail-readback.py" "test-agent-as-Mei-Lin@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
+  else
+    if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
+      python3 "$HERE/tools/trail-readback.py" "test-agent-as-Sample-Manager@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
+    fi
+    python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
+    if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
+      python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
+    fi
   fi
 fi
 
