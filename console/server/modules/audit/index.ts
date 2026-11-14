@@ -1,15 +1,67 @@
 // The Audit module (docs/foundation/M1.md, section 5.1): the log of every drop and every decision, as a list.
 // It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
-import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
-import { Refusal } from '../../kernel/auth.ts';
+import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { AUDIT_ACTIONS } from './actions.ts';
 import { followLog, LEDGER_REV_SQL, LEDGER_SQL } from './ledger.ts';
 import { mockExport, mockSource } from './mock.ts';
 import { fileSource, logFile, storedSource, type Source } from './source.ts';
+
+/** A note that is not an error (the scanner's words, the AI agent's summary), hidden from a signed-out reader. */
+export const HIDDEN_NOTE = 'Sign in to read this note.';
+
+/**
+ * The proof that a signed-out reader sees (G41 M2.1, as #277): built from a short list of safe fields (counts, states,
+ * server and package names, CVE numbers, times, the approvers' names), never by masking a copy. Every text that can
+ * hold a value of this Mac (a failed note, the scanner's note, the AI agent's summary, why a fix was critical, what
+ * was left out, the batches) is gone or says HIDDEN_ERROR or HIDDEN_NOTE. A field added to Proof later stays hidden.
+ */
+function readerProof(p: Proof): Proof {
+  return {
+    plan: { createdAt: p.plan.createdAt, files: p.plan.files, targets: [], digest: p.plan.digest },
+    results: p.results.map((r) => ({
+      server: r.server,
+      pkg: r.pkg,
+      fixedVersion: r.fixedVersion,
+      ...(r.cves ? { cves: r.cves } : {}),
+      status: r.status,
+      checks: r.checks,
+      note: r.status === 'fixed' ? '' : HIDDEN_ERROR,
+    })),
+    finishedAt: p.finishedAt,
+    openItems: p.openItems.map(() => HIDDEN_ERROR),
+    ...(p.mode ? { mode: p.mode } : {}),
+    ...(p.approval ? { approval: p.approval } : {}),
+    ...(p.approver ? { approver: p.approver } : {}),
+    ...(p.secondApprover ? { secondApprover: p.secondApprover } : {}),
+    ...(p.doer ? { doer: p.doer } : {}),
+    ...(p.reviewer ? { reviewer: p.reviewer } : {}),
+    ...(p.critical ? { critical: { why: [], receivedAt: p.critical.receivedAt } } : {}),
+    ...(p.scanner ? { scanner: { state: p.scanner.state, at: p.scanner.at, note: HIDDEN_NOTE } } : {}),
+    ...(p.summary ? { summary: HIDDEN_NOTE } : {}),
+    ...(p.undo
+      ? {
+          undo: p.undo.map((u) => ({
+            server: u.server,
+            pkg: u.pkg,
+            transaction: u.transaction,
+            state: u.state,
+            packages: [],
+            note: HIDDEN_ERROR,
+          })),
+        }
+      : {}),
+  };
+}
+
+/** A line as this person may see it: a signed-out reader gets the reader's proof; anybody else the line as it is. */
+export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
+  return actor.role === READER.role && entry.proof ? { ...entry, proof: readerProof(entry.proof) } : entry;
+}
 
 /**
  * The log as a list. Its rows are the fold's rows, newest first. The kernel breaks a tie of a sort by the
@@ -25,6 +77,7 @@ export function auditList(source: Source): ListDef<LedgerEntry> {
     // `who`: the person who wrote the line and the people who approved it. Each of them finds it.
     filters: { kind: (entry) => entry.kind, who: namesOn },
     search: (rows, q) => searchLog(rows as LedgerEntry[], q),
+    show: forViewer,
   };
 }
 
@@ -56,7 +109,8 @@ export function auditModule(env: Record<string, string | undefined> = process.en
       listRoutes(kit, '/v1/audit/entries', 'audit.read', list);
       // The selected lines as one file. LIVE: the old page's own format. MOCK: a format that the old import refuses.
       kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {
-        const { rows } = await selected(c, list);
+        // The same reader's view as the list: a selected line is not a way around it.
+        const rows = (await selected(c, list)).rows.map((row) => forViewer(row, c.var.actor));
         return c.json(live ? makeExport(rows) : mockExport(rows));
       });
       // AWS's own record of one line (CloudTrail, the bridge's /api/trail). LIVE only: sample lines ran nowhere.
