@@ -24,3 +24,4 @@ Read before each goal. One line per lesson, at most 25 lines. Format: `date — 
 2026-11-14 — Read a route before you call it a read: a "read" may write a log or start a fix; mark it readOnly in the bridge — a page that writes when it only looks.
 2026-11-14 — Open a lock by narrowing it to a closed list, never by removing it. Retire old code in its own slice after the start command moved, and keep what still proves something — a lock that is gone, or lost proof.
 2026-11-14 — A row's name whitelist is not the register's name rule: a pattern with no space turns `GitLab Runner` into "a product"; keep the two rules side by side and test a real name — a row that names no product, or a path let through.
+2026-11-14 — A later step that names the same notice (a fix, a confirmation) reads the recorded match from above both steps, and every new read clears it; a confirm button that keeps an old match asks the bridge about another notice.

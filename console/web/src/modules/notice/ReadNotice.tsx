@@ -85,7 +85,16 @@ const registerLine = (r: NonNullable<NoticeRow['register']>[number]): string =>
 
 /** LIVE (Goal 41, slice 2.2b): the rows under the four answers, as the old review card showed them. Each section is there
  * only when it has rows. Names, CVE numbers and "confirmed before" only: no reason and no free text of the notice. */
-function AnswerRows({ answer }: { answer: NoticeRow }) {
+function AnswerRows({
+  answer,
+  kit,
+  matchId,
+}: {
+  answer: NoticeRow;
+  kit: ListToolsKit;
+  /** The recorded notice, when there is one: a confirmation names its match. */
+  matchId?: string;
+}) {
   const register = answer.register ?? [];
   const hosted = register.filter((r) => r.outcome === 'hosted');
   const notOurs = register.filter((r) => r.outcome === 'not-ours');
@@ -98,6 +107,9 @@ function AnswerRows({ answer }: { answer: NoticeRow }) {
             label="☁️ Hosted, no action"
             lines={hosted.map((r, i) => ({ id: `hosted-${i}`, text: registerLine(r) }))}
           />
+          {matchId && hosted.some((r) => !r.before) && (
+            <ConfirmAnswer kit={kit} matchId={matchId} outcome="hosted" />
+          )}
         </section>
       )}
       {notOurs.length > 0 && (
@@ -106,6 +118,9 @@ function AnswerRows({ answer }: { answer: NoticeRow }) {
             label="🚫 Not ours"
             lines={notOurs.map((r, i) => ({ id: `not-ours-${i}`, text: registerLine(r) }))}
           />
+          {matchId && notOurs.some((r) => !r.before) && (
+            <ConfirmAnswer kit={kit} matchId={matchId} outcome="not-ours" />
+          )}
         </section>
       )}
       {answer.safe && <SafeRows lines={answer.safe} />}
@@ -135,11 +150,63 @@ const askedOrWhy = (a: Asked, said: string): string => {
   throw new Error(typeof a.command.result?.error === 'string' ? a.command.result.error : 'It was not asked.');
 };
 
+/** LIVE and MOCK (Goal 41, slice 2.2d): confirm a whole outcome of a recorded notice, as the old review card's one click
+ * did. It asks the server; a manager decides on the Requests page, as a decline does. Asked once, then it says so. */
+function ConfirmAnswer({
+  kit,
+  matchId,
+  outcome,
+}: {
+  kit: ListToolsKit;
+  matchId: string;
+  outcome: 'hosted' | 'not-ours';
+}) {
+  const [busy, setBusy] = useState(false),
+    [asked, setAsked] = useState(false);
+  if (!kit.may('operations.notice-answer')) return null;
+  const label = outcome === 'hosted' ? 'Confirm: no action' : 'Confirm: not ours';
+  const ask = async () => {
+    setBusy(true);
+    try {
+      const words = askedOrWhy(
+        await kit.post<Asked>('/v1/operations/commands/notice-answer', { input: { matchId, outcome } }),
+        'Asked. A manager decides.',
+      );
+      setAsked(true);
+      say(words, 'ok');
+    } catch (e) {
+      say(e instanceof Error ? e.message : 'It failed.', 'danger');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Actions>
+      <Button type="button" disabled={busy || asked} onClick={() => void ask()}>
+        {asked ? 'Asked. A manager decides.' : label}
+      </Button>
+    </Actions>
+  );
+}
+
 /** Fix it (M5 slice 5, G41 slice 2.2c): record the notice, then ask to fix the groups a person ticked, or to decline
  * the whole list. A manager who did not ask decides in Approvals; a critical fix then needs a second manager there. */
-function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; text: string; mail: string }) {
-  const [recorded, setRecorded] = useState<Recorded | null>(null),
-    [busy, setBusy] = useState(false),
+function FixIt({
+  kit,
+  name,
+  text,
+  mail,
+  recorded,
+  onRecorded,
+}: {
+  kit: ListToolsKit;
+  name: string;
+  text: string;
+  mail: string;
+  recorded: Recorded | null;
+  onRecorded: (recorded: Recorded | null) => void;
+}) {
+  const [busy, setBusy] = useState(false),
     [done, setDone] = useState(false),
     // A group that a person left out. All start ticked, and a new notice starts again with none left out.
     [out, setOut] = useState<ReadonlySet<string>>(new Set());
@@ -163,7 +230,7 @@ function FixIt({ kit, name, text, mail }: { kit: ListToolsKit; name: string; tex
       const r = a.command.result as (Recorded & { error?: string }) | null;
       if (a.command.state !== 'done' || !r?.matchId)
         throw new Error(r?.error ?? 'The notice was not recorded.');
-      setRecorded(r);
+      onRecorded(r);
       // A notice from the mail folder: once recorded, its mail moves into "read", as on the old page.
       if (mail)
         await kit
@@ -350,6 +417,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [answers, setAnswers] = useState<NoticeRow[]>([]),
     [error, setError] = useState(''),
     [mail, setMail] = useState('');
+  /** The recorded notice of the answer on show (Goal 41, slice 2.2c and 2.2d): a fix or a confirmation names it. */
+  const [recorded, setRecorded] = useState<Recorded | null>(null);
   /** The files chosen for this read, each with the text that its name stands for (Excel as CSV). */
   const [chosen, setChosen] = useState<ChosenFile[]>([]);
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
@@ -368,6 +437,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setAnswers([]);
     setError('');
     setBusy(false);
+    setRecorded(null);
   };
   const change = (next: string, from = '') => {
     // A pasted text, a scan or a mail part is the notice: it replaces the files chosen before.
@@ -405,6 +475,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
       setMail('');
       setAnswers([]);
       setError('');
+      setRecorded(null);
     }
     setBusy(false);
   };
@@ -417,6 +488,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(true);
     setError('');
     setAnswers([]);
+    setRecorded(null);
     try {
       // LIVE: a table keeps a table name; prose goes to the AI reader (pasted.ts). MOCK reads tables only.
       // Several chosen files go in one body: MOCK answers one row per file, LIVE one row for the merged set.
@@ -559,7 +631,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                     </p>
                   )}
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
-                  <AnswerRows answer={answer} />
+                  <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>
               ))}
             </section>
@@ -571,6 +643,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               name={chosen[0]?.name ?? (live ? pastedName(text) : TABLE_NAME)}
               text={chosen[0]?.text ?? text}
               mail={chosen.length ? '' : mail}
+              recorded={recorded}
+              onRecorded={setRecorded}
             />
           )}
         </Form>
