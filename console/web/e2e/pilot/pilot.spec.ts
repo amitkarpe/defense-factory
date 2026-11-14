@@ -19,7 +19,11 @@ test('pilot: the four answers come from the inventory, never an invented server,
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer).toContainText('📋 Pilot inventory: 4 servers, 2 register entries.');
-  await drawer.getByLabel('The notice').fill(NOTICE);
+  // The person brings the notice as a file, as on the old page (Codex P2 on #279).
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text)')
+    .setInputFiles('../../lab/pilot/advisory-pilot-example.csv');
+  await expect(drawer.getByLabel('The notice')).toHaveValue(NOTICE);
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   const found = drawer.getByRole('region', { name: 'What the reader found' });
   // Needs a person is 3, on purpose: curl is installed and the scanner is silent, and the notice is the only source.

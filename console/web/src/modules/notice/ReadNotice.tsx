@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
+import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
@@ -356,6 +357,17 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             value={text}
             autoFocus
             onChange={(event) => change(event.target.value)}
+          />
+          <FileField
+            label="Or choose a file (CSV, JSON or text)"
+            accept=".csv,.json,.txt,.eml,text/csv,application/json,text/plain"
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              event.currentTarget.value = '';
+              if (!file) return;
+              if (file.size > MAX_BYTES) return say(`${file.name} is larger than 256 KB.`, 'danger');
+              void file.text().then((t) => change(t));
+            }}
           />
           <Button
             type="button"
