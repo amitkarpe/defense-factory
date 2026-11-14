@@ -158,3 +158,25 @@ test("Goal 33: a fleet is two, four, six or eight servers, and it must fit the a
   // The validator's Low on PR 192: a negative or fractional count never gives "ok".
   for (const [q, r, m, w] of [[16, 4, -2, 6], [16, 4, 1.5, 4], [16, -4, 2, 4], [16, 4, 2, 4.5], [16.5, 4, 2, 4], [-16, 4, 2, 4]]) assert.equal(fleetRoom(q, r, m, w).ok, false, JSON.stringify([q, r, m, w]));
 });
+
+test("#213: a quota of 0 or less is no room, and a count that is not a whole number is refused with a plain message", () => {
+  // No vCPU quota is no room at all, even for a fleet that is already at its size (this used to answer "fits").
+  const none = fleetRoom(0, 0, 2, 2);
+  assert.equal(none.ok, false);
+  assert.match(none.why, /quota must be a whole number of 1 or more, not 0/);
+  // A quota that is 0, negative, fractional or not a number is refused, and the message names the quota.
+  for (const q of [0, -1, -16, 16.5, NaN, Infinity]) {
+    const got = fleetRoom(q, 0, 0, 2);
+    assert.equal(got.ok, false, `quota ${q}`);
+    assert.match(got.why, /quota/, `quota ${q}`);
+  }
+  // A negative or fractional `mine` or `running` is a mistake, never room.
+  for (const [r, m] of [[4, -2], [4, 1.5], [-4, 2], [1.5, 2], [NaN, 1], [1, NaN]]) {
+    const got = fleetRoom(16, r, m, 4);
+    assert.equal(got.ok, false, JSON.stringify([r, m]));
+    assert.match(got.why, /whole numbers from 0/, JSON.stringify([r, m]));
+  }
+  // Valid input behaves exactly as before.
+  assert.deepEqual(fleetRoom(16, 4, 2, 6), { ok: true, why: "" });
+  assert.equal(fleetRoom(16, 16, 8, 8).ok, true);
+});
