@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { MODULES } from './modules/index.ts';
-import { server } from './test/app.ts';
+import { fakeBridge, server } from './test/app.ts';
 import { tempFolder } from './test/store.ts';
 
 const ROUTES = (
@@ -17,7 +17,8 @@ const ROUTES = (
 
 /** An absolute path (macOS, Linux, home, Windows) or the raw words of an error (a code, a stack line). */
 const LEAKS = [
-  /(^|[\s"'(=:])\/(Users|home|private|var|tmp|etc|opt|root)\//,
+  // Any absolute path: a slash, a name, a slash again. The console's own links start with /v1/.
+  /(^|[\s"'(=:])\/(?!v1\/)[\w.-]+\/[\w.-]/,
   /(^|[\s"'(=:])~\//,
   /\b[A-Za-z]:\\\\/,
   /\bE(ACCES|NOENT|PERM|ISDIR|NOTDIR|CONNREFUSED)\b/,
@@ -65,4 +66,33 @@ test('a signed-out reader: the same in pilot mode, with a path in the inventory'
   } finally {
     delete process.env.DF_PILOT_INVENTORY;
   }
+});
+
+test('a signed-out reader: a run or job that ended with a path in its words, on a real id (LIVE)', async () => {
+  const ID = '0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40';
+  const words = 'Failed: /Library/Application Support/lab/run.json and /Volumes/data/x.log';
+  const fb = fakeBridge(() =>
+    Response.json({
+      state: 'done',
+      results: [],
+      error: words,
+      said: words,
+      note: words,
+      steps: [],
+      rows: [],
+    }),
+  );
+  const s = server('LIVE', fb.ask, undefined, MODULES);
+  let seen = 0;
+  for (const { path } of ROUTES.filter(
+    (r) => r.path.includes(':id') && r.path.startsWith('/v1/operations/'),
+  )) {
+    const r = await s.call(path.replace(':id', ID));
+    const body = await r.text();
+    assert.ok(r.status < 500, `GET ${path} answered ${r.status}`);
+    for (const leak of LEAKS)
+      assert.doesNotMatch(body, leak, `GET ${path} shows a signed-out reader ${leak}`);
+    if (r.status === 200) seen++;
+  }
+  assert.ok(seen >= 5, `the success answer was read on ${seen} routes`);
 });

@@ -33,17 +33,35 @@ const PLURALS: Record<string, string> = {
   "vulnerable library": "vulnerable libraries",
 };
 
+/** The word of each `plural(count, "word")` call; the count may be any expression, with calls inside calls. */
+function countedWords(text: string): string[] {
+  const found: string[] = [];
+  for (const m of text.matchAll(/\bplurals?\(/g)) {
+    let depth = 1;
+    let i = m.index! + m[0].length;
+    const start = i;
+    for (; i < text.length && depth > 0; i++) {
+      if (text[i] === "(") depth++;
+      else if (text[i] === ")") depth--;
+    }
+    const w = /,\s*["']([^"']+)["']\s*$/.exec(text.slice(start, i - 1));
+    if (w) found.push(w[1]);
+  }
+  return found;
+}
+
 test("every word the code counts has a plural a person checked", async () => {
   const { readdirSync, readFileSync } = await import("node:fs");
   const { FIX_TYPES } = await import("./earned.ts");
   const root = new URL("../../../", import.meta.url);
+  assert.deepEqual(countedWords(`plural(Math.max(1, Math.ceil((a - b) / DAY)), 'day') + plurals("fix")`), ["day"], "a nested count");
   const words = new Set(FIX_TYPES.map((t) => t.unit));
   for (const dir of ["app/src", "console/web/src", "console/server", "console/contract", "bridge"]) {
     const files = readdirSync(new URL(dir, root), { recursive: true, encoding: "utf8" })
       .filter((f) => /\.tsx?$/.test(f) && !f.includes("node_modules") && !f.endsWith(".test.ts"));
     for (const f of files) {
       const text = readFileSync(new URL(`${dir}/${f}`, root), "utf8");
-      for (const m of text.matchAll(/\bplurals?\((?:[^()]|\([^()]*\))*?,\s*["']([^"']+)["']\)/g)) words.add(m[1]);
+      for (const w of countedWords(text)) words.add(w);
     }
   }
   assert.ok(words.has("server") && words.has("known vulnerability"), "the source is read");
