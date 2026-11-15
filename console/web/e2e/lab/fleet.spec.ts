@@ -169,19 +169,36 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   await mei.screenshot({ path: `${SHOTS}/c-f2-gawk.png`, fullPage: true });
   await mei.keyboard.press('Escape');
 
-  // 3. The kernel fix restarts servers: the window is closed, so it is refused. Without a reason the button stays off.
-  //    The console asks the manager at the approval, not on the old card; the reason is the approving manager's own.
-  const kernel = await readNotice(ben, `${SCENARIOS}/loop-restart-notice.csv`);
-  await kernel.getByRole('button', { name: 'Record it to fix it' }).click();
-  await expect(note(ben, 'Recorded. Ask to fix it, or to decline it.')).toBeVisible({ timeout: 60_000 });
-  for (const box of await kernel.getByRole('checkbox').all()) await box.uncheck();
-  await kernel.getByRole('checkbox', { name: /^kernel → / }).check();
-  await kernel.getByRole('button', { name: 'Ask to fix 1 group' }).click();
-  await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
+  // 3. The kernel fix restarts servers: the window is closed, so it is refused. A refused fix is final on the console
+  //    ("Did not start": docs/foundation/M1.md 4.3, commands.test.ts); the old card's "start now" on the same request
+  //    has no console home (docs/FUTURE.md row 66). So Ben asks again, and Mei approves that new request outside the
+  //    window. Without a reason the button stays off; the reason is the approving manager's own.
+  const askKernel = async (): Promise<void> => {
+    const kernel = await readNotice(ben, `${SCENARIOS}/loop-restart-notice.csv`);
+    await kernel.getByRole('button', { name: 'Record it to fix it' }).click();
+    await expect(note(ben, 'Recorded. Ask to fix it, or to decline it.')).toBeVisible({ timeout: 60_000 });
+    for (const box of await kernel.getByRole('checkbox').all()) await box.uncheck();
+    await kernel.getByRole('checkbox', { name: /^kernel → / }).check();
+    await kernel.getByRole('button', { name: 'Ask to fix 1 group' }).click();
+    await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
+  };
+  await askKernel();
 
   const knownKernel = await auditIds(mei, /servers fixed and checked/);
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'the restart window is closed')).toBeVisible({ timeout: 60_000 });
+  await mei.goto('/approvals');
+  await expect(mei.locator('[role="row"][data-index="0"]')).toContainText('Did not start', {
+    timeout: 30_000,
+  });
+
+  // Ben asks again; the newest request is the new one (not "Did not start"), and Mei approves it outside the window.
+  await askKernel();
+  await mei.goto('/approvals');
+  const newest = mei.locator('[role="row"][data-index="0"]');
+  await expect(newest).toContainText('Fix a notice', { timeout: 30_000 });
+  await expect(newest).not.toContainText('Did not start', { timeout: 30_000 });
+  await newest.getByRole('checkbox').check();
   // The old "window-start-now" disabled without a reason: the console's ask for a reason cannot be sent empty.
   await mei.locator('[data-action="approve-outside"]').click();
   const reasonDrawer = mei.getByRole('dialog');
