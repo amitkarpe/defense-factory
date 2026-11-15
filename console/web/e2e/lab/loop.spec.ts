@@ -375,11 +375,13 @@ test.describe('lab: a restart fix goes back to the snapshot', () => {
 
     const drawer = await readWhenScannerReady(ben, `${SCENARIOS}/loop-restart-notice.csv`);
     const found = drawer.getByRole('region', { name: 'What the reader found' });
-    await expect(field(found, 'Servers that need a fix')).toHaveText('4');
+    // Only c and d are left on the old kernel: step 4r already put the new kernel on a and b. So the restart fix is on 2
+    // servers, c is fixed but not healthy, and d is not touched (the old page said "servers need a fix" with no number).
+    await expect(field(found, 'Servers that need a fix')).toHaveText('2');
 
     // The old page's "None", then "Include kernel": a restart group starts unticked on the console, so a person ticks
     // it on purpose. The old page's Approve fix is Ben's ask and Mei's approval (M5).
-    const known = await auditIds(mei, /Stopped\. 3 of 4 servers fixed/);
+    const known = await auditIds(mei, /Stopped\. 1 of 2 servers fixed/);
     await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
     await expect(note(ben, 'Recorded. Ask to fix it, or to decline it.')).toBeVisible({ timeout: 60_000 });
     const kernel = drawer.getByRole('checkbox', { name: /^kernel → / });
@@ -396,7 +398,7 @@ test.describe('lab: a restart fix goes back to the snapshot', () => {
 
     // 1. Server c has the new kernel and restarted, but one service failed after it. The run stops; server d is not
     //    touched. A restart fix has no package roll-back: the offer is the snapshot.
-    const fixLine = await auditLine(mei, /Stopped\. 3 of 4 servers fixed/, 45 * 60_000, known);
+    const fixLine = await auditLine(mei, /Stopped\. 1 of 2 servers fixed/, 45 * 60_000, known);
     const fixId = await fixLine.getAttribute('data-row');
     if (!fixId) throw new Error('The fix line has no log id.');
     const stopped = await proofOf(mei, fixId);
