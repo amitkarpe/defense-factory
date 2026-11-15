@@ -170,15 +170,15 @@ test('lab: earned automation. A clean record, a promotion, a fix, and a failed f
   // 6. The next notice (bind) has its update broken on purpose on server a: the run stops there, and server b is not
   //    touched. The console's note names the stop; the proof holds the batch and each server (the old "b: not
   //    touched"; the run page does not draw it, FUTURE row 49).
-  const knownBind = await auditIds(mei, /Stopped\. 1 of 2 servers fixed/);
+  const knownBind = await auditIds(mei, /Stopped\. 0 of 2 servers fixed/);
   await readNotice(ben, BIND);
   await askToFix(ben);
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
   await expect(
-    note(mei, /The fix (stopped before every server was done|ended: 1 of 2 servers fixed)\. A person looks/),
+    note(mei, /The fix (stopped before every server was done|ended: 0 of 2 servers fixed)\. A person looks/),
   ).toBeVisible({ timeout: 40 * 60_000 });
-  const stopped = await auditLine(mei, /Stopped\. 1 of 2 servers fixed/, 10 * 60_000, knownBind);
+  const stopped = await auditLine(mei, /Stopped\. 0 of 2 servers fixed/, 10 * 60_000, knownBind);
   const stoppedId = await stopped.getAttribute('data-row');
   if (!stoppedId) throw new Error('The stopped fix line has no log id.');
   const bind = await line(mei, stoppedId);
