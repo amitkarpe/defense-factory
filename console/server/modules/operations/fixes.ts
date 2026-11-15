@@ -17,10 +17,16 @@ import { MAIL_NAME, PILOT_READS_ONLY } from '../../../contract/notice.ts';
 import { change, check, fields, text } from './kinds.ts';
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
+const LOG_ID = /^[A-Za-z0-9:.-]{1,64}$/;
 /** A group of a match: a package and its fixed version, for example "openssl@3.0.7" or "@scope/name@1.2.3". */
 const GROUP = /^[A-Za-z0-9@._+:~/-]{1,200}$/;
 const id = (raw: unknown, what: string): string => {
   if (typeof raw !== 'string' || !ID.test(raw)) throw new Refusal(400, `Name the ${what}.`);
+  return raw;
+};
+/** A line of the lab's log is named by its time and a tail, for example "2026-11-15T01:47:28.123Z-abc123". */
+const logId = (raw: unknown, what: string): string => {
+  if (typeof raw !== 'string' || !LOG_ID.test(raw)) throw new Refusal(400, `Name the ${what}.`);
   return raw;
 };
 const groups = (raw: unknown): string[] => {
@@ -90,7 +96,7 @@ export const noticeAnswer = change(
 );
 export const fixRollback = change(
   'fix-rollback',
-  (raw) => ({ entryId: id(fields(raw).entryId, 'fix') }),
+  (raw) => ({ entryId: logId(fields(raw).entryId, 'fix') }),
   () => 'notice:roll back a fix',
 );
 export const noticeReplied = change(
@@ -98,7 +104,7 @@ export const noticeReplied = change(
   (raw) => {
     const file = text(fields(raw).file, 200);
     if (!file) throw new Refusal(400, 'Name the file of the notice.');
-    return { dropId: id(fields(raw).dropId, 'notice'), file };
+    return { dropId: logId(fields(raw).dropId, 'notice'), file };
   },
   (input) => `notice:the reply for ${input.file} was sent`,
 );
