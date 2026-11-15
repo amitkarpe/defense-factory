@@ -156,9 +156,12 @@ test('lab: four notices end in the four outcomes; a confirm writes one line and 
     await ben.goto('/audit?kind=not-ours');
     await expect(ben.getByText('Confirmed: not ours. Nothing was sent to any server.').first()).toBeVisible();
     await ben.goto('/audit?kind=drop');
-    await expect(ben.getByText(/0 servers affected\. Needs a person: 1/).first()).toBeVisible();
+    // A read is read-only on the console (FUTURE row 48): only a recorded notice writes a drop line (the two that
+    // step 3 and step 4 recorded). The Fix notice and the two Needs-a-person notices were read, not recorded.
+    await expect(ben.getByText(/3 items read, 0 servers affected\. Not ours: 3/).first()).toBeVisible();
     await expect(ben.getByText(/0 servers affected\. Hosted, no action: 1/).first()).toBeVisible();
-    await expect(ben.getByText(/2 servers affected\. Fix: 3 · Not ours: 1/).first()).toBeVisible();
+    await expect(ben.getByText(/Needs a person: 1/)).toHaveCount(0);
+    await expect(ben.getByText(/2 servers affected\. Fix: 3/)).toHaveCount(0);
     await ben.screenshot({ path: `${SHOTS}/c-o5-audit.png`, fullPage: true });
   }
 });
