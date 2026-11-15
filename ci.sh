@@ -32,6 +32,12 @@ trap cleanup EXIT
 say "1/7 Shell syntax"
 for f in "$ROOT"/ci.sh "$ROOT"/lab/*.sh "$ROOT"/lab/tools/*.sh; do bash -n "$f"; done
 
+# This checkout must not link its node_modules to another checkout: `npm ci` through the link empties the other checkout's
+# packages (docs/LESSONS.md, 2026-11-14). Only this checkout is checked: old worktrees of other sessions are not ours to fail on.
+for nm in "$ROOT"/node_modules "$ROOT"/app/node_modules "$ROOT"/bridge/node_modules "$ROOT"/console/node_modules "$ROOT"/console/web/node_modules; do
+  [ ! -L "$nm" ] || { echo "STOP: $nm is a link. Give this checkout its own packages (npm ci), never a link to another checkout." >&2; exit 1; }
+done
+
 say "2/7 Lab names: each lab in lab/labs.json resolves"
 for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).labs).join(" "))' "$ROOT/lab/labs.json"); do
   DF_LAB_NAME="$lab" node "$ROOT/lab/tools/lab-name.ts" shell | grep -q "^STACK=defense-factory-lab-$lab$"

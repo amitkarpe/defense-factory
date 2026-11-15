@@ -12,6 +12,8 @@ interface Route {
   method: string;
   path: string;
   owner: string;
+  readOnly?: boolean;
+  writes?: string;
 }
 interface RouteFile {
   owners: Record<string, { prefix: string; what: string }>;
@@ -68,6 +70,25 @@ function bridgeRoutes(): string[] {
 
 test('every route of the old bridge is listed, and every listed bridge route is in the source', () => {
   assert.deepEqual(bridgeRoutes(), listed('bridge'));
+});
+
+test('every GET route of the bridge is marked readOnly, or names what it writes; the GET block itself writes nothing', () => {
+  // A "read" that writes a log line or starts a fix is a page that writes when it only looks (docs/LESSONS.md, 2026-11-14).
+  for (const r of file.routes.filter((x) => x.owner === 'bridge' && x.method === 'GET'))
+    assert.ok(
+      r.readOnly === true || (typeof r.writes === 'string' && r.writes.length > 0),
+      `GET ${r.path} is not marked readOnly in routes.json. Read the route: if it writes, say what in "writes".`,
+    );
+  const text = read('bridge/server.ts');
+  const block = text.slice(
+    text.indexOf('if (req.method === "GET") {'),
+    text.indexOf('if (req.method === "POST") {'),
+  );
+  for (const call of ['ledger.append', 'log(', 'writeFile', 'appendFile', 'sendCommand', 'startRun('])
+    assert.ok(
+      !block.includes(call),
+      `the GET block of bridge/server.ts calls ${call}: a read must not write`,
+    );
 });
 
 test('no other file of the bridge serves an /api path that is not listed', () => {
