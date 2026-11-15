@@ -212,6 +212,13 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
       .map(cveLine),
   ];
   const unchecked = (match.unchecked ?? []).map(cveLine);
+  // Goal 41, slice 2.4c: a product we run at or above the fixed version of the notice is "no action", as the old page's
+  // own box said. A plain name, its CVE numbers and the register's sentence: no reason of the notice and no path.
+  const current = (match.current ?? []).map((r) => ({
+    name: productName(r.product ?? r.name),
+    cves: (r.cves ?? []).filter((cve) => /^CVE-\d{4}-\d{4,}$/i.test(cve)),
+    reason: r.reason,
+  }));
   return {
     ...row,
     ...(a.agent ? { agent: a.agent } : {}),
@@ -225,6 +232,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     ...(register.length ? { register } : {}),
     ...(safe.length ? { safe } : {}),
     ...(unchecked.length ? { unchecked } : {}),
+    ...(current.length ? { current } : {}),
   };
 }
 
