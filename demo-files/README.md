@@ -13,7 +13,7 @@ Every file you can drop on the page during a demo or a test, in one place.
 
 | File | Type | What it shows | What the page should do |
 |---|---|---|---|
-| [`sample-mode/advisory-sample.csv`](sample-mode/advisory-sample.csv) | CSV | The page's own sample advisory (the **Use the sample file** button), as a file. Copy of `app/src/data/sample.ts` | **7 servers need a fix**: curl (2, Urgent), openssl (3, Soon), lodash (2, Routine), all ticked. kernel on lab-db-1: **Needs a person** (restart window). log4j-core: not in the lab |
+| [`sample-mode/advisory-sample.csv`](sample-mode/advisory-sample.csv) | CSV | The page's own sample advisory (the **Use the sample file** button), as a file. Copy of the sample in `app/src/core/sample.ts` | **7 servers need a fix**: curl (2, Urgent), openssl (3, Soon), lodash (2, Routine), all ticked. kernel on lab-db-1: **Needs a person** (restart window). log4j-core: not in the lab |
 | The same file, dropped a second time | CSV | Memory | Shows what was handled before, with the time. Only what is still open is ticked ([#56](https://github.com/amitkarpe/defense-factory/issues/56) finding 5) |
 
 ## 2. Lab mode (`npm run lab`; real lab servers)

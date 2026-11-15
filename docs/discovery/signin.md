@@ -1,5 +1,7 @@
 # Real sign-in for Approve (Goal 27, Issue #151)
 
+> History: the old page named below (`app/e2e/`) was replaced by the console in Goal 41 (Issue #325). The sign-in test now runs on the console in `lab/e2e.sh` (step 2d); the bridge's own tests stay in `app/src/core/`.
+
 **TL;DR:** passkeys (WebAuthn) on this Mac. A person proves who they are with a sensor (Touch ID) or a PIN. The bridge keeps public keys only. No password, no secret, no cost.
 
 ## Why passkeys

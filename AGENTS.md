@@ -298,7 +298,7 @@ These are this repository's own rules. They sit below the Amit core and never wi
 - **Lane 1 CI:** `./ci.sh` (sample mode, no AWS): shell syntax, the lab scripts against a fake `aws`, tsc, unit tests, build, browser tests. Run it before a pull request.
 - **Nothing Amit asked for is lost.** Later work is listed in `docs/FUTURE.md`. Add to it when he names something for the future.
 - Read-only references: `amitkarpe/awsops` and `mytestlab123/agentcore2`. `amitkarpe/aws-factory` is a separate project; do not touch it.
-- How to run and test: `app/README.md`, `lab/README.md`, `bridge/README.md`.
+- How to run and test: `console/README.md`, `app/README.md` (the shared core), `lab/README.md`, `bridge/README.md`.
 
 ## ChatGPT (G) and coordinated work
 

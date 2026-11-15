@@ -16,7 +16,7 @@ Status: INITIALIZED
 
 - First intent is ACCEPTED (10 Nov 2026): `INTENT.md`.
 - Authority: `POLICY.md` (ACTIVE). 1000X Single-Agent Autonomy applies in the personal lab only. `SPEC.md` holds requirements only.
-- Goal 1 is done: the page on sample data (`app/`), self-deleting lab servers from code (`lab/`).
+- Goal 1 is done: the page on sample data (the old page `app/`, replaced by the console in Goal 41), self-deleting lab servers from code (`lab/`).
 - Goal 2 (Issue #8) is built: a local bridge (`bridge/`) connects the page to the lab. Drop, real match from Amazon Inspector, Approve, real fix through fixed Systems Manager commands, read-back, proof, and a log on disk. An AI agent on Amazon Bedrock AgentCore reads free-text notices.
 - Goal 3 (Issue #14) is done: the scanner agrees in about two minutes (fixed command `defense-factory-scan-now`); fixes run one server at a time and stop at the first problem; a roll-back is offered (`defense-factory-undo-update`); an advisory handled before starts no new task (the memory reads the log); a notice can be pasted or dropped as a PDF.
 - Run it: `lab/lab.sh up`, then `npm run lab` in `app/`, then open the console at http://127.0.0.1:4400 (the lab `worker1`; another `DF_LAB_NAME` has its own ports, `lab/labs.json`). Checks with no AWS: `./ci.sh`. Whole loop with nobody clicking: `lab/e2e.sh`.
@@ -48,7 +48,7 @@ Status: INITIALIZED
 ## Next Action
 
 - Goal 14 is done. Goals 12, 13 and 16 are parked (Amit, 11 Nov 2026, about 23:46 SGT); the manager picks the next goal. Times for people are in SGT.
-- A validator and a fixer session also work in this repository (Issues #56 and #57, pull request 59). Since M5 slice 8 the old page in `app/` is a test harness only (for `lab/e2e.sh`; pilot mode is on the console since Goal 41 M1); `npm run dev` and `npm run lab` start the console.
+- A validator and a fixer session also work in this repository (Issues #56 and #57, pull request 59). The old page in `app/` was deleted in Goal 41 (Issue #325): the console is the one page, `app/` keeps only the shared core (`src/core/`, `backend.ts`, `sampleOps.ts`); `npm run dev` and `npm run lab` start the console.
 
 ## Restart
 

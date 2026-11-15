@@ -1,7 +1,7 @@
 #!/bin/bash
-# Goal 41 slice 5.0 (#271, #323): the old sign-in check (./ci.sh 7b) has its console twin before the old page goes.
-# A check that lives on one page only is a check the move lost, and the last slice deletes the old specs. This reads
-# the files only (no lab, no AWS), and ./ci.sh runs it with the other lab checks.
+# Goal 41 slice 5.0 (#271, #323): the console's sign-in check (e2e/lab/signin.spec.ts, signin-password.spec.ts) stays in
+# lab/e2e.sh after the old page and its ./ci.sh 7b test were deleted (#325). This reads the files only (no lab, no AWS),
+# and ./ci.sh runs it with the other lab checks.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$(dirname "$HERE")")"
@@ -9,15 +9,13 @@ WEB="$ROOT/console/web/e2e/lab"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok - $*"; }
 
-# 1. Both specs of ./ci.sh 7b, and a console spec of the same name for each (lab/e2e.sh runs a console step under its
-#    old spec's name, so the twin is named after it).
+# 1. Both sign-in specs are on the console.
 for spec in signin signin-password; do
-  [ -f "$ROOT/app/e2e/$spec.spec.ts" ] || fail "app/e2e/$spec.spec.ts is gone, but the move to the console is not proven"
-  [ -f "$WEB/$spec.spec.ts" ] || fail "the console has no e2e/lab/$spec.spec.ts: the sign-in check would leave with the old page"
+  [ -f "$WEB/$spec.spec.ts" ] || fail "the console has no e2e/lab/$spec.spec.ts: the sign-in check is gone"
 done
-ok "the two sign-in specs of ./ci.sh 7b both have a console twin (e2e/lab/signin.spec.ts and signin-password.spec.ts)"
+ok "both sign-in specs are on the console (e2e/lab/signin.spec.ts and signin-password.spec.ts)"
 
-# 2. Each twin runs only when the lab and its own switch are set, as every lab spec does: ./ci.sh's browser lane (no
+# 2. Each spec runs only when the lab and its own switch are set, as every lab spec does: ./ci.sh's browser lane (no
 #    lab) never runs them, and lab/e2e.sh never runs them without DF_E2E_SIGNIN.
 for spec in signin signin-password; do
   grep -q 'test.skip(!LAB' "$WEB/$spec.spec.ts" || fail "e2e/lab/$spec.spec.ts does not gate on LAB (DF_E2E_LAB=1)"
@@ -38,4 +36,4 @@ grep -q 'DF_E2E_CODE_BEN' "$WEB/signin.spec.ts" \
   || fail "e2e/lab/signin.spec.ts takes no one-time code from the run (DF_E2E_CODE_BEN)"
 ok "lab/e2e.sh gives its console bridge its own passkey file, asks for two codes and runs the step when DF_E2E_SIGNIN=1"
 
-echo "the old sign-in check has its console twin: all checks passed"
+echo "the console sign-in check is in place: all checks passed"

@@ -114,10 +114,3 @@ test('a route has one owner, and each owner has its own prefix', () => {
     }
   }
 });
-
-test('the old page forwards only /api, so a console path can never reach the bridge by accident', () => {
-  const proxy = read('app/vite.config.mjs').match(/proxy:\s*\{([\s\S]*?)\n\s*\}\s*\}/);
-  assert.ok(proxy, 'app/vite.config.mjs no longer has a proxy block. Update this test.');
-  const forwarded = [...proxy[1].matchAll(/^\s*"(\/[^"]*)":/gm)].map((m) => m[1]);
-  assert.deepEqual(forwarded, ['/api']);
-});
