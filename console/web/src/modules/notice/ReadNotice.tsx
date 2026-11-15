@@ -4,6 +4,7 @@ import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
 import { fileAsNotice, type ChosenFile } from './files.ts';
+import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
@@ -141,6 +142,18 @@ function AnswerRows({
           <Lines
             label="Could not be checked, because no lab server answered"
             lines={unchecked.map((line, i) => ({ id: `unchecked-${i}`, text: line }))}
+          />
+        </section>
+      )}
+      {(answer.current ?? []).length > 0 && (
+        // Goal 41, slice 2.4c: a product we run at or above the fixed version needs nothing, as the old page's box said.
+        <section aria-label="✅ At or above the fixed version">
+          <Lines
+            label="✅ At or above the fixed version"
+            lines={(answer.current ?? []).map((r, i) => ({
+              id: `current-${i}`,
+              text: `${r.name}${r.cves.length ? ` (${r.cves.join(', ')})` : ''}: ${r.reason} The version comes from the product register.`,
+            }))}
           />
         </section>
       )}
@@ -381,27 +394,40 @@ function Mail({ kit, use }: { kit: ListToolsKit; use(part: MailPart, mail: strin
         command: { state: string; result: { fetched?: number; error?: string } | null };
       }>('/v1/operations/commands/mail-pull', { input: {} });
       if (a.command.state !== 'done') throw new Error(a.command.result?.error ?? 'No mail was copied.');
-      say(`${a.command.result?.fetched ?? 0} new mail copied to the mail folder.`, 'ok');
+      say(pulledWords(a.command.result?.fetched ?? 0), 'ok');
       setFolder(await kit.get<MailFolder>('/v1/notice/mail'));
     });
   const read = (name: string) =>
     go(async () => setMail(await kit.post<MailRead>('/v1/notice/mail/read', { name })));
+  // MOCK has no folder on any Mac: the section keeps the old page's sentence, and no button.
+  const live = kit.mode === 'LIVE';
   return (
     <section aria-label="Mail folder">
       <Actions>
-        <Button type="button" disabled={busy} onClick={() => void look()}>
-          Open the mail folder
-        </Button>
-        {folder?.mailbox && (
+        {live && (
+          <Button type="button" disabled={busy} onClick={() => void look()}>
+            Open the mail folder
+          </Button>
+        )}
+        {live && folder?.mailbox && (
           <Button type="button" disabled={busy} onClick={() => void pull()}>
             Get new mail
           </Button>
         )}
       </Actions>
+      {/* The old page's own sentence about the folder: no mailbox login, and a mail that was read moves to "read". */}
+      <Fields
+        fields={[
+          {
+            label: 'The mail folder',
+            value: 'There is no mailbox login. A mail that was read moves to the folder "read" in it.',
+          },
+        ]}
+      />
       {folder && (
         <Fields
           fields={[
-            { label: 'Mails that wait', value: folder.words || String(folder.waiting) },
+            { label: 'Mails that wait', value: waitingWords(folder) },
             ...(folder.tooBig.length
               ? [{ label: 'Over 8 MB: a person reads', value: folder.tooBig.join(', ') }]
               : []),
@@ -448,6 +474,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [answers, setAnswers] = useState<NoticeRow[]>([]),
     [error, setError] = useState(''),
     [mail, setMail] = useState('');
+  /** How the chosen files were read (slice 2.4c): a mail's attachments, and a scan's own text, in the old page's words. */
+  const [notes, setNotes] = useState<string[]>([]);
   /** The recorded notice of the answer on show (Goal 41, slice 2.2c and 2.2d): a fix or a confirmation names it. */
   const [recorded, setRecorded] = useState<Recorded | null>(null);
   /** The files chosen for this read, each with the text that its name stands for (Excel as CSV). */
@@ -470,11 +498,12 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(false);
     setRecorded(null);
   };
-  const change = (next: string, from = '') => {
+  const change = (next: string, from = '', note = '') => {
     // A pasted text, a scan or a mail part is the notice: it replaces the files chosen before.
     setChosen([]);
     setText(next);
     setMail(from);
+    setNotes(note ? [note] : []);
     clear();
   };
   const choose = async (list: File[]) => {
@@ -482,7 +511,21 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     const mine = ++round.current;
     setBusy(true);
     const files: ChosenFile[] = [];
+    /** How each chosen file was read, as the old page said it (a mail's attachments, and what was left out). */
+    const how: string[] = [];
     for (const file of list) {
+      // A mail file (Goal 41, slice 2.4c): each readable attachment becomes a file of its own, as the old page read it.
+      try {
+        const asMail = await mailAsFiles(file);
+        if (asMail) {
+          files.push(...asMail.files);
+          how.push(asMail.note);
+          continue;
+        }
+      } catch (e) {
+        say(`${file.name}: ${e instanceof Error ? e.message : 'the mail could not be read.'}`, 'danger');
+        continue;
+      }
       // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read.
       if (!/\.xlsx$/i.test(file.name) && file.size > MAX_BYTES) {
         say(`${file.name} is larger than 256 KB.`, 'danger');
@@ -502,6 +545,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     if (mine !== round.current) return;
     if (files.length) {
       setChosen((was) => [...was, ...files]);
+      setNotes((was) => [...was, ...how]);
       setText('');
       setMail('');
       setAnswers([]);
@@ -512,7 +556,10 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   };
   const remove = (at: number) => {
     clear();
-    setChosen((was) => was.filter((_, i) => i !== at));
+    const next = chosen.filter((_, i) => i !== at);
+    setChosen(next);
+    // The note of how a file was read goes with the last file it belongs to.
+    if (!next.length) setNotes([]);
   };
   // LIVE (Goal 41, slice 2.2f): a notice is recorded to fix its groups, or to answer a hosted or a not-ours row: a
   // confirmation names the record of its notice. A notice with no fix at all (Confluence is hosted) can be recorded too.
@@ -540,6 +587,11 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           : { name: live ? pastedName(text) : TABLE_NAME, text },
       );
       if (mine === round.current) setAnswers(Array.isArray(found) ? found : [found]);
+      // A mail of the mail folder that was read moves into its folder "read", as the old page moved it (slice 2.4c).
+      if (mail && live && mine === round.current)
+        await kit
+          .post('/v1/operations/commands/mail-done', { input: { names: [mail] } })
+          .catch(() => undefined);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
     } finally {
@@ -648,12 +700,19 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                 if (!file) return;
                 void base64Of(file)
                   .then((data) => kit.post<{ text: string }>('/v1/notice/scan', { name: file.name, data }))
-                  .then((r) => change(r.text))
+                  .then((r) => change(r.text, '', scanNote(file.name)))
                   .catch((e: Error) => say(e.message, 'danger'));
               }}
             />
           )}
-          {live && <Mail kit={kit} use={(part, name) => change(part.text, name)} />}
+          <Mail kit={kit} use={(part, name) => change(part.text, name, folderNote())} />
+          {notes.length > 0 && (
+            // How the files were read (slice 2.4c): a mail's attachments and what was left out, and a scan's own text.
+            <Lines
+              label="How the files were read"
+              lines={notes.map((note, i) => ({ id: `${i}:${note}`, part: 'reading-note', text: note }))}
+            />
+          )}
           <Button type="submit" look="primary" disabled={busy || (!chosen.length && !text.trim())}>
             {busy ? 'Reading' : 'Read'}
           </Button>

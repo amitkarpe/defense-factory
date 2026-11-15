@@ -651,3 +651,63 @@ test('LIVE: a server that the scanner has not caught up with is said on the row,
   });
   assert.equal(plain.behind, undefined);
 });
+
+test('LIVE: a product at or above the fixed version is "no action", with the register’s own sentence', () => {
+  // Goal 41, M2 slice 2.4c: the old page's "no action" box (a product we run, at or above the fixed version).
+  const row = fromBridge('mongodb-notice.txt', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      current: [
+        {
+          outcome: 'safe',
+          name: 'mongodb',
+          names: ['mongodb'],
+          cves: ['CVE-2024-1351'],
+          product: 'MongoDB',
+          reason:
+            'We run MongoDB 7.0.8. That is at or above 7.0.6, the fixed version of this release line. No action is needed. Owner: Data platform team.',
+        },
+      ],
+    },
+  });
+  assert.deepEqual(row.current, [
+    {
+      name: 'MongoDB',
+      cves: ['CVE-2024-1351'],
+      reason:
+        'We run MongoDB 7.0.8. That is at or above 7.0.6, the fixed version of this release line. No action is needed. Owner: Data platform team.',
+    },
+  ]);
+  // A notice with no such row says nothing about one, and a name that could be a path leaves no path in the row.
+  const plain = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [], notHere: [], needsPerson: [] },
+  });
+  assert.equal('current' in plain, false);
+  const hidden = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: {
+      groups: [],
+      notHere: [],
+      needsPerson: [],
+      current: [
+        {
+          outcome: 'safe',
+          name: '/Users/mei/private/product.json',
+          names: ['/Users/mei/private/product.json'],
+          cves: ['CVE-2024-6666', 'not-a-cve'],
+          reason: 'It is at or above the fixed version.',
+        },
+      ],
+    },
+  });
+  assert.equal(json(hidden).includes('/Users/mei'), false);
+  assert.deepEqual(hidden.current?.[0], {
+    name: 'a product',
+    cves: ['CVE-2024-6666'],
+    reason: 'It is at or above the fixed version.',
+  });
+});

@@ -520,3 +520,89 @@ test('Notice: a fix that needs a restart starts unticked, and the others start t
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
 });
+
+// Goal 41, slice 2.4c: the mail folder and a mail file in the drawer. A mail that a person chooses is read as the old
+// page read it: each readable attachment becomes a file of its own, with the old label, and the old note says how many
+// were read and what was left out. The mail folder itself is on the lab's Mac (LIVE only), so MOCK keeps its sentence.
+test('Notice: a wait in the mail folder, and a chosen mail that gives its attachment as a file', async ({
+  page,
+}) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  // The drawer says what the folder is, as the old page's card did: no mailbox login, and a mail that was read moves.
+  const mail = drawer.getByRole('region', { name: 'Mail folder' });
+  await expect(mail).toContainText('There is no mailbox login.');
+  await expect(mail).toContainText('A mail that was read moves to the folder "read" in it.');
+  // MOCK has no folder on any Mac: no button opens one.
+  await expect(mail.getByRole('button', { name: 'Open the mail folder' })).toHaveCount(0);
+
+  // A mail file: its table becomes the file to read, named as the old page named it, and the note says the rest.
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles('../../lab/scenarios/mail-with-table.eml');
+  const files = drawer.getByRole('list', { name: 'The files chosen' });
+  await expect(files.getByRole('listitem')).toHaveCount(1);
+  await expect(files).toContainText('mail-with-table.eml › advisory-2026-052.csv');
+  const notes = drawer.getByRole('list', { name: 'How the files were read' });
+  await expect(notes).toContainText(
+    '✉️ mail-with-table.eml: "SAMPLE advisory 2026-052: table attached" from Sample Agency Desk',
+  );
+  await expect(notes).toContainText(
+    '1 attachment was read. Not read: logo.png (this kind of file is not read).',
+  );
+  // The file that is read is the table itself: its rows go to the reader, and the mail is not sent as prose.
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found).toBeVisible();
+  await expect(found).toContainText('Rows read');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-mail-file');
+});
+
+// Goal 41, slice 2.4c: a product we run at or above the fixed version needs nothing, as the old page's own box said.
+// The answer here is the row that the server builds from the bridge's answer (notice.test.ts proves the mapping).
+test('Notice: a product at or above the fixed version is shown as no action', async ({ page }) => {
+  await page.route('**/v1/notice/read', (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        id: 'mongodb-notice.txt',
+        order: 0,
+        state: 'nothing',
+        stateText: 'Nothing to fix',
+        items: 1,
+        fixes: [],
+        servers: 0,
+        notHere: [],
+        problems: [],
+        person: [],
+        answers: { fix: 0, hosted: 0, notOurs: 0, person: 0 },
+        current: [
+          {
+            name: 'MongoDB',
+            cves: ['CVE-2024-1351'],
+            reason:
+              'We run MongoDB 7.0.8. That is at or above 7.0.6, the fixed version of this release line. No action is needed. Owner: Data platform team.',
+          },
+        ],
+      },
+    }),
+  );
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill('MongoDB: CVE-2024-1351, fixed in 7.0.6.');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const current = drawer.getByRole('region', { name: '✅ At or above the fixed version' });
+  await expect(current).toContainText('MongoDB');
+  await expect(current).toContainText('CVE-2024-1351');
+  await expect(current).toContainText(
+    'We run MongoDB 7.0.8. That is at or above 7.0.6, the fixed version of this release line.',
+  );
+  await expect(current).toContainText('The version comes from the product register.');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-at-or-above');
+});

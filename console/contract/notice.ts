@@ -52,6 +52,9 @@ export interface NoticeRow {
   }[];
   /** LIVE (Goal 41, slice 2.2b): rows that could not be checked, because no lab server answered ("name (CVE-…)"). */
   unchecked?: string[];
+  /** LIVE (Goal 41, slice 2.4c): products we run where the register's version is at or above the fixed version of the
+   * notice: no action, as the old page's own box said. A plain name, its CVE numbers and the register's sentence. */
+  current?: { name: string; cves: string[]; reason: string }[];
   /** LIVE (Goal 41, slice 2.2f): a server runs an older version than the notice asks for, although the scanner
    * lists nothing: the scanner may not have finished, so a person reads the notice again in a few minutes. */
   behind?: boolean;
