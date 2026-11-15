@@ -51,8 +51,10 @@ def main():
             ok = ok and s["on"]
     for i in aws("ec2", "describe-instances", "--filters", f"Name=tag:aws:cloudformation:stack-name,Values={STACK}", "Name=instance-state-name,Values=running",
                  "--query", "Reservations[].Instances[].{name:Tags[?Key==`Name`]|[0].Value,monitoring:Monitoring.State}"):
-        print(f"    server {i['name']}: detailed monitoring {i['monitoring']}")
-        ok = ok and i["monitoring"] == "enabled"
+        # The console asks for the two fixes that cost nothing; detailed monitoring (about USD 2 a month) is on offer but
+        # not ticked (docs/FUTURE.md rows 41 and 57). So it must still be off: a change here is a fix nobody asked for.
+        print(f"    server {i['name']}: detailed monitoring {i['monitoring']} (not asked: it costs money)")
+        ok = ok and i["monitoring"] == "disabled"
     was, now = json.load(open(path)), others()
     print(f"    other work, after: {now}. The same as before: {'yes' if was == now else 'NO'}")
     if not ok or was != now:

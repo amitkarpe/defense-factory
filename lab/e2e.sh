@@ -23,7 +23,7 @@
 #          -> more ways in: a mail file from the mail folder (a forwarded notice); one drop of a mail with a table attached,
 #             a scanned PDF (read on this Mac) and notices for GitLab, MongoDB and Docker, each with the right outcome;
 #             the jq fix from the table in the mail, read back from AWS                                  [more ways in]
-#          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
+#          -> rule checks: Prowler reads the account; one Approve runs two fixed fixes on this project's own resources (the paid one is not asked);
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
 #             other work is listed and is as it was                                                        [routine work]
@@ -513,7 +513,7 @@ if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
-  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixed fixes, Prowler again, proof"
+  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, two fixed fixes, Prowler again, proof"
   python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
   pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/rules.spec.ts
