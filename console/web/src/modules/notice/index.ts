@@ -5,6 +5,7 @@ import type { NoticeRow } from '../../../../contract/notice.ts';
 import type { ListPage, PageModule, ViewPage } from '../../kernel/module.ts';
 import { NoticeIcon, SourcesIcon } from '../../kernel/ui/index.ts';
 import { noticeFields, ReadNotice } from './ReadNotice.tsx';
+import { ReplyView } from './Reply.tsx';
 import { SourcesView } from './Sources.tsx';
 
 const notices: ListPage<NoticeRow> = {
@@ -49,6 +50,15 @@ const notices: ListPage<NoticeRow> = {
   },
 };
 
+// The reply for the sender of one notice (Goal 42, M1 slice 1.1): it names the notice in its address.
+const reply: ViewPage = {
+  kind: 'view',
+  path: '/notice/reply',
+  title: 'Reply',
+  icon: NoticeIcon,
+  View: ReplyView,
+};
+
 const sources: ViewPage = {
   kind: 'view',
   path: '/sources',
@@ -57,4 +67,4 @@ const sources: ViewPage = {
   View: SourcesView,
 };
 
-export const noticePages: PageModule = { id: 'notice', pages: [notices, sources] };
+export const noticePages: PageModule = { id: 'notice', pages: [notices, reply, sources] };

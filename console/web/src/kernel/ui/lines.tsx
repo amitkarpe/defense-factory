@@ -40,3 +40,12 @@ export function OutLink(props: { href: string; children: ReactNode }) {
     </a>
   );
 }
+
+/** A link to another page of this console, such as one row's reply. `part` names it for the tests. */
+export function PageLink(props: { href: string; children: ReactNode; part?: string }) {
+  return (
+    <a className="underline" data-part={props.part} href={props.href}>
+      {props.children}
+    </a>
+  );
+}

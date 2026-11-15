@@ -88,6 +88,8 @@ export type Group = 'main' | 'operations' | 'modules';
 export interface ViewKit {
   get<A>(path: string): Promise<A>;
   mode: string;
+  /** The page's own query, for a page that names one thing (the reply of one notice). */
+  query: URLSearchParams;
   /** A command (M5). Each gets its own idempotency key. The server checks the person again. */
   post<A>(path: string, body: unknown): Promise<A>;
   /** Whether this person's role may do the action, to show or hide its button. */

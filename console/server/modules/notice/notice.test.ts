@@ -7,6 +7,9 @@ import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
 import type { NoticeRow } from '../../../contract/notice.ts';
 import { sampleBackend } from '../../../../app/src/backend.ts';
+import { clockFor } from '../../../../app/src/core/critical.ts';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import { replyFor } from '../../../../app/src/core/notice.ts';
 import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
 import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
@@ -19,6 +22,7 @@ import {
   MAX_FILES_BYTES,
   noticeModule,
   readNotice,
+  replyAnswer,
   sampleNotices,
   TOO_MANY_FILES,
 } from './index.ts';
@@ -710,4 +714,79 @@ test('LIVE: a product at or above the fixed version is "no action", with the reg
     cves: ['CVE-2024-6666'],
     reason: 'It is at or above the fixed version.',
   });
+});
+
+test('the reply of a notice equals replyFor and clockFor on the same log, and a signed-out reader is refused', async () => {
+  // Goal 42, M1 slice 1.1: the reply page is the old page's functions on the Audit log (FUTURE rows 45 and 50).
+  const at = '2026-11-16T01:00:00.000Z';
+  const base = { at, kind: 'drop' as const, mode: 'MOCK' as const, who: 'Ben Tan', outcome: '' };
+  const entries: LedgerEntry[] = [
+    {
+      ...base,
+      id: 'd-1',
+      what: 'critical-notice.csv',
+      answers: [
+        {
+          file: 'critical-notice.csv',
+          rows: [
+            {
+              outcome: 'fix',
+              name: 'kernel',
+              cves: ['CVE-2025-38352'],
+              appliesTo: '1 server: srv-a. Fix: kernel 6.1.10, with a restart.',
+            },
+          ],
+          critical: [{ cve: 'CVE-2025-38352', why: 'exploited', since: '2025-09-29' }],
+        },
+      ],
+    },
+    {
+      ...base,
+      id: 'd-2',
+      what: 'advisory-sample.csv',
+      answers: [
+        {
+          file: 'advisory-sample.csv',
+          rows: [
+            {
+              outcome: 'hosted',
+              name: 'Confluence',
+              cves: ['CVE-2023-2222'],
+              appliesTo: 'It is run by another team.',
+            },
+          ],
+        },
+      ],
+    },
+  ];
+  const source = { rev: () => 'test', entries: () => entries };
+  const s = server('MOCK', undefined, undefined, [noticeModule(source)]);
+  const now = new Date('2026-11-16T02:00:00.000Z');
+  const read = (query: string, who?: string) =>
+    s.call(`/v1/notice/reply${query}`, who ? { ...PAGE, 'x-df-person': encodeURIComponent(who) } : {});
+  const query = (drop: string, file: string) =>
+    `?drop=${drop}&file=${file}&now=${encodeURIComponent(now.toISOString())}`;
+
+  // A signed-out reader: the same refusal as the other person-only reads of a notice.
+  assert.equal((await read(query('d-1', 'critical-notice.csv'))).status, 403);
+
+  const answered = await read(query('d-1', 'critical-notice.csv'), 'Ben Tan');
+  assert.equal(answered.status, 200);
+  // The wire drops the `undefined` values of an optional field (a notice with no approval), as JSON does.
+  const wire = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+  const body = (await answered.json()) as ReturnType<typeof replyAnswer>;
+  assert.deepEqual(body, wire(replyAnswer(entries, 'd-1', 'critical-notice.csv', now)));
+  assert.deepEqual(body?.reply, wire(replyFor(entries, 'd-1', 'critical-notice.csv')));
+  assert.deepEqual(body?.clock, wire(clockFor(entries, 'd-1', 'critical-notice.csv', now)));
+  assert.equal(body?.clock?.reply.state, 'running');
+  assert.equal(body?.clock?.fix.state, 'running');
+
+  // A notice that is not critical has no clock; a drop or file that the log does not have is a 404.
+  const plain = await read(query('d-2', 'advisory-sample.csv'), 'Ben Tan');
+  assert.equal(plain.status, 200);
+  const plainBody = (await plain.json()) as ReturnType<typeof replyAnswer>;
+  assert.deepEqual(plainBody?.reply, wire(replyFor(entries, 'd-2', 'advisory-sample.csv')));
+  assert.equal(plainBody?.clock, null);
+  assert.equal((await read(query('d-1', 'other.csv'), 'Ben Tan')).status, 404);
+  assert.equal((await read(query('nope', 'critical-notice.csv'), 'Ben Tan')).status, 404);
 });

@@ -15,7 +15,8 @@ import {
   parseAdvisory,
   TEXT_IN_LAB,
 } from '../../../../app/src/core/advisory.ts';
-import { criticalCves, criticalWhy } from '../../../../app/src/core/critical.ts';
+import { clockFor, criticalCves, criticalWhy } from '../../../../app/src/core/critical.ts';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import {
   countServers,
   matchAdvisory,
@@ -34,16 +35,21 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
-import { answersFor, countOutcomes, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
+import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
 import { splitEntry } from '../../../../app/src/core/register.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
+import { logSource, type Source } from '../audit/api.ts';
 
-// `notice.match` asks the bridge, which may spend AI tokens: a signed-in person only.
-export const NOTICE_ACTIONS = namedActions({ read: ['notice.read'], write: ['notice.match'] });
+// `notice.match` asks the bridge, which may spend AI tokens: a signed-in person only. The reply of a notice reads
+// the log only, but it is a person's page too (Goal 42, M1 slice 1.1).
+export const NOTICE_ACTIONS = namedActions({
+  read: ['notice.read'],
+  write: ['notice.match', 'notice.reply'],
+});
 export const IN_LIVE = 'In LIVE the AI reader reads it through the bridge. Sign in, then read it.';
 export const IN_MOCK = 'MOCK reads the notice on the sample servers.';
 
@@ -424,12 +430,23 @@ async function readMail(bridge: Bridge, name: string): Promise<MailRead> {
   };
 }
 
-export function noticeModule(): ServerModule {
+/**
+ * The reply page's answer (Goal 42, M1 slice 1.1): the old page's own `replyFor` and `clockFor`, on the same log.
+ * Null when the notice is not in the log. `now` is the page's clock, so the page and a test see the same time.
+ */
+export function replyAnswer(entries: LedgerEntry[], dropId: string, file: string, now = new Date()) {
+  const reply = replyFor(entries, dropId, file);
+  return reply ? { reply, clock: clockFor(entries, dropId, file, now) } : null;
+}
+
+/** `source`: the log to read. Without it, the same source as the Audit module (MOCK: the generated lines). */
+export function noticeModule(source?: Source): ServerModule {
   return {
     id: 'notice',
     actions: NOTICE_ACTIONS,
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
+      const log = source ?? logSource(kit.mode);
       // Pilot mode (MOCK only): the person brings the notices, so the invented sample notices are not listed.
       const pilot = !live && !!process.env.DF_PILOT_INVENTORY;
       const rows = live || pilot ? [] : sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
@@ -443,6 +460,17 @@ export function noticeModule(): ServerModule {
         search: (rows, q) => rows.filter((row) => row.id.toLowerCase().includes(q.toLowerCase())),
       };
       listRoutes(kit, '/v1/notice/samples', 'notice.read', list);
+      // The reply for the sender of one notice (Goal 42, M1 slice 1.1): a read of the log, like the Audit list.
+      // A person only (a notice's rows may name a server and a proof), and `now` is the page's own clock.
+      kit.get('/v1/notice/reply', 'notice.reply', (c) => {
+        const dropId = c.req.query('drop') ?? '';
+        const file = c.req.query('file') ?? '';
+        const asked = c.req.query('now');
+        const now = asked && !Number.isNaN(Date.parse(asked)) ? new Date(asked) : new Date();
+        const answer = replyAnswer(log.entries(c.var.read), dropId, file, now);
+        if (!answer) throw new Refusal(404, 'This notice is not in the log.');
+        return c.json(answer);
+      });
       // A read with a body: the pasted notice, or several chosen files. It changes nothing.
       kit.query(
         '/v1/notice/read',
