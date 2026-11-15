@@ -61,8 +61,9 @@
 #   DF_E2E_SKIP_FLEET=1        do not run the six-server fleet step (batch size 4, a restart window; about 60 minutes; needs 12 vCPU of the shared quota)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
-#   DF_E2E_FROM=<step>         start at that step: every step before it that has a skip switch is skipped (the setup and the main
-#                              fix still run: the later steps read them). Names in order: notices outcomes intake failure critical
+#   DF_E2E_FROM=<step>         start at that step: every step before it that has a skip switch is skipped (the setup still runs).
+#                              From pairs on the main fix and the memory step are skipped too: on kept servers they have nothing
+#                              left to fix, and a new bridge has no memory of it (run 11, 16 Nov 2026). Names in order: notices outcomes intake failure critical
 #                              restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail.
 #                              From rules on, the scanner wait is skipped too. With DF_E2E_KEEP=1 a failed run leaves its servers,
 #                              and the next run starts at the failed step with DF_E2E_REUSE=1 (end with a run without KEEP, or
@@ -73,7 +74,8 @@
 #                              evidence folder, so a test never writes the owner's keys.
 #   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   also check a row that is already safe: the notice drawer names its
 #                              source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas, and to
-#                              DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
+#                              DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run,
+#                              and again for the container step 6k, whose proof needs it as the second source.
 #
 #   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
 #                              Two runs with two names run at the same time and never touch each other's servers.
@@ -110,6 +112,7 @@ if [ -n "${DF_E2E_FROM:-}" ]; then
     export "DF_E2E_SKIP_$(echo "$step" | tr a-z A-Z)=1"
   done
   [ -n "$found" ] || { echo "STOP: DF_E2E_FROM=$DF_E2E_FROM is not a step. Steps in order: notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail." >&2; exit 1; }
+  case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_MAIN=1 ;; esac
   case " rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_SCANNER=1 ;; esac
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
@@ -154,7 +157,8 @@ fi
 
 # The bridge works as its own AWS role (Goal 15). The role is the bridge's lasting identity: it is created once and kept.
 "$HERE/bridge-role.sh" up >> "$OUT/steps.log" 2>&1
-START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+# DF_E2E_SINCE=<UTC time of the earlier run's start>: with DF_E2E_LEDGER_SEED, the CloudTrail read-back (6t) looks from there.
+START_ISO="${DF_E2E_SINCE:-$(date -u +%Y-%m-%dT%H:%M:%SZ)}"
 
 # Each browser step is a console spec in console/web/e2e/lab/, run with the lab config: pw env ... npx playwright test
 # e2e/lab/notices.spec.ts. A spec that is not there stops the run: the loop is on the console only (Goal 41, M4), so a
@@ -196,6 +200,9 @@ export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
 # The passkey file of this run (Goal 41, slice 5.0): a passkey the sign-in step registers must never be written into the
 # owner's own keys (~/.config/defense-factory/passkeys.json), and the step starts from no passkey at all.
 export DF_PASSKEY_FILE="$OUT/passkeys.json"
+# DF_E2E_LEDGER_SEED=<ledger.jsonl of an earlier run>: a find-the-slip run (DF_E2E_FROM) starts with that log, so the
+# steps that read the main fix's line (6t) have it. Never for the final proof run.
+if [ -n "${DF_E2E_LEDGER_SEED:-}" ]; then command cp -f "$DF_E2E_LEDGER_SEED" "$OUT/ledger.jsonl"; fi
 (cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
 # Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
@@ -343,6 +350,7 @@ else
   fi
 fi
 
+if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
 pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
 # The reply for the sender of the notice (with DF_E2E_REPLY_CLOSED=1 the spec also expects every row closed) has no
@@ -354,6 +362,7 @@ versions | tee -a "$OUT/readback.txt"
 
 say "5b  Memory: the same advisory again starts no new task"
 pw env DF_E2E_MEMORY=1 DF_E2E_ALL_HANDLED=1 DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/memory.spec.ts
+fi
 
 if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
   say "5p  Memory, the ten sample pairs: a repeat is recognised, a look-alike is a notice of its own. Nothing is approved"
@@ -550,6 +559,12 @@ fi
 
 if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   say "6k  Container images (Operations tab): two planted sample images of this lab, Trivy, Approve, a rebuild on the newest base as a new tag, Trivy and the Amazon Linux advisories agree, ECR read back, proof"
+  # The rebuild's proof needs the second source (the Amazon advisories): the feed of the 4s step was removed after it, so that the
+  # memory pairs stay "one source only". Read it again here, and remove it after this step for the steps that follow (G41 M3, 16 Nov 2026).
+  if [ "${DF_E2E_SOURCE:-}" = "alas" ]; then
+    DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" >> "$OUT/steps.log" 2>&1 \
+      || { echo "STOP: the ALAS feed could not be read, so the container proof has only one source." >&2; exit 1; }
+  fi
   "$HERE/lab.sh" containers plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/containers-readback.py" before "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   pw env DF_E2E_CONTAINERS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/containers-lab.spec.ts
@@ -557,6 +572,7 @@ if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   python3 "$HERE/tools/containers-readback.py" after "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" containers clear 2>&1 | tee -a "$OUT/steps.log"
   python3 "$HERE/tools/containers-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
+  if [ "${DF_E2E_SOURCE:-}" = "alas" ]; then /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"; fi
   say "    containers of this run left: $(docker ps -a --format '{{.Names}}' | grep -cE '^df-(old|new|trivy)-' || true)"
 fi
 
