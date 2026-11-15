@@ -1,7 +1,7 @@
 #!/bin/bash
 # The whole Defense Factory loop on fresh lab servers, with nobody clicking:
 #
-#   lab up -> page and bridge
+#   lab up -> the console (LIVE) and the bridge
 #          -> three sample notices are read (text, pasted, PDF)                      [intake]
 #          -> four notices end in four outcomes; a confirm sends nothing to a server [every notice gets an answer]
 #          -> an Excel file, and three files at once: one list, each CVE once        [intake]
@@ -61,19 +61,20 @@
 #   DF_E2E_SKIP_FLEET=1        do not run the six-server fleet step (batch size 4, a restart window; about 60 minutes; needs 12 vCPU of the shared quota)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
-#   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
-#   DF_E2E_PAGE=console        Goal 41 (#271): the steps run on the console (LIVE) instead of the old page. A fake Cognito and three
-#                              test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
-#                              critical fix's second approval. A step whose console spec is not there is skipped, with one line
-#                              (every step has one now, M3 slice 3.6).
-#   DF_E2E_SIGNIN=1            (console only) also run the old sign-in check on the console: two people register a passkey and
-#                              sign in, and two sign in with an e-mail and a password (about 2 minutes). The run's bridge gets its
-#                              own passkey file in the evidence folder, so a test never writes the owner's keys.
-#   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   (console only) also check a row that is already safe: the notice
-#                              drawer names its source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas,
-#                              and to DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
+#   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (console/web/e2e/lab/fix.spec.ts). Default: the PDF notice
+#   DF_E2E_SIGNIN=1            also run the sign-in check: two people register a passkey and sign in, and two sign in with an
+#                              e-mail and a password (about 2 minutes). The run's bridge gets its own passkey file in the
+#                              evidence folder, so a test never writes the owner's keys.
+#   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   also check a row that is already safe: the notice drawer names its
+#                              source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas, and to
+#                              DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
+#
 #   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
 #                              Two runs with two names run at the same time and never touch each other's servers.
+#
+# The steps run on the console (LIVE, Goal 41) and nowhere else: a console spec that is not there stops the run. A fake
+# Cognito and three test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
+# critical fix's second approval.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -88,18 +89,17 @@ PAGE="127.0.0.1:$PAGE_PORT"
 OUT="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}/e2e-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$(dirname "$OUT")"; mkdir "$OUT"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }  # Singapore time, for people
-# The bridge's own address: the script reads its facts (servers, the log) there, on the old page and on the console alike.
+# The bridge's own address: the script reads its facts (servers, the log) there.
 API="127.0.0.1:$BRIDGE_PORT"
-CONSOLE=""
-if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
-  CONSOLE=1
-  # Every browser step of this run has its console spec now (Goal 41, M3 slice 3.6 took the four-server loop, the last
-  # one, off this list). pw() skips a step with one line only when its spec is not there.
+# DF_E2E_PAGE is gone (Goal 41, M4): the loop runs on the console only. A run that still sets the old flag gets one line
+# and goes on, so an old habit never starts the old page by surprise.
+if [ -n "${DF_E2E_PAGE:-}" ] && [ "$DF_E2E_PAGE" != "console" ]; then
+  echo "NOTE: DF_E2E_PAGE=$DF_E2E_PAGE is not read: the loop runs on the console only (Goal 41, M4)." >&2
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
-# A console run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
+# A run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
 ALAS_FILE="$OUT/no-alas.xml.gz"
-if [ -n "$CONSOLE" ] && [ -n "${DF_E2E_SOURCE:-}" ]; then ALAS_FILE="$OUT/alas.xml.gz"; fi
+if [ -n "${DF_E2E_SOURCE:-}" ]; then ALAS_FILE="$OUT/alas.xml.gz"; fi
 STARTED=()
 TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"
 GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
@@ -140,82 +140,68 @@ fi
 "$HERE/bridge-role.sh" up >> "$OUT/steps.log" 2>&1
 START_ISO="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# Each browser step: the old page's spec, or on the console the same step's spec (defined before its first use). A step
-# whose console spec has its own name (one run of a spec that the old page runs twice, as the restart fix is) names it
-# first: pw --console-spec restart.spec.ts env ... npx playwright test e2e/lab.spec.ts
+# Each browser step is a console spec in console/web/e2e/lab/, run with the lab config: pw env ... npx playwright test
+# e2e/lab/notices.spec.ts. A spec that is not there stops the run: the loop is on the console only (Goal 41, M4), so a
+# step without its spec is a broken loop, not a step to leave out.
 pw() {
-  local named=""
-  if [ "${1:-}" = "--console-spec" ]; then named="$2"; shift 2; fi
-  if [ -z "$CONSOLE" ]; then (cd "$ROOT/app" && DF_E2E_LAB=1 DF_E2E_URL="http://$PAGE" DF_E2E_OUT="$OUT/playwright" "$@") 2>&1 | tee -a "$OUT/browser-test.log"; return; fi
-  # On the console: the same step's spec in console/web/e2e/lab/, with the lab config. A spec that is not there yet is skipped.
   local args=() spec="" x
   for x in "$@"; do
     case "$x" in
-      e2e/lab.spec.ts) spec="${named:-fix.spec.ts}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
-      e2e/*.spec.ts) spec="${x#e2e/}"; args+=(-c playwright.lab.config.ts "e2e/lab/$spec") ;;
+      e2e/lab/*.spec.ts) spec="$x"; args+=(-c playwright.lab.config.ts "$x") ;;
       *) args+=("$x") ;;
     esac
   done
-  if [ -n "$spec" ] && [ ! -f "$ROOT/console/web/e2e/lab/$spec" ]; then say "    not on the console yet: $spec (Goal 41)"; return 0; fi
+  if [ -n "$spec" ] && [ ! -f "$ROOT/console/web/$spec" ]; then
+    echo "STOP: the console spec $spec is not there. The loop runs on the console only (Goal 41, M4)." >&2; exit 1
+  fi
   (cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_CONSOLE_PORT="$PAGE_PORT" DF_E2E_PEOPLE="$OUT/test-people.json" DF_E2E_OUT="$OUT/playwright" "${args[@]}") 2>&1 | tee -a "$OUT/browser-test.log"
 }
 
-say "2/7 Starting the bridge (test approvals) and the page"
+say "2/7 Starting the bridge (test approvals), the fake Cognito and the console"
 if curl -fs "127.0.0.1:$BRIDGE_PORT/api/health" > "$OUT/health.json" 2>/dev/null; then
-  # A console run makes its own test people and fake Cognito with the bridge it starts: a bridge already running knows none of them.
-  [ -z "$CONSOLE" ] || { echo "STOP: a bridge is already running on port $BRIDGE_PORT. A console run starts its own: stop that bridge first." >&2; exit 1; }
-  grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: a bridge is running without test approvals. Stop it first." >&2; exit 1; }
-else
-  # The test keeps its own log file, so test approvals do not mix with the owner's real log.
-  # The product register of the test is the sample one from Git. A real list stays outside Git.
-  # The mail folder of the test (Goal 18) is a folder in the evidence folder. It is empty until its step.
-  # The test must not depend on a cache of Amazon advisories that another run left on this Mac: pair 10 is defined for "one source only" (no ALAS file).
-  mkdir -p "$OUT/inbox"
-  COGNITO="$OUT/no-cognito.json"
-  if [ -n "$CONSOLE" ]; then
-    # The console needs a person who signs in. A fake Cognito on this lab's spare console port (page + 7) and three test people,
-    # with a new test password each run, in the evidence folder (outside Git). The bridge reads the people file as always.
-    COGNITO="$OUT/cognito.json"; COGNITO_PORT="$((PAGE_PORT + 7))"
-    # The test passwords stay private: the evidence folder and the shell file are the owner's only (as test-people.json, 0600).
-    chmod 700 "$OUT"
-    (umask 077 && node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env")
-    # shellcheck disable=SC1091
-    . "$OUT/fake-cognito.env"
-    (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
-    export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
-    # The passkey file of this run (Goal 41, slice 5.0): a passkey the sign-in step registers must never be written into the
-    # owner's own keys (~/.config/defense-factory/passkeys.json), and the step starts from no passkey at all.
-    export DF_PASSKEY_FILE="$OUT/passkeys.json"
-  fi
-  (cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  # A run makes its own test people and fake Cognito with the bridge it starts: a bridge already running knows none of them.
+  echo "STOP: a bridge is already running on port $BRIDGE_PORT. A run starts its own: stop that bridge first." >&2; exit 1
 fi
-if [ -n "$CONSOLE" ]; then
-  # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
-  # Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
-  # The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
-  (cd "$ROOT/console" && DF_APPROVER=test-agent DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
-  (cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
-elif ! curl -fs -o /dev/null "$PAGE/"; then
-  (cd "$ROOT/app" && DF_OLD_PAGE=1 VITE_DF_MODE=lab exec npx vite --host 127.0.0.1 --port "$PAGE_PORT" --strictPort >> "$OUT/page.log" 2>&1) & STARTED+=($!)
-fi
+# The test keeps its own log file, so test approvals do not mix with the owner's real log.
+# The product register of the test is the sample one from Git. A real list stays outside Git.
+# The mail folder of the test (Goal 18) is a folder in the evidence folder. It is empty until its step.
+# The test must not depend on a cache of Amazon advisories that another run left on this Mac: pair 10 is defined for "one source only" (no ALAS file).
+mkdir -p "$OUT/inbox"
+# The console needs a person who signs in. A fake Cognito on this lab's spare console port (page + 7) and three test people,
+# with a new test password each run, in the evidence folder (outside Git). The bridge reads the people file as always.
+COGNITO="$OUT/cognito.json"; COGNITO_PORT="$((PAGE_PORT + 7))"
+# The test passwords stay private: the evidence folder and the shell file are the owner's only (as test-people.json, 0600).
+chmod 700 "$OUT"
+(umask 077 && node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env")
+# shellcheck disable=SC1091
+. "$OUT/fake-cognito.env"
+(FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
+export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
+# The passkey file of this run (Goal 41, slice 5.0): a passkey the sign-in step registers must never be written into the
+# owner's own keys (~/.config/defense-factory/passkeys.json), and the step starts from no passkey at all.
+export DF_PASSKEY_FILE="$OUT/passkeys.json"
+(cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+# The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
+# Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
+# The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
+(cd "$ROOT/console" && DF_APPROVER=test-agent DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
+(cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 for _ in $(seq 1 30); do curl -fs -o /dev/null "$PAGE/" && curl -fs "$API/api/health" > "$OUT/health.json" 2>/dev/null && break; sleep 1; done
 grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page or the bridge did not start." >&2; exit 1; }
-if [ -n "$CONSOLE" ]; then
-  say "2c  The console: the three test people sign in (Ben asks, Mei and Dev decide)"
-  pw npx playwright test e2e/people.spec.ts
-  if [ -n "${DF_E2E_SIGNIN:-}" ]; then
-    # The old sign-in check (Goal 41, slice 5.0): the old page's app/e2e/signin.spec.ts and signin-password.spec.ts ran in
-    # ./ci.sh 7b; on the console they run here, on this run's own bridge, people file and passkey file. No AWS. Two
-    # one-time codes are asked first, as a person at the keyboard does it: the console's own source starts no program
-    # (A10), so the run makes the codes and the spec types them. The passkey spec runs first: it starts from no
-    # passkey at all, and the password spec signs in with the fake Cognito.
-    code_for() { (cd "$ROOT" && DF_PEOPLE_FILE="$OUT/people.json" node bridge/enrol.ts "$1" | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' || true); }
-    BEN_CODE="$(code_for 'Ben Tan')"; MEI_CODE="$(code_for 'Mei Lin')"
-    [ -n "$BEN_CODE" ] && [ -n "$MEI_CODE" ] || { echo "STOP: no one-time code for the sign-in step." >&2; exit 1; }
-    say "2d  Sign-in: two people register a passkey and use it; two sign in with an e-mail and a password"
-    pw env DF_E2E_SIGNIN=1 DF_E2E_CODE_BEN="$BEN_CODE" DF_E2E_CODE_MEI="$MEI_CODE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/signin.spec.ts
-    pw env DF_E2E_SIGNIN=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/signin-password.spec.ts
-  fi
+say "2c  The console: the three test people sign in (Ben asks, Mei and Dev decide)"
+pw npx playwright test e2e/lab/people.spec.ts
+if [ -n "${DF_E2E_SIGNIN:-}" ]; then
+  # The sign-in check (Goal 41, slice 5.0): the old page's signin.spec.ts and signin-password.spec.ts ran in ./ci.sh 7b;
+  # on the console they run here, on this run's own bridge, people file and passkey file. No AWS. Two one-time codes are
+  # asked first, as a person at the keyboard does it: the console's own source starts no program (A10), so the run makes
+  # the codes and the spec types them. The passkey spec runs first: it starts from no passkey at all, and the password
+  # spec signs in with the fake Cognito.
+  code_for() { (cd "$ROOT" && DF_PEOPLE_FILE="$OUT/people.json" node bridge/enrol.ts "$1" | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' || true); }
+  BEN_CODE="$(code_for 'Ben Tan')"; MEI_CODE="$(code_for 'Mei Lin')"
+  [ -n "$BEN_CODE" ] && [ -n "$MEI_CODE" ] || { echo "STOP: no one-time code for the sign-in step." >&2; exit 1; }
+  say "2d  Sign-in: two people register a passkey and use it; two sign in with an e-mail and a password"
+  pw env DF_E2E_SIGNIN=1 DF_E2E_CODE_BEN="$BEN_CODE" DF_E2E_CODE_MEI="$MEI_CODE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/signin.spec.ts
+  pw env DF_E2E_SIGNIN=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/signin-password.spec.ts
 fi
 
 say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
@@ -250,31 +236,29 @@ MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"
 
 if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then
   say "4n  Intake: three sample notices (a text file, pasted text for other products, a PDF). Nothing is approved"
-  pw env DF_E2E_NOTICES=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/notices.spec.ts
+  pw env DF_E2E_NOTICES=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/notices.spec.ts
 fi
 
 if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
   say "4o  Every notice gets an answer: fix, hosted, not ours, needs a person. Two confirms; nothing is approved"
-  pw env DF_E2E_OUTCOMES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/outcomes.spec.ts
+  pw env DF_E2E_OUTCOMES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/outcomes.spec.ts
   say "    $(grep -c 'answer .*no command sent' "$OUT/bridge.log" || true) confirmations in the bridge log, each with no command sent"
 fi
 
 if [ -z "${DF_E2E_SKIP_INTAKE:-}" ]; then
   say "4x  Intake: an Excel file, then three files at once (CSV, Excel, a mail). Nothing is approved"
-  pw env DF_E2E_INTAKE=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/intake.spec.ts
+  pw env DF_E2E_INTAKE=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/intake.spec.ts
 fi
 
 if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
   "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
-  if [ -n "$CONSOLE" ]; then
-    # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
-    # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
-    # below proves it.
-    say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
-  fi
-  pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/failure.spec.ts
+  # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
+  # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
+  # below proves it.
+  say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
+  pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
   # Independent proof: after the roll-back both servers have the versions they had before, and server b never got an update command.
@@ -295,16 +279,12 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^rsync' | sort
   }
   rsync_now > "$OUT/critical-before.txt"
-  # The people list is there only for this step: sample names. With it every action carries a name, and a critical fix needs two approvals.
-  # On the console the run's own test people are that list: Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
-  [ -n "$CONSOLE" ] || cp "$HERE/scenarios/people.json" "$OUT/people.json"
-  pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/critical.spec.ts
-  if [ -n "$CONSOLE" ]; then
-    # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
-    # Said out loud, so a console run never looks complete on them.
-    say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
-  fi
-  [ -n "$CONSOLE" ] || rm -f "$OUT/people.json"
+  # With the run's own test people every action carries a name, and a critical fix needs two approvals:
+  # Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
+  pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical.spec.ts
+  # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
+  # Said out loud, so a run never looks complete on them.
+  say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
     || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
@@ -315,72 +295,67 @@ fi
 if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then
   say "4r  Restart fix (the kernel, from the table file): one server at a time, the next one only after the first is back"
   mkdir -p "$OUT/restart"
-  # The restart fix is its own console spec (Goal 41, slice 2.2h): the same old spec, run with the kernel alone. Its
-  # groups come from the drawer, so the console asks for the kernel only and leaves the rest for its own ask.
-  pw --console-spec restart.spec.ts env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab.spec.ts
+  # The restart fix is its own console spec: the main fix's spec, run with the kernel alone. Its groups come from the
+  # drawer, so the console asks for the kernel only and leaves the rest for its own ask.
+  pw env -u DF_E2E_FILE -u DF_E2E_EXPECT -u DF_E2E_AGENT DF_E2E_GROUPS=kernel DF_E2E_SHOTS="$OUT/restart" npx playwright test e2e/lab/restart.spec.ts
   grep -E "(update|check) $STACK-[ab] kernel" "$OUT/bridge.log" | sed -E 's/ command [0-9a-f-]+//' | tee -a "$OUT/steps.log" || true
 fi
 
-if [ -n "$CONSOLE" ]; then
-  # The source of a row that is already safe (Goal 20 phase B, console only): a notice for a package that the fresh
-  # servers already have above Amazon's fix, with the scanner silent. It runs before the main fix closes that package in
-  # the log, or the row is "handled before", not "safe". The old page ran this spec by hand, after the servers were
-  # patched. It needs a fresh Amazon feed (ALAS) or Amazon Inspector; in this free lab account Inspector is not there
-  # (FUTURE row 39). DF_E2E_SOURCE_FILE names the notice, so DF_E2E_FILE (the main fix's) stays as it is.
-  if [ -z "${DF_E2E_SOURCE:-}" ]; then
-    say "4s  The source of a row already safe: not run (set DF_E2E_SOURCE=inspector|alas; DF_E2E_SOURCE_FILE names the notice)"
+# The source of a row that is already safe (Goal 20 phase B): a notice for a package that the fresh servers already
+# have above Amazon's fix, with the scanner silent. It runs before the main fix closes that package in the log, or the
+# row is "handled before", not "safe". It needs a fresh Amazon feed (ALAS) or Amazon Inspector; in this free lab account
+# Inspector is not there (FUTURE row 39). DF_E2E_SOURCE_FILE names the notice, so DF_E2E_FILE (the main fix's) stays as
+# it is.
+if [ -z "${DF_E2E_SOURCE:-}" ]; then
+  say "4s  The source of a row already safe: not run (set DF_E2E_SOURCE=inspector|alas; DF_E2E_SOURCE_FILE names the notice)"
+else
+  SOURCE_FILE="${DF_E2E_SOURCE_FILE:-}"
+  if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "alas" ]; then SOURCE_FILE="../lab/scenarios/alas-curl-notice.csv"; fi
+  if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "inspector" ]; then SOURCE_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"; fi
+  if [ -z "$SOURCE_FILE" ]; then
+    say "4s  The source of a row already safe: not run (DF_E2E_SOURCE=$DF_E2E_SOURCE is not inspector|alas)"
   else
-    SOURCE_FILE="${DF_E2E_SOURCE_FILE:-}"
-    if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "alas" ]; then SOURCE_FILE="../lab/scenarios/alas-curl-notice.csv"; fi
-    if [ -z "$SOURCE_FILE" ] && [ "$DF_E2E_SOURCE" = "inspector" ]; then SOURCE_FILE="${DF_E2E_FILE:-../lab/scenarios/agency-notice.pdf}"; fi
-    if [ -z "$SOURCE_FILE" ]; then
-      say "4s  The source of a row already safe: not run (DF_E2E_SOURCE=$DF_E2E_SOURCE is not inspector|alas)"
-    else
-      if [ "$DF_E2E_SOURCE" = "alas" ]; then
-        say "4s  The Amazon Linux advisories: read from Amazon's public feed (read-only, no AWS account)"
-        DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" --force >> "$OUT/steps.log" 2>&1 \
-          || { echo "STOP: the ALAS feed could not be read, so the source rows cannot be checked." >&2; exit 1; }
-      fi
-      say "4s  The source of a row already safe ($DF_E2E_SOURCE): the notice drawer names its source. Nothing is approved"
-      pw env DF_E2E_SOURCE="$DF_E2E_SOURCE" DF_E2E_FILE="$SOURCE_FILE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab-source.spec.ts
-      # The rest of the run stays "one source only" (the memory pairs, M4): the cache was only for this step.
-      if [ "$DF_E2E_SOURCE" = "alas" ]; then /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"; fi
+    if [ "$DF_E2E_SOURCE" = "alas" ]; then
+      say "4s  The Amazon Linux advisories: read from Amazon's public feed (read-only, no AWS account)"
+      DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" --force >> "$OUT/steps.log" 2>&1 \
+        || { echo "STOP: the ALAS feed could not be read, so the source rows cannot be checked." >&2; exit 1; }
     fi
+    say "4s  The source of a row already safe ($DF_E2E_SOURCE): the notice drawer names its source. Nothing is approved"
+    pw env DF_E2E_SOURCE="$DF_E2E_SOURCE" DF_E2E_FILE="$SOURCE_FILE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/lab-source.spec.ts
+    # The rest of the run stays "one source only" (the memory pairs, M4): the cache was only for this step.
+    if [ "$DF_E2E_SOURCE" = "alas" ]; then /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"; fi
   fi
 fi
 
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
-pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab.spec.ts
-if [ -n "$CONSOLE" ]; then
-  # The reply for the sender of the notice (the old spec reads it here, and with DF_E2E_REPLY_CLOSED=1 also expects
-  # every row closed) has no console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a console run never
-  # looks complete on it.
-  say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
-fi
+pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
+# The reply for the sender of the notice (with DF_E2E_REPLY_CLOSED=1 the spec also expects every row closed) has no
+# console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a run never looks complete on it.
+say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
 
 say "5b  Memory: the same advisory again starts no new task"
-pw env DF_E2E_MEMORY=1 DF_E2E_ALL_HANDLED=1 DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory.spec.ts
+pw env DF_E2E_MEMORY=1 DF_E2E_ALL_HANDLED=1 DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/memory.spec.ts
 
 if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
   say "5p  Memory, the ten sample pairs: a repeat is recognised, a look-alike is a notice of its own. Nothing is approved"
-  pw env DF_E2E_PAIRS=all DF_E2E_SHOTS="$OUT" npx playwright test e2e/pairs.spec.ts
+  pw env DF_E2E_PAIRS=all DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/pairs.spec.ts
   say "    $(python3 -c 'import json,sys; s=json.load(open(sys.argv[1]))["summary"]; print("repeats recognised: %s; look-alikes kept apart: %s" % (s["repeatsRecognised"], s["lookAlikesKeptApart"]))' "$OUT/pairs-result.json")"
   say "5s  Ask the memory; export it; import the same file again"
-  pw env DF_E2E_TOOLS=1 DF_E2E_FIXED=openssl DF_E2E_SHOTS="$OUT" npx playwright test e2e/memory-tools.spec.ts
+  pw env DF_E2E_TOOLS=1 DF_E2E_FIXED=openssl DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/memory-tools.spec.ts
   say "5m  Move the memory: a second bridge with an empty log imports the file and must give the same answers"
   (cd "$ROOT/app" && DF_BRIDGE_PORT="$SPARE_PORT" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger-moved.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge-moved.log" 2>&1) & MOVED=$!; STARTED+=($MOVED)
   for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SPARE_PORT/api/health" && break; sleep 1; done
-  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" "$BRIDGE_PORT" "$SPARE_PORT" ${CONSOLE:+"$OUT/test-people.json"} | tee -a "$OUT/steps.log"
+  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" "$BRIDGE_PORT" "$SPARE_PORT" "$OUT/test-people.json" | tee -a "$OUT/steps.log"
   kill "$MOVED" 2>/dev/null || true
 fi
 
 if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then
   say "6/7 Waiting on the proof page for Amazon Inspector to agree (up to ${DF_E2E_SCANNER_MINUTES:-45} minutes)"
   # A failed check is kept and ends the run as failed, after the clean-up below (Codex P1 on PR 30).
-  pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/scanner.spec.ts || SCANNER_FAILED=1
+  pw env DF_E2E_SCANNER=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/scanner.spec.ts || SCANNER_FAILED=1
   state="$(curl -fs "$API"/api/ledger | python3 -c 'import json,sys
 e=[x for x in json.load(sys.stdin)["entries"] if x["kind"]=="approved"]
 s=e[0]["proof"]["scanner"] if e and e[0].get("proof") else {"state":"waiting"}
@@ -399,12 +374,9 @@ if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ "$state" != "skipped" ]; then
     aws ssm list-command-invocations --command-id "$cmd" --details --query 'CommandInvocations[].[CommandPlugins[0].Output]' --output text | grep -E '^(vim-minimal|bind-utils)' | sort
   }
   pkgs_now > "$OUT/earned-before.txt"
-  # The people list is there only for this step: sample names. Only the sample manager can promote.
-  [ -n "$CONSOLE" ] || cp "$HERE/scenarios/people.json" "$OUT/people.json"
   "$HERE/lab.sh" fault a 'bind*' >> "$OUT/steps.log" 2>&1
-  pw env DF_E2E_EARNED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/earned.spec.ts
+  pw env DF_E2E_EARNED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/earned.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
-  [ -n "$CONSOLE" ] || rm -f "$OUT/people.json"
   pkgs_now > "$OUT/earned-after.txt"
   # Independent proof: vim changed on both servers; bind is as it was on both (the run stopped on server a and never touched server b).
   [ "$(grep -c '^vim-minimal' "$OUT/earned-after.txt")" = "2" ] && ! grep -E '^vim-minimal' "$OUT/earned-after.txt" | grep -qxFf <(grep -E '^vim-minimal' "$OUT/earned-before.txt") \
@@ -440,15 +412,15 @@ print("yes" if len(s)==4 and all(x["online"] and x["scanned"] and x["findings"]>
   snapshots_left() { aws ec2 describe-snapshots --owner-ids self --filters Name=tag:project,Values=defense-factory "Name=tag:Lab,Values=$LAB" Name=tag:purpose,Values=before-fix --query 'length(Snapshots)' --output text; }
   loop_now > "$OUT/loop-before.txt"
   # 1. No fault: a bind fix on four servers, in three batches.
-  pw env DF_E2E_LOOP=batches DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  pw env DF_E2E_LOOP=batches DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/loop.spec.ts
   # 2. Server b: one service fails after the next package change, and the earlier wget cannot be installed again.
   "$HERE/lab.sh" fault b unhealthy >> "$OUT/steps.log" 2>&1
   "$HERE/lab.sh" fault b gone wget >> "$OUT/steps.log" 2>&1
-  pw env DF_E2E_LOOP=gone DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  pw env DF_E2E_LOOP=gone DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/loop.spec.ts
   "$HERE/lab.sh" fault b clear >> "$OUT/steps.log" 2>&1
   # 3. Server c: one service fails after the next package change, also after a restart.
   "$HERE/lab.sh" fault c unhealthy >> "$OUT/steps.log" 2>&1
-  pw env DF_E2E_LOOP=restart DF_E2E_SHOTS="$OUT" npx playwright test e2e/loop.spec.ts
+  pw env DF_E2E_LOOP=restart DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/loop.spec.ts
   "$HERE/lab.sh" fault c clear >> "$OUT/steps.log" 2>&1
   loop_now > "$OUT/loop-after.txt"
   # Independent proof, from AWS without the bridge.
@@ -499,7 +471,7 @@ print("yes" if len(s)==6 and all(x["online"] and x["scanned"] and x["findings"]>
   need=0; while read -r _ _ _ kernel; do old_kernel "$kernel" && need=$((need + 1)); done < "$OUT/fleet-before.txt"
   [ "$need" -ge 2 ] || { echo "STOP: fewer than two of the six servers run an older kernel; the kernel part cannot show batches." >&2; exit 1; }
   say "    $need of 6 servers run an older kernel than the kernel notice's fix; the gawk fix is on all 6"
-  pw env DF_E2E_FLEET=on DF_E2E_FLEET_KERNEL_SERVERS="$need" DF_E2E_SHOTS="$OUT" npx playwright test e2e/fleet.spec.ts
+  pw env DF_E2E_FLEET=on DF_E2E_FLEET_KERNEL_SERVERS="$need" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fleet.spec.ts
   fleet_now > "$OUT/fleet-after.txt"
   [ "$(wc -l < "$OUT/fleet-after.txt" | tr -d ' ')" = "6" ] || { echo "STOP: the six servers did not all answer after the run." >&2; exit 1; }
   # Independent proof, from AWS without the bridge: gawk changed on every one of the six servers, the running kernel on every server that ran an older one.
@@ -529,11 +501,11 @@ if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
   jq_now > "$OUT/ways-before.txt"
   # 1. The mail folder: one mail file, saved there the way a person saves a mail. No mailbox login.
   cp "$HERE/scenarios/forwarded-notice.eml" "$OUT/inbox/"
-  pw env DF_E2E_WAYS=folder DF_E2E_SHOTS="$OUT" npx playwright test e2e/ways.spec.ts
+  pw env DF_E2E_WAYS=folder DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/ways.spec.ts
   [ -z "$(find "$OUT/inbox" -maxdepth 1 -name '*.eml')" ] && [ "$(find "$OUT/inbox/read" -name '*forwarded-notice.eml' | wc -l | tr -d ' ')" = "1" ] \
     || { echo "STOP: the mail that was read is not in the folder 'read'." >&2; exit 1; }
   # 2. One drop of five files.
-  pw env DF_E2E_WAYS=mixed DF_E2E_SHOTS="$OUT" npx playwright test e2e/ways.spec.ts
+  pw env DF_E2E_WAYS=mixed DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/ways.spec.ts
   jq_now > "$OUT/ways-after.txt"
   [ "$(wc -l < "$OUT/ways-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/ways-before.txt" "$OUT/ways-after.txt" || { echo "STOP: jq was not updated on both servers." >&2; exit 1; }
   say "    the mail that was read is in the folder 'read'; read back from AWS, without the bridge: jq before $(sort -u "$OUT/ways-before.txt" | tr '\n' ' '), after $(sort -u "$OUT/ways-after.txt" | tr '\n' ' ')"
@@ -544,7 +516,7 @@ if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
   say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixed fixes, Prowler again, proof"
   python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
-  pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/rules.spec.ts
+  pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/rules.spec.ts
   say "    read back from AWS, without the bridge and without Prowler:"
   python3 "$HERE/tools/rules-readback.py" after "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
@@ -553,7 +525,7 @@ if [ -z "${DF_E2E_SKIP_S3:-}" ]; then
   say "6s  S3 buckets (Operations tab): two planted sample buckets of this lab, Prowler, Approve, three fixed fixes, Prowler again, AWS read back, proof"
   "$HERE/lab.sh" buckets plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/s3-readback.py" before "$OUT/s3-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
-  pw env DF_E2E_S3=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/s3.spec.ts
+  pw env DF_E2E_S3=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/s3.spec.ts
   say "    read back from AWS, without the bridge and without Prowler:"
   python3 "$HERE/tools/s3-readback.py" after "$OUT/s3-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" buckets clear 2>&1 | tee -a "$OUT/steps.log"
@@ -564,7 +536,7 @@ if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   say "6k  Container images (Operations tab): two planted sample images of this lab, Trivy, Approve, a rebuild on the newest base as a new tag, Trivy and the Amazon Linux advisories agree, ECR read back, proof"
   "$HERE/lab.sh" containers plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/containers-readback.py" before "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
-  pw env DF_E2E_CONTAINERS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/containers-lab.spec.ts
+  pw env DF_E2E_CONTAINERS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/containers-lab.spec.ts
   say "    read back from ECR, without the bridge and without Trivy:"
   python3 "$HERE/tools/containers-readback.py" after "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" containers clear 2>&1 | tee -a "$OUT/steps.log"
@@ -576,7 +548,7 @@ if [ -z "${DF_E2E_SKIP_FUNCTIONS:-}" ]; then
   say "6l  Lambda functions (Operations tab): this lab's role and two planted sample functions, Trivy and OSV, Approve, a new runtime and a new library zip, the function run, Lambda read back, proof"
   "$HERE/lab.sh" functions plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/functions-readback.py" before "$OUT/functions-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
-  pw env DF_E2E_FUNCTIONS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/functions-lab.spec.ts
+  pw env DF_E2E_FUNCTIONS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/functions-lab.spec.ts
   say "    read back from Lambda, without the bridge, Trivy or OSV:"
   python3 "$HERE/tools/functions-readback.py" after "$OUT/functions-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" functions clear 2>&1 | tee -a "$OUT/steps.log"
@@ -588,25 +560,25 @@ if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
   say "6c  Cost and tidy-up (Operations tab): two planted leftovers of this project, a check, Approve, delete, AWS read back, proof"
   "$HERE/lab.sh" leftovers plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/costs-readback.py" before "$OUT/costs-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
-  pw env DF_E2E_COSTS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/costs.spec.ts
+  pw env DF_E2E_COSTS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/costs.spec.ts
   say "    read back from AWS, without the bridge:"
   python3 "$HERE/tools/costs-readback.py" after "$OUT/costs-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
 
 if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "6w  Weekly patching (Operations tab): scan, Approve, install one server at a time with no restart, proof, audit"
-  pw env DF_E2E_PATCHING=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/patching.spec.ts
+  pw env DF_E2E_PATCHING=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/patching.spec.ts
   say "    read back from AWS Patch Manager, without the bridge:"
   python3 "$HERE/tools/patch-readback.py" "$OUT/patching-page-after.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
 
 if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "6i  Monthly image (Operations tab): two images of the patched builder, Approve, replace server b then server a, proof"
-  pw env DF_E2E_IMAGES=replace DF_E2E_SHOTS="$OUT" npx playwright test e2e/images.spec.ts
+  pw env DF_E2E_IMAGES=replace DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/images.spec.ts
   say "    read back from AWS, without the bridge:"
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-replaced.json" replaced 2>&1 | tee -a "$OUT/steps.log"
   say "6j  Monthly image: the old image is deleted; a roll-back puts both servers back on the image before; audit"
-  pw env DF_E2E_IMAGES=rollback DF_E2E_SHOTS="$OUT" npx playwright test e2e/images.spec.ts
+  pw env DF_E2E_IMAGES=rollback DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/images.spec.ts
   say "    read back from AWS, without the bridge:"
   python3 "$HERE/tools/image-readback.py" "$OUT/images-page-rolled-back.json" rolled-back 2>&1 | tee -a "$OUT/steps.log"
 fi
@@ -614,20 +586,10 @@ curl -fs "$API"/api/ledger > "$OUT/ledger.json" || true
 
 if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   say "6t  AWS's own record (Audit page): the fix under the manager's session, and a drop that started nothing (reads only)"
-  pw env DF_E2E_TRAIL=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/trail.spec.ts
+  pw env DF_E2E_TRAIL=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/trail.spec.ts
   say "    read back from AWS CloudTrail, without the bridge:"
-  if [ -n "$CONSOLE" ]; then
-    # On the console the main fix runs under the approving manager's session: Ben asks, Mei decides.
-    python3 "$HERE/tools/trail-readback.py" "test-agent-as-Mei-Lin@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
-  else
-    if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
-      python3 "$HERE/tools/trail-readback.py" "test-agent-as-Sample-Manager@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
-    fi
-    python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
-    if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then
-      python3 "$HERE/tools/trail-readback.py" "test-agent@$LAB" "$START_ISO" DeleteVolume | tee -a "$OUT/steps.log"
-    fi
-  fi
+  # The main fix runs under the approving manager's session: Ben asks, Mei decides.
+  python3 "$HERE/tools/trail-readback.py" "test-agent-as-Mei-Lin@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
 fi
 
 if [ -z "${DF_E2E_KEEP:-}" ]; then
