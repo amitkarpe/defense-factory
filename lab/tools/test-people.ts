@@ -1,4 +1,4 @@
-// The test people of a console lab run (Goal 41, M2): lab/e2e.sh with DF_E2E_PAGE=console. Writes, into the run's
+// The test people of a console lab run (Goal 41, M2): lab/e2e.sh. Writes, into the run's
 // evidence folder (outside Git): people.json (the bridge's people list: name, role, e-mail), test-people.json (the same
 // with a test password each, for the browser tests) and cognito.json (the fake Cognito's client). Prints the fake
 // Cognito's settings as shell lines, and one account that is *not* on the people list: the sign-in test proves that
