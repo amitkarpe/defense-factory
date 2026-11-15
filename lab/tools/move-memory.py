@@ -2,9 +2,12 @@
 """Proves that the memory can move: a second bridge with an empty log imports a memory file,
 and then gives the same answers as the first bridge for the same dropped files.
 
-  python3 lab/tools/move-memory.py <memory-export.json> [first bridge port] [second bridge port]
+  python3 lab/tools/move-memory.py <memory-export.json> [first bridge port] [second bridge port] [test-people.json]
 
 It only talks to the two local bridges. It prints one line per file and ends with 1 when an answer differs.
+A console run starts the first bridge with sign-in on: give the run's test-people.json and the script signs in as its
+first test person (the same fake Cognito route the console uses) and sends that session to the first bridge. The
+second bridge has no people list, so it needs none. The password is never printed.
 """
 import json
 import pathlib
@@ -12,15 +15,25 @@ import sys
 import urllib.request
 
 export, first, second = sys.argv[1], int(sys.argv[2]) if len(sys.argv) > 2 else 4401, int(sys.argv[3]) if len(sys.argv) > 3 else 4402
+people_file = sys.argv[4] if len(sys.argv) > 4 else None
+SESSIONS = {}  # port -> the session token of a test person, for a bridge with sign-in on
 scenarios = pathlib.Path(__file__).resolve().parents[1] / "scenarios"
 # A table (fixes that were handled before) and a notice for a hosted product (confirmed before).
 FILES = ["memory/02-ticket-export.csv", "memory/04-hosted-again.txt"]
 
 
 def post(port, path, body):
-    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(),
-                                 headers={"content-type": "application/json", "x-defense-factory": "page"})
+    headers = {"content-type": "application/json", "x-defense-factory": "page"}
+    if port in SESSIONS:
+        headers["x-df-session"] = SESSIONS[port]
+    req = urllib.request.Request(f"http://127.0.0.1:{port}{path}", data=json.dumps(body).encode(), headers=headers)
     return json.load(urllib.request.urlopen(req, timeout=180))
+
+
+if people_file:
+    person = json.load(open(people_file))["people"][0]
+    SESSIONS[first] = post(first, "/api/signin/password", {"email": person["email"], "password": person["password"]})["token"]
+    print(f"signed in on the first bridge as the test person {person['name']}")
 
 
 def answer(port, name):

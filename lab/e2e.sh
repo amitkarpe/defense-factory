@@ -358,7 +358,7 @@ if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
   say "5m  Move the memory: a second bridge with an empty log imports the file and must give the same answers"
   (cd "$ROOT/app" && DF_BRIDGE_PORT="$SPARE_PORT" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger-moved.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" exec node ../bridge/server.ts >> "$OUT/bridge-moved.log" 2>&1) & MOVED=$!; STARTED+=($MOVED)
   for _ in $(seq 1 30); do curl -fs -o /dev/null "127.0.0.1:$SPARE_PORT/api/health" && break; sleep 1; done
-  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" "$BRIDGE_PORT" "$SPARE_PORT" | tee -a "$OUT/steps.log"
+  python3 "$HERE/tools/move-memory.py" "$OUT/memory-export.json" "$BRIDGE_PORT" "$SPARE_PORT" ${CONSOLE:+"$OUT/test-people.json"} | tee -a "$OUT/steps.log"
   kill "$MOVED" 2>/dev/null || true
 fi
 
