@@ -27,11 +27,11 @@ test.skip(
   !LAB || !process.env.DF_E2E_TRAIL,
   'Set DF_E2E_LAB=1 and DF_E2E_TRAIL=1: lab/e2e.sh does, near the end.',
 );
-// The old page's "check-only" looked at a cost-check line when no lab ran. The console's cost check arrives with M3
-// (docs/FUTURE.md row 44), so there is no such line to read yet.
+// The old page's "check-only" read one cost-check line when no lab ran. The console's cost check runs with slice 3.3,
+// but this port does not read its line yet (docs/FUTURE.md row 44).
 test.skip(
   process.env.DF_E2E_TRAIL === 'check-only',
-  'check-only: the console has no cost-check line yet (FUTURE row 44).',
+  'check-only: this port does not read the cost-check line yet (FUTURE row 44).',
 );
 
 interface Entry {
