@@ -7,7 +7,7 @@
 
 Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). Prints names of this lab's sample buckets and counts only: nothing of other work. Sample buckets of the other labs of this project are left out: they change when those labs run (Issue #213).
 """
-import hashlib, json, os, subprocess, sys, time
+import json, os, subprocess, sys, time
 
 LAB = os.environ.get("DF_LAB_NAME", "worker1")
 PREFIX = f"defense-factory-{LAB}-sample-"
@@ -33,7 +33,7 @@ def is_sample(bucket):
 
 
 def state(bucket):
-    """The three settings as AWS shows them. For other work this is also its whole 'before' picture, so a hash of the policy is kept (never the policy)."""
+    """The three settings as AWS shows them: for other work this is its whole 'before' picture. The policy text is not kept: another service of the account (AWS Config, for one) rewrites its own bucket's policy at any time, and a fix of ours can only show as one of these three settings."""
     pab = aws("s3api", "get-public-access-block", "--bucket", bucket, quiet=True)
     ver = aws("s3api", "get-bucket-versioning", "--bucket", bucket, quiet=True)
     pol = aws("s3api", "get-bucket-policy", "--bucket", bucket, quiet=True)
@@ -46,8 +46,7 @@ def state(bucket):
         except ValueError:
             pass
     return {"block": all((block or {}).get(k) is True for k in ("BlockPublicAcls", "IgnorePublicAcls", "BlockPublicPolicy", "RestrictPublicBuckets")) if block else False,
-            "block_raw": json.dumps(block, sort_keys=True), "versioning": (ver or {}).get("Status", "Off") if isinstance(ver, dict) else "?",
-            "policy_hash": hashlib.sha256(policy.encode()).hexdigest()[:12] if policy else "none", "tls": tls}
+            "block_raw": json.dumps(block, sort_keys=True), "versioning": (ver or {}).get("Status", "Off") if isinstance(ver, dict) else "?", "tls": tls}
 
 
 def buckets():

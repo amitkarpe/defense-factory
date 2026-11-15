@@ -15,5 +15,18 @@ assert not rb.other_lab("defense-factory-validator-sample-a-1234567", t(project=
 assert not rb.other_lab("defense-factory-evidence-sample-archive", t()), "an unrelated bucket with -sample- in its name is still compared"
 assert not rb.other_lab("defense-factory-fixer-sample-a-1234567", t(**mine)), "this lab's own bucket is handled by is_sample, not here"
 assert not rb.other_lab("awsops-logs-1234", t(**mine)), "a bucket of other work is still compared"
+# Another service rewrites its own bucket's policy at any time (G41 M3 run 10, an AWS Config bucket): the text is not compared; the three settings are.
+import json
+def fake(policy):
+    def aws(*a, **k):
+        return {"get-public-access-block": {"PublicAccessBlockConfiguration": {"BlockPublicAcls": True, "IgnorePublicAcls": True, "BlockPublicPolicy": True, "RestrictPublicBuckets": True}},
+                "get-bucket-versioning": {}, "get-bucket-policy": {"Policy": json.dumps(policy)}}[a[1]]
+    return aws
+other = {"Statement": [{"Effect": "Allow", "Action": "s3:GetBucketAcl"}]}
+rb.aws = fake(other); a = rb.state("x")
+rb.aws = fake({"Statement": [{"Effect": "Allow", "Action": "s3:PutObject"}]}); b = rb.state("x")
+assert a == b, "a changed policy text with the same three settings is not a change by us"
+rb.aws = fake({"Statement": [{"Effect": "Deny", "Action": "s3:*", "Condition": {"Bool": {"aws:SecureTransport": "false"}}}]}); c = rb.state("x")
+assert c != a and c["tls"], "an HTTPS-only rule added to another bucket is still a change"
 PY
 echo "ok - the readback leaves out the sample buckets of other labs, and still compares buckets of other work"
