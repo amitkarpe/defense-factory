@@ -15,6 +15,8 @@ export default defineConfig({
   testIgnore: [],
   globalTeardown: undefined,
   timeout: 45 * 60_000,
+  // The lab answers slowly (the bridge applies an approval after the click): a check waits 30 s, not the default 5 s.
+  expect: { timeout: 30_000 },
   outputDir: process.env.DF_E2E_OUT ?? '../../.e2e-results/console-lab',
   use: { ...base.use, baseURL: `http://127.0.0.1:${page ?? '4400'}` },
   webServer: undefined,
