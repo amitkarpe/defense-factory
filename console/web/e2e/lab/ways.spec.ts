@@ -5,7 +5,7 @@
 // mail. Runs only from lab/e2e.sh (DF_E2E_LAB=1), which sets DF_E2E_WAYS=folder or mixed, the bridge with
 // DF_INBOX_DIR (its mail folder) and the AI agent (lab/agent.sh up).
 import { expect, test } from '@playwright/test';
-import { auditLine, approveNewest, field, LAB, note, SCENARIOS, SHOTS, signedIn } from './kit.ts';
+import { auditIds, auditLine, approveNewest, field, LAB, note, SCENARIOS, SHOTS, signedIn } from './kit.ts';
 
 const part = process.env.DF_E2E_WAYS ?? '';
 /** The file field of the drawer: several files at once, as the old page's drop took them. */
@@ -126,6 +126,10 @@ test.describe('lab: a mixed drop', () => {
       await expect(found).toContainText(cve);
     await ben.screenshot({ path: `${SHOTS}/c-w3-mixed-drop.png`, fullPage: true });
 
+    // The lines of earlier fixes have the same words: the new line is the one that is not here yet.
+    const mei = await signedIn(browser, 'Mei Lin');
+    const known = await auditIds(mei, /servers? fixed and checked/);
+
     // 5. The fix from the table in the mail: the console records one notice at a time, so the mail is read again
     //    alone; its table is the notice, with the jq group ticked as the old page ticked it.
     await drawer.getByLabel(FILES).setInputFiles([`${SCENARIOS}/mail-with-table.eml`]);
@@ -138,10 +142,9 @@ test.describe('lab: a mixed drop', () => {
     await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
 
     // 6. Mei, a manager who did not ask, approves: the fix runs, is read back, and its proof names the mail and its part.
-    const mei = await signedIn(browser, 'Mei Lin');
     await approveNewest(mei);
     await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
-    const line = await auditLine(mei, /servers? fixed and checked/);
+    const line = await auditLine(mei, /servers? fixed and checked/, undefined, known);
     await expect(line).toContainText('2 of 2 servers fixed and checked');
     await line.getByRole('button').first().click();
     const proof = mei.getByRole('dialog');

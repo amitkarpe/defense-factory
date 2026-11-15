@@ -8,6 +8,7 @@ import { expect, test } from '@playwright/test';
 import {
   approveNewest,
   askToFix,
+  auditIds,
   auditLine,
   field,
   fromLab,
@@ -45,14 +46,16 @@ test('lab: read, ask, a manager approves, real fix, read-back, proof, audit', as
   await ben.screenshot({ path: `${SHOTS}/c2-review.png`, fullPage: true });
 
   // 3. Ben asks; Mei approves once. The fix runs through Systems Manager and the version is read back.
-  await askToFix(ben);
+  // The lines of earlier fixes have the same words: the new line is the one that is not here yet.
   const mei = await signedIn(browser, 'Mei Lin');
+  const known = await auditIds(mei, /servers? fixed and checked/);
+  await askToFix(ben);
   await approveNewest(mei);
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
   await mei.screenshot({ path: `${SHOTS}/c3-running.png`, fullPage: true });
 
   // 4. The proof and the audit, from the log on disk: the Audit line of the fix, read again until it is there.
-  const line = await auditLine(mei, /servers? fixed and checked/);
+  const line = await auditLine(mei, /servers? fixed and checked/, undefined, known);
   await expect(line).toContainText('2 of 2 servers fixed and checked');
   await line.getByRole('button').first().click();
   const proof = mei.getByRole('dialog');
