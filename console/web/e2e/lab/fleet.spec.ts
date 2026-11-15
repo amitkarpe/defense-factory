@@ -125,11 +125,12 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   const end = (hour + 4) % 24;
   await setWindow(ben, mei, start, end);
   await ben.goto('/fleet');
-  const settings = await fleet(ben);
   const sizeRow = ben.getByRole('row').filter({ hasText: 'Batch size' }).first();
   const windowRow = ben.getByRole('row').filter({ hasText: 'Restart window' }).first();
   await expect(sizeRow).toContainText(`${4} servers at a time`, { timeout: 60_000 });
   await expect(windowRow).toContainText(`${hh(start)} to ${hh(end)} Singapore time`);
+  // Read the settings only now: the rows above wait until the decisions are applied (a read right after goto gave the old 2).
+  const settings = await fleet(ben);
   expect(settings.find((f) => f.id === 'batch')?.value).toBe('4 servers at a time');
   expect(settings.find((f) => f.id === 'window')?.value).toBe(`${hh(start)} to ${hh(end)} Singapore time`);
   // The old card's "Closed now": the same setting, read with the same core. The Fleet page does not draw the state
