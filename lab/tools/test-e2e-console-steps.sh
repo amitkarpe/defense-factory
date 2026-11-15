@@ -3,8 +3,9 @@
 # exactly when that step's console spec is there. A step skipped by accident, or one that could run and is skipped
 # anyway, is a step the whole loop proves nothing about. Part of ./ci.sh, no AWS call.
 #
-# It copies e2e.sh next to a fake aws and a fake lab.sh. The fake lab.sh writes the run's skip list and stops the run
-# at "up" (exit 1); the console branch sets that list before the first AWS call, so nothing else is needed.
+# It copies e2e.sh next to a fake aws and a fake lab.sh. The fake lab.sh writes the run's skip list (empty now that every
+# step has a console spec) and stops the run at "up" (exit 1); the console branch sets that list before the first AWS
+# call, so nothing else is needed.
 set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB_DIR="$(dirname "$HERE")"
@@ -38,12 +39,13 @@ EARNED:earned LOOP:loop FLEET:fleet S3:s3 CONTAINERS:containers-lab FUNCTIONS:fu
 env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" DF_E2E_PAGE=console \
   bash "$T/lab/e2e.sh" > "$T/run.out" 2>&1 && fail "the run did not stop at the fake up: $(cat "$T/run.out")"
 grep -q "^aws cloudformation describe-stacks" "$T/aws.log" || fail "the run made no stack read: $(cat "$T/run.out")"
-[ -s "$T/skip.txt" ] || fail "the run never set a skip list: $(cat "$T/run.out")"
-ok "the console run reached its first AWS call with a skip list (fake aws: $(wc -l < "$T/aws.log" | tr -d ' ') calls)"
+[ -f "$T/skip.txt" ] || fail "the run never wrote its skip list: $(cat "$T/run.out")"
+ok "the console run reached its first AWS call with its skip list (fake aws: $(wc -l < "$T/aws.log" | tr -d ' ') calls)"
 
 grep -qx "DF_E2E_SKIP_RULES=1" "$T/skip.txt" && fail "the console run still skips the rule checks: $(cat "$T/skip.txt")"
 grep -qx "DF_E2E_SKIP_PATCHING=1" "$T/skip.txt" && fail "the console run still skips weekly patching: $(cat "$T/skip.txt")"
-ok "the rule checks and weekly patching are not skipped: their steps run on the console"
+grep -qx "DF_E2E_SKIP_LOOP=1" "$T/skip.txt" && fail "the console run still skips the four-server loop: $(cat "$T/skip.txt")"
+ok "the rule checks, weekly patching and the four-server loop are not skipped: their steps run on the console"
 
 # The one rule: a step is skipped exactly when its console spec is not there yet.
 for pair in $STEPS; do
