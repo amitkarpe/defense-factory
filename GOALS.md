@@ -9,6 +9,10 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
+**Current: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 19 of the 27 gap rows stay (8 slices); 8 are not done, with reasons in `docs/FUTURE.md`.
+
+- [ ] 1 Notices (reply page, clock, several files) · 2 Fix runs (failure page, Roll back, PDF; ADR for start-now-with-reason) · 3 The proof, in rows · 4 Choices · 5 Own profile, one full lab run, close-out.
+
 **Done: Goal 41 — the lab loop and pilot mode on the console; the old page is deleted** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md). Release notes: [`docs/RELEASES.md`](docs/RELEASES.md) (v0.2.0).
 
 - [x] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop on the console only (PRs #279 to #352).
