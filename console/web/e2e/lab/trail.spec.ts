@@ -1,6 +1,8 @@
 // AWS's own record on the Audit page, on the console (Goal 41, M2): the checks of the old page's app/e2e/trail.spec.ts.
 // Each line shows its AWS events, with the person as the name of the session: the main fix under the approving
 // manager's session (the fixed command, once for each server), and the notice drop that started nothing (reads only).
+// The fix is the critical one (rsync), as on the old page: one package on two servers, so two commands. The console's
+// record lists the first five changes, so a fix of several packages (the main one: six commands) cannot be counted here.
 // Runs only from lab/e2e.sh, near the end, when the actions are old enough for CloudTrail's event history
 // (DF_E2E_TRAIL=1). It only reads.
 import { readFileSync } from 'node:fs';
@@ -20,8 +22,8 @@ const SERVER = `http://127.0.0.1:${
 const sessionOf = (name: string): string => labSession(`test-agent-as-${name.replace(/\s+/g, '-')}`, lab);
 /** The fixed update command of this lab's stack. */
 const UPDATE = documentName(lab, 'update-packages');
-/** The main fix's packages: the first names the line that this spec reads. */
-const packages = (process.env.DF_E2E_EXPECT ?? 'curl-minimal,openssl,sudo').split(',').filter(Boolean);
+/** The package of the critical fix that this spec reads (lab/e2e.sh step 4c). */
+const FIXED = 'rsync';
 
 test.skip(
   !LAB || !process.env.DF_E2E_TRAIL,
@@ -79,13 +81,13 @@ test("lab: AWS's own record. Each line shows its AWS events, with the person as 
   await expect(mei.getByText('LIVE', { exact: true }).first()).toBeVisible();
   await expect(mei.getByText(/defense-factory-bridge/).first()).toBeVisible({ timeout: 60_000 });
 
-  // 2. The main fix: the manager's approval started it, so AWS recorded the commands under the manager's session,
-  //    once for each server. The line is the newest approved one that names the first package of that fix.
-  const q = encodeURIComponent(packages[0] ?? '');
+  // 2. The critical fix: the second manager's approval started it, so AWS recorded the commands under that manager's
+  //    session, once for each server. The line is the newest approved one that names the package.
+  const q = encodeURIComponent(FIXED);
   const mine = (await lines(mei, `kind=approved&q=${q}`)).find((e) => e.notice && e.proof);
-  if (!mine) throw new Error(`No approved fix of ${packages.join(', ')} is in the log.`);
+  if (!mine) throw new Error(`No approved fix of ${FIXED} is in the log.`);
   const fix = await recordOf(mei, `kind=approved&q=${q}`, mine.id, /AWS recorded \d+ change/);
-  expect(fix).toContain(`session ${sessionOf('Mei Lin')}.`);
+  expect(fix).toContain(`session ${sessionOf('Dev Kumar')}.`);
   expect(countOf(fix, `SendCommand ${UPDATE} (ssm)`)).toBe(2);
   await mei.screenshot({ path: `${SHOTS}/c-trail-fix.png` });
 

@@ -128,6 +128,12 @@ export async function auditLine(
   let found = matching.first();
   await expect(async () => {
     await page.goto('/audit');
+    // The list fills after the page loads: count the rows only once it has (a count right after goto is always 0).
+    await expect(page.locator('[data-part="total"]')).toHaveText(/^[\d,]+ lines?$/, { timeout: 30_000 });
+    await matching
+      .first()
+      .waitFor({ timeout: 5_000 })
+      .catch(() => undefined);
     for (let i = 0, n = await matching.count(); i < n; i++) {
       const id = await matching.nth(i).getAttribute('data-row');
       if (!known.length || (id && !known.includes(id))) {

@@ -114,7 +114,8 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(
     note(mei, 'The second approval must come from another person than the first approval.'),
   ).toBeVisible({ timeout: 60_000 });
-  await expect(secondRequest).toContainText('Did not start');
+  // The Approvals list asks again every five seconds, so the new state can come a moment after the note.
+  await expect(secondRequest).toContainText('Did not start', { timeout: 30_000 });
   // A refused approval decides that request, so the ops person asks again for the second manager.
   await ben.goto('/approvals');
   await askForSecondApproval(ben);

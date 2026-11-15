@@ -144,8 +144,8 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     ['fix-decline-second', '/api/runs/second/decline', { pendingId: 'p-1', reason: 'Not now' }],
     ['fix-decline', '/api/decline', { matchId: 'm-1', groupIds: ['curl@8.4.0'], reason: 'Not now' }],
     ['notice-answer', '/api/answers', { matchId: 'm-1', outcome: 'not-ours' }],
-    ['fix-rollback', '/api/rollbacks', { entryId: 'e-1' }],
-    ['notice-replied', '/api/replied', { dropId: 'd-1', file: 'notice.csv' }],
+    ['fix-rollback', '/api/rollbacks', { entryId: '2026-11-15T01:47:28.123Z-abc123' }],
+    ['notice-replied', '/api/replied', { dropId: '2026-11-15T01:45:25.001Z-xyz789', file: 'notice.csv' }],
     ['memory-import', '/api/memory/import', { file: makeExport([], new Date('2026-11-14T00:00:00Z')) }],
   ] as const) {
     const before = posts().length;
