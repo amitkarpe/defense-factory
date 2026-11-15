@@ -13,7 +13,7 @@ One short file for each technology decision: what we chose, why, who decided, an
 | [0007](0007-console-never-calls-aws.md) | The console never calls AWS; the bridge is the only door | 10 to 13 Nov 2026 | Amit; architect wrote the rule | Accepted |
 | [0008](0008-agentcore-reader.md) | AgentCore runs the AI reader | 12 to 13 Nov 2026 | Amit; chief of staff; Codex advised | Accepted (Goal 38 open) |
 | [0009](0009-old-page-retires.md) | The old page `app/` retires after Goal 41 | 14 Nov 2026 | Chief of staff | Accepted, in progress |
-| [0010](0010-restart-outside-window-reason.md) | A restart outside the window: the reason comes with the approval, on a new request | 16 Nov 2026 | Architect proposes; chief of staff decides | Proposed |
+| [0010](0010-restart-outside-window-reason.md) | A restart outside the window: the reason comes with the approval, on a new request | 16 Nov 2026 | Chief of staff | Accepted |
 
 **Who decided.** *Amit* means his own words (the quote is in the file). *Chief of staff* is the delegated manager ([`POLICY.md`](../../POLICY.md)). *Architect* and *Codex* are the agents that designed and reviewed. Dates are the real dates (SGT).
 
