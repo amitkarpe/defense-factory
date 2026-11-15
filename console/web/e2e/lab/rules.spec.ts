@@ -52,7 +52,7 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   await expect(ben.getByRole('heading', { level: 1 })).toHaveText('Rules');
   // No rule check yet (the old card's rule-summary words), so one is due now (its rule-due data-overdue), and there is
   // nothing to approve (its rule-approve count of 0).
-  await expect(ben.getByText('No rule check yet.')).toBeVisible({ timeout: 60_000 });
+  await expect(ben.getByRole('main')).toContainText('No rule check yet.', { timeout: 60_000 });
   await expect(tileValue(ben, 'Next check')).toHaveText('Now');
   await expect(tile(ben, 'Next check')).toContainText('No check yet');
   await expect(ben.locator('[data-action="rule-fix"]')).toHaveCount(0);
