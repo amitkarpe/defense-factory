@@ -79,9 +79,11 @@ export function Tile(props: {
     </>
   );
   const box = 'group flex flex-col gap-1 rounded-xl border bg-card p-4';
+  // `data-fact` names the tile for the tests (the lab specs read one card's own number, as the old page's test ids did).
   return props.to ? (
     <Link
       to={props.to}
+      data-fact={props.label}
       className={cx(
         box,
         'transition hover:border-primary hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none',
@@ -90,7 +92,9 @@ export function Tile(props: {
       {body}
     </Link>
   ) : (
-    <div className={box}>{body}</div>
+    <div data-fact={props.label} className={box}>
+      {body}
+    </div>
   );
 }
 
