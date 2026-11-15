@@ -58,7 +58,7 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
   await ben.goto('/patching');
   await expect(ben.getByRole('heading', { level: 1 })).toHaveText('Patching');
   await expect(
-    ben.getByText(/AWS Patch Manager, the approved patches of the AWS default list\./),
+    ben.getByText(/AWS Patch Manager, the approved patches of the AWS default list\./).first(),
   ).toBeVisible({
     timeout: 60_000,
   });
