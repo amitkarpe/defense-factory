@@ -3,11 +3,13 @@
 // be read (P4). The parity with the old page (P1, P2, P5) is proven on the server, in audit.test.ts.
 import type { APIRequestContext } from '@playwright/test';
 import {
+  as,
   CHANGED,
   expect,
   findings,
   loaded,
   note,
+  personFor,
   open,
   row,
   saved,
@@ -222,4 +224,18 @@ test('G13 on Audit: an "all that match" of an older list is refused', async ({ r
   });
   expect(stale.status()).toBe(409);
   expect(((await stale.json()) as { error: string }).error).toBe(CHANGED);
+});
+
+test('Audit: "Import memory" shows for a person who may import, beside the saved views, and not for a reader', async ({
+  page,
+  request,
+}) => {
+  // The saved views once replaced the page's own tools, so the button never showed (found by the lab run of #336).
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText(/lines?$/);
+  await expect(page.getByRole('button', { name: 'Saved views' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import memory' })).toHaveCount(0);
+  await as(page, await personFor(request, 'operations.memory-import'));
+  await expect(page.getByRole('button', { name: 'Saved views' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Import memory' })).toBeVisible();
 });
