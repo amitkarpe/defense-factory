@@ -130,10 +130,16 @@ test('lab: four notices end in the four outcomes; a confirm writes one line and 
   //    hosted). Nothing is sent to a server; each decision writes one line in the log.
   if (servers) {
     const sent = await commandsSent(mei);
-    await mei.goto('/approvals');
     for (let i = 0; i < 2; i++) {
-      const first = mei.locator('[role="row"][data-index="0"]');
-      await expect(first).toContainText('Confirm: no action needed', { timeout: 30_000 });
+      // A decided request stays in the list (its state changes), so take the newest one that still waits. Row 0 was
+      // taken twice before: the hosted confirm, decided already, and the not-ours request stayed asked.
+      await mei.goto('/approvals');
+      const first = mei
+        .getByRole('row')
+        .filter({ hasText: 'Confirm: no action needed' })
+        .filter({ hasText: 'Waits for a second person' })
+        .first();
+      await expect(first).toBeVisible({ timeout: 30_000 });
       await first.getByRole('checkbox').check();
       await mei.locator('[data-action="approve"]').click();
       await expect(note(mei, 'Approved. Done.')).toBeVisible({ timeout: 60_000 });
@@ -150,9 +156,12 @@ test('lab: four notices end in the four outcomes; a confirm writes one line and 
     await ben.goto('/audit?kind=not-ours');
     await expect(ben.getByText('Confirmed: not ours. Nothing was sent to any server.').first()).toBeVisible();
     await ben.goto('/audit?kind=drop');
-    await expect(ben.getByText(/0 servers affected\. Needs a person: 1/).first()).toBeVisible();
+    // A read is read-only on the console (FUTURE row 48): only a recorded notice writes a drop line (the two that
+    // step 3 and step 4 recorded). The Fix notice and the two Needs-a-person notices were read, not recorded.
+    await expect(ben.getByText(/3 items read, 0 servers affected\. Not ours: 3/).first()).toBeVisible();
     await expect(ben.getByText(/0 servers affected\. Hosted, no action: 1/).first()).toBeVisible();
-    await expect(ben.getByText(/2 servers affected\. Fix: 3 · Not ours: 1/).first()).toBeVisible();
+    await expect(ben.getByText(/Needs a person: 1/)).toHaveCount(0);
+    await expect(ben.getByText(/2 servers affected\. Fix: 3/)).toHaveCount(0);
     await ben.screenshot({ path: `${SHOTS}/c-o5-audit.png`, fullPage: true });
   }
 });
