@@ -91,8 +91,9 @@ if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
   # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
   # The ten pairs and the memory tools came off it with slice 2.4b, the two ways in (the mail folder and the mixed
-  # drop) with slice 2.4c, and the rule checks and weekly patching with slice 3.1 (their specs run on the console).
-  for step in EARNED LOOP FLEET S3 CONTAINERS FUNCTIONS COSTS IMAGES; do
+  # drop) with slice 2.4c, the rule checks and weekly patching with slice 3.1, and the monthly image with slice 3.2
+  # (their specs run on the console).
+  for step in EARNED LOOP FLEET S3 CONTAINERS FUNCTIONS COSTS; do
     export "DF_E2E_SKIP_$step=1"
   done
 fi
