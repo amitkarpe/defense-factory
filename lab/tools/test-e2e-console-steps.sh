@@ -106,6 +106,7 @@ printf '#!/bin/bash\nexit 0\n' > "$T/bin/docker"  # the containers step counts w
 cat > "$T/lab/lab.sh" <<'FAKE'
 #!/bin/bash
 echo "lab.sh $*" >> "$DF_FAKE/lab.log"
+command -v aws >> "$DF_FAKE/which-aws.log"   # the aws that the script's own bash finds (BASH_ENV can reset PATH)
 case "$1" in
   up) echo "Creating $DF_LAB_STACK. Waiting until it is ready..."; echo 2 > "$DF_FAKE/servers" ;;
   servers) echo "$2" > "$DF_FAKE/servers" ;;
@@ -124,7 +125,7 @@ chmod +x "$T/bin/"* "$T/lab/lab.sh" "$T/lab/bridge-role.sh" "$T/lab/tools/scanne
 # One run of the whole loop. No DF_E2E_SKIP_* is set: every step is switched on, so a step that the script drops would
 # show as a missing spec below. BASH_ENV is cleared, so PATH is the one with the fakes in it (LEARNINGS.md: a dry run
 # that calls the real aws is a real run).
-run() { : > "$T/aws.log"; : > "$T/npx.log"; /bin/rm -f "$T/page-up" "$T/servers" "$T/last.txt" "$T"/n-*
+run() { : > "$T/aws.log"; : > "$T/which-aws.log"; : > "$T/npx.log"; /bin/rm -f "$T/page-up" "$T/servers" "$T/last.txt" "$T"/n-*
   env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" \
     bash "$T/lab/e2e.sh" > "$T/run.out" 2>&1 && rc=0 || rc=$?; }
 
@@ -135,9 +136,12 @@ ok "the whole loop ran from start to end with every step on, and reached its Don
 
 # The fakes were the ones the script ran, and the console was the thing that started.
 grep -q "describe-stacks" "$T/aws.log" || fail "the fake aws was never called: the run did not read the stack"
+# Which aws the script's own bash found: the fake lab.sh, called from inside e2e.sh, wrote it. A real aws here is a real run.
+[ -s "$T/which-aws.log" ] || fail "the fake lab.sh never said which aws it found: the proof is missing"
+[ "$(sort -u "$T/which-aws.log")" = "$T/bin/aws" ] || fail "the script's own bash found another aws than the fake: $(sort -u "$T/which-aws.log")"
 grep -qx "npx vite" "$T/npx.log" || fail "the console's page did not start: $(cat "$T/npx.log")"
 grep -q "vite --host" "$T/npx.log" && fail "the old page was started: $(cat "$T/npx.log")"
-ok "the console page started, and the old page was never started"
+ok "the console page started, the old page was never started, and the aws the script found is the fake"
 
 # Every step, in the loop's order: the console spec each step ran, as playwright was called.
 expected="people notices outcomes intake failure critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers-lab functions-lab costs patching images images trail"
