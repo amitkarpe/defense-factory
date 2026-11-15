@@ -167,6 +167,8 @@ interface Recorded {
   matchId: string;
   /** The log line of the drop (LIVE): the reply for the sender reads it (Goal 42, M1 slice 1.1). */
   dropId?: string;
+  /** The files of one recorded notice (LIVE: the bridge names them; MOCK: the chosen ones). One reply each. */
+  files?: string[];
   match: {
     groups: {
       id: string;
@@ -232,16 +234,15 @@ function ConfirmAnswer({
  * chosen by a person, never by a click that meant the rest. */
 function FixIt({
   kit,
-  name,
-  text,
+  files,
   mail,
   recorded,
   fixable,
   onRecorded,
 }: {
   kit: ListToolsKit;
-  name: string;
-  text: string;
+  /** The notice to record: one chosen file, several, or a pasted text under its own name. */
+  files: ChosenFile[];
   mail: string;
   recorded: Recorded | null;
   /** True when the notice offers a fix. False: it is recorded to answer a hosted or a not-ours row. */
@@ -268,7 +269,7 @@ function FixIt({
     go(async () => {
       const a = await kit.post<{ command: { state: string; result: unknown } }>(
         '/v1/operations/commands/notice-drop',
-        { input: { name, text } },
+        { input: { files } },
       );
       const r = a.command.result as (Recorded & { error?: string }) | null;
       if (a.command.state !== 'done' || !r?.matchId)
@@ -299,6 +300,9 @@ function FixIt({
       setDone(true); // a list is decided once
       return words;
     });
+  // One reply per file of the recorded notice (Goal 42, M1 slice 1.1): the drop's own log line, and each file's name.
+  const dropId = recorded?.dropId;
+  const names = recorded?.files?.length ? recorded.files : files.map((f) => f.name);
   return (
     <section aria-label="Fix it">
       {recorded && groups.length > 0 && !done && (
@@ -361,14 +365,16 @@ function FixIt({
             </Button>
           </>
         )}
-        {recorded?.dropId && (
-          <PageLink
-            part="open-reply"
-            href={`/notice/reply?drop=${encodeURIComponent(recorded.dropId)}&file=${encodeURIComponent(name)}`}
-          >
-            Open reply
-          </PageLink>
-        )}
+        {dropId &&
+          names.map((file) => (
+            <PageLink
+              key={file}
+              part="open-reply"
+              href={`/notice/reply?drop=${encodeURIComponent(dropId)}&file=${encodeURIComponent(file)}`}
+            >
+              {names.length > 1 ? `Open reply for ${file}` : 'Open reply'}
+            </PageLink>
+          ))}
       </Actions>
     </section>
   );
@@ -510,7 +516,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setRecorded(null);
   };
   const change = (next: string, from = '', note = '') => {
-    // A pasted text, a scan or a mail part is the notice: it replaces the files chosen before.
+    // A pasted text or a mail part is the notice: it replaces the files chosen before. A scan joins them instead.
     setChosen([]);
     setText(next);
     setMail(from);
@@ -574,14 +580,16 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   };
   // LIVE (Goal 41, slice 2.2f): a notice is recorded to fix its groups, or to answer a hosted or a not-ours row: a
   // confirmation names the record of its notice. A notice with no fix at all (Confluence is hosted) can be recorded too.
-  const toAnswer = (answers[0]?.register ?? []).filter(
-    (r) => (r.outcome === 'hosted' || r.outcome === 'not-ours') && !r.before,
+  const toAnswer = answers.flatMap((answer) =>
+    (answer.register ?? []).filter((r) => (r.outcome === 'hosted' || r.outcome === 'not-ours') && !r.before),
   );
+  // One read is one notice: several chosen files are recorded together (Goal 42, M1 slice 1.2), and a pasted text
+  // still needs its one answer. A mail part or a scan is a chosen file too.
   const recordable =
-    answers.length === 1 &&
+    answers.length > 0 &&
     !pilot &&
-    chosen.length <= 1 &&
-    ((answers[0]?.fixes.length ?? 0) > 0 || toAnswer.length > 0);
+    (chosen.length > 0 || answers.length === 1) &&
+    (answers.some((answer) => answer.fixes.length > 0) || toAnswer.length > 0);
   const read = async () => {
     const mine = ++round.current;
     setBusy(true);
@@ -701,6 +709,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           >
             Use the example
           </Button>
+          {/* A scanned PDF, on the bridge's Mac: it becomes one more chosen file, so it joins the files before it
+              (Goal 42, M1 slice 1.2). It no longer fills the notice text and clears what was chosen. LIVE only: the
+              scan is read on the bridge's Mac, and the server answers 409 in MOCK and pilot. */}
           {live && (
             <FileField
               label="Or read a scanned PDF (on the bridge's Mac)"
@@ -710,8 +721,18 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                 event.currentTarget.value = '';
                 if (!file) return;
                 void base64Of(file)
-                  .then((data) => kit.post<{ text: string }>('/v1/notice/scan', { name: file.name, data }))
-                  .then((r) => change(r.text, '', scanNote(file.name)))
+                  .then((data) =>
+                    kit.post<{ name: string; text: string }>('/v1/notice/scan', { name: file.name, data }),
+                  )
+                  .then((r) => {
+                    if (!r.text.trim()) throw new Error(`${file.name}: no text was read from the scan.`);
+                    setChosen((was) => [
+                      ...was,
+                      { name: r.name || file.name.replace(/\.pdf$/i, '.txt'), text: r.text },
+                    ]);
+                    setNotes((was) => [...was, scanNote(file.name)]);
+                    clear();
+                  })
                   .catch((e: Error) => say(e.message, 'danger'));
               }}
             />
@@ -747,15 +768,14 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               ))}
             </section>
           )}
-          {/* One recorded notice only: several files are read, not recorded as one. */}
+          {/* One read, one record: several chosen files are recorded together, and a pasted text under its own name. */}
           {recordable && (
             <FixIt
               kit={kit}
-              name={chosen[0]?.name ?? (live ? pastedName(text) : TABLE_NAME)}
-              text={chosen[0]?.text ?? text}
+              files={chosen.length ? chosen : [{ name: live ? pastedName(text) : TABLE_NAME, text }]}
               mail={chosen.length ? '' : mail}
               recorded={recorded}
-              fixable={(answers[0]?.fixes.length ?? 0) > 0}
+              fixable={answers.some((answer) => answer.fixes.length > 0)}
               onRecorded={setRecorded}
             />
           )}

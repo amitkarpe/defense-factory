@@ -1,9 +1,9 @@
-// More ways in, on the console (Goal 41, M2 slice 2.4c): the checks of the old page's app/e2e/ways.spec.ts, in its two
-// parts. The mail folder: a mail file that a person saved there is read with one click, its notice gets its answer, and
-// the mail moves to the folder "read". A mixed drop: a mail with a table attached, a scanned PDF (read on the bridge's
-// Mac), and notices for GitLab, MongoDB and Docker, each with the right answer, then the jq fix from the table in the
-// mail. Runs only from lab/e2e.sh (DF_E2E_LAB=1), which sets DF_E2E_WAYS=folder or mixed, the bridge with
-// DF_INBOX_DIR (its mail folder) and the AI agent (lab/agent.sh up).
+// More ways in, on the console (Goal 41, M2 slice 2.4c; Goal 42, M1 slice 1.2): the checks of the old page's
+// app/e2e/ways.spec.ts, in its two parts. The mail folder: a mail file that a person saved there is read with one click,
+// its notice gets its answer, and the mail moves to the folder "read". A mixed drop: one drop of five files — a mail with
+// a table attached, a scanned PDF, and notices for GitLab, MongoDB and Docker — is read as one list, recorded as one
+// notice, and the jq fix from the table in the mail is asked from it. Runs only from lab/e2e.sh (DF_E2E_LAB=1), which
+// sets DF_E2E_WAYS=folder or mixed, the bridge with DF_INBOX_DIR (its mail folder) and the AI agent (lab/agent.sh up).
 import { expect, test } from '@playwright/test';
 import { auditIds, auditLine, approveNewest, field, LAB, note, SCENARIOS, SHOTS, signedIn } from './kit.ts';
 
@@ -98,7 +98,18 @@ test.describe('lab: a mixed drop', () => {
     await expect(notes).toContainText(
       '1 attachment was read. Not read: logo.png (this kind of file is not read).',
     );
-    // 3. The four files give one list: the table in the mail names jq, and the scanner finds it on both servers.
+
+    // 3. The scanned PDF joins the same drop: it is one more chosen file, so the four files before it stay chosen.
+    await drawer
+      .getByLabel("Or read a scanned PDF (on the bridge's Mac)")
+      .setInputFiles(`${SCENARIOS}/scanned-notice.pdf`);
+    await expect(notes).toContainText('📷 scanned-notice.pdf is a scan. Its text was read on the bridge');
+    const chosen = drawer.getByRole('list', { name: 'The files chosen' });
+    await expect(chosen.getByRole('listitem')).toHaveCount(5);
+    await expect(chosen).toContainText('mail-with-table.eml › advisory-2026-052.csv');
+    await expect(chosen).toContainText('scanned-notice.txt');
+
+    // 4. The five files give one list: the table in the mail names jq, and the scanner finds it on both servers.
     await drawer.getByRole('button', { name: 'Read', exact: true }).click();
     const found = drawer.getByRole('region', { name: 'What the reader found' });
     await expect(field(found, 'Servers that need a fix')).toHaveText('2', { timeout: 5 * 60_000 });
@@ -114,14 +125,7 @@ test.describe('lab: a mixed drop', () => {
     await expect(current).toContainText(
       'We run MongoDB 7.0.8. That is at or above 7.0.6, the fixed version of this release line.',
     );
-
-    // 4. The scanned PDF: read letter for letter on the bridge's Mac, so its four rows are there.
-    await drawer
-      .getByLabel("Or read a scanned PDF (on the bridge's Mac)")
-      .setInputFiles(`${SCENARIOS}/scanned-notice.pdf`);
-    await expect(notes).toContainText('📷 scanned-notice.pdf is a scan. Its text was read on the bridge');
-    await drawer.getByRole('button', { name: 'Read', exact: true }).click();
-    await expect(field(found, 'Rows read')).toHaveText('4', { timeout: 5 * 60_000 });
+    // The scan was read letter for letter on the bridge's Mac: its four rows are in the same list.
     for (const cve of ['CVE-2025-15467', 'CVE-2026-14457', 'CVE-2026-92392', 'CVE-2025-32462'])
       await expect(found).toContainText(cve);
     await ben.screenshot({ path: `${SHOTS}/c-w3-mixed-drop.png`, fullPage: true });
@@ -130,15 +134,19 @@ test.describe('lab: a mixed drop', () => {
     const mei = await signedIn(browser, 'Mei Lin');
     const known = await auditIds(mei, /servers? fixed and checked/);
 
-    // 5. The fix from the table in the mail: the console records one notice at a time, so the mail is read again
-    //    alone; its table is the notice, with the jq group ticked as the old page ticked it.
-    await drawer.getByLabel(FILES).setInputFiles([`${SCENARIOS}/mail-with-table.eml`]);
-    await drawer.getByRole('button', { name: 'Read', exact: true }).click();
-    await expect(field(found, 'Servers that need a fix')).toHaveText('2', { timeout: 5 * 60_000 });
+    // 5. One drop, one notice: the five files are recorded together. The jq fix from the mail's table is the one asked,
+    //    as the old page ticked it and left the rest; its proof names the mail and the part it came from.
     await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
     await expect(note(ben, 'Recorded. Ask to fix it, or to decline it.')).toBeVisible({ timeout: 60_000 });
     await expect(drawer.getByRole('checkbox', { name: /^jq → / })).toBeChecked();
-    await drawer.getByRole('button', { name: /^Ask to fix / }).click();
+    const boxes = drawer.getByRole('checkbox');
+    for (let i = 0; i < (await boxes.count()); i++) {
+      const box = boxes.nth(i);
+      const label = await box.evaluate((el) => el.closest('label')?.textContent?.trim() ?? '');
+      if (!label.startsWith('jq → ')) await box.uncheck();
+    }
+    await expect(drawer.getByRole('button', { name: 'Ask to fix 1 group' })).toBeEnabled();
+    await drawer.getByRole('button', { name: 'Ask to fix 1 group' }).click();
     await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
 
     // 6. Mei, a manager who did not ask, approves: the fix runs, is read back, and its proof names the mail and its part.
@@ -149,7 +157,7 @@ test.describe('lab: a mixed drop', () => {
     await line.getByRole('button').first().click();
     const proof = mei.getByRole('dialog');
     await expect(field(proof, 'Proof')).toHaveText('2 of 2 servers fixed and checked again.');
-    await expect(field(proof, 'Advisory')).toHaveText('mail-with-table.eml › advisory-2026-052.csv');
+    await expect(field(proof, 'Advisory')).toContainText('mail-with-table.eml › advisory-2026-052.csv');
     await mei.screenshot({ path: `${SHOTS}/c-w4-fixed-from-mail.png`, fullPage: true });
   });
 });

@@ -13,7 +13,14 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { Provider } from '../../kernel/module.ts';
-import { MAIL_NAME, PILOT_READS_ONLY } from '../../../contract/notice.ts';
+import {
+  FILES_TOO_LARGE,
+  MAIL_NAME,
+  MAX_FILES,
+  MAX_FILES_BYTES,
+  PILOT_READS_ONLY,
+  TOO_MANY_FILES,
+} from '../../../contract/notice.ts';
 import { change, check, fields, text } from './kinds.ts';
 
 const ID = /^[A-Za-z0-9-]{1,64}$/;
@@ -50,11 +57,21 @@ export const noticeDrop = {
   ...check('notice-drop', 'notice:read and match'),
   input: (raw: unknown) => {
     const f = fields(raw);
-    const name = text(f.name, 120);
-    const body = typeof f.text === 'string' && f.text.length <= MAX_BYTES ? f.text : '';
-    if (!name || !body.trim()) throw new Refusal(400, 'Paste the notice.');
+    // The old one-file shape (a pasted notice), or every chosen file of one read. The one record names all of them.
+    const listed = Array.isArray(f.files) ? f.files : [{ name: f.name, text: f.text }];
+    if (!listed.length) throw new Refusal(400, 'Paste the notice.');
+    if (listed.length > MAX_FILES) throw new Refusal(400, TOO_MANY_FILES);
+    const files = listed.map((item) => {
+      const x = fields(item);
+      const name = text(x.name, 120);
+      const body = typeof x.text === 'string' && x.text.length <= MAX_BYTES ? x.text : '';
+      if (!name || !body.trim()) throw new Refusal(400, 'Paste the notice.');
+      return { name, text: body };
+    });
+    const bytes = files.reduce((n, x) => n + new TextEncoder().encode(x.text).length, 0);
+    if (bytes > MAX_FILES_BYTES) throw new Refusal(400, FILES_TOO_LARGE);
     // recordOnly: the bridge records the notice and never starts a fix by itself, also of an earned type (PR #270).
-    return { files: [{ name, text: body }], names: [name], recordOnly: true };
+    return { files, names: files.map((x) => x.name), recordOnly: true };
   },
 };
 export const fixRun = change(

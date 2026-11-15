@@ -74,8 +74,8 @@ const checks: Record<number, (page: Page, drawer: Locator) => Promise<void>> = {
     await expect(field(answerOf(drawer), 'AI reader')).toHaveCount(0);
   },
   3: async (page, drawer) => {
-    // The old page named the earlier file ("agency-notice.pdf"). The console reads a scanned PDF as text and records it
-    // as "pasted-notice.txt", so the line names that file; the line itself ("Read as the same advice as") is the proof.
+    // The old page named the earlier file ("agency-notice.pdf"). The console records a scan under its text name
+    // ("agency-notice.txt"), so the line names that file; the line itself ("Read as the same advice as") is the proof.
     await expect(field(answerOf(drawer), '🤖 The same notice')).toContainText(
       /^Read as the same advice as \S+/,
     );

@@ -76,6 +76,12 @@ export interface PilotInfo {
   problems: string[];
 }
 
+/** A notice a read or one record takes: at most ten files, and 1 MB of text in all (the drawer's own limit). */
+export const MAX_FILES = 10;
+export const MAX_FILES_BYTES = 1024 * 1024;
+export const TOO_MANY_FILES = `Send ${MAX_FILES} files at most.`;
+export const FILES_TOO_LARGE = 'The files are larger than 1 MB in all.';
+
 /** A notice is only read in pilot mode: nothing is recorded, so nothing can be fixed. */
 export const PILOT_READS_ONLY = 'Pilot mode reads notices only: nothing is recorded or fixed.';
 

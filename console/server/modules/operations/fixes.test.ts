@@ -22,6 +22,44 @@ const sender =
   };
 const NOTICE = { name: SAMPLE_FILE_NAME, text: SAMPLE_ADVISORY_CSV };
 
+test('MOCK: a record of several files is one notice that names each file', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const send = sender(s, (name) => ({ 'x-df-person': encodeURIComponent(name) }));
+  const files = [
+    {
+      name: 'first.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n',
+    },
+    {
+      name: 'second.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n',
+    },
+    {
+      name: 'third.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2021-23337,lodash,4.17.21,High\n',
+    },
+  ];
+  const drop = await send('/v1/operations/commands/notice-drop', 'Ben Tan', { input: { files } });
+  assert.equal(drop.command?.state, 'done', JSON.stringify(drop));
+  const result = drop.command!.result as {
+    files: string[];
+    itemCount: number;
+    match: { groups: { id: string }[] };
+  };
+  // The one record names every file, counts every row, and keeps the groups of all of them for the ask.
+  assert.deepEqual(result.files, ['first.csv', 'second.csv', 'third.csv']);
+  assert.equal(result.itemCount, 3);
+  assert.deepEqual(result.match.groups.map((g) => g.id).sort(), [
+    'curl@8.4.0',
+    'lodash@4.17.21',
+    'openssl@3.0.7',
+  ]);
+  // The old one-file shape still records as it did.
+  const one = await send('/v1/operations/commands/notice-drop', 'Ben Tan', { input: NOTICE });
+  assert.equal(one.command?.state, 'done', JSON.stringify(one));
+  assert.deepEqual((one.command!.result as { files: string[] }).files, [NOTICE.name]);
+});
+
 test('MOCK: record a notice, then fix it with the second look; a critical fix needs a second approval first', async () => {
   const s = server('MOCK', undefined, undefined, [operationsModule()]);
   const send = sender(s, (name) => ({ 'x-df-person': encodeURIComponent(name) }));
