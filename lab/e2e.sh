@@ -64,7 +64,8 @@
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (app/e2e/lab.spec.ts). Default: the PDF notice
 #   DF_E2E_PAGE=console        Goal 41 (#271): the steps run on the console (LIVE) instead of the old page. A fake Cognito and three
 #                              test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
-#                              critical fix's second approval. A step that is not on the console yet is skipped, with one line.
+#                              critical fix's second approval. A step whose console spec is not there is skipped, with one line
+#                              (every step has one now, M3 slice 3.6).
 #   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   (console only) also check a row that is already safe: the notice
 #                              drawer names its source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas,
 #                              and to DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
@@ -89,14 +90,8 @@ API="127.0.0.1:$BRIDGE_PORT"
 CONSOLE=""
 if [ "${DF_E2E_PAGE:-old}" = "console" ]; then
   CONSOLE=1
-  # The steps whose browser test is not on the console yet (Goal 41, M2 and M3). Each port takes its step off this list.
-  # The ten pairs and the memory tools came off it with slice 2.4b, the two ways in (the mail folder and the mixed
-  # drop) with slice 2.4c, the rule checks and weekly patching with slice 3.1, the monthly image with slice 3.2, the S3
-  # buckets and cost and tidy-up with slice 3.3, the container images and Lambda functions with slice 3.4, and earned
-  # automation and the fleet with slice 3.5 (their specs run on the console).
-  for step in LOOP; do
-    export "DF_E2E_SKIP_$step=1"
-  done
+  # Every browser step of this run has its console spec now (Goal 41, M3 slice 3.6 took the four-server loop, the last
+  # one, off this list). pw() skips a step with one line only when its spec is not there.
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
 # A console run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
