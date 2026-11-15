@@ -89,7 +89,7 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
 
   // 3. Mei approves once. The broken fix stops the run on the first server; the console says it stopped and that a
   //    person looks (the old page's "Stopped. Not everything was fixed"). A run that stops has a stopped batch, and the
-  //    console's words for that do not name the servers: FUTURE row 56. Step 4 checks both servers in the proof.
+  //    console's words for that do not name the servers: FUTURE row 58. Step 4 checks both servers in the proof.
   const mei = await signedIn(browser, 'Mei Lin');
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
