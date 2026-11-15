@@ -130,10 +130,16 @@ test('lab: four notices end in the four outcomes; a confirm writes one line and 
   //    hosted). Nothing is sent to a server; each decision writes one line in the log.
   if (servers) {
     const sent = await commandsSent(mei);
-    await mei.goto('/approvals');
     for (let i = 0; i < 2; i++) {
-      const first = mei.locator('[role="row"][data-index="0"]');
-      await expect(first).toContainText('Confirm: no action needed', { timeout: 30_000 });
+      // A decided request stays in the list (its state changes), so take the newest one that still waits. Row 0 was
+      // taken twice before: the hosted confirm, decided already, and the not-ours request stayed asked.
+      await mei.goto('/approvals');
+      const first = mei
+        .getByRole('row')
+        .filter({ hasText: 'Confirm: no action needed' })
+        .filter({ hasText: 'Waits for a second person' })
+        .first();
+      await expect(first).toBeVisible({ timeout: 30_000 });
       await first.getByRole('checkbox').check();
       await mei.locator('[data-action="approve"]').click();
       await expect(note(mei, 'Approved. Done.')).toBeVisible({ timeout: 60_000 });
