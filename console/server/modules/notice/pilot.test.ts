@@ -45,8 +45,11 @@ function pilot(inventory = INVENTORY) {
   /** An Amazon Linux cache that says `curl` is fixed in `version` for CVE-2023-38545, fetched `days` ago. */
   const alas = (version: string, days = 0, id = 'ALAS2023-2023-412') => {
     const [v, release] = version.split('-');
+    // A feed's newest advisory is never later than its fetch (or the cache is refused as impossible). A fixed date
+    // would also grow past the 7 days a feed is used for: it is always an hour older than this cache's own fetch.
+    const updated = new Date(Date.now() - days * DAY - 3600_000).toISOString();
     const xml =
-      `<?xml version="1.0"?>\n<updates>\n<update type="security"><id>${id}</id><updated date="2026-11-01 09:00:00"/>` +
+      `<?xml version="1.0"?>\n<updates>\n<update type="security"><id>${id}</id><updated date="${updated}"/>` +
       `<references><reference type="cve" id="CVE-2023-38545"/></references><pkglist><collection>` +
       `<package name="curl" version="${v}" release="${release}" epoch="0" arch="x86_64"/></collection></pkglist></update>\n</updates>\n`;
     const bytes = gzipSync(xml);
@@ -55,7 +58,7 @@ function pilot(inventory = INVENTORY) {
       alasMetaFile(process.env.DF_ALAS_FILE!),
       JSON.stringify({
         sha256: createHash('sha256').update(bytes).digest('hex'),
-        newestUpdated: '2026-11-01 09:00:00',
+        newestUpdated: updated,
         fetchedAt: new Date(Date.now() - days * DAY).toISOString(),
       }),
     );

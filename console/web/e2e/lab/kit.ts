@@ -12,10 +12,14 @@ export const SHOTS = process.env.DF_E2E_SHOTS ?? '../../.e2e-results/lab';
 export const SCENARIOS = '../../lab/scenarios';
 /** A path that lab/e2e.sh names from app/ (for example ../lab/scenarios/agency-notice.pdf), from console/web. */
 export const fromLab = (path: string): string => path.replace(/^\.\.\/lab\//, '../../lab/');
+/** The lab's page port (DF_CONSOLE_PORT, lab/e2e.sh): the port the page serves, and the one a lab row names. */
+export const PAGE_PORT = Number(process.env.DF_CONSOLE_PORT ?? '4400');
 /** The console server: the page port + 8 (lab/labs.json), or DF_CONSOLE_SERVER_PORT. The page port serves only the page. */
-export const SERVER = `http://127.0.0.1:${
-  process.env.DF_CONSOLE_SERVER_PORT ?? Number(process.env.DF_CONSOLE_PORT ?? '4400') + 8
-}`;
+export const SERVER = `http://127.0.0.1:${process.env.DF_CONSOLE_SERVER_PORT ?? PAGE_PORT + 8}`;
+/** The console page as "localhost": a passkey is tied to that name, so a sign-in spec opens the page there. */
+export const LOCAL = `http://localhost:${PAGE_PORT}`;
+/** The console server as "localhost": a request from a page opened at LOCAL carries that page's session cookie. */
+export const SERVER_LOCAL = `http://localhost:${process.env.DF_CONSOLE_SERVER_PORT ?? PAGE_PORT + 8}`;
 /** This lab's stack and its servers (Goal 19): a card's rows and offers name them, as the old page's did. lab/e2e.sh
  * exports the same names; a person who runs one spec by hand gets them from lab/labs.json and DF_LAB_NAME. */
 const lab = labFor(
@@ -29,7 +33,7 @@ export const tile = (page: Page, label: string): Locator => page.locator(`[data-
 /** The number (or the word) a tile shows, without its label and its note. */
 export const tileValue = (page: Page, label: string): Locator => tile(page, label).locator('.tabular');
 
-interface TestPerson {
+export interface TestPerson {
   name: string;
   role: string;
   email: string;
@@ -39,10 +43,16 @@ const people = (): TestPerson[] =>
   (JSON.parse(readFileSync(process.env.DF_E2E_PEOPLE ?? '', 'utf8')) as { people: TestPerson[] }).people;
 export type Who = 'Ben Tan' | 'Mei Lin' | 'Dev Kumar';
 
-/** A new browser window, signed in as one of the run's test people. */
-export async function signedIn(browser: Browser, who: Who): Promise<Page> {
+/** One of the run's test people, with the test password the fake Cognito knows (DF_E2E_PEOPLE). */
+export function testPerson(who: Who): TestPerson {
   const p = people().find((x) => x.name === who);
   if (!p) throw new Error(`${who} is not in the run's test people (DF_E2E_PEOPLE).`);
+  return p;
+}
+
+/** A new browser window, signed in as one of the run's test people. */
+export async function signedIn(browser: Browser, who: Who): Promise<Page> {
+  const p = testPerson(who);
   const page = await (await browser.newContext()).newPage();
   await page.goto('/');
   await page.getByRole('button', { name: 'Sign in' }).first().click();

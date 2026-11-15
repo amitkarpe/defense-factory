@@ -66,6 +66,9 @@
 #                              test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
 #                              critical fix's second approval. A step whose console spec is not there is skipped, with one line
 #                              (every step has one now, M3 slice 3.6).
+#   DF_E2E_SIGNIN=1            (console only) also run the old sign-in check on the console: two people register a passkey and
+#                              sign in, and two sign in with an e-mail and a password (about 2 minutes). The run's bridge gets its
+#                              own passkey file in the evidence folder, so a test never writes the owner's keys.
 #   DF_E2E_SOURCE=inspector|alas, DF_E2E_SOURCE_FILE   (console only) also check a row that is already safe: the notice
 #                              drawer names its source. The notice defaults to ../lab/scenarios/alas-curl-notice.csv for alas,
 #                              and to DF_E2E_FILE for inspector. A fresh Amazon feed (ALAS) is read for an alas run.
@@ -180,6 +183,9 @@ else
     . "$OUT/fake-cognito.env"
     (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
     export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
+    # The passkey file of this run (Goal 41, slice 5.0): a passkey the sign-in step registers must never be written into the
+    # owner's own keys (~/.config/defense-factory/passkeys.json), and the step starts from no passkey at all.
+    export DF_PASSKEY_FILE="$OUT/passkeys.json"
   fi
   (cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 fi
@@ -197,6 +203,19 @@ grep -q '"approval":"TEST"' "$OUT/health.json" || { echo "STOP: the page or the 
 if [ -n "$CONSOLE" ]; then
   say "2c  The console: the three test people sign in (Ben asks, Mei and Dev decide)"
   pw npx playwright test e2e/people.spec.ts
+  if [ -n "${DF_E2E_SIGNIN:-}" ]; then
+    # The old sign-in check (Goal 41, slice 5.0): the old page's app/e2e/signin.spec.ts and signin-password.spec.ts ran in
+    # ./ci.sh 7b; on the console they run here, on this run's own bridge, people file and passkey file. No AWS. Two
+    # one-time codes are asked first, as a person at the keyboard does it: the console's own source starts no program
+    # (A10), so the run makes the codes and the spec types them. The passkey spec runs first: it starts from no
+    # passkey at all, and the password spec signs in with the fake Cognito.
+    code_for() { (cd "$ROOT" && DF_PEOPLE_FILE="$OUT/people.json" node bridge/enrol.ts "$1" | grep -oE '[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}' || true); }
+    BEN_CODE="$(code_for 'Ben Tan')"; MEI_CODE="$(code_for 'Mei Lin')"
+    [ -n "$BEN_CODE" ] && [ -n "$MEI_CODE" ] || { echo "STOP: no one-time code for the sign-in step." >&2; exit 1; }
+    say "2d  Sign-in: two people register a passkey and use it; two sign in with an e-mail and a password"
+    pw env DF_E2E_SIGNIN=1 DF_E2E_CODE_BEN="$BEN_CODE" DF_E2E_CODE_MEI="$MEI_CODE" DF_E2E_SHOTS="$OUT" npx playwright test e2e/signin.spec.ts
+    pw env DF_E2E_SIGNIN=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/signin-password.spec.ts
+  fi
 fi
 
 say "3/7 Waiting until both servers are online and the scanner has started (it may still be working; the page says so)"
