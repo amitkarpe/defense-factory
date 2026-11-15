@@ -104,6 +104,10 @@ API="127.0.0.1:$BRIDGE_PORT"
 if [ -n "${DF_E2E_PAGE:-}" ] && [ "$DF_E2E_PAGE" != "console" ]; then
   echo "NOTE: DF_E2E_PAGE=$DF_E2E_PAGE is not read: the loop runs on the console only (Goal 41, M4)." >&2
 fi
+# A seeded log or an earlier start time belongs to a find-the-slip run only: the final proof run (no DF_E2E_FROM) refuses them.
+if [ -z "${DF_E2E_FROM:-}" ] && { [ -n "${DF_E2E_LEDGER_SEED:-}" ] || [ -n "${DF_E2E_SINCE:-}" ]; }; then
+  echo "STOP: DF_E2E_LEDGER_SEED and DF_E2E_SINCE are for a find-the-slip run (DF_E2E_FROM) only; a full run starts with its own empty log." >&2; exit 1
+fi
 # DF_E2E_FROM=<step> (two strikes, 16 Nov 2026): the steps before it are skipped with their own switches.
 if [ -n "${DF_E2E_FROM:-}" ]; then
   found=""

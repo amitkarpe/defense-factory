@@ -161,6 +161,13 @@ DF_E2E_FROM=nope run
 [ "$rc" = 1 ] && grep -q "STOP: DF_E2E_FROM=nope is not a step" "$T/run.out" || fail "a wrong DF_E2E_FROM did not stop the run: $(tail -3 "$T/run.out")"
 ok "DF_E2E_FROM=s3 skips every step before s3 and keeps the setup but not the main fix; a wrong name stops the run"
 
+# A seeded log (DF_E2E_LEDGER_SEED) or DF_E2E_SINCE without DF_E2E_FROM is refused: the final proof run cannot run on an old log.
+DF_E2E_LEDGER_SEED="$T/seed.jsonl" run
+[ "$rc" = 1 ] && grep -q "STOP: DF_E2E_LEDGER_SEED and DF_E2E_SINCE are for a find-the-slip run" "$T/run.out" || fail "a seed without DF_E2E_FROM was not refused: $(tail -3 "$T/run.out")"
+DF_E2E_SINCE=2026-11-15T16:25:32Z run
+[ "$rc" = 1 ] && grep -q "STOP: DF_E2E_LEDGER_SEED and DF_E2E_SINCE are for a find-the-slip run" "$T/run.out" || fail "DF_E2E_SINCE without DF_E2E_FROM was not refused: $(tail -3 "$T/run.out")"
+ok "a seed or an earlier start time without DF_E2E_FROM stops the run at once"
+
 # The one mode: the old page's start, its specs and its skip are gone from the script itself.
 grep -qE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still names the old page: $(grep -nE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh")"
 grep -qE '^CONSOLE=' "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still has a console switch"
