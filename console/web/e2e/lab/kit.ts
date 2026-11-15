@@ -118,7 +118,12 @@ export async function auditIds(page: Page, text: string | RegExp): Promise<strin
 
 /** The Audit page's newest line whose text matches: waits until the bridge wrote it (the log is read again). With
  * `known` (from auditIds, taken before the fix started) only a line that is not in it counts. */
-export async function auditLine(page: Page, text: string | RegExp, timeout = 35 * 60_000, known: string[] = []) {
+export async function auditLine(
+  page: Page,
+  text: string | RegExp,
+  timeout = 35 * 60_000,
+  known: string[] = [],
+) {
   const matching = page.getByRole('row').filter({ hasText: text });
   let found = matching.first();
   await expect(async () => {
