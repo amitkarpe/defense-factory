@@ -102,14 +102,38 @@ export async function approveNewest(page: Page, what: string | RegExp = 'Fix a n
   await page.locator('[data-action="approve"]').click();
 }
 
-/** The Audit page's newest line whose text matches: waits until the bridge wrote it (the log is read again). */
-export async function auditLine(page: Page, text: string | RegExp, timeout = 35 * 60_000) {
-  const line = page.getByRole('row').filter({ hasText: text }).first();
+/** The log ids of the Audit lines whose text matches now. A step that waits for the line of a fix it is about to start
+ * takes these first, so an older line of an earlier fix (the same words) is not taken for the new one. */
+export async function auditIds(page: Page, text: string | RegExp): Promise<string[]> {
+  await page.goto('/audit');
+  await expect(page.locator('[data-part="total"]')).toHaveText(/^[\d,]+ lines?$/, { timeout: 30_000 });
+  const rows = page.getByRole('row').filter({ hasText: text });
+  const ids: string[] = [];
+  for (let i = 0, n = await rows.count(); i < n; i++) {
+    const id = await rows.nth(i).getAttribute('data-row');
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+/** The Audit page's newest line whose text matches: waits until the bridge wrote it (the log is read again). With
+ * `known` (from auditIds, taken before the fix started) only a line that is not in it counts. */
+export async function auditLine(page: Page, text: string | RegExp, timeout = 35 * 60_000, known: string[] = []) {
+  const matching = page.getByRole('row').filter({ hasText: text });
+  let found = matching.first();
   await expect(async () => {
     await page.goto('/audit');
-    await expect(line).toBeVisible({ timeout: 5_000 });
+    for (let i = 0, n = await matching.count(); i < n; i++) {
+      const id = await matching.nth(i).getAttribute('data-row');
+      if (!known.length || (id && !known.includes(id))) {
+        found = id ? page.locator(`[role="row"][data-row="${id}"]`) : matching.nth(i);
+        await expect(found).toBeVisible({ timeout: 5_000 });
+        return;
+      }
+    }
+    throw new Error('No new line of the log matches yet.');
   }).toPass({ timeout, intervals: [15_000] });
-  return line;
+  return found;
 }
 
 /** How many commands the bridge has sent to servers since it started, as the console's lab panel reads it. Every

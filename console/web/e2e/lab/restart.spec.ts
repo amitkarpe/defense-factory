@@ -6,6 +6,7 @@
 import { expect, test } from '@playwright/test';
 import {
   approveNewest,
+  auditIds,
   auditLine,
   field,
   fromLab,
@@ -45,6 +46,10 @@ test('lab: the restart fix asked for alone, one server at a time, with the proof
   // A table needs no AI reader: the old page showed no agent note, and the drawer has no AI reader line.
   await expect(field(found, 'AI reader')).toHaveCount(0);
 
+  // The lines of earlier fixes have the same words: the new line is the one that is not here yet.
+  const mei = await signedIn(browser, 'Mei Lin');
+  const known = await auditIds(mei, /servers? fixed and checked/);
+
   // 3. Record it, and ask for the restart fix alone: the old page's "None", then the kernel. The console lists the
   //    groups a notice offers only after it is recorded, so the old card's unticked restart fix is read here.
   await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
@@ -61,14 +66,13 @@ test('lab: the restart fix asked for alone, one server at a time, with the proof
 
   // 4. Mei approves once. The bridge restarts one server at a time, waits for the kernel it needs, and checks the
   //    version; the servers' restarting is read in the bridge log by lab/e2e.sh itself.
-  const mei = await signedIn(browser, 'Mei Lin');
   await approveNewest(mei);
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
   await mei.screenshot({ path: `${SHOTS}/c-r2-running.png`, fullPage: true });
 
   // 5. The proof and the audit, from the log on disk: the Audit line of the fix, read again until it is there (the old
   //    page waited 35 minutes for it).
-  const line = await auditLine(mei, /servers? fixed and checked/);
+  const line = await auditLine(mei, /servers? fixed and checked/, undefined, known);
   await expect(line).toContainText('2 of 2 servers fixed and checked');
   await line.getByRole('button').first().click();
   const proof = mei.getByRole('dialog');
