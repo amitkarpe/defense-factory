@@ -6,7 +6,7 @@ One calm page for cloud security work: drop a security advisory, see the affecte
 drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> proof page
 ```
 
-To try the page on sample data, see `app/README.md`.
+To try the page (the console) on sample data, see `app/README.md`.
 
 Phase 1 covers EC2 servers in a personal lab. See `INTENT.md` and `GOALS.md`.
 
@@ -27,7 +27,7 @@ For agents, `AGENTS.md` is the single entry point (Claude Code reaches it throug
 | `CONTEXT.md` | Current state for restart across many sessions | When needed |
 | `INIT.md` | One-time setup. Done for this repository | Kept as a record |
 | `intent/` | Change-level intent records, and the first interview | When a change needs one |
-| `app/`, `bridge/`, `lab/` | The page, the local bridge to the lab, and the lab from code. Each has a README | To run or change the product |
+| `console/`, `app/`, `bridge/`, `lab/` | The page (the console), the shared logic, the local bridge to the lab, and the lab from code. Each has a README | To run or change the product |
 | `demo-files/` | Every file to drop on the page in a demo or a test, with what the page should do | To demo or validate |
 | `ARCHITECTURE.md`, `docs/adr/` | One page, one picture of the parts; one short file for each technology decision ([index](docs/adr/README.md)). Releases: `docs/RELEASES.md` | To know why it is built this way |
 | `docs/` | Lifecycle (`docs/AI_NATIVE_SDLC.md`), the future register (`docs/FUTURE.md`), cloud setup, `docs/archive/` | On a trigger |

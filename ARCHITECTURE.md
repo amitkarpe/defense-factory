@@ -22,7 +22,7 @@ flowchart LR
 | **Bridge** | A local server on this Mac. It is the only writer of `ledger.jsonl` and the only way to AWS. It runs fixed commands and refuses everything else | [`bridge/`](bridge/) |
 | **AI reader** | Reads a notice and says what it means: EXTRACT, COMPARE and SUMMARIZE tasks. It only reads. The bridge calls it; the console does not | [`bridge/agent.ts`](bridge/agent.ts), [`dfg38/`](dfg38/) |
 | **Lab** | The personal AWS lab from code: servers, stacks, the `lab/e2e.sh` loop, one stack per worker | [`lab/`](lab/) |
-| **Old page** | `app/` is the first page. It is a **test harness** until Goal 41 ends, then the page goes and the shared core stays | [`app/`](app/) |
+| **Old page** | Gone (Goal 41, Issue #325): the console replaced it. `app/` keeps only the **shared core** (`src/core/`, `backend.ts`, `sampleOps.ts`) that the console and the bridge import | [`app/`](app/) |
 
 ## Two modes, never mixed
 

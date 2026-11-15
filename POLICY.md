@@ -52,7 +52,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | No account numbers, resource identifiers, secrets or private findings in Git. Use aliases | Manual check before each commit; `.gitignore` for `.env` files |
 | The product's AI agent never runs its own commands against AWS. Only fixed, reviewed operations run | The provider interface in `app/src/core/run.ts`. Only a mock provider exists today |
 | No second try of a write with an unknown result. Read AWS first | `runPlan` in `app/src/core/run.ts`, with a test |
-| The page does not listen on the network | `app/vite.config.mjs` binds to 127.0.0.1 |
+| The page does not listen on the network | `console/web/vite.config.ts` binds to 127.0.0.1 |
 | No work data. Public CVE numbers only | Text only |
 | No write to `awsops`, `agentcore2` or `aws-factory` | Text only |
 | No change to a resource this project did not create | Text only |
