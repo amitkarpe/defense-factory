@@ -1,8 +1,8 @@
 # 0010. A restart outside the window: the reason comes with the approval, on a new request
 
-- **Status:** Proposed, waits for the chief's read (Goal 42, FUTURE rows 40 and 66)
+- **Status:** Accepted (Goal 42, FUTURE rows 40 and 66)
 - **Date:** 16 Nov 2026
-- **Decided by:** the **architect** proposes; the **chief of staff** decides (condition 4 of Goal 42). No bridge rule changes.
+- **Decided by:** chief of staff, 16 Nov 2026 (the architect proposed; condition 4 of Goal 42). No bridge rule changes.
 - **Sources:** [`docs/foundation/G42.md`](../foundation/G42.md) · [Issue #356](https://github.com/amitkarpe/defense-factory/issues/356) · Codex P1 on PR #264 · `docs/foundation/M1.md` 4.3 · `bridge/server.ts` `windowGate`
 
 ## Context
