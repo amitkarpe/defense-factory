@@ -9,10 +9,12 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**Current: Goal 41 — the lab loop and pilot mode on the console, then the old page leaves** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md) (the chief's order after Goal 40). Five milestones, one PR per slice.
+**Done: Goal 41 — the lab loop and pilot mode on the console; the old page is deleted** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md). Release notes: [`docs/RELEASES.md`](docs/RELEASES.md) (v0.2.0).
 
-- [x] 1 Pilot mode on the console (M1 PR, 14 Nov 2026: 1 · 1 · 1 · 3 on the example; `ci.sh` 7d; 0 `aws` calls).
-- [ ] 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop · 5 The old page leaves.
+- [x] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop on the console only (PRs #279 to #352).
+- [x] M3 proof: one full real-lab run from the start (run 11, 16 Nov 2026, 02:50 to 04:33 SGT): exit 0, 0 failed; teardown read back 0 / 0 / 0, stack NONE ([#325](https://github.com/amitkarpe/defense-factory/issues/325)).
+- [x] 5 The old page leaves (#353): 71 files, about 7,900 lines deleted. Learning pass: #354.
+- [ ] v0.2.0: the gatekeeper tags the close-out merge and publishes after this PR merges. Left for later: `docs/FUTURE.md` rows 44 to 66.
 
 **Done: Goal 40, M5 — the fixed commands, the switch, the old page as a test harness** — [#214](https://github.com/amitkarpe/defense-factory/issues/214). Plan and close-out: [`docs/foundation/M5.md`](docs/foundation/M5.md).
 

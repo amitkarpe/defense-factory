@@ -83,9 +83,35 @@ gh release create v0.N.0 --target <close-out merge> --title "v0.N.0: <headline>"
 
 (`--generate-notes` appends "What's changed" and the "Full Changelog" link to the notes file.)
 
-## v0.2.0: Goal 41 (waits for the close-out)
+## v0.2.0: Goal 41, the old page is gone (16 Nov 2026)
 
-At Goal 41's close-out the architect writes these notes in the same shape, with the second layer: what moved to the console (`lab/e2e.sh` and pilot mode), what is deleted (the old page's code, `ADR 0009`), and the blast radius.
+Tag target: the close-out merge of Goal 41 (the PR that adds these notes; the gatekeeper takes its merge commit).
+Title: **v0.2.0: one page, the console (Goal 41)**. Top of the notes (a file that ends with a `---` line):
+
+> **Goal 41 is done: the whole lab loop and pilot mode run on the console, and the old page `app/` is deleted.**
+>
+> **A person can now**
+> - run `npm run pilot` in `console/` and read the four pilot answers on their own inventory in the console (no bridge, no AWS call);
+> - run `lab/e2e.sh` and have it test the console only: 28 browser tests, from sign-in to the weekly patch, with AWS read back at the end;
+> - find one page only: the console. The old page's tabs, start paths and tests are gone.
+>
+> **Blast radius**
+> - **Touched:** `lab/e2e.sh` and its helpers (now console only, with `DF_E2E_FROM` to resume on kept servers); a new `console/web/e2e/lab/` (28 specs); the old page `app/` (71 files, about 7,900 lines deleted). Small console fixes that the real lab found (roll-back log ids, Audit's Import memory, asking the AI reader again, a refused fix started now with a reason).
+> - **Not touched:** the bridge's rules (still the only writer of the log and the only door to AWS), the fixed commands, `app/src/core/`, the console's own rule of no AWS calls. No AWS resource, log, people file or branch was deleted.
+> - **Risk and proof:** `./ci.sh` green on every slice. One full real-lab run from the start (run 11, 16 Nov 2026, 02:50 to 04:33 SGT, main at e44e170, console only, no `DF_E2E_FROM`, no seed, no KEEP): exit 0, 0 failed, scanner agreed, AWS's CloudTrail read back 220 SendCommand calls under the manager's session. Torn down and read back from AWS: 0 instances, 0 volumes, 0 snapshots, stack NONE.
+>
+> **How we got there:** 11 real-lab runs. The early full runs failed on slips that the ported specs carried from the old page (data an account does not have, text that matched four elements, read-backs of what other services rewrite). After two failures of one kind we stopped rerunning, added `DF_E2E_FROM` to resume only the untested steps, and made the read-backs compare only what our fixes change. The final proof is still one full run from the start.
+>
+> **Links:** [Issue #271](https://github.com/amitkarpe/defense-factory/issues/271) · PRs #279 to #354 · [Plan](https://github.com/amitkarpe/defense-factory/blob/main/docs/foundation/G41.md) · [ADR 0009](https://github.com/amitkarpe/defense-factory/blob/main/docs/adr/0009-old-page-retires.md)
+> **Not in this release:** no screen changed, so there are no new screenshots. What the old page showed and the console does not yet (the reply page and PDF, tick boxes for single fixes, per-fix result rows, install progress and others) is listed in [`docs/FUTURE.md`](https://github.com/amitkarpe/defense-factory/blob/main/docs/FUTURE.md), rows 44 to 66.
+>
+> ---
+
+Command for the gatekeeper (it adds the "What's changed" layer and the compare link):
+
+```bash
+gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one page, the console (Goal 41)" --notes-file <the notes above, without the "> " marks> --generate-notes --notes-start-tag v0.1.0
+```
 
 ## Maybe later
 
