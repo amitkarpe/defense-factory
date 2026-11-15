@@ -2,7 +2,7 @@
 // and a pasted notice read in the drawer. The equality with the old page is proven on the server, in notice.test.ts.
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
+import { SERVER, as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
 
 test('Notice: the sample notices, the detail, and a pasted notice', async ({ page }) => {
   await open(page, '/notice');
@@ -313,9 +313,32 @@ test('Notice: three files are recorded as one notice, and its ask covers all thr
   await shot(page, 'notice-several-record');
 });
 
-// Goal 42, M1 slice 1.2 (FUTURE row 55): a scanned PDF becomes one more chosen file, so it joins the files chosen
-// before it instead of replacing them.
+// Goal 42, M1 slice 1.2 (FUTURE row 55): the scanned-PDF field is LIVE only (the server answers 409 in MOCK and pilot).
+test('Notice: MOCK has no scanned-PDF field', async ({ page }) => {
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(
+    drawer.getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)'),
+  ).toBeVisible();
+  await expect(drawer.getByLabel("Or read a scanned PDF (on the bridge's Mac)")).toHaveCount(0);
+});
+
+// A scanned PDF becomes one more chosen file, so it joins the files chosen before it instead of replacing them.
+// The field is LIVE only, so this test makes the page LIVE: the server's meta says LIVE, and the read is answered here.
 test('Notice: a scan joins the files chosen before it', async ({ page }) => {
+  await page.route(`${SERVER}/v1/meta`, async (route) => {
+    const response = await route.fetch();
+    const meta = (await response.json()) as { mode: string };
+    meta.mode = 'LIVE';
+    await route.fulfill({ response, json: meta });
+  });
+  let read: { files?: { name: string }[] } | null = null;
+  await page.route('**/v1/notice/match', (route) => {
+    read = route.request().postDataJSON() as { files?: { name: string }[] };
+    return route.fulfill({ json: confirmAnswer([]) });
+  });
   await page.route('**/v1/notice/scan', (route) =>
     route.fulfill({
       status: 200,
@@ -356,9 +379,8 @@ test('Notice: a scan joins the files chosen before it', async ({ page }) => {
     '📷 scanned-notice.pdf is a scan. Its text was read on the bridge',
   );
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
-  await expect(
-    drawer.getByRole('region', { name: 'What the reader found' }).locator('[data-part="answer"]'),
-  ).toHaveCount(3);
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toBeVisible();
+  expect(read!.files?.map((file) => file.name)).toEqual(['first.csv', 'second.csv', 'scanned-notice.txt']);
 });
 
 // The drawer's answer for the Confirm tests (Goal 41, slice 2.2d): one fix, so the notice can be recorded, and the

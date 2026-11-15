@@ -710,30 +710,33 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             Use the example
           </Button>
           {/* A scanned PDF, on the bridge's Mac: it becomes one more chosen file, so it joins the files before it
-              (Goal 42, M1 slice 1.2). It no longer fills the notice text and clears what was chosen. */}
-          <FileField
-            label="Or read a scanned PDF (on the bridge's Mac)"
-            accept=".pdf,application/pdf"
-            onChange={(event) => {
-              const file = event.target.files?.[0];
-              event.currentTarget.value = '';
-              if (!file) return;
-              void base64Of(file)
-                .then((data) =>
-                  kit.post<{ name: string; text: string }>('/v1/notice/scan', { name: file.name, data }),
-                )
-                .then((r) => {
-                  if (!r.text.trim()) throw new Error(`${file.name}: no text was read from the scan.`);
-                  setChosen((was) => [
-                    ...was,
-                    { name: r.name || file.name.replace(/\.pdf$/i, '.txt'), text: r.text },
-                  ]);
-                  setNotes((was) => [...was, scanNote(file.name)]);
-                  clear();
-                })
-                .catch((e: Error) => say(e.message, 'danger'));
-            }}
-          />
+              (Goal 42, M1 slice 1.2). It no longer fills the notice text and clears what was chosen. LIVE only: the
+              scan is read on the bridge's Mac, and the server answers 409 in MOCK and pilot. */}
+          {live && (
+            <FileField
+              label="Or read a scanned PDF (on the bridge's Mac)"
+              accept=".pdf,application/pdf"
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                event.currentTarget.value = '';
+                if (!file) return;
+                void base64Of(file)
+                  .then((data) =>
+                    kit.post<{ name: string; text: string }>('/v1/notice/scan', { name: file.name, data }),
+                  )
+                  .then((r) => {
+                    if (!r.text.trim()) throw new Error(`${file.name}: no text was read from the scan.`);
+                    setChosen((was) => [
+                      ...was,
+                      { name: r.name || file.name.replace(/\.pdf$/i, '.txt'), text: r.text },
+                    ]);
+                    setNotes((was) => [...was, scanNote(file.name)]);
+                    clear();
+                  })
+                  .catch((e: Error) => say(e.message, 'danger'));
+              }}
+            />
+          )}
           <Mail kit={kit} use={(part, name) => change(part.text, name, folderNote())} />
           {notes.length > 0 && (
             // How the files were read (slice 2.4c): a mail's attachments and what was left out, and a scan's own text.
