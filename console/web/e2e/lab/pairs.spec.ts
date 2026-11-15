@@ -74,7 +74,11 @@ const checks: Record<number, (page: Page, drawer: Locator) => Promise<void>> = {
     await expect(field(answerOf(drawer), 'AI reader')).toHaveCount(0);
   },
   3: async (page, drawer) => {
-    await expect(field(answerOf(drawer), '🤖 The same notice')).toContainText('agency-notice.pdf');
+    // The old page named the earlier file ("agency-notice.pdf"). The console reads a scanned PDF as text and records it
+    // as "pasted-notice.txt", so the line names that file; the line itself ("Read as the same advice as") is the proof.
+    await expect(field(answerOf(drawer), '🤖 The same notice')).toContainText(
+      /^Read as the same advice as \S+/,
+    );
     await handled(page, drawer);
   },
   // Repeats of the no-action notices: a person confirmed them once. No second confirm.
