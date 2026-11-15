@@ -20,6 +20,7 @@ import {
   Lines,
   More,
   OutLink,
+  PageLink,
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
@@ -164,6 +165,8 @@ function AnswerRows({
 /** A recorded notice (M5 slice 5): the bridge (or the sample) keeps its match, so a fix names only its groups. */
 interface Recorded {
   matchId: string;
+  /** The log line of the drop (LIVE): the reply for the sender reads it (Goal 42, M1 slice 1.1). */
+  dropId?: string;
   match: {
     groups: {
       id: string;
@@ -357,6 +360,14 @@ function FixIt({
               Ask to decline
             </Button>
           </>
+        )}
+        {recorded?.dropId && (
+          <PageLink
+            part="open-reply"
+            href={`/notice/reply?drop=${encodeURIComponent(recorded.dropId)}&file=${encodeURIComponent(name)}`}
+          >
+            Open reply
+          </PageLink>
         )}
       </Actions>
     </section>

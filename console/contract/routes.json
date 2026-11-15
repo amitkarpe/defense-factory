@@ -101,6 +101,7 @@
     { "method": "POST", "path": "/v1/automation/readbacks/fleet", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/samples", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/samples/facets", "owner": "console" },
+    { "method": "GET", "path": "/v1/notice/reply", "owner": "console", "readOnly": true },
     { "method": "POST", "path": "/v1/notice/read", "owner": "console" },
     { "method": "POST", "path": "/v1/notice/match", "owner": "console" },
     { "method": "GET", "path": "/v1/notice/sources", "owner": "console" },

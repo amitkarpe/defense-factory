@@ -4,14 +4,14 @@
 // runs; the same manager is refused the second approval; Dev, a second manager, gives it and the fix runs. Runs only
 // from lab/e2e.sh (DF_E2E_LAB=1 and DF_E2E_CRITICAL=1). The bridge still records "TEST approval by agent".
 //
-// What the console cannot do yet, named here rather than skipped (docs/FUTURE.md rows 45, 50 and 51):
-// - The clock of a critical notice: 72 hours for the reply and 7 days for the fix "left", "met" and "Overdue by a day"
-//   after the page's clock moves 8 days. The console has no clock, so none of those checks runs here. The proof's own
-//   line ("finished … after the notice arrived. The limit is 7 days.") is checked on the Audit line instead.
-// - The reply page for the sender of the notice (status Open, its 72-hour clock, "the reply was sent"): row 45.
+// Goal 42, M1 slice 1.1 restores the reply page and the clock here (docs/FUTURE.md rows 45 and 50): the sender's
+// reply is opened from the recorded notice. It shows the status Open, both clocks running ("left"), a person says
+// the reply was sent (ops asks, a manager decides), the reply clock is met, and 8 days later the open fix is overdue
+// by a day while the reply stays met. What is still not on the console:
+// - The card of open critical notices on the old Security page, and why a fix is critical at the moment it waits for
+//   the second manager (the old waiting panel said it there). The console's proof says it after the fix; the reply
+//   page says it while the notice is open.
 // - The proof as a PDF (the old "Print or save as PDF"): row 51.
-// - Why the fix is critical at the moment it waits for the second manager: the old waiting panel said it there. The
-//   console's proof says it after the fix; the waiting row names the request and both people, not the reason.
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -55,6 +55,15 @@ async function askForSecondApproval(page: Page): Promise<void> {
   });
 }
 
+/** A manager approves the request whose row has these words (the reply that a person said was sent). */
+async function approveWords(page: Page, what: string | RegExp): Promise<void> {
+  await page.goto('/approvals');
+  const row = page.getByRole('row').filter({ hasText: what }).first();
+  await expect(row).toBeVisible({ timeout: 30_000 });
+  await row.getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+}
+
 test('lab: a critical notice. Two approvals by name, the fix, the proof, the audit', async ({ browser }) => {
   test.setTimeout(30 * 60_000);
   // 1. The console is LIVE and a person is signed in: the old page's people list, with the name from the sign-in.
@@ -81,6 +90,21 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(drawer.getByRole('checkbox', { name: /^kernel → / })).not.toBeChecked();
   await expect(drawer.getByRole('button', { name: 'Ask to fix 1 group' })).toBeEnabled();
 
+  // 2b. The reply for the sender (Goal 42, M1 slice 1.1): the old reply page, made from the log. The notice is
+  //     still open, and both clocks of the critical notice run: 72 hours for the reply and 7 days for the fix.
+  const href = await drawer.locator('[data-part="open-reply"]').getAttribute('href');
+  if (!href) throw new Error('The recorded notice has no reply link.');
+  const reply = await ben.context().newPage();
+  await reply.goto(href);
+  const box = reply.locator('[data-part="reply"]');
+  await expect(box.locator('[data-part="reply-status"]')).toContainText('Open');
+  await expect(box.locator('[data-part="reply-clock"]')).toContainText('CVE-2025-38352 is on the CISA list');
+  await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'running');
+  await expect(box.locator('[data-part="reply-clock-reply"]')).toContainText('left');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toHaveAttribute('data-state', 'running');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toContainText('left');
+  await reply.screenshot({ path: `${SHOTS}/c-k1c-reply.png`, fullPage: true });
+
   // 3. The first approval starts nothing. The fix waits for a manager; the row names the manager who approved first,
   //    and the bridge sent no command.
   const before = await commandsSent(ben);
@@ -97,7 +121,8 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(fixRequest).toContainText('Mei Lin');
   expect(await commandsSent(mei)).toBe(before);
   await mei.screenshot({ path: `${SHOTS}/c-k2-waits-for-manager.png`, fullPage: true });
-  // The clock of this notice (72 hours for the reply, 7 days for the fix) has no console home: FUTURE row 50.
+  // The clock of this notice (72 hours for the reply, 7 days for the fix) is checked on its reply page (2b). The
+  // old waiting panel's why is still not on the console; the reply page says it while the notice is open.
 
   // 4. The second approval cannot come from the first approver, and not from an ops engineer. The old page asked the
   //    bridge with picked names; here the page is the guard: an ops person has no Approve button at all, and the
@@ -142,10 +167,26 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await expect(field(proof, 'Proof')).toHaveText('2 of 2 servers fixed and checked again.');
   await dev.screenshot({ path: `${SHOTS}/c-k4-proof.png`, fullPage: true });
-  // The reply page for the sender (status, its 72-hour clock, "the reply was sent") has no console home: FUTURE row 45.
-  // The proof as a PDF (the old savePdf) has no console home either: FUTURE row 51.
+  // The proof as a PDF (the old savePdf) has no console home yet: FUTURE row 51.
 
-  // 7. Audit: every line has a name. The first approval is its own line, and the fix's line names the first approver,
+  // 7. The reply for the sender: the notice is still open (the kernel fix was not approved), and the fix clock runs
+  //    on. A person says that the reply was sent: ops asks, a manager decides. It stops the 72-hour clock; the tool
+  //    sends nothing.
+  await reply.reload();
+  await expect(box.locator('[data-part="reply-status"]')).toContainText('Open');
+  await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'running');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toHaveAttribute('data-state', 'running');
+  await box.locator('[data-part="reply-sent"]').click();
+  await expect(note(reply, 'Asked. A manager decides.')).toBeVisible({ timeout: 30_000 });
+  await approveWords(mei, 'The reply was sent');
+  await expect(async () => {
+    await reply.reload();
+    await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'met');
+  }).toPass({ timeout: 90_000 });
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toHaveAttribute('data-state', 'running');
+  await reply.screenshot({ path: `${SHOTS}/c-k5-reply-sent.png`, fullPage: true });
+
+  // 8. Audit: every line has a name. The first approval is its own line, and the fix's line names the first approver,
   //    the manager, the doer and the reviewer (the old page's "audit-roles").
   await dev.goto('/audit');
   const first = dev.getByRole('row').filter({ hasText: 'First approval of a critical fix' }).first();
@@ -162,7 +203,17 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(field(audit, 'Management approval')).toContainText('Dev Kumar');
   await expect(field(audit, 'Done by')).toContainText('AWS Systems Manager');
   await expect(field(audit, 'Checked by')).not.toBeEmpty();
+  // The reply that a person sent: one line of the log, in the old page's words.
+  const sent = await auditLine(dev, /A person sent the reply/);
+  await expect(sent).toContainText('A person sent the reply');
   await dev.screenshot({ path: `${SHOTS}/c-k5-audit.png`, fullPage: true });
-  // "📨 Reply sent" is a reply-page line (FUTURE row 45). The overdue clock after 8 days, with the reply clock met, is
-  // the clock of this notice (FUTURE row 50), so it is not checked here.
+
+  // 9. Eight days later (only the reply page's clock is moved): the reply stays met, and the open fix is overdue by
+  //    a day, as the old page's clock said.
+  await reply.clock.setFixedTime(new Date(Date.now() + 8 * 86400_000));
+  await reply.reload();
+  await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'met');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toHaveAttribute('data-state', 'overdue');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toContainText('Overdue by 1 day');
+  await reply.screenshot({ path: `${SHOTS}/c-k7-overdue.png`, fullPage: true });
 });
