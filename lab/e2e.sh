@@ -23,7 +23,7 @@
 #          -> more ways in: a mail file from the mail folder (a forwarded notice); one drop of a mail with a table attached,
 #             a scanned PDF (read on this Mac) and notices for GitLab, MongoDB and Docker, each with the right outcome;
 #             the jq fix from the table in the mail, read back from AWS                                  [more ways in]
-#          -> rule checks: Prowler reads the account; one Approve runs three fixed fixes on this project's own resources;
+#          -> rule checks: Prowler reads the account; one Approve runs two fixed fixes on this project's own resources (the paid one is not asked);
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
 #             other work is listed and is as it was                                                        [routine work]
@@ -61,6 +61,12 @@
 #   DF_E2E_SKIP_FLEET=1        do not run the six-server fleet step (batch size 4, a restart window; about 60 minutes; needs 12 vCPU of the shared quota)
 #   DF_E2E_SKIP_IMAGES=1       do not run the monthly image (it needs weekly patching first; about 35 minutes)
 #   DF_E2E_SKIP_RESTART=1      do not run the restart fix (the kernel) before the main fix
+#   DF_E2E_FROM=<step>         start at that step: every step before it that has a skip switch is skipped (the setup and the main
+#                              fix still run: the later steps read them). Names in order: notices outcomes intake failure critical
+#                              restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail.
+#                              From rules on, the scanner wait is skipped too. With DF_E2E_KEEP=1 a failed run leaves its servers,
+#                              and the next run starts at the failed step with DF_E2E_REUSE=1 (end with a run without KEEP, or
+#                              lab/lab.sh down). A fix at step 6r then costs the setup and 6r to the end, not the whole loop.
 #   DF_E2E_FILE, DF_E2E_EXPECT, DF_E2E_GROUPS, DF_E2E_AGENT   the main fix (console/web/e2e/lab/fix.spec.ts). Default: the PDF notice
 #   DF_E2E_SIGNIN=1            also run the sign-in check: two people register a passkey and sign in, and two sign in with an
 #                              e-mail and a password (about 2 minutes). The run's bridge gets its own passkey file in the
@@ -95,6 +101,16 @@ API="127.0.0.1:$BRIDGE_PORT"
 # and goes on, so an old habit never starts the old page by surprise.
 if [ -n "${DF_E2E_PAGE:-}" ] && [ "$DF_E2E_PAGE" != "console" ]; then
   echo "NOTE: DF_E2E_PAGE=$DF_E2E_PAGE is not read: the loop runs on the console only (Goal 41, M4)." >&2
+fi
+# DF_E2E_FROM=<step> (two strikes, 16 Nov 2026): the steps before it are skipped with their own switches.
+if [ -n "${DF_E2E_FROM:-}" ]; then
+  found=""
+  for step in notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail; do
+    if [ "$step" = "$DF_E2E_FROM" ]; then found=1; break; fi
+    export "DF_E2E_SKIP_$(echo "$step" | tr a-z A-Z)=1"
+  done
+  [ -n "$found" ] || { echo "STOP: DF_E2E_FROM=$DF_E2E_FROM is not a step. Steps in order: notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail." >&2; exit 1; }
+  case " rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_SCANNER=1 ;; esac
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
 # A run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
@@ -513,7 +529,7 @@ if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
-  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixed fixes, Prowler again, proof"
+  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, two fixed fixes, Prowler again, proof"
   python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
   pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/rules.spec.ts

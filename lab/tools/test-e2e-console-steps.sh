@@ -151,6 +151,16 @@ ok "every step ran, in order ($(echo "$expected" | wc -w | tr -d ' ') browser te
 grep -q "not on the console yet: " "$T/run.out" && fail "the run still skips a step: $(grep "not on the console yet: " "$T/run.out")"
 ok "no step was skipped with a 'not on the console yet' line"
 
+# DF_E2E_FROM starts at a named step: the setup and the main fix still run, every step before it is skipped, and a name that is
+# not a step stops the run with one line (a fix at step 6r costs 6r to the end, not the whole loop).
+DF_E2E_FROM=s3 run
+[ "$rc" = 0 ] || fail "a run from s3 did not finish (exit $rc): $(tail -5 "$T/run.out")"
+from="$(grep "^npx playwright test" "$T/npx.log" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
+[ "$from" = "people fix memory s3 containers-lab functions-lab costs patching images images trail" ] || fail "DF_E2E_FROM=s3 ran the wrong steps: $from"
+DF_E2E_FROM=nope run
+[ "$rc" = 1 ] && grep -q "STOP: DF_E2E_FROM=nope is not a step" "$T/run.out" || fail "a wrong DF_E2E_FROM did not stop the run: $(tail -3 "$T/run.out")"
+ok "DF_E2E_FROM=s3 skips every step before s3 and keeps the setup and the main fix; a wrong name stops the run"
+
 # The one mode: the old page's start, its specs and its skip are gone from the script itself.
 grep -qE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still names the old page: $(grep -nE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh")"
 grep -qE '^CONSOLE=' "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still has a console switch"
