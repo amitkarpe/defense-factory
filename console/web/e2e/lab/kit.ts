@@ -73,7 +73,11 @@ export async function readNotice(page: Page, file: string) {
   const drawer = page.getByRole('dialog');
   if (/\.pdf$/i.test(file)) {
     await drawer.getByLabel("Or read a scanned PDF (on the bridge's Mac)").setInputFiles(file);
-    await expect(drawer.getByLabel('The notice')).not.toHaveValue('', { timeout: 120_000 });
+    // A scan is one more chosen file (Goal 42, M1 slice 1.2): wait for its reading note, not for the notice text.
+    await expect(drawer.getByRole('list', { name: 'How the files were read' })).toContainText(
+      /is a scan\. Its text was read on the bridge/,
+      { timeout: 120_000 },
+    );
   } else await drawer.getByLabel('The notice').fill(readFileSync(file, 'utf8'));
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   // The answer, or the bridge's refusal in its own words: a refusal ends the test at once, with those words.

@@ -256,6 +256,111 @@ test('Notice: two text files and an Excel sheet, each chosen, listed and read', 
   await expect(found).toBeHidden();
 });
 
+// Goal 42, M1 slice 1.2 (FUTURE row 47): a read of several files is one notice. It is recorded once, and the record
+// names every file; the ask then covers the groups of all of them, as the old page's one "Approve fix" did.
+test('Notice: three files are recorded as one notice, and its ask covers all three', async ({ page }) => {
+  let recorded: { files?: { name: string }[] } | null = null;
+  await page.route('**/v1/operations/commands/notice-drop', async (route) => {
+    recorded = (route.request().postDataJSON() as { input: { files?: { name: string }[] } }).input;
+    await route.continue();
+  });
+  let asked: { matchId: string; groupIds: string[] } | null = null;
+  await page.route('**/v1/operations/commands/fix-run', (route) => {
+    asked = (route.request().postDataJSON() as { input: { matchId: string; groupIds: string[] } }).input;
+    return route.fulfill({ json: { command: { state: 'asked' } } });
+  });
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles([
+      {
+        name: 'first.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n'),
+      },
+      {
+        name: 'second.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n'),
+      },
+      {
+        name: 'third.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2021-23337,lodash,4.17.21,High\n'),
+      },
+    ]);
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found.locator('[data-part="answer"]')).toHaveCount(3);
+
+  // One request, naming the three files.
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  expect(recorded!.files?.map((file) => file.name)).toEqual(['first.csv', 'second.csv', 'third.csv']);
+  // The recorded match has every group of all three files, all ticked.
+  const boxes = drawer.getByRole('checkbox');
+  await expect(boxes).toHaveCount(3);
+  for (const box of await boxes.all()) await expect(box).toBeChecked();
+  await expect(drawer.getByRole('button', { name: 'Ask to fix 3 groups' })).toBeEnabled();
+  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
+  await expect(note(page, /^Asked\./)).toBeVisible();
+  expect(asked!.groupIds.slice().sort()).toEqual(['curl@8.4.0', 'lodash@4.17.21', 'openssl@3.0.7']);
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-several-record');
+});
+
+// Goal 42, M1 slice 1.2 (FUTURE row 55): a scanned PDF becomes one more chosen file, so it joins the files chosen
+// before it instead of replacing them.
+test('Notice: a scan joins the files chosen before it', async ({ page }) => {
+  await page.route('**/v1/notice/scan', (route) =>
+    route.fulfill({
+      status: 200,
+      json: {
+        name: 'scanned-notice.txt',
+        text: 'cve,package,fixed_version,severity\nCVE-2024-5555,nginx,1.2.3,High\n',
+      },
+    }),
+  );
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles([
+      {
+        name: 'first.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n'),
+      },
+      {
+        name: 'second.csv',
+        mimeType: 'text/csv',
+        buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n'),
+      },
+    ]);
+  await drawer.getByLabel("Or read a scanned PDF (on the bridge's Mac)").setInputFiles({
+    name: 'scanned-notice.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4'),
+  });
+  const files = drawer.getByRole('list', { name: 'The files chosen' });
+  await expect(files.getByRole('listitem')).toHaveCount(3);
+  for (const name of ['first.csv', 'second.csv', 'scanned-notice.txt'])
+    await expect(files).toContainText(name);
+  await expect(drawer.getByRole('list', { name: 'How the files were read' })).toContainText(
+    '📷 scanned-notice.pdf is a scan. Its text was read on the bridge',
+  );
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(
+    drawer.getByRole('region', { name: 'What the reader found' }).locator('[data-part="answer"]'),
+  ).toHaveCount(3);
+});
+
 // The drawer's answer for the Confirm tests (Goal 41, slice 2.2d): one fix, so the notice can be recorded, and the
 // register rows that the old review card confirmed with one click.
 const confirmAnswer = (register: { outcome: string; name: string; cves: string[]; before: boolean }[]) => ({

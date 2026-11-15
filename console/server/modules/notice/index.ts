@@ -6,6 +6,8 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { NoticeFix, NoticeRow, NoticeSources, NoticeState } from '../../../contract/notice.ts';
+import { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
+export { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
 import {
   isTableFile,
   looksBinary,
@@ -333,12 +335,6 @@ export function sampleNotices(folder = new URL('../../../../lab/scenarios/', imp
     ...names.map((name) => ({ name, text: readFileSync(join(path, name), 'utf8') })),
   ];
 }
-
-/** The drawer reads several files in one go: at most ten, and 1 MB of text in all (Goal 41, slice 2.2e). */
-export const MAX_FILES = 10;
-export const MAX_FILES_BYTES = 1024 * 1024;
-export const TOO_MANY_FILES = `Send ${MAX_FILES} files at most.`;
-export const FILES_TOO_LARGE = 'The files are larger than 1 MB in all.';
 
 /**
  * The bridge picks its reader from the name's extension, so a name is cleaned, never replaced: each character outside
