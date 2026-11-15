@@ -10,6 +10,7 @@ export type AgentEvent =
   | { type: "STEP_FINISHED"; threadId: string; runId: string; timestamp: number; stepName: AgentTask }
   | { type: "CUSTOM"; threadId: string; runId: string; timestamp: number; name: "usage"; value: { tokensIn: number; tokensOut: number; cost: string } }
   | { type: "CUSTOM"; threadId: string; runId: string; timestamp: number; name: "rows"; value: { found: number; dropped: number } }
+  | { type: "CUSTOM"; threadId: string; runId: string; timestamp: number; name: "retry"; value: { attempt: number; of: number } }
   | { type: "RUN_FINISHED"; threadId: string; runId: string; timestamp: number }
   | { type: "RUN_ERROR"; threadId: string; runId: string; timestamp: number; message: string };
 
@@ -47,6 +48,8 @@ export function foldSteps(events: AgentEvent[]): StepRow[] {
     } else if (row && e.type === "CUSTOM" && e.name === "rows") {
       const v = e.value;
       row.note = [`${v.found} ${v.found === 1 ? "row" : "rows"} found${v.dropped ? `, ${v.dropped} dropped (a CVE number not in the text)` : ""}`, row.note].filter(Boolean).join(". ");
+    } else if (row && e.type === "CUSTOM" && e.name === "retry") {
+      row.note = [row.note, `The model gave no usable answer; asked again (try ${Number(e.value.attempt) + 1} of ${Number(e.value.of)})`].filter(Boolean).join(". ");
     } else if (row && e.type === "RUN_ERROR") {
       row.state = "failed"; row.note = [row.note, String(e.message ?? "").slice(0, 200)].filter(Boolean).join(". "); // the numbers of a failed step stay
     }

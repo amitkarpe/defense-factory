@@ -9,7 +9,7 @@ import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/
 import { agentDollars, showAgentUse, showDollars } from "../app/src/core/agentcost.ts";
 import { createFeed } from "../app/src/core/agentfeed.ts";
 import type { AgentTask } from "../app/src/core/agentsteps.ts";
-import { AGENT_TEXT_LIMIT, compareDocument, readerRows, wrapDocument, type ReaderRow } from "../app/src/core/reader.ts";
+import { AGENT_TEXT_LIMIT, askAgain, compareDocument, readerRows, wrapDocument, type ReaderRow } from "../app/src/core/reader.ts";
 
 export { AGENT_TEXT_LIMIT };
 
@@ -89,7 +89,14 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
   emit({ type: "RUN_STARTED", ...ids, timestamp: Date.now(), what: clean(what).slice(0, 120) });
   emit({ type: "STEP_STARTED", ...ids, timestamp: Date.now(), stepName: task });
   try {
-    const answer = rt ? await askRuntime(task, document, use, rt, ids) : await askOnce(task, document, use, harnessArn, ids);
+    // The model sometimes gives no usable answer and the Runtime then answers 500: the lab found it in two runs in a row (a notice
+    // came back as "A person reads it"). The same question is asked again, three times in all; each retry shows in the sidebar.
+    const answer = await askAgain(
+      () => rt ? askRuntime(task, document, use, rt, ids) : askOnce(task, document, use, harnessArn, ids),
+      (attempt, of) => {
+        console.warn(`[agent] ${task}: no usable answer, asking again (try ${attempt + 1} of ${of})`);
+        emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "retry", value: { attempt, of } });
+      });
     emit({ type: "STEP_FINISHED", ...ids, timestamp: Date.now(), stepName: task });
     if (closes) emit({ type: "RUN_FINISHED", ...ids, timestamp: Date.now() });
     return answer;

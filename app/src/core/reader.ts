@@ -153,3 +153,19 @@ export function readerRows(answer: Record<string, unknown>, text: string): { row
       severity: short(r.severity, 10).toLowerCase(), title: short(r.title, 120) }));
   return { rows, dropped: all.length - rows.length };
 }
+
+/** How many times one question is asked when the model gives no usable answer. */
+export const READ_TRIES = 3;
+
+/** The Runtime answers 500 when the model gives no usable answer. Only that is worth asking again; a refusal or a tool request is not. */
+export const isNoUsableAnswer = (e: unknown): boolean => /no usable answer|\(500\)/.test(e instanceof Error ? e.message : String(e));
+
+/** Asks again (up to `tries` in all) while the answer is "no usable answer"; any other error, or the last failure, is thrown as it is. `onRetry` is told each time. */
+export async function askAgain<T>(once: () => Promise<T>, onRetry: (attempt: number, tries: number) => void, tries = READ_TRIES): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    try { return await once(); } catch (e) {
+      if (attempt >= tries || !isNoUsableAnswer(e)) throw e;
+      onRetry(attempt, tries);
+    }
+  }
+}
