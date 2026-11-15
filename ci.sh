@@ -46,6 +46,7 @@ bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-tags.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-e2e-cleanup.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-e2e-console-steps.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-s3-readback.sh" | tee -a "$OUT/lab-sh.log"
 node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }

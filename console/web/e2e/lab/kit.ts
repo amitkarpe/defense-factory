@@ -5,6 +5,7 @@
 // records "TEST approval by agent": a test approval is never counted as a human one (POLICY.md).
 import { readFileSync } from 'node:fs';
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
+import { labFor, serverName, type LabTable, type ServerLetter } from '../../../../app/src/core/labname.ts';
 
 export const LAB = !!process.env.DF_E2E_LAB;
 export const SHOTS = process.env.DF_E2E_SHOTS ?? '../../.e2e-results/lab';
@@ -15,6 +16,18 @@ export const fromLab = (path: string): string => path.replace(/^\.\.\/lab\//, '.
 export const SERVER = `http://127.0.0.1:${
   process.env.DF_CONSOLE_SERVER_PORT ?? Number(process.env.DF_CONSOLE_PORT ?? '4400') + 8
 }`;
+/** This lab's stack and its servers (Goal 19): a card's rows and offers name them, as the old page's did. lab/e2e.sh
+ * exports the same names; a person who runs one spec by hand gets them from lab/labs.json and DF_LAB_NAME. */
+const lab = labFor(
+  JSON.parse(readFileSync(new URL('../../../../lab/labs.json', import.meta.url), 'utf8')) as LabTable,
+  process.env,
+);
+export const STACK = lab.stack;
+export const server = (letter: ServerLetter): string => serverName(lab, letter);
+/** One number tile of an Operations page, by its label (the card's own facts, M4). */
+export const tile = (page: Page, label: string): Locator => page.locator(`[data-fact="${label}"]`);
+/** The number (or the word) a tile shows, without its label and its note. */
+export const tileValue = (page: Page, label: string): Locator => tile(page, label).locator('.tabular');
 
 interface TestPerson {
   name: string;

@@ -12,6 +12,8 @@ for (const look of ['light', 'dark'] as const) {
     await expect(nav.getByText('Operations', { exact: true })).toBeVisible();
     await expect(page.getByText('Servers behind')).toBeVisible();
     await expect(page.getByText('2 of 2')).toBeVisible();
+    // The tile names itself, so a lab spec can read one card's own number (Goal 41, M3: the old page's test ids).
+    await expect(page.locator('[data-fact="Servers behind"]')).toContainText('2 of 2');
     const servers = page.getByRole('region', { name: 'Servers' });
     await expect(servers.getByText('10 patches missing · 6 security')).toBeVisible();
     const missing = page.getByRole('region', { name: 'Missing patches' });
