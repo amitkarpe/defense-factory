@@ -1,11 +1,15 @@
 // The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
-// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57).
+// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57) and an
+// image's (M3 slice 3.3: row 58).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { ImageMade, ImageProof, ServerImage } from '../../../../../app/src/core/images.ts';
 import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
 import type { Proof } from '../../../../../app/src/core/ledger.ts';
 import type { RuleProof, RuleRow } from '../../../../../app/src/core/rules.ts';
+import { time } from '../../kernel/ui/format.ts';
 import { approvalWords, proofFields } from './proof.ts';
+import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 
@@ -289,4 +293,128 @@ test('a rule fix’s proof with no rows draws no finding and no picked count', (
   assert.ok(!Object.keys(f).some((label) => label.startsWith('Finding')));
   assert.ok(!('Picked' in f));
   assert.match(f['Proof'], /Prowler checked again/);
+});
+
+// ---------- the image proof and the made image (Goal 42, M3 slice 3.3: FUTURE row 58) ----------
+
+const IMAGE = 'defense-factory-image-20261111-031500';
+
+const serverImage = (server: string, image: string, patch?: PatchState): ServerImage => ({
+  server,
+  image,
+  ...(patch ? { patch } : {}),
+});
+
+const imageProof = (more: Partial<ImageProof> = {}): ImageProof => ({
+  kind: 'replace',
+  image: IMAGE,
+  results: [
+    { server: 'lab-a', from: 'base image', to: IMAGE, status: 'replaced', note: '' },
+    { server: 'lab-b', from: 'base image', to: IMAGE, status: 'replaced', note: '' },
+  ],
+  before: [
+    serverImage('lab-a', 'base image', patchState('lab-a', 98, 0)),
+    serverImage('lab-b', 'base image', patchState('lab-b', 12, 1)),
+  ],
+  after: [
+    serverImage('lab-a', IMAGE, patchState('lab-a', 0, 2)),
+    serverImage('lab-b', IMAGE, patchState('lab-b', 0, 0)),
+  ],
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:20:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'AWS Systems Manager, copy command',
+  reviewer: 'Patch state read back from AWS Patch Manager',
+  ...more,
+});
+
+test('an image replace’s proof: how it ended, the approved image, and every server before and after', () => {
+  const f = byLabel(imageFields(imageProof()));
+  assert.equal(f['Proof'], 'Replaced and checked 2 servers, one at a time.');
+  assert.equal(f['Approved image'], IMAGE);
+  assert.equal(
+    f['Server lab-a'],
+    `Image before Base image, after ${IMAGE}; missing before 98, after 0; waiting for a restart before 0, after 2. Result: replaced.`,
+  );
+  assert.equal(
+    f['Server lab-b'],
+    `Image before Base image, after ${IMAGE}; missing before 12, after 0; waiting for a restart before 1, after 0. Result: replaced.`,
+  );
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a roll-back’s proof names the image it went back to, and a replace that stopped says which server', () => {
+  const back = byLabel(
+    imageFields(
+      imageProof({
+        kind: 'roll-back',
+        image: 'base image',
+        results: [{ server: 'lab-a', from: IMAGE, to: 'base image', status: 'replaced', note: '' }],
+        before: [serverImage('lab-a', IMAGE, patchState('lab-a', 0, 2))],
+        after: [serverImage('lab-a', 'base image', patchState('lab-a', 3, 0))],
+      }),
+    ),
+  );
+  assert.equal(back['Proof'], 'Rolled back and checked 1 server, one at a time.');
+  assert.equal(back['Back to'], 'Base image');
+  assert.equal(
+    back['Server lab-a'],
+    'Image before defense-factory-image-20261111-031500, after Base image; missing before 0, after 3; waiting for a restart before 2, after 0. Result: replaced.',
+  );
+
+  const stopped = byLabel(
+    imageFields(
+      imageProof({
+        results: [
+          { server: 'lab-a', from: 'base image', to: IMAGE, status: 'replaced', note: '' },
+          { server: 'lab-b', from: 'base image', to: IMAGE, status: 'failed', note: 'did not start' },
+        ],
+      }),
+    ),
+  );
+  assert.equal(stopped['Proof'], 'Stopped. 1 of 2 servers replaced; lab-b needs a look.');
+  assert.equal(
+    stopped['Server lab-b'],
+    `Image before Base image, after ${IMAGE}; missing before 12, after 0; waiting for a restart before 1, after 0. Result: failed.`,
+  );
+});
+
+test('an image proof with a server that has no patch state, or no row after it', () => {
+  const proof = imageProof({
+    results: [{ server: 'lab-c', from: 'base image', to: IMAGE, status: 'replaced', note: '' }],
+    before: [serverImage('lab-a', 'base image')],
+    after: [],
+  });
+  const f = byLabel(imageFields(proof));
+  assert.equal(
+    f['Server lab-c'],
+    `Image before Base image, after ${IMAGE}; missing before not read, after not read; waiting for a restart before not read, after not read. Result: replaced.`,
+  );
+  assert.equal(
+    f['Server lab-a'],
+    'Image before Base image, after ?; missing before not read, after not read; waiting for a restart before not read, after not read. Result: Not run.',
+  );
+});
+
+test('a made image’s proof: the image, whether it is available, the builder online again, and the time', () => {
+  const made: ImageMade = {
+    image: IMAGE,
+    ok: true,
+    online: true,
+    finishedAt: '2026-11-14T10:20:00.000Z',
+  };
+  const f = byLabel(madeFields(made, time));
+  assert.equal(f['Image'], IMAGE);
+  assert.equal(f['Available'], 'Yes');
+  assert.equal(f['Builder online again'], 'Yes');
+  assert.equal(f['Finished'], time(made.finishedAt));
+});
+
+test('a made image’s proof: an image that was not made, and a builder that did not come back', () => {
+  const f = byLabel(
+    madeFields({ image: IMAGE, ok: false, online: false, finishedAt: '2026-11-14T10:20:00.000Z' }, time),
+  );
+  assert.equal(f['Available'], 'No');
+  assert.equal(f['Builder online again'], 'No');
 });

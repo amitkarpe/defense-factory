@@ -1,6 +1,7 @@
 // The Audit module (docs/foundation/M1.md, section 5.1): the log of every drop and every decision, as a list.
 // It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
+import type { ImageMade, ImageProof, ServerImage } from '../../../../app/src/core/images.ts';
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
 import { FIX, type RuleProof, type RuleRow } from '../../../../app/src/core/rules.ts';
@@ -63,6 +64,16 @@ const PATCH_STATUS: ReadonlySet<string> = new Set([
   'waiting',
   'installing',
   'installed',
+  'failed',
+  'unknown',
+  'not-started',
+]);
+/** The words an image proof may hold for what became of one server. Anything else is not shown. */
+const REPLACE_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'replacing',
+  'checking',
+  'replaced',
   'failed',
   'unknown',
   'not-started',
@@ -158,22 +169,18 @@ function readerProof(p: Proof): Proof {
 /**
  * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A signed-out reader gets
  * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
- * slice moves its kind out of this list.
+ * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), and an image proof and a made image
+ * (3.3) each have their own projection below.
  */
-const READER_HIDDEN_PROOFS = ['image', 'made', 'containers', 'functions', 'tidy'] as const;
+const READER_HIDDEN_PROOFS = ['containers', 'functions', 'tidy'] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>
   typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
 
-/**
- * The patch proof that a signed-out reader sees (G42 M3 slice 3.1, as `readerProof` does for a fix): built from a
- * short list of safe fields (server names, counts, states and times, and the approver's name), never by masking a copy.
- * A state or a result whose own values are not safe is not shown, and every note says HIDDEN_NOTE. The drawer draws no
- * doer and no reviewer for an install, so a reader gets neither. A field added to PatchProof later stays hidden.
- */
-function readerPatch(p: PatchProof): PatchProof {
-  const state = (s: PatchState): PatchState => ({
+/** A patch state as a signed-out reader sees it: a safe name, a known operation, a time and counts. */
+function readerPatchState(s: PatchState): PatchState {
+  return {
     server: s.server,
     ...(s.operation === 'Scan' || s.operation === 'Install' ? { operation: s.operation } : {}),
     ...(isTime(s.at) ? { at: s.at } : {}),
@@ -182,11 +189,20 @@ function readerPatch(p: PatchProof): PatchProof {
     installed: patchCount(s.installed),
     restartPending: patchCount(s.restartPending),
     failed: patchCount(s.failed),
-  });
+  };
+}
+
+/**
+ * The patch proof that a signed-out reader sees (G42 M3 slice 3.1, as `readerProof` does for a fix): built from a
+ * short list of safe fields (server names, counts, states and times, and the approver's name), never by masking a copy.
+ * A state or a result whose own values are not safe is not shown, and every note says HIDDEN_NOTE. The drawer draws no
+ * doer and no reviewer for an install, so a reader gets neither. A field added to PatchProof later stays hidden.
+ */
+function readerPatch(p: PatchProof): PatchProof {
   return {
     // A state without a safe name has no row to show.
-    before: p.before.filter((s) => isName(s.server)).map(state),
-    after: p.after.filter((s) => isName(s.server)).map(state),
+    before: p.before.filter((s) => isName(s.server)).map(readerPatchState),
+    after: p.after.filter((s) => isName(s.server)).map(readerPatchState),
     // A result without a safe name, or with a status that is not a known word, is not shown.
     results: p.results
       .filter((r) => isName(r.server) && isOneOf(PATCH_STATUS, r.status))
@@ -233,16 +249,71 @@ function readerRules(p: RuleProof): RuleProof {
   } as RuleProof;
 }
 
+/**
+ * The image proof that a signed-out reader sees (G42 M3 slice 3.3, as `readerProof` does for a fix): built from a short
+ * list of safe fields (the kind's own words, image names, states, counts, times and the approver's name), never by
+ * masking a copy. A result, a state or an image whose own values are not safe is not shown, and every note says
+ * HIDDEN_NOTE. A proof whose kind is neither a replace nor a roll-back is not shown at all. The drawer draws no doer
+ * and no reviewer for an image proof, so a reader gets neither. A field added to ImageProof later stays hidden.
+ */
+function readerImage(p: ImageProof): ImageProof | undefined {
+  if (p.kind !== 'replace' && p.kind !== 'roll-back') return undefined;
+  const serverImage = (s: ServerImage): ServerImage => ({
+    server: s.server,
+    image: s.image,
+    ...(s.patch ? { patch: readerPatchState(s.patch) } : {}),
+  });
+  return {
+    kind: p.kind,
+    // An image that is not a name is not shown.
+    image: isName(p.image) ? p.image : '',
+    // A result whose own values are not safe is not shown.
+    results: p.results
+      .filter((r) => isName(r.server) && isName(r.from) && isName(r.to) && isOneOf(REPLACE_STATUS, r.status))
+      .map((r) => ({ server: r.server, from: r.from, to: r.to, status: r.status, note: HIDDEN_NOTE })),
+    // A state without a safe server name or image name has no row to show.
+    before: p.before.filter((s) => isName(s.server) && isName(s.image)).map(serverImage),
+    after: p.after.filter((s) => isName(s.server) && isName(s.image)).map(serverImage),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+    doer: '',
+    reviewer: '',
+  } as ImageProof;
+}
+
+/**
+ * The made image that a signed-out reader sees (G42 M3 slice 3.3): the image name, two booleans and the time. An image
+ * that is not a name is not shown; the rest is proof by itself.
+ */
+function readerMade(m: ImageMade): ImageMade {
+  return {
+    image: isName(m.image) ? m.image : '',
+    ok: m.ok === true,
+    online: m.online === true,
+    finishedAt: isTime(m.finishedAt) ? m.finishedAt : '',
+  };
+}
+
 /** A line as this person may see it: a signed-out reader gets the reader's proofs and no other per-kind proof; anybody else the line as it is. */
 export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
   const safe: LedgerEntry = { ...entry };
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
+  // An image proof and a made image are drawn from safe fields only (Goal 42, M3 slice 3.3: FUTURE row 58): the
+  // line's own copy is gone until its projection below puts the safe fields back.
+  delete safe.image;
+  delete safe.made;
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
   // A rule fix's proof too (Goal 42, M3 slice 3.2: FUTURE row 57).
-  return entry.rules ? { ...withPatch, rules: readerRules(entry.rules) } : withPatch;
+  const withRules = entry.rules ? { ...withPatch, rules: readerRules(entry.rules) } : withPatch;
+  // And an image proof and a made image, when each has safe fields to show (Goal 42, M3 slice 3.3: FUTURE row 58).
+  const image = entry.image ? readerImage(entry.image) : undefined;
+  const withImage = image ? { ...withRules, image } : withRules;
+  return entry.made ? { ...withImage, made: readerMade(entry.made) } : withImage;
 }
 
 /**

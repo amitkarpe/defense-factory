@@ -13,6 +13,7 @@ import type { Trail } from '../../../../../app/src/core/trail.ts';
 import { asked, confirmed, type Answered } from '../operations/api.ts';
 import { ImportTool } from './ImportTool.tsx';
 import { approvalWords, proofFields } from './proof.ts';
+import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 import { trailWords } from './trail.ts';
@@ -92,6 +93,9 @@ const audit: ListPage<LedgerEntry> = {
       ...(e.patch ? patchFields(e.patch) : []),
       // A rule fix's proof: one row per finding, before and after (Goal 42, M3 slice 3.2: FUTURE row 57).
       ...(e.rules ? rulesFields(e.rules) : []),
+      // An image replace or roll-back, and a made image (Goal 42, M3 slice 3.3: FUTURE row 58).
+      ...(e.image ? imageFields(e.image) : []),
+      ...(e.made ? madeFields(e.made, time) : []),
       { label: 'Line', value: e.id, code: true },
     ],
   }),

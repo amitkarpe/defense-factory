@@ -4,9 +4,10 @@
 // bridge does the work. lab/e2e.sh runs this spec twice: DF_E2E_IMAGES=replace (two images, so one is old, then a
 // replace one server at a time) and DF_E2E_IMAGES=rollback (the old image deleted, then the servers go back), and it
 // reads AWS back between them from the two files this spec writes (lab/tools/image-readback.py, which this run owns).
-// DF_E2E_LAB=1 comes from lab/e2e.sh. The card's per-server progress rows, its job's own note and its proof panel are
-// not drawn on the console yet: the spec reads them from the console's own card and job answers (docs/FUTURE.md row
-// 58), and checks the proof where the console shows it today, on the replace's Audit line.
+// DF_E2E_LAB=1 comes from lab/e2e.sh. The card's per-server progress rows and its job's own note are not drawn on the
+// console yet: the spec reads them from the console's own card and job answers (docs/FUTURE.md row 58, the running
+// rows). The proof is drawn on each line's Audit drawer (Goal 42, M3 slice 3.3: row 58), so the spec reads it there
+// too, for the replace, the roll-back and the made image.
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
@@ -67,7 +68,7 @@ interface ImageCard {
   rollback: { server: string; to: string }[];
   job?: { id: string; kind: string };
 }
-/** The job's own answer: the progress rows, the note and the proof that the page does not draw yet (row 58). */
+/** The job's own answer: the progress rows, the note, and the proof (now drawn on the line's Audit drawer, row 58). */
 interface ImageJob {
   kind: string;
   state: string;
@@ -238,12 +239,23 @@ test('lab: monthly image. Two images from the patched builder; a manager approve
     expect(row(proof.after)?.patch?.missing).toBe(0); // data-after-missing
     expect(row(proof.after)?.patch?.restartPending).toBe(0); // data-after-pending: the new server started from it
   }
-  // The same proof where the console shows it today: the replace's Audit line and its detail drawer.
+  // The same proof on the replace's Audit line and its detail drawer (Goal 42, M3 slice 3.3: docs/FUTURE.md row 58):
+  // the approved image, and each server's image and patch state before and after, with its result.
   const line = await auditLine(ben, /Replace 2 servers with image /);
   await expect(line).toContainText(`Replace 2 servers with image ${names[1]}, one at a time`);
   await expect(line).toContainText('Replaced and checked 2 servers, one at a time.');
   await line.getByRole('button').first().click();
   const drawer = ben.getByRole('dialog');
+  await expect(field(drawer, 'Proof')).toHaveText('Replaced and checked 2 servers, one at a time.');
+  await expect(field(drawer, 'Approved image')).toHaveText(names[1]);
+  for (const s of SERVERS) {
+    const b = proof.before.find((x) => x.server === s)?.patch;
+    const count = (name: 'missing' | 'restartPending') => (b ? String(b[name]) : 'not read');
+    await expect(field(drawer, `Server ${s}`)).toHaveText(
+      `Image before Base image, after ${names[1]}; missing before ${count('missing')}, after 0; waiting for a restart before ${count('restartPending')}, after 0. Result: replaced.`,
+    );
+  }
+  await expect(field(drawer, 'Approved by')).toContainText('Mei Lin');
   await expect(field(drawer, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await ben.screenshot({ path: `${SHOTS}/c-i6-proof.png`, fullPage: true });
   await ben.keyboard.press('Escape');
@@ -321,7 +333,10 @@ test('lab: monthly image. The old image is deleted; a manager approves a roll-ba
   const proof = back.proof!;
   expect(proof.kind).toBe('roll-back'); // the old card's image-proof data-kind
   expect(back.outcome).toBe('Rolled back and checked 2 servers, one at a time.');
-  for (const s of SERVERS) expect(proof.after.find((x) => x.server === s)?.image).toBe('base image');
+  for (const s of SERVERS) {
+    expect(proof.before.find((x) => x.server === s)?.image).toBe(newest);
+    expect(proof.after.find((x) => x.server === s)?.image).toBe('base image');
+  }
 
   // 4. From the log on disk, on the Audit page: every step left a line, and the proof opens from its line (the old
   //    page's Audit tab and its "Open proof" button).
@@ -333,13 +348,33 @@ test('lab: monthly image. The old image is deleted; a manager approves a roll-ba
   await line.getByRole('button').first().click();
   const drawer = ben.getByRole('dialog');
   await expect(drawer).toContainText('Rolled back and checked 2 servers, one at a time.');
+  // The roll-back's proof on the drawer (Goal 42, M3 slice 3.3: docs/FUTURE.md row 58): the image the servers went
+  // back to, and each server's image and patch state before and after.
+  await expect(field(drawer, 'Back to')).toHaveText('Base image');
+  for (const s of SERVERS) {
+    const b = proof.before.find((x) => x.server === s)?.patch;
+    const a = proof.after.find((x) => x.server === s)?.patch;
+    const count = (state: typeof b, name: 'missing' | 'restartPending') =>
+      state ? String(state[name]) : 'not read';
+    await expect(field(drawer, `Server ${s}`)).toHaveText(
+      `Image before ${newest}, after Base image; missing before ${count(b, 'missing')}, after ${count(a, 'missing')}; waiting for a restart before ${count(b, 'restartPending')}, after ${count(a, 'restartPending')}. Result: replaced.`,
+    );
+  }
   await expect(field(drawer, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await ben.screenshot({ path: `${SHOTS}/c-i10-audit.png`, fullPage: true });
   await ben.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
-  // The other lines of the step: the make that said the builder is online again, and the delete.
+  // The other lines of the step: the make that said the builder is online again, and the delete. The make's proof is
+  // on its drawer too (Goal 42, M3 slice 3.3: docs/FUTURE.md row 58).
   const made = await auditLine(ben, /is online again/);
   await expect(made).toBeVisible();
+  await made.getByRole('button').first().click();
+  await expect(field(drawer, 'Image')).toHaveText(newest);
+  await expect(field(drawer, 'Available')).toHaveText('Yes');
+  await expect(field(drawer, 'Builder online again')).toHaveText('Yes');
+  await expect(field(drawer, 'Finished')).toHaveText(/\d{1,2} \w{3} \d{4}, \d{2}:\d{2}:\d{2}/);
+  await ben.keyboard.press('Escape');
+  await expect(drawer).toBeHidden();
   const removed = await auditLine(ben, /Deleted 1 image and 1 snapshot/);
   await expect(removed).toBeVisible();
   // The proof's "Print or save as PDF" is on the drawer (Goal 42, M2 slice 2.3: docs/FUTURE.md row 51).
