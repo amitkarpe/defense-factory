@@ -1005,6 +1005,136 @@ test('G42 M3.5: a container rebuild’s line shows a row per image and per libra
   await expect(drawer.locator('dt', { hasText: /^More rows$/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.6 (FUTURE row 61): a function fix shows its proof on its Audit line: one field for each function
+// with its result, its runtime state, whether it was scanned and run, whether OSV judged every library and how many
+// known vulnerabilities are left, then one field for each library with what it was, what it is now, what the function
+// says and the version that Trivy and OSV fix it in. A very long proof stops at 50 rows and says how many are left. A
+// line with no functions proof shows none.
+test('G42 M3.6: a function fix’s line shows a row per function and per library', async ({ page }) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const lib = (name: string, was: string, now: string, inside: string) => ({
+    name,
+    was,
+    now,
+    inside,
+    trivy: now,
+    osv: now,
+    ids: ['SAMPLE-CVE-21'],
+    state: 'fixed',
+  });
+  const fn = (name: string, more: Record<string, unknown> = {}) => ({
+    name,
+    oldSha: 'a1b2c3d4e5f6',
+    newSha: 'a1b2c3ffffff',
+    scanned: true,
+    invoked: true,
+    osvOk: true,
+    libs: [],
+    left: 0,
+    feed: 'Sample advisory data. Nothing real ran.',
+    ...more,
+  });
+  const lines = [
+    {
+      id: 'l-functions',
+      at: at(20),
+      kind: 'function-fix',
+      mode: 'MOCK',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Fix 2 functions of this lab: sample-fn-old-runtime (runtime python3.8 to python3.13); sample-fn-old-library (urllib3 to the newest release, which can be a major change).',
+      outcome:
+        '2 of 2 functions proven fixed. sample-fn-old-runtime: runs python3.13, and the function says so itself. sample-fn-old-library: all 1 library that had a finding is at or above the fixed version in Trivy and in OSV.',
+      functions: {
+        results: [
+          { name: 'sample-fn-old-runtime', status: 'done', note: 'Changed and read back.' },
+          { name: 'sample-fn-old-library', status: 'done', note: 'Changed and read back.' },
+        ],
+        functions: [
+          fn('sample-fn-old-runtime', {
+            runtime: {
+              was: 'python3.8',
+              now: 'python3.13',
+              inside: '3.13',
+              to: 'python3.13',
+              state: 'fixed',
+            },
+          }),
+          fn('sample-fn-old-library', {
+            osvOk: false,
+            libs: [
+              lib('urllib3', '1.26.4', '1.26.19', '1.26.19'),
+              // 50 more rows: the drawer stops at 50 library rows and says how many are left (no scrolling list).
+              ...Array.from({ length: 50 }, (_, i) =>
+                lib(`sample-other-${i + 1}`, '1.0.1', '1.0.2', '1.0.2'),
+              ),
+            ],
+          }),
+        ],
+        startedAt: at(10),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Lambda',
+        reviewer: 'Trivy and OSV',
+      },
+    },
+    // A line that is not a function fix has no functions proof, so it draws no function and no library row.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const fix = page.locator('[role="row"][data-row="l-functions"]');
+  await fix.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // One field for each function: its result, its runtime state, the scan and the run, and whether OSV judged every
+  // library. The second function says that its runtime did not change and that OSV did not answer.
+  await expect(field('Function sample-fn-old-runtime')).toHaveText(
+    'Result fixed; runtime was python3.8, AWS says python3.13, the function says it runs Python 3.13; the runtime is fixed; scanned: Yes; run: Yes; libraries judged: Yes; known vulnerabilities left 0.',
+  );
+  await expect(field('Function sample-fn-old-library')).toHaveText(
+    'Result changed, not proven; no runtime change; scanned: Yes; run: Yes; libraries judged: No; known vulnerabilities left 0.',
+  );
+  // One field for each library, in the drawer, with the version before and after, what the function says, and both
+  // sources' fixed version.
+  await expect(field('Library 1')).toHaveText(
+    'urllib3: was 1.26.4, now 1.26.19, the function says 1.26.19; Trivy fixed in 1.26.19, OSV fixed in 1.26.19; fixed.',
+  );
+  // 51 rows in the proof: the drawer draws 50 and names the 1 that is left.
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(50);
+  await expect(field('More rows')).toHaveText('1 more row');
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-functions-proof-light');
+
+  // The same rows in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await fix.getByRole('button').first().click();
+  await expect(field('Function sample-fn-old-runtime')).toContainText('the runtime is fixed');
+  await expect(field('More rows')).toHaveText('1 more row');
+  await shot(page, 'audit-functions-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A line with no functions proof draws no function and no library row.
+  await page.locator('[role="row"][data-row="l-plain"]').getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Function \S+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^More rows$/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {

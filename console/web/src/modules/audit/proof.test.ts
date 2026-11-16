@@ -1,6 +1,7 @@
 // The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
 // proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57), an
-// image's (M3 slice 3.3: row 58), a tidy-up's (M3 slice 3.4: row 59) and a container rebuild's (M3 slice 3.5: row 61).
+// image's (M3 slice 3.3: row 58), a tidy-up's (M3 slice 3.4: row 59), a container rebuild's (M3 slice 3.5: row 61) and
+// a function fix's (M3 slice 3.6: row 61).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type {
@@ -8,6 +9,7 @@ import type {
   ImageProof as ContainerImageProof,
   PackageRow,
 } from '../../../../../app/src/core/containers.ts';
+import type { FnProof, FunctionProof, LibRow, RuntimeRow } from '../../../../../app/src/core/functions.ts';
 import type { TidyProof, TidyResult } from '../../../../../app/src/core/costs.ts';
 import type { ImageMade, ImageProof, ServerImage } from '../../../../../app/src/core/images.ts';
 import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
@@ -20,6 +22,7 @@ import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
 import { containersFields } from './proof-containers.ts';
+import { functionsFields } from './proof-functions.ts';
 
 const result = (server: string, status: 'fixed' | 'failed') =>
   ({
@@ -616,5 +619,129 @@ test('a very long container proof stops at 50 library rows and says how many are
   );
   assert.ok(!('Library 51' in f), 'a proof of 55 rows stops at 50');
   assert.ok(!('Image sample-b-old' in f), 'an image with no row under it is not drawn');
+  assert.equal(f['More rows'], '5 more rows');
+});
+
+const libRow = (
+  name: string,
+  was: string,
+  now: string,
+  inside: string,
+  trivy: string,
+  osv: string,
+  state: LibRow['state'],
+): LibRow => ({ name, was, now, inside, trivy, osv, ids: ['SAMPLE-CVE-21'], state });
+
+const runtimeRow = (more: Partial<RuntimeRow> = {}): RuntimeRow => ({
+  was: 'python3.8',
+  now: 'python3.13',
+  inside: '3.13',
+  to: 'python3.13',
+  state: 'fixed',
+  ...more,
+});
+
+const fnProof = (more: Partial<FnProof> = {}): FnProof => ({
+  name: 'sample-fn-old-library',
+  oldSha: 'a1b2c3d4e5f6',
+  newSha: 'a1b2c3ffffff',
+  scanned: true,
+  invoked: true,
+  osvOk: true,
+  libs: [libRow('urllib3', '1.26.4', '1.26.19', '1.26.19', '1.26.19', '1.26.19', 'fixed')],
+  left: 0,
+  feed: 'Sample advisory data. Nothing real ran.',
+  ...more,
+});
+
+const functionProof = (more: Partial<FunctionProof> = {}): FunctionProof => ({
+  results: [
+    { name: 'sample-fn-old-runtime', status: 'done', note: 'Changed and read back.' },
+    { name: 'sample-fn-old-library', status: 'done', note: 'Changed and read back.' },
+  ],
+  functions: [fnProof({ name: 'sample-fn-old-runtime', libs: [], runtime: runtimeRow() }), fnProof()],
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:20:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'AWS Lambda',
+  reviewer: 'Trivy and OSV',
+  ...more,
+});
+
+test('a function fix’s proof: one field per function and one per library, the function’s own version too', () => {
+  const fields = functionsFields(functionProof());
+  // The approver is first: a long list of libraries must not push the name out of sight.
+  assert.equal(fields[0].label, 'Approved by');
+  const f = byLabel(fields);
+  assert.equal(
+    f['Function sample-fn-old-runtime'],
+    'Result fixed; runtime was python3.8, AWS says python3.13, the function says it runs Python 3.13; the runtime is fixed; scanned: Yes; run: Yes; libraries judged: Yes; known vulnerabilities left 0.',
+  );
+  // A function that only had a library: no runtime row, so the proof says that the runtime was not changed.
+  assert.equal(
+    f['Function sample-fn-old-library'],
+    'Result fixed; no runtime change; scanned: Yes; run: Yes; libraries judged: Yes; known vulnerabilities left 0.',
+  );
+  // One field for each library: what it was, what it is now, what the function says, and both sources' fixed version.
+  assert.equal(
+    f['Library 1'],
+    'urllib3: was 1.26.4, now 1.26.19, the function says 1.26.19; Trivy fixed in 1.26.19, OSV fixed in 1.26.19; fixed.',
+  );
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a function fix that stopped: the result, an unread runtime and OSV’s missing answer are all named', () => {
+  const f = byLabel(
+    functionsFields(
+      functionProof({
+        results: [
+          { name: 'sample-fn-old-runtime', status: 'failed', note: 'The runtime update was refused.' },
+          { name: 'sample-fn-old-library', status: 'done', note: 'Changed and read back.' },
+        ],
+        functions: [
+          fnProof({
+            name: 'sample-fn-old-runtime',
+            libs: [],
+            invoked: false,
+            runtime: runtimeRow({ now: '', inside: '', state: 'unread' }),
+          }),
+          fnProof({ osvOk: false }),
+        ],
+      }),
+    ),
+  );
+  assert.equal(
+    f['Function sample-fn-old-runtime'],
+    'Result not fixed; runtime was python3.8, AWS says none, the function says it runs Python none; the runtime is not read; scanned: Yes; run: No; libraries judged: Yes; known vulnerabilities left 0.',
+  );
+  // OSV did not answer, so a write that went through is "changed, not proven".
+  assert.equal(
+    f['Function sample-fn-old-library'],
+    'Result changed, not proven; no runtime change; scanned: Yes; run: Yes; libraries judged: No; known vulnerabilities left 0.',
+  );
+});
+
+test('a very long function proof stops at 50 library rows and says how many are left', () => {
+  const rows = (n: number): LibRow[] =>
+    Array.from({ length: n }, (_, i) =>
+      libRow(`sample-library-${i + 1}`, '1.0.1', '1.0.2', '1.0.2', '1.0.2', '1.0.2', 'fixed'),
+    );
+  const f = byLabel(
+    functionsFields(
+      functionProof({
+        functions: [
+          fnProof({ name: 'sample-fn-a', libs: rows(52) }),
+          fnProof({ name: 'sample-fn-b', libs: rows(3), runtime: runtimeRow() }),
+        ],
+      }),
+    ),
+  );
+  assert.equal(
+    f['Library 50'],
+    'sample-library-50: was 1.0.1, now 1.0.2, the function says 1.0.2; Trivy fixed in 1.0.2, OSV fixed in 1.0.2; fixed.',
+  );
+  assert.ok(!('Library 51' in f), 'a proof of 55 rows stops at 50');
+  assert.ok(!('Function sample-fn-b' in f), 'a function with no library row under it is not drawn');
   assert.equal(f['More rows'], '5 more rows');
 });

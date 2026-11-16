@@ -4,9 +4,12 @@
 // not ask, approves it in Approvals (M5). Trivy and OSV find the old library, the date table finds the old runtime; the
 // bridge moves the runtime and makes a new zip, runs the function and reads AWS back. It needs docker on this Mac and
 // the two sample functions planted (lab/lab.sh functions plant), as lab/e2e.sh's step 6l sets them up.
-// DF_E2E_FUNCTIONS=1 runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's per-function rows, its running and
-// done banners and its proof panel are not drawn on the console yet (docs/FUTURE.md row 60); this spec reads the same
-// counts, results and proof from the console's own card and job answers, so every check is kept.
+// DF_E2E_FUNCTIONS=1 runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The console draws the proof on the fix's Audit line
+// (Goal 42, M3 slice 3.6: docs/FUTURE.md row 61): one field per function (its result, its runtime state, whether it was
+// scanned and run, whether OSV judged every library and how many known vulnerabilities are left) and one per library
+// (was, now, what the function says, and both sources' fixed version). The old card's running rows and its library
+// search are not drawn on the console yet (row 61); this spec reads the same counts, results and proof from the
+// console's own card and job answers, so every check is kept.
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { approveNewest, auditLine, field, LAB, note, SERVER, SHOTS, signedIn, tileValue } from './kit.ts';
 
@@ -44,11 +47,16 @@ interface ProofRow {
   was: string;
   now: string;
   inside: string;
+  /** The version that Trivy fixes it in (the old proof table's "Trivy fixed in"; row 61). */
+  trivy: string;
+  /** The version that OSV fixes it in (the old table's second source; row 61). */
+  osv: string;
   state: string;
 }
 interface FunctionProofItem {
   name: string;
   runtime?: { was: string; now: string; inside: string; to: string; state: string };
+  osvOk: boolean;
   libs: ProofRow[];
 }
 interface FunctionProof {
@@ -72,7 +80,7 @@ interface FunctionsCard {
   proof?: FunctionProof;
   job?: { id: string };
 }
-/** The job's own answer: the rows and the proof that the page does not draw yet (row 60). */
+/** The job's own answer: the results and the proof that its line's drawer draws (row 61). */
 interface FunctionJob {
   state: string;
   error?: string;
@@ -203,7 +211,7 @@ test('lab: functions. Trivy and OSV find the old library, the date table finds t
   await ben.screenshot({ path: `${SHOTS}/c-f2-fixed.png`, fullPage: true });
 
   // 6. The proof: the runtime is fixed (AWS and the function agree), and the library is at or above the fixed version
-  //    in both sources. (The old card's proof panel; row 60 has the panel on the page.)
+  //    in both sources. (The old card's proof panel; row 61 draws it on the fix's Audit line.)
   const proof = done.proof!;
   expect(proof).toBeTruthy();
   expect(proof.approver).toContain('TEST approval by agent'); // a test approval is never a human one (POLICY.md)
@@ -216,26 +224,43 @@ test('lab: functions. Trivy and OSV find the old library, the date table finds t
   expect(rows[0].now).toBeTruthy(); // "Now": the new code's version of that library
   await ben.screenshot({ path: `${SHOTS}/c-f3-proof.png`, fullPage: true });
 
-  // 7. The proof where the console shows it today: the fix's Audit line and its detail drawer (the old page's
-  //    "λ Function fixes approved").
+  // 7. The proof where the console shows it: the fix's Audit line and its detail drawer (the old page's
+  //    "λ Function fixes approved"; Goal 42, M3 slice 3.6: docs/FUTURE.md row 61). One field per function with its
+  //    result, its runtime state, the scan and the run, whether OSV judged every library and how many known
+  //    vulnerabilities are left (the old card's proof runtime and its counts), then one field per library with what it
+  //    was, what it is now, what the function says and the version that Trivy and OSV fix it in (the old table).
   const line = await auditLine(mei, /Fix 2 functions of this lab/);
   await expect(line).toContainText('proven fixed');
   await line.getByRole('button').first().click();
   const drawer = mei.getByRole('dialog');
+  const fixedLib = proof.functions.find((f) => f.name === lib.name)!;
+  await expect(field(drawer, `Function ${rt.name}`)).toContainText('the runtime is fixed');
+  await expect(field(drawer, `Function ${lib.name}`)).toContainText(
+    `libraries judged: ${fixedLib.osvOk ? 'Yes' : 'No'}`,
+  );
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(rows.length);
+  for (const [i, r] of rows.entries())
+    await expect(field(drawer, `Library ${i + 1}`)).toHaveText(
+      `${r.name}: was ${r.was || 'none'}, now ${r.now || 'none'}, the function says ${r.inside || 'none'}; ` +
+        `Trivy fixed in ${r.trivy || 'none'}, OSV fixed in ${r.osv || 'none'}; ${r.state}.`,
+    );
+  await expect(field(drawer, 'Approved by')).toContainText('TEST approval by agent');
   await expect(field(drawer, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await mei.screenshot({ path: `${SHOTS}/c-f4-audit.png`, fullPage: true });
   await mei.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 
-  // 8. After a reload, from the log on disk: the last proof is still the card's, and the Audit has the line. (The
-  //    proof's rows are not drawn on the page yet: row 60.)
+  // 8. After a reload, from the log on disk: the last proof is still the card's, and the Audit has the line with the
+  //    same library rows in its drawer (Goal 42, M3 slice 3.6: row 61).
   await ben.goto('/functions');
   expect((await card(ben)).proof!.functions.flatMap((f) => f.libs)).toHaveLength(1);
   await ben.goto('/audit');
-  await expect(
-    ben
-      .getByRole('row')
-      .filter({ hasText: /Fix 2 functions of this lab/ })
-      .first(),
-  ).toBeVisible({ timeout: 60_000 });
+  const afterReload = ben
+    .getByRole('row')
+    .filter({ hasText: /Fix 2 functions of this lab/ })
+    .first();
+  await expect(afterReload).toBeVisible({ timeout: 60_000 });
+  // The same library rows, from the log on disk (the old spec's proof-row count after a reload; row 61).
+  await afterReload.getByRole('button').first().click();
+  await expect(ben.getByRole('dialog').locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(rows.length);
 });

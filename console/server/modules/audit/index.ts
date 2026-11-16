@@ -3,6 +3,7 @@
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { ImageMade, ImageProof, ServerImage } from '../../../../app/src/core/images.ts';
 import type { ContainerProof, PackageRow } from '../../../../app/src/core/containers.ts';
+import type { FunctionProof, LibRow, RuntimeRow } from '../../../../app/src/core/functions.ts';
 import type { TidyProof } from '../../../../app/src/core/costs.ts';
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
@@ -134,6 +135,17 @@ const PACKAGE_STATE: ReadonlySet<string> = new Set([
   'unread',
   'unclear',
 ]);
+/** The words a function fix's result may hold for what became of one function. Anything else is not shown. */
+const FIX_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'working',
+  'done',
+  'failed',
+  'unknown',
+  'not-started',
+]);
+/** The words a function's runtime row may hold for its state. Anything else is not shown. */
+const RUNTIME_STATE: ReadonlySet<string> = new Set(['fixed', 'not-fixed', 'unread']);
 const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
   typeof v === 'string' && words.has(v);
 
@@ -204,12 +216,12 @@ function readerProof(p: Proof): Proof {
 }
 
 /**
- * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A signed-out reader gets
- * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
- * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), an image proof and a made image (3.3),
- * a tidy-up (3.4) and a container rebuild (3.5) each have their own projection below.
+ * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A kind reaches a signed-out
+ * reader only through its own safe projection, as `readerProof` does for a fix. Every kind has one now: a patch install
+ * (3.1), a rule fix (3.2), an image proof and a made image (3.3), a tidy-up (3.4), a container rebuild (3.5) and a
+ * function fix (3.6). A new kind stays in this list until its slice draws it.
  */
-const READER_HIDDEN_PROOFS = ['functions'] as const;
+const READER_HIDDEN_PROOFS = [] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>
@@ -389,6 +401,88 @@ function readerContainers(p: ContainerProof): ContainerProof {
 }
 
 /**
+ * A count in a function fix's proof: a whole number that is not negative, or 0. Anything else is not shown.
+ */
+const functionCount = (n: unknown): number =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+
+/** A runtime row as a signed-out reader sees it: four runtime names and a state, or nothing when a value is not safe. */
+function readerRuntime(r: RuntimeRow): RuntimeRow | undefined {
+  if (
+    !isVersionOrNone(r.was) ||
+    !isVersionOrNone(r.now) ||
+    !isVersionOrNone(r.inside) ||
+    !isVersionOrNone(r.to) ||
+    !isOneOf(RUNTIME_STATE, r.state)
+  )
+    return undefined;
+  return { was: r.was, now: r.now, inside: r.inside, to: r.to, state: r.state };
+}
+
+/**
+ * The function fix's proof that a signed-out reader sees (G42 M3 slice 3.6, as `readerProof` does for a fix): built from
+ * a short list of safe fields (function names, runtimes, library names and versions, a state's word, counts, times and
+ * the approver's name), never by masking a copy. A result or a function whose own values are not safe is not shown, a
+ * runtime row or a library row whose own values are not safe is not shown, and the feed and every note say HIDDEN_NOTE.
+ * The drawer draws no doer and no reviewer for a function fix, so a reader gets neither. A field added to FunctionProof
+ * later stays hidden.
+ */
+function readerFunctions(p: FunctionProof): FunctionProof {
+  const row = (r: LibRow): LibRow => ({
+    name: r.name,
+    was: r.was,
+    now: r.now,
+    inside: r.inside,
+    trivy: r.trivy,
+    osv: r.osv,
+    ids: [],
+    state: r.state,
+  });
+  return {
+    // A result without a safe function name, or with a status that is not a known word, is not shown.
+    results: p.results
+      .filter((r) => isName(r.name) && isOneOf(FIX_STATUS, r.status))
+      .map((r) => ({ name: r.name, status: r.status, note: HIDDEN_NOTE })),
+    // A function without a safe name has no row to show; its code hashes, feed and every unsafe value are hidden.
+    functions: p.functions
+      .filter((f) => isName(f.name))
+      .map((f) => {
+        const runtime = f.runtime ? readerRuntime(f.runtime) : undefined;
+        return {
+          name: f.name,
+          oldSha: '',
+          newSha: '',
+          scanned: f.scanned === true,
+          invoked: f.invoked === true,
+          osvOk: f.osvOk === true,
+          ...(runtime ? { runtime } : {}),
+          // A library row whose name, versions or state are not of the known shapes is not shown.
+          libs: f.libs
+            .filter(
+              (r) =>
+                isName(r.name) &&
+                isVersionOrNone(r.was) &&
+                isVersionOrNone(r.now) &&
+                isVersionOrNone(r.inside) &&
+                isVersionOrNone(r.trivy) &&
+                isVersionOrNone(r.osv) &&
+                isOneOf(PACKAGE_STATE, r.state),
+            )
+            .map(row),
+          left: functionCount(f.left),
+          feed: HIDDEN_NOTE,
+        };
+      }),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+    doer: '',
+    reviewer: '',
+  } as FunctionProof;
+}
+
+/**
  * The image proof that a signed-out reader sees (G42 M3 slice 3.3, as `readerProof` does for a fix): built from a short
  * list of safe fields (the kind's own words, image names, states, counts, times and the approver's name), never by
  * masking a copy. A result, a state or an image whose own values are not safe is not shown, and every note says
@@ -441,12 +535,13 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
   const safe: LedgerEntry = { ...entry };
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
-  // An image proof, a made image, a tidy-up and a container rebuild are drawn from safe fields only (Goal 42, M3
-  // slices 3.3, 3.4 and 3.5): the line's own copy is gone until its projection below puts the safe fields back.
+  // An image proof, a made image, a tidy-up, a container rebuild and a function fix are drawn from safe fields only
+  // (Goal 42, M3 slices 3.3 to 3.6): the line's own copy is gone until its projection below puts the safe fields back.
   delete safe.image;
   delete safe.made;
   delete safe.tidy;
   delete safe.containers;
+  delete safe.functions;
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
@@ -461,7 +556,11 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   const withContainers = entry.containers
     ? { ...withTidy, containers: readerContainers(entry.containers) }
     : withTidy;
-  return entry.made ? { ...withContainers, made: readerMade(entry.made) } : withContainers;
+  // A function fix's proof (Goal 42, M3 slice 3.6: FUTURE row 61).
+  const withFunctions = entry.functions
+    ? { ...withContainers, functions: readerFunctions(entry.functions) }
+    : withContainers;
+  return entry.made ? { ...withFunctions, made: readerMade(entry.made) } : withFunctions;
 }
 
 /**

@@ -643,11 +643,11 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
   assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
 });
 
-test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
-  // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice draws a
-  // kind with its own safe projection, none of them may reach a signed-out reader (default-deny). A slice moves its
-  // kind out of this list: `patch` (3.1), `rules` (3.2), `image` and `made` (3.3), `tidy` (3.4) and `containers` (3.5)
-  // are drawn from safe fields only in the tests below this one.
+test('G42 M3.0: a signed-out reader gets only the safe fields of each per-kind proof, in the list or an export; a signed-in person gets all', async () => {
+  // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A kind reaches a
+  // signed-out reader only through its own safe projection: `patch` (3.1), `rules` (3.2), `image` and `made` (3.3),
+  // `tidy` (3.4), `containers` (3.5) and `functions` (3.6) are drawn from safe fields only, and the tests below check
+  // each one.
   const path = '/Users/example/private/fix.log';
   const note = `Could not read ${path}`;
   const perKind = {
@@ -702,7 +702,6 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
       reviewer: note,
     },
   };
-  const kinds = Object.keys(perKind) as (keyof typeof perKind)[];
   const line = { ...entry(1, { kind: 'patched' }), ...perKind } as unknown as LedgerEntry;
   put(text([line]));
 
@@ -721,8 +720,6 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
     );
     // A rule fix's proof has its own safe projection (G42 M3 slice 3.2, FUTURE row 57): a rule id and the check's
     // words stay, and a title, a resource name and a note are hidden.
-    for (const kind of kinds.filter((kind) => kind !== 'rules' && kind !== 'tidy' && kind !== 'containers'))
-      assert.ok(!(kind in row), `a signed-out reader gets no ${kind} proof in ${what}`);
     assert.deepEqual(
       row,
       {
@@ -760,6 +757,18 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
         containers: {
           results: [{ tag: 'app', newTag: 'app-new', status: 'failed', note: HIDDEN_NOTE }],
           images: [],
+          startedAt: minute(1),
+          finishedAt: minute(2),
+          approver: 'Ben Tan',
+          approval: 'HUMAN',
+          doer: '',
+          reviewer: '',
+        },
+        // A function fix's proof has its own safe projection (G42 M3 slice 3.6, FUTURE row 61): the function names stay
+        // and the note is hidden.
+        functions: {
+          results: [{ name: 'fn', status: 'failed', note: HIDDEN_NOTE }],
+          functions: [],
           startedAt: minute(1),
           finishedAt: minute(2),
           approver: 'Ben Tan',
@@ -1478,4 +1487,168 @@ test('G42 M3.5: a signed-out reader gets only the safe fields of a container reb
     ) as Page<LedgerEntry>
   ).data[0];
   assert.deepEqual(mine, line, 'a signed-in person gets the container proof as it is');
+});
+
+test('G42 M3.6: a signed-out reader gets only the safe fields of a function fix’s proof', async () => {
+  // A function fix's proof (FUTURE row 61) holds function names, runtimes, library names and versions, and the advisory
+  // feed, which can name a path of this Mac. A signed-out reader gets the function names as names, the runtimes, the
+  // library names and versions, the states, the counts and times only; the feed and every note say HIDDEN_NOTE; a
+  // result, a function, a runtime or a row whose own shape is not safe is not shown.
+  const path = '/Users/example/private/functions.log';
+  const row = (
+    name: string,
+    was: string,
+    now: string,
+    inside: string,
+    trivy: string,
+    osv: string,
+    state: string,
+  ) => ({
+    name,
+    was,
+    now,
+    inside,
+    trivy,
+    osv,
+    ids: ['SAMPLE-CVE-21'],
+    state,
+  });
+  const functions = {
+    results: [
+      // A function name that is not a name is not shown.
+      { name: path, status: 'done', note: path },
+      // A status that is not a known word is not shown.
+      { name: 'sample-fn', status: path, note: path },
+      // A safe result keeps its name and its status; its note says nothing.
+      { name: 'sample-fn', status: 'done', note: `Wrote ${path}` },
+    ],
+    functions: [
+      // A function without a safe name has no row to show.
+      {
+        name: path,
+        oldSha: '',
+        newSha: '',
+        scanned: true,
+        invoked: true,
+        osvOk: true,
+        libs: [],
+        left: 0,
+        feed: path,
+      },
+      {
+        name: 'sample-fn-old-runtime',
+        oldSha: path,
+        newSha: path,
+        scanned: true,
+        invoked: true,
+        osvOk: true,
+        runtime: { was: 'python3.8', now: 'python3.13', inside: '3.13', to: 'python3.13', state: 'fixed' },
+        libs: [],
+        // A count that is not a whole number that is not negative becomes 0.
+        left: -1,
+        feed: `Advisories from ${path}`,
+      },
+      {
+        name: 'sample-fn-old-library',
+        oldSha: 'a1b2c3d4e5f6',
+        newSha: 'a1b2c3ffffff',
+        scanned: true,
+        invoked: false,
+        osvOk: false,
+        // A runtime whose own values are not safe is not shown at all.
+        runtime: { was: path, now: 'python3.13', inside: '3.13', to: 'python3.13', state: 'fixed' },
+        libs: [
+          // A library row whose own values are not of the known shapes is not shown.
+          row(`lib ${path}`, '1.26.4', '1.26.19', '1.26.19', '1.26.19', '1.26.19', 'fixed'),
+          row('sample-was-bad', path, '1.26.19', '1.26.19', '1.26.19', '1.26.19', 'fixed'),
+          row('sample-now-bad', '1.26.4', path, '1.26.19', '1.26.19', '1.26.19', 'fixed'),
+          row('sample-inside-bad', '1.26.4', '1.26.19', path, '1.26.19', '1.26.19', 'fixed'),
+          row('sample-trivy-bad', '1.26.4', '1.26.19', '1.26.19', path, '1.26.19', 'fixed'),
+          row('sample-osv-bad', '1.26.4', '1.26.19', '1.26.19', '1.26.19', path, 'fixed'),
+          row('sample-state-bad', '1.26.4', '1.26.19', '1.26.19', '1.26.19', '1.26.19', path),
+          // A safe row keeps its versions, what the function says, and its state.
+          row('sample-urllib3', '1.26.4', '1.26.19', '1.26.19', '1.26.19', '1.26.19', 'fixed'),
+        ],
+        left: 2,
+        feed: 'Sample advisory data. Nothing real ran.',
+      },
+    ],
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  const line = entry(1, {
+    kind: 'function-fix',
+    functions: functions as unknown as LedgerEntry['functions'],
+  });
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // What a signed-out reader gets: the safe result and the two safe functions, with only the safe library row.
+  const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].functions!;
+  assert.deepEqual(seen.results, [{ name: 'sample-fn', status: 'done', note: HIDDEN_NOTE }]);
+  assert.deepEqual(seen.functions, [
+    {
+      name: 'sample-fn-old-runtime',
+      oldSha: '',
+      newSha: '',
+      scanned: true,
+      invoked: true,
+      osvOk: true,
+      runtime: { was: 'python3.8', now: 'python3.13', inside: '3.13', to: 'python3.13', state: 'fixed' },
+      libs: [],
+      left: 0,
+      feed: HIDDEN_NOTE,
+    },
+    {
+      name: 'sample-fn-old-library',
+      oldSha: '',
+      newSha: '',
+      scanned: true,
+      invoked: false,
+      osvOk: false,
+      libs: [
+        {
+          name: 'sample-urllib3',
+          was: '1.26.4',
+          now: '1.26.19',
+          inside: '1.26.19',
+          trivy: '1.26.19',
+          osv: '1.26.19',
+          ids: [],
+          state: 'fixed',
+        },
+      ],
+      left: 2,
+      feed: HIDDEN_NOTE,
+    },
+  ]);
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, '', 'the drawer draws no doer for a function fix');
+  assert.equal(seen.reviewer, '', 'the drawer draws no reviewer for a function fix');
+
+  // A signed-in person still reads the line as it is: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the function proof as it is');
 });
