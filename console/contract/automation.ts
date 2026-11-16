@@ -1,4 +1,5 @@
 // The rows of the Automation module (docs/foundation/M2.md, slice 1). The server makes the words; the page shows them.
+import type { RestartWindow } from '../../app/src/core/fleet.ts';
 
 /** `promoted`: runs with no Approve. `ready`: a clean record. `earning`: not yet. `never`: always waits for Approve. */
 export type FixState = 'promoted' | 'ready' | 'earning' | 'never';
@@ -35,6 +36,9 @@ export interface FleetRow {
   who: string;
   /** When it was set; empty for the default. */
   at: string;
+  /** The setting itself (row 63): the size on the "batch" row, the window (null: none) on the "window" row. */
+  batchSize?: number;
+  window?: RestartWindow | null;
 }
 
 /** A request of the Automation module (M3 slice 5, M5 slice 6): one person asks, a second person decides. */
