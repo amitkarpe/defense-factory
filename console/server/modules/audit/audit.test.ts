@@ -646,24 +646,11 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
 test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
   // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice draws a
   // kind with its own safe projection, none of them may reach a signed-out reader (default-deny). A slice moves its
-  // kind out of this list: `patch` is drawn from safe fields only by G42 M3.1 (the test below it).
+  // kind out of this list: `patch` (3.1), `rules` (3.2), and `image` and `made` (3.3) are drawn from safe fields only
+  // in the tests below this one.
   const path = '/Users/example/private/fix.log';
   const note = `Could not read ${path}`;
   const perKind = {
-    image: {
-      kind: 'replace',
-      image: `ami-${path}`,
-      results: [{ server: 'lab-a', from: 'ami-1', to: 'ami-2', status: 'failed', note }],
-      before: [{ server: 'lab-a', image: `ami-${path}` }],
-      after: [],
-      startedAt: minute(1),
-      finishedAt: minute(2),
-      approver: 'Ben Tan',
-      approval: 'HUMAN',
-      doer: 'AWS Systems Manager',
-      reviewer: note,
-    },
-    made: { image: `ami-${path}`, ok: false, online: false, finishedAt: minute(2) },
     rules: {
       results: [{ fix: 'tag', resource: `lab ${path}`, status: 'failed', note }],
       rows: [
@@ -763,7 +750,7 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
     );
   }
 
-  // A signed-in person reads and exports the line as it is: every one of the seven proofs unchanged.
+  // A signed-in person reads and exports the line as it is: every one of the remaining proofs unchanged.
   const me = { 'x-df-session': 'token-1' };
   const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
   const mine = (JSON.parse(await (await signedIn.call(LIST, me)).text()) as Page<LedgerEntry>).data[0];
@@ -1128,4 +1115,143 @@ test('G42 M3.2: a signed-out reader gets only the safe fields of a rule fix’s 
     ) as Page<LedgerEntry>
   ).data[0];
   assert.deepEqual(mine, line, 'a signed-in person gets the rule proof as it is');
+});
+
+test('G42 M3.3: a signed-out reader gets only the safe fields of an image proof and a made image', async () => {
+  // The image proof of a replace or a roll-back (FUTURE row 58) holds image names, before and after states, and a
+  // failed server's note, which can name a path of this Mac. A signed-out reader gets the kind's words, image names,
+  // states, counts and times only, and every note says HIDDEN_NOTE; a value whose own shape is not safe is not shown.
+  const path = '/Users/example/private/image.log';
+  const patch = (server: string, more: Partial<Record<string, unknown>> = {}) => ({
+    server,
+    operation: 'Install',
+    at: minute(1),
+    missing: 3,
+    security: 1,
+    installed: 40,
+    restartPending: 0,
+    failed: 0,
+    ...more,
+  });
+  const image = {
+    kind: 'replace',
+    image: 'defense-factory-image-20260201-010101',
+    results: [
+      {
+        server: path,
+        from: 'base image',
+        to: 'defense-factory-image-20260201-010101',
+        status: 'replaced',
+        note: path,
+      },
+      { server: 'lab-a', from: path, to: 'base image', status: 'replaced', note: path },
+      {
+        server: 'lab-b',
+        from: 'base image',
+        to: 'defense-factory-image-20260201-010101',
+        status: path,
+        note: path,
+      },
+      {
+        server: 'lab-c',
+        from: 'base image',
+        to: 'defense-factory-image-20260201-010101',
+        status: 'failed',
+        note: `Could not read ${path}`,
+      },
+    ],
+    before: [
+      { server: path, image: path, patch: patch(path) },
+      { server: 'lab-a', image: path },
+      {
+        server: 'lab-c',
+        image: 'base image',
+        patch: patch('lab-c', { operation: path, at: path, missing: path }),
+      },
+      { server: 'lab-d', image: 'defense-factory-image-20260201-010101', patch: patch('lab-d') },
+      // A safe row whose patch state names a path: the state is not shown.
+      { server: 'lab-e', image: 'defense-factory-image-20260201-010101', patch: patch(path) },
+    ],
+    after: [{ server: 'lab-c', image: 'defense-factory-image-20260201-010101', patch: patch('lab-c') }],
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  // A proof whose kind is not one of the two is not shown at all: there is no safe way to label it.
+  const wrongKind = { ...image, kind: path };
+  const made = {
+    image: 'defense-factory-image-20260201-010101',
+    ok: true,
+    online: true,
+    finishedAt: minute(2),
+  };
+  const lines = [
+    entry(1, { kind: 'image-replace', image: image as unknown as LedgerEntry['image'] }),
+    entry(2, {
+      kind: 'image-replace',
+      image: wrongKind as unknown as LedgerEntry['image'],
+      made: { image: `ami-${path}`, ok: false, online: false, finishedAt: path },
+    }),
+    entry(3, { kind: 'image-made', made }),
+  ];
+  put(text(lines));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1', 'id-2', 'id-3'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // A result, a before state and an image whose own values are not safe are not shown; every note says nothing.
+  const rows = (JSON.parse(list) as Page<LedgerEntry>).data;
+  const seen = rows.find((l) => l.id === 'id-1')!.image!;
+  assert.equal(seen.kind, 'replace');
+  assert.equal(seen.image, image.image);
+  assert.deepEqual(seen.results, [
+    { server: 'lab-c', from: 'base image', to: image.image, status: 'failed', note: HIDDEN_NOTE },
+  ]);
+  assert.deepEqual(seen.before, [
+    {
+      server: 'lab-c',
+      image: 'base image',
+      patch: { server: 'lab-c', missing: 0, security: 1, installed: 40, restartPending: 0, failed: 0 },
+    },
+    { server: 'lab-d', image: image.image, patch: patch('lab-d') },
+    { server: 'lab-e', image: image.image },
+  ]);
+  assert.deepEqual(seen.after, [{ server: 'lab-c', image: image.image, patch: patch('lab-c') }]);
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, '', 'the drawer draws no doer for an image proof');
+  assert.equal(seen.reviewer, '', 'the drawer draws no reviewer for an image proof');
+
+  // A made image keeps the image name, the two states and the time; an image that is not a name keeps none.
+  const good = rows.find((l) => l.id === 'id-3')!.made!;
+  assert.deepEqual(good, made);
+  const bad = rows.find((l) => l.id === 'id-2')!;
+  assert.ok(!('image' in bad), 'a proof whose kind is not a replace or a roll-back is not shown');
+  assert.deepEqual(bad.made, { image: '', ok: false, online: false, finishedAt: '' });
+
+  // A signed-in person still reads the lines as they are: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data;
+  const byId = (a: LedgerEntry, b: LedgerEntry): number => a.id.localeCompare(b.id);
+  assert.deepEqual(
+    [...mine].sort(byId).map((l) => [l.id, l.image, l.made]),
+    [...lines].sort(byId).map((l) => [l.id, l.image, l.made]),
+  );
 });

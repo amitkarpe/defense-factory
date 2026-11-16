@@ -651,6 +651,159 @@ test('G42 M3.2: a rule fix’s line shows its proof, one row per finding before 
   await expect(drawer.locator('dt', { hasText: /^Picked$/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.3 (FUTURE row 58): an image replace or a roll-back shows its proof on its Audit line: how it ended,
+// the approved image (or the image the servers went back to), and each server's image and patch state before and after,
+// with its result. A made image shows its image, that it is available, that the builder is online again, and the time.
+// A line with no image proof shows none of these rows.
+test('G42 M3.3: an image replace, a roll-back and a made image show their proof', async ({ page }) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const IMAGE = 'defense-factory-image-20261111-031500';
+  const state = (server: string, missing: number, restartPending: number) => ({
+    server,
+    operation: 'Scan',
+    at: at(5),
+    missing,
+    security: 0,
+    installed: 40,
+    restartPending,
+    failed: 0,
+  });
+  const serverImage = (server: string, image: string, patch?: ReturnType<typeof state>) => ({
+    server,
+    image,
+    ...(patch ? { patch } : {}),
+  });
+  const lines = [
+    {
+      id: 'l-image',
+      at: at(20),
+      kind: 'image-replace',
+      mode: 'LAB',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: `Replace 2 servers with image ${IMAGE}, one at a time`,
+      outcome: 'Replaced and checked 2 servers, one at a time.',
+      image: {
+        kind: 'replace',
+        image: IMAGE,
+        results: [
+          { server: 'lab-a', from: 'base image', to: IMAGE, status: 'replaced', note: '' },
+          { server: 'lab-b', from: 'base image', to: IMAGE, status: 'replaced', note: '' },
+        ],
+        before: [
+          serverImage('lab-a', 'base image', state('lab-a', 98, 0)),
+          serverImage('lab-b', 'base image', state('lab-b', 12, 1)),
+        ],
+        after: [
+          serverImage('lab-a', IMAGE, state('lab-a', 0, 2)),
+          serverImage('lab-b', IMAGE, state('lab-b', 0, 0)),
+        ],
+        startedAt: at(5),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Systems Manager, copy command',
+        reviewer: 'Patch state read back from AWS Patch Manager',
+      },
+    },
+    {
+      id: 'l-back',
+      at: at(10),
+      kind: 'image-rollback',
+      mode: 'LAB',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Roll back 2 servers to the image before',
+      outcome: 'Rolled back and checked 1 server, one at a time.',
+      image: {
+        kind: 'roll-back',
+        image: 'base image',
+        results: [{ server: 'lab-a', from: IMAGE, to: 'base image', status: 'replaced', note: '' }],
+        before: [serverImage('lab-a', IMAGE, state('lab-a', 0, 2))],
+        after: [serverImage('lab-a', 'base image', state('lab-a', 3, 0))],
+        startedAt: at(8),
+        finishedAt: at(10),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Systems Manager, copy command',
+        reviewer: 'Patch state read back from AWS Patch Manager',
+      },
+    },
+    {
+      id: 'l-made',
+      at: at(8),
+      kind: 'image-made',
+      mode: 'LAB',
+      who: 'Defense Factory, by itself',
+      what: '📸 Image made',
+      outcome: `Image ${IMAGE} is ready, in 5 minutes. lab-a is online again.`,
+      made: { image: IMAGE, ok: true, online: true, finishedAt: at(8) },
+    },
+    // A line that is not an image change has no image proof, so it draws none of these rows.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'LAB', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('4 lines');
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // The replace: how it ended, the approved image, and each server's image and patch state before and after.
+  await page.locator('[role="row"][data-row="l-image"]').getByRole('button').first().click();
+  await expect(field('Proof')).toHaveText('Replaced and checked 2 servers, one at a time.');
+  await expect(field('Approved image')).toHaveText(IMAGE);
+  await expect(field('Server lab-a')).toHaveText(
+    `Image before Base image, after ${IMAGE}; missing before 98, after 0; waiting for a restart before 0, after 2. Result: replaced.`,
+  );
+  await expect(field('Server lab-b')).toHaveText(
+    `Image before Base image, after ${IMAGE}; missing before 12, after 0; waiting for a restart before 1, after 0. Result: replaced.`,
+  );
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-image-proof-light');
+
+  // The same proof in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.locator('[role="row"][data-row="l-image"]').getByRole('button').first().click();
+  await expect(field('Approved image')).toHaveText(IMAGE);
+  await shot(page, 'audit-image-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A roll-back names the image the servers went back to.
+  await page.locator('[role="row"][data-row="l-back"]').getByRole('button').first().click();
+  await expect(field('Proof')).toHaveText('Rolled back and checked 1 server, one at a time.');
+  await expect(field('Back to')).toHaveText('Base image');
+  await expect(field('Server lab-a')).toHaveText(
+    `Image before ${IMAGE}, after Base image; missing before 0, after 3; waiting for a restart before 2, after 0. Result: replaced.`,
+  );
+  await page.keyboard.press('Escape');
+
+  // A made image: the image, that it is available, that the builder is online again, and the time it ended.
+  await page.locator('[role="row"][data-row="l-made"]').getByRole('button').first().click();
+  await expect(field('Image')).toHaveText(IMAGE);
+  await expect(field('Available')).toHaveText('Yes');
+  await expect(field('Builder online again')).toHaveText('Yes');
+  await expect(field('Finished')).toContainText('Nov 2026');
+  await expect(drawer.locator('dt', { hasText: /^Server lab-/ })).toHaveCount(0);
+  await page.keyboard.press('Escape');
+
+  // A line with no image proof draws no image row.
+  await page.locator('[role="row"][data-row="l-plain"]').getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Approved image$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Available$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Server lab-/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {
