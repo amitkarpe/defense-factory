@@ -70,6 +70,8 @@ const audit: ListPage<LedgerEntry> = {
   detail: (e) => ({
     title: e.what,
     about: e.outcome,
+    // A fix's proof prints, as the old proof page did (Goal 42, M2 slice 2.3: FUTURE row 51).
+    print: !!e.proof,
     fields: [
       { label: 'Time', value: time(e.at) },
       { label: 'Kind', value: e.kind },

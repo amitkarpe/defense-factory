@@ -1,7 +1,7 @@
 import { Dialog } from 'radix-ui';
 import type { ReactNode } from 'react';
 import { Button } from './button.tsx';
-import { CloseIcon } from './icons.ts';
+import { CloseIcon, PrintIcon } from './icons.ts';
 
 export interface DrawerProps {
   open: boolean;
@@ -11,6 +11,11 @@ export interface DrawerProps {
   about?: string;
   /** Puts the focus back where it was, after the drawer closed. */
   returnFocus?(): void;
+  /**
+   * Offers "Print or save as PDF". The print view is this drawer's title and fields only, always light: the rest of
+   * the page, its list and its buttons do not print (Goal 42, M2 slice 2.3: FUTURE row 51).
+   */
+  onPrint?(): void;
   children: ReactNode;
 }
 
@@ -22,6 +27,7 @@ export function Drawer(props: DrawerProps) {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
         <Dialog.Content
           aria-describedby={undefined}
+          data-print={props.onPrint ? 'proof' : undefined}
           onCloseAutoFocus={(event) => {
             if (!props.returnFocus) return;
             event.preventDefault();
@@ -34,6 +40,11 @@ export function Drawer(props: DrawerProps) {
               <Dialog.Title className="text-base font-semibold break-words">{props.title}</Dialog.Title>
               {props.about && <p className="text-sm text-muted-foreground">{props.about}</p>}
             </div>
+            {props.onPrint && (
+              <Button icon={PrintIcon} onClick={props.onPrint}>
+                Print or save as PDF
+              </Button>
+            )}
             <Dialog.Close asChild>
               <Button look="quiet" icon={CloseIcon} label="Close" />
             </Dialog.Close>
