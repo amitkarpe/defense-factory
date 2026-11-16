@@ -31,13 +31,16 @@ export interface ListDef<T> {
   /**
    * The filters by name: the row's value for it, or its values (a line names the person who wrote it and the
    * person who approved it). The request gives the wanted values: `kind=scan,patch`. One match is enough.
+   * A filter gets the person too, so a value that person may not see is no value of the filter: the Audit's `who`
+   * counts only the names on the line that reader sees (Goal 42, M3 slice 3.8). A filter that ignores it is fine.
    */
-  filters: Record<string, (row: T) => string | readonly string[]>;
+  filters: Record<string, (row: T, actor?: Actor) => string | readonly string[]>;
   /** Free text. It returns the matching rows in the order it got them. */
   search?(rows: readonly T[], q: string): readonly T[];
   /**
    * What this person may see of a row, applied to the rows of the answer only (the kept rows are for everybody,
-   * so a filter, a sort and a count never depend on who asks). A row the person may see whole comes back as it is.
+   * so a sort and a count do not depend on who asks, unless a filter asks to). A row the person may see whole
+   * comes back as it is.
    */
   show?(row: T, actor: Actor): T;
 }
@@ -156,13 +159,19 @@ function state<T>(def: ListDef<T>, read: Reader): State<T> {
   throw new Refusal(503, 'The list is changing right now. Try again.');
 }
 
-function narrow<T>(def: ListDef<T>, rows: readonly T[], query: Query, skip?: string): readonly T[] {
+function narrow<T>(
+  def: ListDef<T>,
+  rows: readonly T[],
+  query: Query,
+  actor?: Actor,
+  skip?: string,
+): readonly T[] {
   let out = query.q && def.search ? def.search(rows, query.q) : rows;
   for (const [name, wanted] of Object.entries(query.filters)) {
     if (name === skip) continue;
     const value = def.filters[name];
     const values = new Set(wanted);
-    out = out.filter((row) => each(value(row)).some((v) => values.has(v)));
+    out = out.filter((row) => each(value(row, actor)).some((v) => values.has(v)));
   }
   return out;
 }
@@ -187,12 +196,23 @@ function sorted<T>(def: ListDef<T>, rows: readonly T[], sort: string, order: Ord
 
 // ---------- the three answers ----------
 
-export function page<T>(def: ListDef<T>, read: Reader, raw: Raw): Page<T> {
+export function page<T>(def: ListDef<T>, read: Reader, raw: Raw, actor?: Actor): Page<T> {
   const query = parse(def, raw, true);
   const now = state(def, read);
-  const key = JSON.stringify([query.q, query.filters, query.sort, query.order]);
+  // A filter may count only what this person sees, so one person's sorted answer is not kept for another's.
+  const key = JSON.stringify([
+    query.q,
+    query.filters,
+    query.sort,
+    query.order,
+    actor?.name ?? '',
+    actor?.role ?? '',
+  ]);
   if (now.view?.key !== key) {
-    now.view = { key, all: sorted(def, narrow(def, now.rows, query), query.sort, query.order) };
+    now.view = {
+      key,
+      all: sorted(def, narrow(def, now.rows, query, actor), query.sort, query.order),
+    };
   }
   const all = now.view.all;
   return {
@@ -203,23 +223,28 @@ export function page<T>(def: ListDef<T>, read: Reader, raw: Raw): Page<T> {
   };
 }
 
-export function facets<T>(def: ListDef<T>, read: Reader, raw: Raw): Facets {
+export function facets<T>(def: ListDef<T>, read: Reader, raw: Raw, actor?: Actor): Facets {
   const query = parse(def, raw, false);
   const { rev, rows } = state(def, read);
   const out: Facets['facets'] = {};
   for (const [name, value] of Object.entries(def.filters)) {
     // A filter's own ticks do not hide its other values: they are what the person can still tick.
     const counts = new Map<string, number>();
-    for (const row of narrow(def, rows, query, name)) {
+    for (const row of narrow(def, rows, query, actor, name)) {
       // A row with the same value twice counts once.
       // An empty value cannot be asked for (#230), so it is no choice of the filter.
-      for (const v of new Set(each(value(row)))) if (v !== '') counts.set(v, (counts.get(v) ?? 0) + 1);
+      for (const v of new Set(each(value(row, actor)))) if (v !== '') counts.set(v, (counts.get(v) ?? 0) + 1);
     }
     out[name] = [...counts]
       .map(([v, count]) => ({ value: v, count }))
       .sort((a, b) => (a.value < b.value ? -1 : a.value > b.value ? 1 : 0));
   }
-  return { facets: out, total: narrow(def, rows, query).length, rev, asOf: new Date().toISOString() };
+  return {
+    facets: out,
+    total: narrow(def, rows, query, actor).length,
+    rev,
+    asOf: new Date().toISOString(),
+  };
 }
 
 const texts = (value: unknown): value is string[] =>
@@ -247,7 +272,12 @@ function shape(raw: unknown): Selection {
  * longer names what the person saw: an id is gone, or the source is at another revision. The count is not
  * the test: a set can lose one line and gain another and keep its count.
  */
-export function select<T>(def: ListDef<T>, read: Reader, raw: unknown): { rows: T[]; rev: string } {
+export function select<T>(
+  def: ListDef<T>,
+  read: Reader,
+  raw: unknown,
+  actor?: Actor,
+): { rows: T[]; rev: string } {
   const selection = shape(raw);
   const { rev, rows } = state(def, read);
   if ('ids' in selection) {
@@ -264,7 +294,7 @@ export function select<T>(def: ListDef<T>, read: Reader, raw: unknown): { rows: 
     false,
   );
   const except = new Set(selection.except);
-  return { rows: narrow(def, rows, query).filter((row) => !except.has(def.id(row))), rev };
+  return { rows: narrow(def, rows, query, actor).filter((row) => !except.has(def.id(row))), rev };
 }
 
 /** For a module's handler of an action on a selection: the body is `{ selection }`. */
@@ -275,7 +305,7 @@ export async function selected<T>(
   const body: unknown = await c.req.json().catch(() => undefined);
   const selection =
     body && typeof body === 'object' ? (body as { selection?: unknown }).selection : undefined;
-  return select(def, c.var.read, selection);
+  return select(def, c.var.read, selection, c.var.actor);
 }
 
 /** Adds a list to a module: its pages and its facets, both behind the same action. */
@@ -288,11 +318,11 @@ export function listRoutes<T>(kit: Kit, path: string, action: string, def: ListD
     throw new Error(`${path}: the default sort "${def.defaultSort.sort}" is not one of its sorts.`);
   }
   kit.get(path, action, (c) => {
-    const answer = page(def, c.var.read, c.req.queries());
+    const answer = page(def, c.var.read, c.req.queries(), c.var.actor);
     const show = def.show;
     return c.json(show ? { ...answer, data: answer.data.map((row) => show(row, c.var.actor)) } : answer);
   });
-  kit.get(`${path}/facets`, action, (c) => c.json(facets(def, c.var.read, c.req.queries())));
+  kit.get(`${path}/facets`, action, (c) => c.json(facets(def, c.var.read, c.req.queries(), c.var.actor)));
 }
 
 /**

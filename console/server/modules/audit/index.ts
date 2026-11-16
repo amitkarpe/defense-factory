@@ -574,8 +574,14 @@ export function auditList(source: Source): ListDef<LedgerEntry> {
     id: (entry) => entry.id,
     sorts: { at: (entry) => entry.at, kind: (entry) => entry.kind, who: (entry) => entry.who },
     defaultSort: { sort: 'at', order: 'desc' },
-    // `who`: the person who wrote the line and the people who approved it. Each of them finds it.
-    filters: { kind: (entry) => entry.kind, who: namesOn },
+    // `who`: the person who wrote the line and the people who approved it. Each of them finds it. A signed-out
+    // reader's line holds only the names that reader sees, so a name inside a proof that reader does not get is no
+    // facet of theirs and finds no line (Goal 42, M3 slice 3.8). A signed-in person sees the line as it is.
+    filters: {
+      kind: (entry) => entry.kind,
+      who: (entry, actor) =>
+        actor && actor.role === READER.role ? namesOn(forViewer(entry, actor)) : namesOn(entry),
+    },
     search: (rows, q) => searchLog(rows as LedgerEntry[], q),
     show: forViewer,
   };
