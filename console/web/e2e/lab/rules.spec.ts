@@ -1,9 +1,9 @@
 // Rule checks on the console (Goal 41, M3 slice 3.1): the checks of the old page's app/e2e/rules.spec.ts.
-// Ben (ops) runs the check (a read-only command) and asks for the fixes the card ticks first; Mei (manager), who did
-// not ask, approves them in Approvals; Prowler reads the account and then checks the same rules again. It needs
-// Prowler on this Mac and one rule fault on the lab's own security group (lab/lab.sh rule-fault open), as
-// lab/e2e.sh's step 6r sets it up. DF_E2E_RULES=1 runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's tick
-// boxes have no console home yet: docs/FUTURE.md row 41. Its proof rows are in the Audit drawer (row 57).
+// Ben (ops) runs the check (a read-only command) and ticks the fixes to ask for, as the old card's tick boxes did (Goal
+// 42, slice 4.1, row 41); Mei (manager), who did not ask, approves them in Approvals; Prowler reads the account and then
+// checks the same rules again. It needs Prowler on this Mac and one rule fault on the lab's own security group
+// (lab/lab.sh rule-fault open), as lab/e2e.sh's step 6r sets it up. DF_E2E_RULES=1 runs it; DF_E2E_LAB=1 comes from
+// lab/e2e.sh. Its proof rows are in the Audit drawer (row 57).
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -77,7 +77,7 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
 
   // 3. This project's resources: three fixes on offer. The page names the resources, and the card counts them: the
   //    open inbound rule on 1 resource (the old card's data-targets "1"), the stack on its stack, detailed monitoring
-  //    on 2 servers ("2"). The one that costs money is on offer but not ticked, so the ask covers the other two.
+  //    on 2 servers ("2"). The one that costs money is on offer but not ticked first (row 41).
   const offers = ben.getByRole('region', { name: 'Fixes on offer' });
   const inbound = offers.getByRole('listitem').filter({ hasText: 'open to the whole internet' });
   const stack = offers.getByRole('listitem').filter({ hasText: 'termination protection' });
@@ -88,12 +88,23 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   expect(offer(checked, 'close-inbound')?.targets).toHaveLength(1);
   expect(offer(checked, 'protect-stack')?.targets.length ?? 0).toBeGreaterThan(0);
   expect(offer(checked, 'monitor-server')?.targets).toHaveLength(2);
-  // The ticked set is the old card's two that need no extra money (the third was never ticked). One count: the changes
-  // on the named resources (a fix on 2 servers is 2 fixes), as the old card's button had it. A leftover sample bucket
-  // of an earlier run would add its own ticked fixes: this says so, instead of a count that quietly grows.
+  // The old card's tick boxes are on the console now (row 41): the two that need no extra money are ticked first. One
+  // count: the changes on the named resources (a fix on 2 servers is 2 fixes), as the old card's button had it. A
+  // leftover sample bucket of an earlier run would add its own ticked fixes: this says so, instead of a count that
+  // quietly grows.
   const ticked = (checked.offers ?? []).filter((o) => o.ticked);
   expect(ticked.map((o) => o.fix)).toEqual(['close-inbound', 'protect-stack']);
-  const changes = ticked.reduce((n, o) => n + o.targets.length, 0);
+  await expect(inbound.getByRole('checkbox')).toBeChecked();
+  await expect(stack.getByRole('checkbox')).toBeChecked();
+  await expect(monitor.getByRole('checkbox')).not.toBeChecked();
+  const two = ticked.reduce((n, o) => n + o.targets.length, 0);
+  await expect(ben.locator('[data-action="rule-fix"]')).toContainText(
+    `Ask to fix ${two} ${two === 1 ? 'finding' : 'findings'}`,
+  );
+  // The third fix is ticked here: it costs about USD 2 a month (the old card kept it unticked), and its two servers
+  // join the ask.
+  await monitor.getByRole('checkbox').check();
+  const changes = two + (offer(checked, 'monitor-server')?.targets.length ?? 0);
   await expect(ben.locator('[data-action="rule-fix"]')).toContainText(
     `Ask to fix ${changes} ${changes === 1 ? 'finding' : 'findings'}`,
   );
@@ -104,7 +115,7 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   await expect(rest.getByRole('button')).toHaveCount(0);
   await ben.screenshot({ path: `${SHOTS}/c-r2-findings.png`, fullPage: true });
 
-  // 4. Ask, then one approval by a manager who did not ask. One change at a time; then Prowler checks again.
+  // 4. Ask the three, then one approval by a manager who did not ask. One change at a time; then Prowler checks again.
   await ben.locator('[data-action="rule-fix"]').click();
   await expect(note(ben, 'Asked. A manager who did not ask decides, in Approvals.')).toBeVisible({
     timeout: 30_000,
@@ -118,12 +129,11 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   await expect(ben.getByRole('alert').filter({ hasText: RUNNING })).toBeVisible({ timeout: 60_000 });
   await expect(ben.getByRole('alert').filter({ hasText: RUNNING })).toBeHidden({ timeout: 15 * 60_000 });
 
-  // The two fixes that were asked are gone, and Prowler's second look made them pass. The third fix (detailed
-  // monitoring, about USD 2 a month) is still on offer: the console has no tick box to add it to the ask (row 41),
-  // so this step fixes two of the old card's three. Nothing is left to approve, because no asked fix remains.
+  // The three fixes that were asked are gone, and Prowler's second look made them pass. Nothing is left to approve,
+  // because no asked fix remains, and no fix is left to tick.
   await expect(offers).not.toContainText('open to the whole internet');
   await expect(offers).not.toContainText('termination protection');
-  await expect(monitor).toBeVisible();
+  await expect(offers).not.toContainText('detailed monitoring');
   await expect(ben.locator('[data-action="rule-fix"]')).toHaveCount(0);
   await ben.screenshot({ path: `${SHOTS}/c-r3-fixed.png`, fullPage: true });
 
@@ -132,6 +142,10 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   const fixes = `${changes} ${changes === 1 ? 'fix' : 'fixes'} on`;
   const fixLine = await auditLine(mei, /Rule fixes on this project's resources/);
   await expect(fixLine).toContainText(new RegExp(`${fixes} \\d+ resource?s? made\\. Prowler checked again:`));
+  // All three fixes are named on the line, the ticked detailed monitoring too.
+  await expect(fixLine).toContainText('turn on detailed monitoring');
+  await expect(fixLine).toContainText('open to the whole internet');
+  await expect(fixLine).toContainText('turn on termination protection');
   await fixLine.getByRole('button').first().click();
   const proof = mei.getByRole('dialog');
   await expect(proof).toContainText(fixes);

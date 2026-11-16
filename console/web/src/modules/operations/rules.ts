@@ -67,6 +67,8 @@ export function rulesFacts(p: Rules, now = new Date()): CardFacts {
     title: o.label,
     text: `${o.targets.join(', ')} · Rule not met: ${o.rules.join('; ')}`,
     badge: severity(o.severity),
+    // The old card's tick box: the fixes that need no extra money are ticked first (row 41).
+    ticked: o.ticked,
   }));
   const person: Row[] = (p.person ?? []).map((g) => ({
     id: g.rule,
@@ -121,9 +123,10 @@ export function rulesFacts(p: Rules, now = new Date()): CardFacts {
   };
 }
 
-/** The Rules buttons (M5, slice 3), as on the old card. Check now runs at once. The fix covers the fixes the old card
- * ticks first; the bridge refuses it when the list changed since this page read it (`set`). */
-export function rulesCommands(p: Rules): CardCommand[] {
+/** The Rules buttons (M5, slice 3), as on the old card. Check now runs at once. The fix covers the fixes the person
+ * ticked (row 41), or the card's own ticks before any tick; the bridge refuses it when the list changed since this page
+ * read it (`set`). Nothing ticked: the button stays, disabled, and asks for nothing. */
+export function rulesCommands(p: Rules, chosen?: ReadonlySet<string>): CardCommand[] {
   const check: CardCommand = {
     id: 'rule-check',
     title: 'Check now',
@@ -131,18 +134,19 @@ export function rulesCommands(p: Rules): CardCommand[] {
     input: {},
     said: 'Check started. This page follows it.',
   };
-  const chosen = (p.offers ?? []).filter((o) => o.ticked);
-  const targets = chosen.reduce((n, o) => n + o.targets.length, 0);
+  const picked = (p.offers ?? []).filter((o) => (chosen ? chosen.has(o.fix) : o.ticked));
+  const targets = picked.reduce((n, o) => n + o.targets.length, 0);
   return [
-    ...(p.checked && p.fresh && p.set && chosen.length
+    ...(p.checked && p.fresh && p.set && (p.offers ?? []).length
       ? [
           {
             id: 'rule-fix',
             title: `Ask to fix ${plural(targets, 'finding')}`,
             action: 'operations.rule-fix',
-            input: { set: p.set, fixes: chosen.map((o) => o.fix) },
+            input: { set: p.set, fixes: picked.map((o) => o.fix) },
             said: 'Asked. A manager who did not ask decides, in Approvals.',
             ends: 'asked' as const,
+            disabled: !picked.length,
           },
         ]
       : []),

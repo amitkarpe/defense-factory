@@ -215,6 +215,7 @@ export const operationsPages: PageModule = {
       View: cardView<Rules>('rules', 'Rules', (a) => rulesFacts(a), {
         commands: rulesCommands,
         job: (a) => a.job?.id,
+        ask: 'operations.rule-fix',
       }),
     },
     {
