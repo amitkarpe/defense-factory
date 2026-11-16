@@ -1,6 +1,6 @@
 // The proof of a fix on its Audit line (Goal 41, M2): what the old page's proof page said, as detail fields. The lab
 // tests read these, so the console keeps every check of the old proof page (docs/foundation/G41.md, decision 3).
-import { summarize, type Approval, type Proof } from '../../../../../app/src/core/ledger.ts';
+import { summarize, type Approval, type Proof, type Undo } from '../../../../../app/src/core/ledger.ts';
 import { span } from '../../../../../app/src/core/critical.ts';
 
 export const TEST_WORDS = 'Test approval by agent. Not a human approval.';
@@ -30,10 +30,23 @@ function serverChanges(p: Proof): { label: string; value: string }[] {
   });
 }
 
+/**
+ * One roll-back as the old proof page wrote it (Goal 42, slice 2.2): an offer says what it would take back, in the old
+ * page's words ("the whole server back to the disk snapshot taken before the fix (...); the server restarts once");
+ * a roll-back that was tried says what became of it.
+ */
+function undoValue(u: Undo): string {
+  if (u.state !== 'offered') return `${u.server}: ${u.pkg}. ${u.note}`;
+  const back = [...new Set(u.packages.map((k) => `${k.name} back to ${k.from}`))].join(', ');
+  if (!back) return `${u.server}: ${u.pkg}`;
+  return u.how === 'snapshot'
+    ? `${u.server}: the whole server back to the disk snapshot taken before the fix (${back}); the server restarts once`
+    : `${u.server}: ${back}`;
+}
+
 export function proofFields(p: Proof): { label: string; value: string }[] {
   const sum = summarize(p.results);
   const plural = sum.total === 1 ? '' : 's';
-  const undone = (p.undo ?? []).filter((u) => u.state !== 'offered');
   return [
     { label: 'Proof', value: `${sum.fixed} of ${sum.total} server${plural} fixed and checked again.` },
     { label: 'Advisory', value: p.plan.files.join(', ') },
@@ -61,6 +74,6 @@ export function proofFields(p: Proof): { label: string; value: string }[] {
     ...(p.summary ? [{ label: 'AI agent', value: `🤖 ${p.summary}` }] : []),
     ...(p.scanner ? [{ label: 'Second check', value: p.scanner.note }] : []),
     ...sum.open.map((o, i) => ({ label: `Not fixed ${i + 1}`, value: o })),
-    ...undone.map((u, i) => ({ label: `Roll-back ${i + 1}`, value: `${u.server}: ${u.pkg}. ${u.note}` })),
+    ...(p.undo ?? []).map((u, i) => ({ label: `Roll-back ${i + 1}`, value: undoValue(u) })),
   ];
 }

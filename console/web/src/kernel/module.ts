@@ -64,12 +64,17 @@ export interface ListToolsKit extends ActionKit {
 }
 
 /** A button of the selection bar. */
-export interface SelectionAction {
+export interface SelectionAction<T = unknown> {
   id: string;
   title: string;
   icon: Icon;
   /** The action of the policy table, for example "audit.export". The button shows only for a role that has it. */
   action: string;
+  /**
+   * Show the button only for one selected line, for example only a fix with a roll-back on offer. The button is off
+   * while that line is not loaded. Without this, the action shows for every selection.
+   */
+  shown?(row: T): boolean;
   /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on.
    * `answer`: what the person wrote in the `ask` drawer. */
   run(selection: SelectionBody, kit: ActionKit, answer?: string): Promise<string>;
@@ -135,7 +140,7 @@ export interface ListPage<T> {
     fields: readonly { label: string; value: string; code?: boolean }[];
   };
   /** The buttons of the selection bar. */
-  actions: readonly SelectionAction[];
+  actions: readonly SelectionAction<T>[];
   /** What to say when the list has no row at all. */
   empty: { title: string; text: string };
 }

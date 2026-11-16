@@ -185,6 +185,13 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   });
 
   const selectedCount = picked.count(total);
+  // The one line of an action that shows for one line only. It is null while that line is not loaded.
+  const one = ((): T | null => {
+    if (selectedCount !== 1) return null;
+    if (selection.all) return cache.find((line) => !selection.except.has(page.id(line)));
+    const [id] = [...selection.ids];
+    return id === undefined ? null : cache.find((line) => page.id(line) === id);
+  })();
   const all = selection.all && selection.except.size === 0 ? 'all' : selectedCount > 0 ? 'some' : 'none';
   const kit = useMemo<ActionKit>(
     () => ({ post: (path, body) => door.post(path, body, newKey()), get: door.get, save: saveFile }),
@@ -214,7 +221,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const visible = query.columns?.length
     ? page.columns.filter((c) => c.opens || query.columns!.includes(c.id))
     : page.columns;
-  const run = async (action: SelectionAction, answer?: string) => {
+  const run = async <A,>(action: SelectionAction<A>, answer?: string) => {
     try {
       // An empty answer says nothing: the action stopped by itself (a page that the person left).
       const words = await action.run(forServer(selection), { ...kit, signal: life.current?.signal }, answer);
@@ -314,6 +321,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         )}
         {page.actions
           .filter((action) => !action.mockOnly || meta.mode === 'MOCK')
+          .filter((action) => !action.shown || (one !== null && action.shown(one)))
           .map((action) => (
             <ActionButton
               key={action.id}
@@ -380,10 +388,10 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 }
 
 /** A button of the selection bar. It shows only when the person's role has the action. */
-function ActionButton(props: {
-  action: SelectionAction;
+function ActionButton<T>(props: {
+  action: SelectionAction<T>;
   disabled: boolean;
-  onRun(action: SelectionAction, answer?: string): Promise<void>;
+  onRun(action: SelectionAction<T>, answer?: string): Promise<void>;
 }) {
   const may = useMay(props.action.action);
   const [busy, setBusy] = useState(false);

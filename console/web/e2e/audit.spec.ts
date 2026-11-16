@@ -216,6 +216,158 @@ test('Audit: who wrote a line and its approval show as on the old page', async (
   await expect(detail.getByText('Work ended')).toBeVisible();
 });
 
+// Goal 42, slice 2.2 (FUTURE rows 49 and 64): a fix that stopped offers its roll-back on the Audit line, in the old
+// page's words. One click asks; a manager who did not ask decides in Approvals. A reader may not ask.
+test('G42 M2.2: a stopped fix shows its roll-back offer, and asks it from the line', async ({
+  page,
+  request,
+}) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const plan = (createdAt: string) => ({
+    createdAt,
+    files: ['lab-advisory.csv'],
+    targets: [],
+    digest: 'd'.repeat(64),
+  });
+  const curl = { name: 'curl-minimal', from: '8.0.0', to: '8.0.1' };
+  const sudo = { name: 'sudo', from: '1.9.14', to: '1.9.15' };
+  const lines = [
+    {
+      id: 'l-fix-2',
+      at: at(2),
+      kind: 'approved',
+      mode: 'LAB',
+      who: 'Mei Lin',
+      approval: 'HUMAN',
+      what: 'Stopped. 1 of 2 servers fixed',
+      outcome: 'The fix stopped: lab-b not healthy after the fix. A person looks.',
+      proof: {
+        plan: plan(at(1)),
+        results: [
+          {
+            server: 'lab-a',
+            pkg: 'curl-minimal',
+            fixedVersion: '8.0.1',
+            status: 'fixed',
+            checks: 1,
+            note: '',
+          },
+          {
+            server: 'lab-b',
+            pkg: 'sudo',
+            fixedVersion: '1.9.15',
+            status: 'not-fixed',
+            checks: 0,
+            note: 'did not install',
+          },
+        ],
+        finishedAt: at(3),
+        openItems: [],
+        mode: 'LAB',
+        undo: [
+          {
+            server: 'lab-a',
+            pkg: 'curl-minimal',
+            transaction: 7,
+            packages: [curl],
+            state: 'offered',
+            note: '',
+          },
+          {
+            server: 'lab-b',
+            pkg: 'sudo',
+            transaction: 0,
+            packages: [sudo],
+            how: 'snapshot',
+            state: 'offered',
+            note: '',
+          },
+        ],
+      },
+    },
+    {
+      id: 'l-fix-1',
+      at: at(1),
+      kind: 'approved',
+      mode: 'LAB',
+      who: 'Mei Lin',
+      approval: 'HUMAN',
+      what: 'Rolled back and checked on 1 server',
+      outcome: 'The roll-back is done.',
+      proof: {
+        plan: plan(at(0)),
+        results: [
+          {
+            server: 'lab-a',
+            pkg: 'curl-minimal',
+            fixedVersion: '8.0.1',
+            status: 'rolled-back',
+            checks: 1,
+            note: '',
+          },
+        ],
+        finishedAt: at(1),
+        openItems: [],
+        mode: 'LAB',
+        undo: [
+          {
+            server: 'lab-a',
+            pkg: 'curl-minimal',
+            transaction: 7,
+            packages: [curl],
+            state: 'done',
+            note: 'Rolled back and checked: curl-minimal is 8.0.0 again.',
+          },
+        ],
+      },
+    },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(5) } });
+  });
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const stopped = page.locator('[role="row"][data-row="l-fix-2"]');
+
+  // The reader may read the offer, but may not ask: no Roll back action.
+  await stopped.getByRole('checkbox').check();
+  await expect(page.locator('[data-action="rollback"]')).toHaveCount(0);
+
+  // The drawer gives each offer the old page's words: the package change, then the whole server with its restart.
+  await stopped.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByText('Roll-back 1')).toBeVisible();
+  await expect(drawer).toContainText('lab-a: curl-minimal back to 8.0.0');
+  await expect(drawer.getByText('Roll-back 2')).toBeVisible();
+  await expect(drawer).toContainText(
+    'lab-b: the whole server back to the disk snapshot taken before the fix (sudo back to 1.9.14); the server restarts once',
+  );
+  await page.keyboard.press('Escape');
+
+  // A person who may ask sees the action on a fix with an offer, and not on one with nothing to take back.
+  await as(page, await personFor(request, 'operations.fix-rollback'));
+  await stopped.getByRole('checkbox').check();
+  await expect(page.locator('[data-action="rollback"]')).toBeVisible();
+  await stopped.getByRole('checkbox').uncheck();
+  const done = page.locator('[role="row"][data-row="l-fix-1"]');
+  await done.getByRole('checkbox').check();
+  await expect(page.locator('[data-action="rollback"]')).toHaveCount(0);
+
+  // One click asks. Nothing runs: the request waits in Approvals for a manager who did not ask.
+  await done.getByRole('checkbox').uncheck();
+  await stopped.getByRole('checkbox').check();
+  await page.locator('[data-action="rollback"]').click();
+  await expect(note(page, 'Asked. A manager who did not ask decides, in Approvals.')).toBeVisible();
+  await page.goto('/approvals');
+  await expect(page.getByRole('row').filter({ hasText: 'Roll back a fix' })).toContainText(
+    'Waits for a second person',
+  );
+  await shot(page, 'audit-rollback-asked');
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {

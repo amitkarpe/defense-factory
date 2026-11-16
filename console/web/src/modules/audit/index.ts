@@ -8,8 +8,9 @@ import {
   type LedgerEntry,
 } from '../../../../../app/src/core/ledger.ts';
 import type { ListPage, PageModule } from '../../kernel/module.ts';
-import { DownloadIcon, LogIcon, SourcesIcon, time, type Tone } from '../../kernel/ui/index.ts';
+import { DownloadIcon, LogIcon, RefreshIcon, SourcesIcon, time, type Tone } from '../../kernel/ui/index.ts';
 import type { Trail } from '../../../../../app/src/core/trail.ts';
+import { asked, confirmed, type Answered } from '../operations/api.ts';
 import { ImportTool } from './ImportTool.tsx';
 import { approvalWords, proofFields } from './proof.ts';
 import { trailWords } from './trail.ts';
@@ -110,6 +111,25 @@ const audit: ListPage<LedgerEntry> = {
         if (!('ids' in selection)) throw new Error('Pick one line.');
         const t = await kit.get<Trail>(`/v1/audit/entries/${encodeURIComponent(selection.ids[0])}/trail`);
         return trailWords(t);
+      },
+    },
+    {
+      // A roll-back of a fix that stopped (Goal 42, slice 2.2: FUTURE rows 49 and 64). The line offers it, a person
+      // asks, and a manager who did not ask decides it in Approvals. The console never rolls a fix back by itself.
+      id: 'rollback',
+      title: 'Roll back',
+      icon: RefreshIcon,
+      action: 'operations.fix-rollback',
+      one: true,
+      // Only a fix whose proof still offers a roll-back: one already asked or done is not offered again.
+      shown: (e) => e.kind === 'approved' && (e.proof?.undo ?? []).some((u) => u.state === 'offered'),
+      run: async (selection, kit) => {
+        if (!('ids' in selection)) throw new Error('Pick one line.');
+        const ask = asked('fix-rollback', 'Roll back', { entryId: selection.ids[0] });
+        const answer = await kit.post<Answered>('/v1/operations/commands/fix-rollback', {
+          input: ask.input,
+        });
+        return confirmed(answer, ask.said, ask.ends);
       },
     },
   ],
