@@ -74,15 +74,17 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
+Until Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed, this section is the only manager. After that Issue is closed, the manager is the one named under "Sole writer after Goal 42". This section does not then add a second approver. Its lab limits stay.
+
 ## Sole writer after Goal 42
 
 Amit, 16 Nov 2026, 22:10 SGT: "Adopt 1000X in DF POLICY.md: DF builder becomes the sole writer once Goal 42 finishes".
 
-This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). Manager: Grok Bot, "Defense Factory Chief of Staff".
+This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). Once Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed, the manager is Grok Bot, "Defense Factory Chief of Staff". Until then, the only manager is the one in "Manager" above.
 
-The sole writer is the Cursor cloud session "DF builder". That starts only once Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed. Until that Issue is closed, the Goal 42 writer (the oo-fix lane) stays the sole writer, and the merge rules stay as they are today: the gatekeeper merges at the exact head after `./ci.sh` is green.
+The sole writer is the Cursor cloud session "DF builder". That starts only once that Issue is closed. Until then, the Goal 42 writer (the oo-fix lane) stays the sole writer, and the merge rules stay as they are today: the gatekeeper merges at the exact head after `./ci.sh` is green.
 
-No DEV AWS account is bound yet. AWS execution stays off until Amit names one. Stop gates stay with Amit: PROD, other accounts, credentials, public output, deletion of others' data, and material cost.
+No DEV AWS account is bound yet. DEV AWS execution stays off until Amit names one. The personal lab grant in this file stays (profile `lab`, Region `ap-southeast-1`). Stop gates stay with Amit: PROD, other accounts, credentials, public output, deletion of others' data, and material cost.
 
 ## Stop gates
 
