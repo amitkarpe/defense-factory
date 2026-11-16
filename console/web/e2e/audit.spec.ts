@@ -470,6 +470,91 @@ test('G42 M2.3: a fix’s proof prints as a PDF, and only the proof', async ({ p
   await expect(drawer.getByRole('button', { name: 'Print or save as PDF' })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.1 (FUTURE row 56): a patch install's proof, on its Audit line. The drawer says what the install
+// did, whether a restart was allowed, how many patches the set had, and each server's missing and restart-pending
+// before and after, with its result. A line with no patch proof shows none of these rows.
+test('G42 M3.1: a patched line shows the install’s proof, before and after on each server', async ({
+  page,
+}) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const state = (server: string, missing: number, restartPending: number, minute: number) => ({
+    server,
+    operation: 'Install',
+    at: at(minute),
+    missing,
+    security: 0,
+    installed: 40,
+    restartPending,
+    failed: 0,
+  });
+  const lines = [
+    {
+      id: 'l-patch',
+      at: at(20),
+      kind: 'patched',
+      mode: 'MOCK',
+      who: 'Defense Factory, by itself',
+      approval: 'TEST',
+      what: 'Weekly patching: 98 patches on 2 servers (lab-a, lab-b), no restart',
+      outcome: 'Installed and read back on 2 servers; restart pending: lab-a.',
+      patch: {
+        before: [state('lab-a', 98, 0, 5), state('lab-b', 12, 1, 5)],
+        after: [state('lab-a', 0, 2, 15), state('lab-b', 0, 0, 15)],
+        results: [
+          { server: 'lab-a', status: 'installed', note: 'Patch Manager reports the install as done.' },
+          { server: 'lab-b', status: 'installed', note: 'Patch Manager reports the install as done.' },
+        ],
+        restart: false,
+        patches: 98,
+        startedAt: at(10),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Systems Manager, AWS document AWS-RunPatchBaseline',
+        reviewer: 'Patch state read back from AWS Patch Manager',
+      },
+    },
+    // A line that is not a patch install has no patch proof, so it draws no per-server row.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const patched = page.locator('[role="row"][data-row="l-patch"]');
+  await patched.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // What the install did: the outcome, the restart that was not allowed, and the size of the approved set.
+  await expect(field('Proof')).toHaveText('Installed and read back on 2 servers; restart pending: lab-a.');
+  await expect(field('Restart')).toHaveText('The servers were not allowed to restart.');
+  await expect(field('Patches')).toHaveText('98 patches in the approved set');
+  // Each server, before and after, with what became of it.
+  await expect(field('Server lab-a')).toHaveText(
+    'Missing before 98, after 0; waiting for a restart before 0, after 2. Result: installed.',
+  );
+  await expect(field('Server lab-b')).toHaveText(
+    'Missing before 12, after 0; waiting for a restart before 1, after 0. Result: installed.',
+  );
+  // Who approved it, and that it was a test approval.
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-patch-proof');
+  await page.keyboard.press('Escape');
+
+  // A line with no patch proof draws no per-server row.
+  await row(page, 1).getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Server lab-/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Patches$/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {

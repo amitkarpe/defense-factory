@@ -1,8 +1,11 @@
-// The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail.
+// The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
+// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
 import type { Proof } from '../../../../../app/src/core/ledger.ts';
 import { approvalWords, proofFields } from './proof.ts';
+import { patchFields } from './proof-patch.ts';
 
 const result = (server: string, status: 'fixed' | 'failed') =>
   ({
@@ -120,4 +123,88 @@ test('what changed on a server with a confirmed change and a fix that did not co
     },
     { label: 'What changed on lab-b', value: 'Not touched' },
   ]);
+});
+
+// ---------- the patch proof (Goal 42, M3 slice 3.1: FUTURE row 56) ----------
+
+const patchState = (server: string, missing: number, restartPending: number): PatchState => ({
+  server,
+  operation: 'Install',
+  at: '2026-11-14T10:10:00.000Z',
+  missing,
+  security: Math.min(missing, 2),
+  installed: 40,
+  restartPending,
+  failed: 0,
+});
+
+const patchProof = (more: Partial<PatchProof> = {}): PatchProof => ({
+  before: [patchState('lab-a', 98, 0), patchState('lab-b', 12, 1)],
+  after: [patchState('lab-a', 0, 2), patchState('lab-b', 0, 0)],
+  results: [
+    { server: 'lab-a', status: 'installed', note: 'Patch Manager reports the install as done.' },
+    { server: 'lab-b', status: 'installed', note: 'Patch Manager reports the install as done.' },
+  ],
+  restart: false,
+  patches: 98,
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:20:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'AWS Systems Manager, AWS document AWS-RunPatchBaseline',
+  reviewer: 'Patch state read back from AWS Patch Manager',
+  ...more,
+});
+
+const byLabel = (fields: { label: string; value: string }[]): Record<string, string> =>
+  Object.fromEntries(fields.map((f) => [f.label, f.value]));
+
+test('a patch proof: what the install did, the restart, the set, and every server before and after', () => {
+  const f = byLabel(patchFields(patchProof()));
+  const plural = 'Installed and read back on 2 servers; restart pending: lab-a.';
+  assert.equal(f['Proof'], plural);
+  assert.equal(f['Restart'], 'The servers were not allowed to restart.');
+  assert.equal(f['Patches'], '98 patches in the approved set');
+  assert.equal(
+    f['Server lab-a'],
+    'Missing before 98, after 0; waiting for a restart before 0, after 2. Result: installed.',
+  );
+  assert.equal(
+    f['Server lab-b'],
+    'Missing before 12, after 0; waiting for a restart before 1, after 0. Result: installed.',
+  );
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a patch proof of an install that was allowed to restart, and one that stopped on a server', () => {
+  const restarted = byLabel(patchFields(patchProof({ restart: true, patches: 1 })));
+  assert.equal(restarted['Restart'], 'The servers were allowed to restart after the install.');
+  assert.equal(restarted['Patches'], '1 patch in the approved set');
+
+  const stopped = patchProof({
+    results: [
+      { server: 'lab-a', status: 'installed', note: 'Patch Manager reports the install as done.' },
+      { server: 'lab-b', status: 'failed', note: 'The install did not complete. It was not tried again.' },
+    ],
+  });
+  const f = byLabel(patchFields(stopped));
+  assert.equal(f['Proof'], 'Stopped. 1 of 2 servers patched; restart pending: lab-a.');
+  assert.equal(
+    f['Server lab-b'],
+    'Missing before 12, after 0; waiting for a restart before 1, after 0. Result: failed.',
+  );
+});
+
+test('a patch proof with a server that has no state before or after, and no result', () => {
+  const proof = patchProof({
+    before: [patchState('lab-a', 98, 0)],
+    after: [patchState('lab-a', 0, 2), patchState('lab-c', 0, 0)],
+    results: [{ server: 'lab-a', status: 'installed', note: '' }],
+  });
+  const f = byLabel(patchFields(proof));
+  assert.equal(
+    f['Server lab-c'],
+    'Missing before not read, after 0; waiting for a restart before not read, after 0. Result: Not run.',
+  );
+  assert.ok(!('Server lab-b' in f), 'a server of no state and no result is not drawn');
 });

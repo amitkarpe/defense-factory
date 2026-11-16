@@ -13,7 +13,7 @@ import type { Facets, Page } from '../../kernel/list.ts';
 import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { MODULES } from '../index.ts';
-import { auditModule, forViewer } from './index.ts';
+import { auditModule, forViewer, HIDDEN_NOTE } from './index.ts';
 import { MOCK_FORMAT, MOCK_LINES, mockExport, mockText } from './mock.ts';
 import { logFile } from './source.ts';
 
@@ -644,24 +644,12 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
 });
 
 test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
-  // The seven per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice
-  // draws a kind with its own safe projection, none of them may reach a signed-out reader (default-deny).
+  // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice draws a
+  // kind with its own safe projection, none of them may reach a signed-out reader (default-deny). A slice moves its
+  // kind out of this list: `patch` is drawn from safe fields only by G42 M3.1 (the test below it).
   const path = '/Users/example/private/fix.log';
   const note = `Could not read ${path}`;
   const perKind = {
-    patch: {
-      before: [],
-      after: [],
-      results: [{ server: 'lab-a', status: 'failed', note }],
-      restart: false,
-      patches: 1,
-      startedAt: minute(1),
-      finishedAt: minute(2),
-      approver: 'Ben Tan',
-      approval: 'HUMAN',
-      doer: 'AWS Systems Manager',
-      reviewer: note,
-    },
     image: {
       kind: 'replace',
       image: `ami-${path}`,
@@ -928,4 +916,94 @@ test('#299: the reader’s proof checks the rest of the copied values too, by sh
   // A signed-in person still reads the imported line as it is: the check is the reader's view only.
   const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
   assert.ok((await (await signedIn.call(LIST, { 'x-df-session': 'token-1' })).text()).includes(secret));
+});
+
+test('G42 M3.1: a signed-out reader gets only the safe fields of a patch proof, in the list and an export', async () => {
+  // The patch proof of a line (FUTURE row 56) holds a failed install's note, which can name a path of this Mac. A
+  // signed-out reader gets the server names, counts, states and times only, and every note says HIDDEN_NOTE; a state
+  // or a result whose own values are not safe is not shown (#376).
+  const path = '/Users/example/private/patch.log';
+  const state = (server: string, at: string) => ({
+    server,
+    operation: 'Install',
+    at,
+    missing: 3,
+    security: 1,
+    installed: 40,
+    restartPending: 1,
+    failed: 0,
+  });
+  const forged = {
+    before: [
+      state(path, minute(1)),
+      {
+        server: 'lab-b',
+        operation: path,
+        at: path,
+        missing: path,
+        security: 4,
+        installed: 0,
+        restartPending: 0,
+        failed: 2,
+      },
+      state('lab-a', minute(1)),
+    ],
+    after: [state('lab-a', minute(3))],
+    results: [
+      { server: path, status: 'installed', note: path },
+      { server: 'lab-a', status: path, note: path },
+      { server: 'lab-b', status: 'failed', note: `Could not read ${path}` },
+    ],
+    restart: false,
+    patches: 98,
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  const line = entry(1, { kind: 'patched', patch: forged as unknown as LedgerEntry['patch'] });
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // What a signed-out reader gets: a name, a count, a state and a time, and a note that says nothing.
+  const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].patch!;
+  assert.deepEqual(
+    seen.before,
+    [
+      { server: 'lab-b', missing: 0, security: 4, installed: 0, restartPending: 0, failed: 2 },
+      state('lab-a', minute(1)),
+    ],
+    'a state without a safe name is dropped; an operation, a time and a count that are not safe are dropped',
+  );
+  assert.deepEqual(seen.after, [state('lab-a', minute(3))]);
+  assert.deepEqual(seen.results, [{ server: 'lab-b', status: 'failed', note: HIDDEN_NOTE }]);
+  assert.equal(seen.restart, false);
+  assert.equal(seen.patches, 98);
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, undefined, 'a doer that is not a name is dropped');
+  assert.equal(seen.reviewer, undefined, 'a reviewer that is not a name is dropped');
+
+  // A signed-in person still reads the line as it is: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the patch proof as it is');
 });

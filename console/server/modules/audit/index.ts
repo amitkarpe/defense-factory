@@ -2,6 +2,7 @@
 // It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
+import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
@@ -56,6 +57,15 @@ const TARGET_STATUS: ReadonlySet<string> = new Set([
 ]);
 const UNDO_STATE: ReadonlySet<string> = new Set(['offered', 'running', 'done', 'failed', 'unknown']);
 const SCANNER_STATE: ReadonlySet<string> = new Set(['waiting', 'agrees', 'disagrees', 'not-checked']);
+/** The words a patch proof may hold for what became of one server's install. Anything else is not shown. */
+const PATCH_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'installing',
+  'installed',
+  'failed',
+  'unknown',
+  'not-started',
+]);
 const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
   typeof v === 'string' && words.has(v);
 
@@ -130,14 +140,54 @@ function readerProof(p: Proof): Proof {
  * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
  * slice moves its kind out of this list.
  */
-const READER_HIDDEN_PROOFS = ['patch', 'image', 'made', 'rules', 'containers', 'functions', 'tidy'] as const;
+const READER_HIDDEN_PROOFS = ['image', 'made', 'rules', 'containers', 'functions', 'tidy'] as const;
 
-/** A line as this person may see it: a signed-out reader gets the reader's proof and no per-kind proof; anybody else the line as it is. */
+/** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
+const patchCount = (n: unknown): number =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+
+/**
+ * The patch proof that a signed-out reader sees (G42 M3 slice 3.1, as `readerProof` does for a fix): built from a
+ * short list of safe fields (server names, counts, states and times, and the approver's name), never by masking a copy.
+ * A state or a result whose own values are not safe is not shown, and every note says HIDDEN_NOTE. The drawer draws no
+ * doer and no reviewer for an install, so a reader gets neither. A field added to PatchProof later stays hidden.
+ */
+function readerPatch(p: PatchProof): PatchProof {
+  const state = (s: PatchState): PatchState => ({
+    server: s.server,
+    ...(s.operation === 'Scan' || s.operation === 'Install' ? { operation: s.operation } : {}),
+    ...(isTime(s.at) ? { at: s.at } : {}),
+    missing: patchCount(s.missing),
+    security: patchCount(s.security),
+    installed: patchCount(s.installed),
+    restartPending: patchCount(s.restartPending),
+    failed: patchCount(s.failed),
+  });
+  return {
+    // A state without a safe name has no row to show.
+    before: p.before.filter((s) => isName(s.server)).map(state),
+    after: p.after.filter((s) => isName(s.server)).map(state),
+    // A result without a safe name, or with a status that is not a known word, is not shown.
+    results: p.results
+      .filter((r) => isName(r.server) && isOneOf(PATCH_STATUS, r.status))
+      .map((r) => ({ server: r.server, status: r.status, note: HIDDEN_NOTE })),
+    restart: p.restart === true,
+    patches: patchCount(p.patches),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+  } as PatchProof;
+}
+
+/** A line as this person may see it: a signed-out reader gets the reader's proofs and no other per-kind proof; anybody else the line as it is. */
 export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
   const safe: LedgerEntry = { ...entry };
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
-  return entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
+  const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
+  // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
+  return entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
 }
 
 /**

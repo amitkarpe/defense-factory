@@ -103,7 +103,10 @@ test("an automatic run of a new type with no result is open for 3 hours, then it
   assert.equal(openAutoRuns([open], new Date("2026-11-16T02:00:00Z")).length, 1);
   assert.equal(openAutoRuns([open], new Date("2026-11-16T05:00:00Z")).length, 0);
   const log = [line("promoted", "rule-fix", "2026-11-09T02:00:00Z"), open];
-  assert.ok(rec(log, "rule-fix").promoted, "while it is open the promotion stays");
+  // The log is read at a fixed instant, as the two checks above are: a record read at the wall clock would go stale
+  // once 3 hours passed after the run, and this check would fail for no reason on a later day.
+  const stays = earnedRecord(log, new Date("2026-11-16T02:00:00Z")).find((t) => t.id === "rule-fix")!;
+  assert.ok(stays.promoted, "while it is open the promotion stays");
   const late = earnedRecord(log, new Date("2026-11-16T05:00:00Z")).find((t) => t.id === "rule-fix")!;
   assert.equal(late.promoted, undefined);
   assert.match(late.demoted!.why, /did not finish/);
