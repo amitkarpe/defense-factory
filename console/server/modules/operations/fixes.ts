@@ -12,12 +12,12 @@ import { SAMPLE_TEAM_LEADER } from '../../../../app/src/core/sample.ts';
 import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
 import { Refusal } from '../../kernel/auth.ts';
+import { MAX_BODY } from '../../kernel/http.ts';
 import type { Provider } from '../../kernel/module.ts';
 import {
   FILES_TOO_LARGE,
   MAIL_NAME,
   MAX_FILES,
-  MAX_FILES_BYTES,
   PILOT_READS_ONLY,
   TOO_MANY_FILES,
 } from '../../../contract/notice.ts';
@@ -68,8 +68,22 @@ export const noticeDrop = {
       if (!name || !body.trim()) throw new Refusal(400, 'Paste the notice.');
       return { name, text: body };
     });
-    const bytes = files.reduce((n, x) => n + new TextEncoder().encode(x.text).length, 0);
-    if (bytes > MAX_FILES_BYTES) throw new Refusal(400, FILES_TOO_LARGE);
+    // Two files can arrive under one name (picked in two goes, or a mail's attachments): the next one gets a
+    // number, as a saved copy does. The drop's answers name their file, so two may never carry the same one.
+    const used = new Set<string>();
+    for (const file of files) {
+      const ext = /\.[^.]*$/.exec(file.name)?.[0] ?? '';
+      const base = file.name.slice(0, file.name.length - ext.length);
+      for (let n = 2; used.has(file.name); n += 1) {
+        const tag = ` (${n})`;
+        file.name = `${base.slice(0, 120 - ext.length - tag.length)}${tag}${ext}`;
+      }
+      used.add(file.name);
+    }
+    // The request itself is limited to 1 MB (this route's MAX_BODY): the JSON around the files, their names and
+    // the escaping count too. So the encoded request is checked, with room for the fields next to `input`.
+    const sent = new TextEncoder().encode(JSON.stringify({ input: { files } })).length;
+    if (sent > MAX_BODY - 256) throw new Refusal(400, FILES_TOO_LARGE);
     // recordOnly: the bridge records the notice and never starts a fix by itself, also of an earned type (PR #270).
     return { files, names: files.map((x) => x.name), recordOnly: true };
   },

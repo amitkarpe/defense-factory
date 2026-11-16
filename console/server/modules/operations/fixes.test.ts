@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from '../../../../app/src/core/samplenotice.ts';
 import { makeExport } from '../../../../app/src/core/transfer.ts';
+import { FILES_TOO_LARGE } from '../../../contract/notice.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { HIDDEN_ERROR, operationsModule } from './index.ts';
 
@@ -232,4 +233,43 @@ test('LIVE: each step posts its one bridge route with the session of the person 
     assert.equal(unsigned.error, HIDDEN_ERROR, path);
   }
   assert.equal((await s.call('/v1/operations/runs/x', { 'x-df-session': 'ben-token' })).status, 400);
+});
+
+test('MOCK: two files under one name are kept as two, the second with a number in its name', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  const send = sender(s, (name) => ({ 'x-df-person': encodeURIComponent(name) }));
+  // The same basename twice (picked in two goes, or a mail's attachments): the drop's answers name their file,
+  // so the second one gets a number, as a saved copy does (Codex P2 on #365).
+  const files = [
+    {
+      name: 'notice.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2023-38545,curl,8.4.0,Critical\n',
+    },
+    {
+      name: 'notice.csv',
+      text: 'cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n',
+    },
+  ];
+  const drop = await send('/v1/operations/commands/notice-drop', 'Ben Tan', { input: { files } });
+  assert.equal(drop.command?.state, 'done', JSON.stringify(drop));
+  assert.deepEqual((drop.command!.result as { files: string[] }).files, ['notice.csv', 'notice (2).csv']);
+});
+
+test('MOCK: a drop whose request is over 1 MB is refused with the same words as the read', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule()]);
+  // Four files of just under 256 KB: the text alone is within 1 MB, but the request around it (the JSON, the
+  // file names) is over this route's 1 MB body limit. The answer names the files, not the request (Codex P2).
+  const files = [1, 2, 3, 4].map((i) => ({
+    name: `${i}.csv`,
+    text: `cve,package\n${'x'.repeat(256 * 1024 - 64)}`,
+  }));
+  const over = await s.call(
+    '/v1/operations/commands/notice-drop',
+    { ...PAGE, 'x-df-person': encodeURIComponent('Ben Tan'), 'idempotency-key': key() },
+    post(JSON.stringify({ input: { files } })),
+  );
+  assert.equal(over.status, 400);
+  const body = await over.text();
+  assert.deepEqual(JSON.parse(body), { error: FILES_TOO_LARGE });
+  assert.equal(body.includes('cve,package'), false);
 });
