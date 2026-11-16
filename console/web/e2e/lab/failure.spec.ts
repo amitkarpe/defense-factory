@@ -4,10 +4,9 @@
 // lab/e2e.sh (DF_E2E_LAB=1 and DF_E2E_FAILURE=1, with no DF_E2E_FILE). The working fix must come before the broken one,
 // or nothing would change before the failure.
 //
-// What the console cannot do yet, named here rather than skipped (docs/FUTURE.md row 49):
-// - The old review page's "What changed on each server" block, with its ✅ "changed and checked" line and "not touched":
-//   the console says how the run ended and lists every open fix on the proof (Not fixed 1..3), but it does not list a
-//   confirmed change. The ✅ line has no console home.
+// The proof lists what changed on each server (Goal 42, M2 slice 2.1: "Changed and checked", "Did not complete" and
+// "Not touched"), so the old review page's block has a console home. What the console cannot do yet, named here rather
+// than skipped (docs/FUTURE.md row 49):
 // - The "Roll back" button and its "Yes, roll back": no console control. The spec asks for the roll-back through the
 //   console's own command route, as the page would, and a manager approves it on the Approvals page, so the roll-back
 //   still runs, is checked, and the lab is left as it was (lab/e2e.sh reads the versions back after this step).
@@ -23,6 +22,7 @@ import {
   readNotice,
   SCENARIOS,
   SERVER,
+  server,
   SHOTS,
   signedIn,
 } from './kit.ts';
@@ -30,6 +30,8 @@ import {
 const file = process.env.DF_E2E_FILE ? fromLab(process.env.DF_E2E_FILE) : `${SCENARIOS}/lab-advisory.csv`;
 const ok = process.env.DF_E2E_OK ?? 'curl-minimal';
 const fail = process.env.DF_E2E_FAIL ?? 'sudo';
+const A = server('a');
+const B = server('b');
 /** A new idempotency key for one ask, as the page's own door makes one for each click. */
 const askHeaders = (): Record<string, string> => ({
   'x-df-console': 'page',
@@ -87,27 +89,34 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
   await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
   await ben.screenshot({ path: `${SHOTS}/c-f1b-asked.png`, fullPage: true });
 
-  // 3. Mei approves once. The broken fix stops the run on the first server; the console says it stopped and that a
-  //    person looks (the old page's "Stopped. Not everything was fixed"). A run that stops has a stopped batch, and the
-  //    console's words for that do not name the servers: FUTURE row 60. Step 4 checks both servers in the proof.
+  // 3. Mei approves once. The broken fix stops the run on the first server; the console says it stopped, names both
+  //    servers that are not fixed, and says that a person looks (the old page's "Stopped. Not everything was fixed":
+  //    FUTURE row 60). The second half of the match is the run without a stopped batch, whose own note names the server.
   const mei = await signedIn(browser, 'Mei Lin');
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
   const stopped = note(
     mei,
-    /The fix (stopped before every server was done|ended: 0 of 2 servers fixed)\. A person looks/,
+    new RegExp(
+      `The fix (stopped before every server was done: ${A}, ${B} not fixed|ended: 0 of 2 servers fixed)`,
+    ),
   );
   await expect(stopped).toBeVisible({ timeout: 10 * 60_000 });
   await mei.screenshot({ path: `${SHOTS}/c-f2-stopped.png`, fullPage: true });
 
-  // 4. The proof on the fix's Audit line: no server is fixed, and every open fix is listed with its server. The second
-  //    server's two fixes say "Not touched, because the fix did not complete on …-a": the old "server b: not touched".
+  // 4. The proof on the fix's Audit line: no server is fixed, and every open fix is listed with its server. The proof
+  //    also says what changed on each server (FUTURE row 49): the confirmed change on the first server, the fix that
+  //    did not complete, and "Not touched" for the server never sent a fix. The second server's two fixes say "Not
+  //    touched, because the fix did not complete on …-a": the old "server b: not touched".
   const line = await auditLine(mei, /Stopped\. 0 of 2 servers fixed/);
   const entryId = await line.getAttribute('data-row');
   expect(entryId, 'the fix line has its log id').toBeTruthy();
   await line.getByRole('button').first().click();
   const proof = mei.getByRole('dialog');
   await expect(field(proof, 'Proof')).toHaveText('0 of 2 servers fixed and checked again.');
+  await expect(field(proof, `What changed on ${A}`)).toContainText('Changed and checked');
+  await expect(field(proof, `What changed on ${A}`)).toContainText('Did not complete');
+  await expect(field(proof, `What changed on ${B}`)).toHaveText('Not touched');
   await expect(proof.locator('dt', { hasText: /^Not fixed \d+$/ })).toHaveCount(3);
   await expect(proof).toContainText(/-a: sudo\./);
   await expect(proof).toContainText(/Not touched, because the fix did not complete on \S+-a\./);
