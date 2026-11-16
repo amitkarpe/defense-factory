@@ -28,13 +28,15 @@ export interface Fact {
   icon: IconName;
   at?: string;
 }
-/** One row of a panel. `at`: a time the page writes after the text. */
+/** One row of a panel. `at`: a time the page writes after the text. `ticked`: the row is one of the fixes the page asks
+ * for, with a tick box; this is its tick when the page opens (row 41). */
 export interface Row {
   id: string;
   title: string;
   text: string;
   badge?: { text: string; tone: Tone };
   at?: string;
+  ticked?: boolean;
 }
 export interface PanelFacts {
   title: string;
@@ -80,6 +82,8 @@ export interface CardCommand {
   /** What the server's answer must say before the page says `said`: a job started (the default); "asked" (a change
    * waits for a second person); "done" (a check whose answer is the card itself, at once). */
   ends?: Ends;
+  /** Shown, but not offered: nothing is ticked, so there is nothing to ask (row 41). */
+  disabled?: boolean;
 }
 /** The server's answer to an ask or an approval: the journal's request. */
 export interface Answered {

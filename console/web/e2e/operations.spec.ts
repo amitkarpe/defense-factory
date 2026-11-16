@@ -57,8 +57,74 @@ test('Rules: the sample after its check, with fixes on offer and the rest of the
   ).toBeVisible();
   // A reader sees no button: checks and changes are for ops and managers (M5).
   await expect(page.getByRole('main').getByRole('button', { name: /check|fix|approve/i })).toHaveCount(0);
+  // And no tick box: a person who cannot ask chooses nothing (row 41).
+  await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'rules-light');
+});
+
+// Row 41 (Goal 42, slice 4.1): the fixes on offer have a tick box, as the old card's had. Only the ticked ones are asked.
+test('Rules: a person ticks the fixes to ask for, and the ask covers only those', async ({
+  page,
+  request,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  // One who may ask for a rule fix but not decide it.
+  const ops = may('operations.rule-fix').find((n) => !may('operations.decide').includes(n))!;
+  // The ask is caught before it reaches the sample (whose fixes move on after one): the page still says "Asked".
+  const sent: { set: string; fixes: string[] }[] = [];
+  await page.route('**/v1/operations/commands/rule-fix', async (route) => {
+    sent.push((route.request().postDataJSON() as { input: { set: string; fixes: string[] } }).input);
+    await route.fulfill({ json: { command: { state: 'asked', result: { pendingId: 'sample-ask' } } } });
+  });
+  await page.goto('/rules');
+  await as(page, ops);
+  const offers = page.getByRole('region', { name: 'Fixes on offer' });
+  const inbound = offers.getByRole('listitem').filter({ hasText: 'open to the whole internet' });
+  const stack = offers.getByRole('listitem').filter({ hasText: 'termination protection' });
+  const monitor = offers.getByRole('listitem').filter({ hasText: 'detailed monitoring' });
+  const boxes = offers.getByRole('checkbox');
+  const ask = page.locator('[data-action="rule-fix"]');
+  // One tick box for each fix on offer, ticked as the card of the old page had it: the one that costs money is not ticked.
+  const offersInCard = await offers.getByRole('listitem').count();
+  await expect(boxes).toHaveCount(offersInCard);
+  await expect(inbound.getByRole('checkbox')).toBeChecked();
+  await expect(stack.getByRole('checkbox')).toBeChecked();
+  await expect(monitor.getByRole('checkbox')).not.toBeChecked();
+  await expect(ask).toHaveText('Ask to fix 6 findings');
+  // Ticking the third adds its two targets: one count, the changes on the named resources.
+  await monitor.getByRole('checkbox').check();
+  await expect(ask).toHaveText('Ask to fix 8 findings');
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await page.mouse.move(0, 0);
+  await shot(page, 'rules-ticks-dark');
+  await page.getByRole('button', { name: 'Use the light look' }).click();
+  await page.mouse.move(0, 0);
+  await shot(page, 'rules-ticks-light');
+  // Unticking every fix leaves nothing to ask: the button stays and is disabled.
+  for (const box of await boxes.all()) await box.uncheck();
+  await expect(ask).toBeDisabled();
+  await expect(boxes).toHaveCount(offersInCard);
+  // The third alone: the ask sends that fix only, as the server takes any subset of the list.
+  await monitor.getByRole('checkbox').check();
+  await expect(ask).toHaveText('Ask to fix 2 findings');
+  await ask.click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  expect(sent).toHaveLength(1);
+  expect(sent[0].fixes).toEqual(['monitor-server']);
+  expect(sent[0].set).not.toBe('');
+  // A reload goes back to the card's own ticks.
+  await page.reload();
+  await expect(inbound.getByRole('checkbox')).toBeChecked();
+  await expect(monitor.getByRole('checkbox')).not.toBeChecked();
+  await expect(ask).toHaveText('Ask to fix 6 findings');
+  expect(await findings(page)).toEqual([]);
 });
 
 test('a page reads its card again while work runs on the old page, and stops when it is done', async ({

@@ -3,6 +3,7 @@
 import { Children, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge, type Tone } from './badge.tsx';
+import { Checkbox } from './checkbox.tsx';
 import { cx } from './cx.ts';
 import { count } from './format.ts';
 import { DownRightIcon, NextIcon, UpRightIcon, type Icon } from './icons.ts';
@@ -305,7 +306,8 @@ export function MeterList(props: {
   );
 }
 
-/** A short list of things, each with one line under it. A row with `to` is a link; `badge` is its state. */
+/** A short list of things, each with one line under it. A row with `to` is a link; `badge` is its state; `tick` is a
+ * box for a person to choose that row (row 41). */
 export function ItemList(props: {
   rows: readonly {
     id: string;
@@ -313,6 +315,7 @@ export function ItemList(props: {
     text: string;
     to?: string;
     badge?: { text: string; tone: Tone };
+    tick?: { label: string; checked: boolean; onChange(next: boolean): void };
   }[];
   empty: string;
 }) {
@@ -323,7 +326,16 @@ export function ItemList(props: {
         const body = (
           <>
             <span className="flex items-center justify-between gap-2">
-              <span className="min-w-0 font-medium md:truncate">{r.title}</span>
+              <span className="flex min-w-0 items-center gap-2">
+                {r.tick && (
+                  <Checkbox
+                    label={r.tick.label}
+                    checked={r.tick.checked}
+                    onChange={(event) => r.tick!.onChange(event.target.checked)}
+                  />
+                )}
+                <span className="min-w-0 font-medium md:truncate">{r.title}</span>
+              </span>
               {r.badge && <Badge tone={r.badge.tone}>{r.badge.text}</Badge>}
             </span>
             <span className="line-clamp-2 text-sm text-muted-foreground">{r.text}</span>

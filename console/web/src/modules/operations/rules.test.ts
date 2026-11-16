@@ -1,9 +1,10 @@
 // The Rules page's facts (docs/foundation/M4.md, slice 3): no check yet, and the old card's sample after its check.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Rules } from '../../../../contract/operations.ts';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
 import { NOT_CHECKED } from './facts.ts';
-import { rulesFacts } from './rules.ts';
+import { rulesCommands, rulesFacts } from './rules.ts';
 
 test('no rule check yet: "Not checked" on every tile but the due date, and nothing is green', () => {
   const f = rulesFacts({
@@ -47,4 +48,48 @@ test('the old card’s sample after its check: counts, fixes on offer, a person 
     ['EBS volumes are encrypted'],
   );
   assert.equal(f.panels[2].rows[0].badge?.tone, 'danger');
+});
+
+test('the ask covers the fixes the page ticked, and nothing when none is ticked (row 41)', () => {
+  const answer: Rules = {
+    installed: true,
+    checked: true,
+    fresh: true,
+    set: 'the set the page read',
+    due: { at: '2026-11-20T01:00:00.000Z', overdue: false },
+    offers: [
+      {
+        fix: 'close-inbound',
+        label: 'Remove the inbound rules that are open to the whole internet',
+        note: '',
+        ticked: true,
+        targets: ['sample-lab-security-group'],
+        rules: ['Security groups do not allow ingress from the internet to any port'],
+        severity: 'high',
+      },
+      {
+        fix: 'monitor-server',
+        label: 'Turn on detailed monitoring',
+        note: '',
+        ticked: false,
+        targets: ['sample-server-a', 'sample-server-b'],
+        rules: ['EC2 instances have detailed monitoring enabled'],
+        severity: 'low',
+      },
+    ],
+  };
+  const ask = (chosen?: ReadonlySet<string>) =>
+    rulesCommands(answer, chosen).find((c) => c.id === 'rule-fix');
+  // No choice from the page: the card's own ticks, as the old card first showed them.
+  assert.equal(ask()?.title, 'Ask to fix 1 finding');
+  assert.deepEqual(ask()?.input, { set: 'the set the page read', fixes: ['close-inbound'] });
+  assert.ok(!ask()?.disabled);
+  // The third fix costs money: a person ticks it, and its two targets join the ask.
+  assert.equal(ask(new Set(['close-inbound', 'monitor-server']))?.title, 'Ask to fix 3 findings');
+  assert.deepEqual(ask(new Set(['monitor-server']))?.input, {
+    set: 'the set the page read',
+    fixes: ['monitor-server'],
+  });
+  // Nothing ticked: the button stays, disabled, and asks for nothing.
+  assert.equal(ask(new Set())?.disabled, true);
 });

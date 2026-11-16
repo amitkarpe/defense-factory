@@ -64,16 +64,14 @@ const ICONS: Record<IconName, Icon> = {
 export const AGAIN_MS = 5000;
 const withTime = (rows: Row[]) =>
   rows.map((r) => ({ ...r, text: [r.text, r.at ? time(r.at) : ''].filter(Boolean).join(' ') }));
-const panel = (p: PanelFacts) => (
-  <Panel key={p.title} title={p.title} hint={p.hint}>
-    <ItemList rows={withTime(p.rows)} empty={p.empty} />
-  </Panel>
-);
 
 interface CardOptions<A> {
-  commands?(answer: A): CardCommand[];
+  /** `chosen`: the rows the person ticked on the page now (row 41), or the card's own ticks before any tick. */
+  commands?(answer: A, chosen: ReadonlySet<string>): CardCommand[];
   /** The job that runs now. The page reads it while it runs, as the old card did, so the work moves on. */
   job?(answer: A): string | undefined;
+  /** The action the ticked rows are asked for (row 41): a person who may not ask sees no tick box. */
+  ask?: string;
 }
 
 /** The page of one card. `facts`: the card's own pure function. */
@@ -87,7 +85,9 @@ export function cardView<A>(
     const [answer, setAnswer] = useState<A | null>(null),
       [error, setError] = useState(''),
       [busy, setBusy] = useState(''),
-      [asked, setAsked] = useState(0);
+      [asked, setAsked] = useState(0),
+      // The fixes a person ticked on this page (row 41). Empty: every row is as the card shows it, also after a reload.
+      [on, setOn] = useState<Record<string, boolean>>({});
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -135,8 +135,36 @@ export function cardView<A>(
     const from = kit.mode === 'MOCK' ? 'Sample data.' : 'From the bridge on this Mac.';
     const f = facts(answer);
     if (f.empty) return <EmptyState icon={FleetIcon} title={f.empty} text={from} />;
+    // The rows a person may tick: only where the page asks for a change, and only for a person who may ask for it.
+    const ticks = !!options.ask && kit.may(options.ask);
+    const tickOf = (r: Row) => (ticks && r.ticked !== undefined ? (on[r.id] ?? r.ticked) : undefined);
+    const chosen = new Set(
+      f.panels
+        .flatMap((p) => p.rows)
+        .filter((r) => tickOf(r) === true)
+        .map((r) => r.id),
+    );
+    const panel = (p: PanelFacts) => (
+      <Panel key={p.title} title={p.title} hint={p.hint}>
+        <ItemList
+          rows={withTime(p.rows).map((r) => ({
+            ...r,
+            ...(tickOf(r) === undefined
+              ? {}
+              : {
+                  tick: {
+                    label: r.title,
+                    checked: tickOf(r)!,
+                    onChange: (next: boolean) => setOn((was) => ({ ...was, [r.id]: next })),
+                  },
+                }),
+          }))}
+          empty={p.empty}
+        />
+      </Panel>
+    );
     const [first, second, ...rest] = f.panels;
-    const commands = (options.commands?.(answer) ?? []).filter((c) => kit.may(c.action));
+    const commands = (options.commands?.(answer, chosen) ?? []).filter((c) => kit.may(c.action));
     const run = async (c: CardCommand) => {
       setBusy(c.id);
       try {
@@ -167,7 +195,7 @@ export function cardView<A>(
               <Button
                 key={c.id}
                 look="primary"
-                disabled={busy !== ''}
+                disabled={busy !== '' || c.disabled}
                 data-action={c.id}
                 onClick={() => void run(c)}
               >
