@@ -643,6 +643,125 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
   assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
 });
 
+test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
+  // The seven per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice
+  // draws a kind with its own safe projection, none of them may reach a signed-out reader (default-deny).
+  const path = '/Users/example/private/fix.log';
+  const note = `Could not read ${path}`;
+  const perKind = {
+    patch: {
+      before: [],
+      after: [],
+      results: [{ server: 'lab-a', status: 'failed', note }],
+      restart: false,
+      patches: 1,
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'AWS Systems Manager',
+      reviewer: note,
+    },
+    image: {
+      kind: 'replace',
+      image: `ami-${path}`,
+      results: [{ server: 'lab-a', from: 'ami-1', to: 'ami-2', status: 'failed', note }],
+      before: [{ server: 'lab-a', image: `ami-${path}` }],
+      after: [],
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'AWS Systems Manager',
+      reviewer: note,
+    },
+    made: { image: `ami-${path}`, ok: false, online: false, finishedAt: minute(2) },
+    rules: {
+      results: [{ fix: 'tag', resource: `lab ${path}`, status: 'failed', note }],
+      rows: [
+        {
+          rule: 's3-bucket-public',
+          title: 'A bucket is public',
+          severity: 'high',
+          resource: path,
+          before: 'FAIL',
+          after: 'FAIL',
+          picked: true,
+        },
+      ],
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'Prowler',
+      reviewer: note,
+    },
+    containers: {
+      results: [{ tag: 'app', newTag: 'app-new', status: 'failed', note }],
+      images: [],
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'Docker',
+      reviewer: note,
+    },
+    functions: {
+      results: [{ name: 'fn', status: 'failed', note }],
+      functions: [],
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'AWS Lambda',
+      reviewer: note,
+    },
+    tidy: {
+      results: [{ kind: 'disk', name: `vol ${path}`, monthly: 1, status: 'failed', note }],
+      left: 1,
+      startedAt: minute(1),
+      finishedAt: minute(2),
+      approver: 'Ben Tan',
+      approval: 'HUMAN',
+      doer: 'AWS Systems Manager',
+      reviewer: note,
+    },
+  };
+  const kinds = Object.keys(perKind) as (keyof typeof perKind)[];
+  const line = { ...entry(1, { kind: 'patched' }), ...perKind } as unknown as LedgerEntry;
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  const seen = {
+    'the list': (JSON.parse(list) as Page<LedgerEntry>).data[0],
+    'an export': (JSON.parse(file) as { entries: LedgerEntry[] }).entries[0],
+  };
+  for (const [what, row] of Object.entries(seen)) {
+    assert.ok(
+      !JSON.stringify(row).includes('/Users/'),
+      `no path of this Mac reaches a signed-out reader in ${what}`,
+    );
+    for (const kind of kinds)
+      assert.ok(!(kind in row), `a signed-out reader gets no ${kind} proof in ${what}`);
+    assert.deepEqual(row, entry(1, { kind: 'patched' }), `only the safe fields of the line stay in ${what}`);
+  }
+
+  // A signed-in person reads and exports the line as it is: every one of the seven proofs unchanged.
+  const me = { 'x-df-session': 'token-1' };
+  const signedIn = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  const mine = (JSON.parse(await (await signedIn.call(LIST, me)).text()) as Page<LedgerEntry>).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the line as it is');
+  const myFile = (
+    JSON.parse(await (await signedIn.call(`${LIST}/export`, { ...PAGE, ...me }, post(selection))).text()) as {
+      entries: LedgerEntry[];
+    }
+  ).entries[0];
+  assert.deepEqual(myFile, line, 'and exports it as it is');
+});
+
 test('#286: the reader’s proof keeps only a safe value in plan.files, cves, approval and undo.transaction', async () => {
   // A memory import takes any string in these four fields, and an import is a person's own file. So a path or a
   // note pasted into one of them must not reach a signed-out reader, in the list or in an export (#286).

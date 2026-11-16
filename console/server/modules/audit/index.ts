@@ -125,9 +125,19 @@ function readerProof(p: Proof): Proof {
   };
 }
 
-/** A line as this person may see it: a signed-out reader gets the reader's proof; anybody else the line as it is. */
+/**
+ * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A signed-out reader gets
+ * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
+ * slice moves its kind out of this list.
+ */
+const READER_HIDDEN_PROOFS = ['patch', 'image', 'made', 'rules', 'containers', 'functions', 'tidy'] as const;
+
+/** A line as this person may see it: a signed-out reader gets the reader's proof and no per-kind proof; anybody else the line as it is. */
 export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
-  return actor.role === READER.role && entry.proof ? { ...entry, proof: readerProof(entry.proof) } : entry;
+  if (actor.role !== READER.role) return entry;
+  const safe: LedgerEntry = { ...entry };
+  for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
+  return entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
 }
 
 /**
