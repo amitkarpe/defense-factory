@@ -1352,12 +1352,12 @@ test('G42 M3.5: a signed-out reader gets only the safe fields of a container reb
   // state's word, the counts and times only; the feed and every note say HIDDEN_NOTE; a result, an image or a row whose
   // own shape is not safe is not shown.
   const path = '/Users/example/private/containers.log';
-  const row = (name: string, was: string, state: string) => ({
+  const row = (name: string, was: string, now: string, trivy: string, alas: string, state: string) => ({
     name,
     was,
-    now: '3.0.9-1',
-    trivy: '3.0.9-1',
-    alas: '3.0.9-1',
+    now,
+    trivy,
+    alas,
     state,
   });
   const containers = {
@@ -1399,11 +1399,14 @@ test('G42 M3.5: a signed-out reader gets only the safe fields of a container reb
         baseOk: true,
         rows: [
           // A library row whose own values are not of the known shapes is not shown.
-          row(`lib ${path}`, '3.0.1-1', 'fixed'),
-          row('sample-openssl-libs', path, 'fixed'),
-          row('sample-glibc', '2.34-1', path),
+          row(`lib ${path}`, '3.0.1-1', '3.0.9-1', '3.0.9-1', '3.0.9-1', 'fixed'),
+          row('sample-openssl-libs', path, '3.0.9-1', '3.0.9-1', '3.0.9-1', 'fixed'),
+          row('sample-glibc', '2.34-1', '3.0.9-1', '3.0.9-1', '3.0.9-1', path),
+          row('sample-now-bad', '1.0-1', path, '1.0-2', '1.0-2', 'fixed'),
+          row('sample-trivy-bad', '1.0-1', '1.0-2', path, '1.0-2', 'fixed'),
+          row('sample-alas-bad', '1.0-1', '1.0-2', '1.0-2', path, 'fixed'),
           // A safe row keeps its versions and its state.
-          row('sample-zlib', '1.2.11-1', 'fixed'),
+          row('sample-zlib', '1.2.11-1', '3.0.9-1', '3.0.9-1', '3.0.9-1', 'fixed'),
         ],
         feed: `Advisories from ${path}`,
       },
