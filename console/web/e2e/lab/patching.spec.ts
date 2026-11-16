@@ -4,7 +4,7 @@
 // every approved patch, so lab/e2e.sh runs it last, and every approval is a test approval. The numbers the console
 // does not draw per server (the restart-pending count) are read from the console's own card answer, and the page's
 // own words are checked too. DF_E2E_PATCHING=1 runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's proof
-// panel, its per-server install progress and its restart tick box have no console home yet: docs/FUTURE.md row 56.
+// panel is the Audit drawer now (docs/FUTURE.md row 56); its running rows and the restart tick box have no console home.
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import {
@@ -82,12 +82,14 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
 
   const scanned = await card(ben);
   const before: Record<string, number> = {};
+  const beforePending: Record<string, number> = {};
   for (const s of SERVERS) {
     const row = ben.getByRole('region', { name: 'Servers' }).getByRole('listitem').filter({ hasText: s });
     await expect(row).toContainText('Scanned');
     const seen = scanned.servers.find((x) => x.server === s)!;
     expect(seen.operation).toBe('Scan');
     before[s] = seen.missing;
+    beforePending[s] = seen.restartPending;
     expect(before[s]).toBeGreaterThan(0);
     expect(seen.security).toBeGreaterThan(0);
   }
@@ -144,14 +146,27 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
   );
   await ben.screenshot({ path: `${SHOTS}/c-p3-installed.png`, fullPage: true });
 
-  // 4. The proof: before and after, who approved, and which servers wait for a restart. The console keeps the line's
-  //    outcome and its approval in the Audit drawer; the per-server before/after rows are not there yet (row 56).
+  // 4. The proof, on the line of the install (the old card's proof panel: FUTURE row 56): what the install did,
+  //    whether a restart was allowed, how many patches the set had, and each server's missing and restart-pending
+  //    patches before and after, with its result; and who approved it.
   const line = await auditLine(ben, /Weekly patching: /);
   await expect(line).toContainText(/Installed and read back on 2 servers/);
   await line.getByRole('button').first().click();
   const proof = ben.getByRole('dialog');
-  await expect(proof).toContainText('Installed and read back on 2 servers');
+  await expect(field(proof, 'Proof')).toContainText('Installed and read back on 2 servers');
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await expect(field(proof, 'Approved by')).toContainText('TEST approval by agent');
+  // The plain ask was sent: no server was allowed to restart, so a patch that needs one still waits.
+  await expect(field(proof, 'Restart')).toHaveText('The servers were not allowed to restart.');
+  await expect(field(proof, 'Patches')).toHaveText(
+    `${scanned.patches} patch${scanned.patches === 1 ? '' : 'es'} in the approved set`,
+  );
+  for (const s of SERVERS) {
+    await expect(field(proof, `Server ${s}`)).toHaveText(
+      `Missing before ${before[s]}, after 0; waiting for a restart before ${beforePending[s]}, after ${done[s].pending}. Result: installed.`,
+    );
+  }
+  if (pending) await expect(field(proof, 'Proof')).toContainText('restart pending');
   await ben.screenshot({ path: `${SHOTS}/c-p4-proof.png`, fullPage: true });
   await ben.keyboard.press('Escape');
   await expect(proof).toBeHidden();
