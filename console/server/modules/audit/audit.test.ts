@@ -1572,6 +1572,26 @@ test('G42 M3.6: a signed-out reader gets only the safe fields of a function fixâ
         left: 2,
         feed: 'Sample advisory data. Nothing real ran.',
       },
+      // A runtime that is unsafe in any one of now, inside, to or state is not shown at all.
+      ...(['now', 'inside', 'to', 'state'] as const).map((bad) => ({
+        name: `sample-fn-bad-${bad}`,
+        oldSha: '',
+        newSha: '',
+        scanned: true,
+        invoked: true,
+        osvOk: true,
+        runtime: {
+          was: 'python3.8',
+          now: 'python3.13',
+          inside: '3.13',
+          to: 'python3.13',
+          state: 'fixed',
+          [bad]: path,
+        },
+        libs: [],
+        left: 0,
+        feed: 'Sample advisory data. Nothing real ran.',
+      })),
     ],
     startedAt: path,
     finishedAt: minute(2),
@@ -1596,7 +1616,7 @@ test('G42 M3.6: a signed-out reader gets only the safe fields of a function fixâ
   ])
     assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
 
-  // What a signed-out reader gets: the safe result and the two safe functions, with only the safe library row.
+  // What a signed-out reader gets: the safe result and the six safe functions, with only the safe library row.
   const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].functions!;
   assert.deepEqual(seen.results, [{ name: 'sample-fn', status: 'done', note: HIDDEN_NOTE }]);
   assert.deepEqual(seen.functions, [
@@ -1634,6 +1654,18 @@ test('G42 M3.6: a signed-out reader gets only the safe fields of a function fixâ
       left: 2,
       feed: HIDDEN_NOTE,
     },
+    // Each of the four runtimes above is unsafe in one field: the function is shown, its runtime is not.
+    ...['now', 'inside', 'to', 'state'].map((bad) => ({
+      name: `sample-fn-bad-${bad}`,
+      oldSha: '',
+      newSha: '',
+      scanned: true,
+      invoked: true,
+      osvOk: true,
+      libs: [],
+      left: 0,
+      feed: HIDDEN_NOTE,
+    })),
   ]);
   assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
   assert.equal(seen.finishedAt, minute(2));
