@@ -121,21 +121,22 @@ test('lab: earned automation. A clean record, a promotion, a fix, and a failed f
   await expect(note(ben, 'This fix type always waits for Approve.')).toBeVisible({ timeout: 30_000 });
 
   // 3. An ops engineer asks to promote; nothing changes until a manager who did not ask decides. (The old page's
-  //    manager picked their name; the console's roles come from the sign-in.)
+  //    manager picked their name; the console's roles come from the sign-in.) The manager picks the limit of the
+  //    promotion (row 42): 3 servers in one run, not the default 2.
   await pkgRestart.getByRole('checkbox').uncheck();
   await pkg.getByRole('checkbox').check();
+  await ben.getByLabel('Servers at most').fill('3');
   await ben.locator('[data-action="promote"]').click();
   await expect(note(ben, ASKED)).toBeVisible({ timeout: 30_000 });
   await expect(pkg).toContainText('Clean record');
   await ben.goto('/requests');
   await expect(
-    ben.getByRole('row').filter({ hasText: 'Promote: Package update, no restart' }).first(),
+    ben.getByRole('row').filter({ hasText: 'Promote: Package update, no restart (up to 3 servers)' }).first(),
   ).toBeVisible({ timeout: 30_000 });
   // Only a manager sees the decision: Ben may ask, and may not promote.
   await expect(ben.locator('[data-action="approve"]')).toHaveCount(0);
 
-  // 4. Mei promotes it. The limit is the default, 2 servers in one run (the old card's earned-limit "2"); the console
-  //    has no field to choose another limit yet (docs/FUTURE.md row 42).
+  // 4. Mei promotes it. The row says the limit that was asked: 3 servers in one run.
   const mei = await signedIn(browser, 'Mei Lin');
   await decide(mei, 'Promote: Package update, no restart');
   await mei.goto('/automation');
@@ -144,7 +145,7 @@ test('lab: earned automation. A clean record, a promotion, a fix, and a failed f
   await promoted.getByRole('button').first().click();
   const detail = mei.getByRole('dialog');
   await expect(field(detail, 'Promoted')).toContainText('Mei Lin (Manager)');
-  await expect(field(detail, 'Promoted')).toContainText('At most 2 servers in one run.');
+  await expect(field(detail, 'Promoted')).toContainText('At most 3 servers in one run.');
   await mei.screenshot({ path: `${SHOTS}/c-e2-promoted.png`, fullPage: true });
   await mei.keyboard.press('Escape');
   await expect(detail).toBeHidden();

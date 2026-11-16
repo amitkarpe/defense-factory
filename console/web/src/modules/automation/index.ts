@@ -3,6 +3,7 @@
 // "Ask to promote" and "Ask to stop" on a fix type, "Ask to change" on Fleet, and Requests, where a second person
 // decides (M3 slice 5; LIVE in M5 slice 6: the bridge does it and writes the log line).
 import type { FixState, FixTypeRow, FleetRow, PromoteRow } from '../../../../contract/automation.ts';
+import { DEFAULT_LIMIT, MAX_LIMIT } from '../../../../../app/src/core/earned.ts';
 import type { ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
 import {
   AutomationIcon,
@@ -23,6 +24,12 @@ const idsOf = (selection: SelectionBody): string[] => {
 
 const ASKED = 'Asked. A manager who did not ask decides, in Requests.';
 const TONES: Record<FixState, Tone> = { promoted: 'ok', ready: 'info', earning: 'plain', never: 'plain' };
+
+/** Row 42: the limit of a promotion is a whole number from 1 to the most. The server checks it again. */
+const limitProblem = (text: string): string =>
+  /^\d+$/.test(text.trim()) && Number(text) >= 1 && Number(text) <= MAX_LIMIT
+    ? ''
+    : `The limit is 1 to ${MAX_LIMIT}.`;
 
 const types: ListPage<FixTypeRow> = {
   kind: 'list',
@@ -67,8 +74,17 @@ const types: ListPage<FixTypeRow> = {
       icon: AutomationIcon,
       action: 'automation.promote',
       one: true,
-      run: async (selection, kit) => {
-        await kit.post('/v1/automation/commands/promote', { input: { type: idsOf(selection)[0] } });
+      whole: {
+        label: 'Servers at most',
+        min: 1,
+        max: MAX_LIMIT,
+        start: DEFAULT_LIMIT,
+        problem: limitProblem,
+      },
+      run: async (selection, kit, _answer, limit = DEFAULT_LIMIT) => {
+        await kit.post('/v1/automation/commands/promote', {
+          input: { type: idsOf(selection)[0], limit },
+        });
         return ASKED;
       },
     },
