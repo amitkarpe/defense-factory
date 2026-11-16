@@ -14,6 +14,7 @@ import { asked, confirmed, type Answered } from '../operations/api.ts';
 import { ImportTool } from './ImportTool.tsx';
 import { approvalWords, proofFields } from './proof.ts';
 import { patchFields } from './proof-patch.ts';
+import { rulesFields } from './proof-rules.ts';
 import { trailWords } from './trail.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
@@ -89,6 +90,8 @@ const audit: ListPage<LedgerEntry> = {
       ...(e.proof ? proofFields(e.proof) : []),
       // A patch install's proof: before and after per server (Goal 42, M3 slice 3.1: FUTURE row 56).
       ...(e.patch ? patchFields(e.patch) : []),
+      // A rule fix's proof: one row per finding, before and after (Goal 42, M3 slice 3.2: FUTURE row 57).
+      ...(e.rules ? rulesFields(e.rules) : []),
       { label: 'Line', value: e.id, code: true },
     ],
   }),

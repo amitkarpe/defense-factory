@@ -3,7 +3,7 @@
 // not ask, approves them in Approvals; Prowler reads the account and then checks the same rules again. It needs
 // Prowler on this Mac and one rule fault on the lab's own security group (lab/lab.sh rule-fault open), as
 // lab/e2e.sh's step 6r sets it up. DF_E2E_RULES=1 runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's tick
-// boxes, its per-fix result rows and its proof rows have no console home yet: docs/FUTURE.md rows 41 and 57.
+// boxes have no console home yet: docs/FUTURE.md row 41. Its proof rows are in the Audit drawer (row 57).
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -119,16 +119,16 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   await expect(ben.getByRole('alert').filter({ hasText: RUNNING })).toBeHidden({ timeout: 15 * 60_000 });
 
   // The two fixes that were asked are gone, and Prowler's second look made them pass. The third fix (detailed
-  // monitoring, about USD 2 a month) is still on offer: the console has no tick box to add it to the ask (rows 41
-  // and 57), so this step fixes two of the old card's three. Nothing is left to approve, because no asked fix remains.
+  // monitoring, about USD 2 a month) is still on offer: the console has no tick box to add it to the ask (row 41),
+  // so this step fixes two of the old card's three. Nothing is left to approve, because no asked fix remains.
   await expect(offers).not.toContainText('open to the whole internet');
   await expect(offers).not.toContainText('termination protection');
   await expect(monitor).toBeVisible();
   await expect(ben.locator('[data-action="rule-fix"]')).toHaveCount(0);
   await ben.screenshot({ path: `${SHOTS}/c-r3-fixed.png`, fullPage: true });
 
-  // 5. The proof: the fix's line says how many changes were made and that Prowler checked again, and its approval is
-  //    the test approval. The old proof's picked rows (PASS/FAIL before and after) are not in the drawer yet (row 57).
+  // 5. The proof, on the fix's Audit line: how many changes were made, that Prowler checked again, the test approval,
+  //    and one row for each finding with PASS or FAIL before and after (row 57).
   const fixes = `${changes} ${changes === 1 ? 'fix' : 'fixes'} on`;
   const fixLine = await auditLine(mei, /Rule fixes on this project's resources/);
   await expect(fixLine).toContainText(new RegExp(`${fixes} \\d+ resource?s? made\\. Prowler checked again:`));
@@ -136,22 +136,38 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   const proof = mei.getByRole('dialog');
   await expect(proof).toContainText(fixes);
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  // One field for each finding of the proof, and the count of the rows that the approved fixes were picked for.
+  const findings = proof.locator('dt', { hasText: /^Finding \d+$/ });
+  expect(await findings.count()).toBeGreaterThanOrEqual(changes);
+  await expect(field(proof, 'Picked')).toHaveText(
+    new RegExp(`^${changes} of \\d+ findings? picked for a fix$`),
+  );
+  // No picked row still fails, and the open ingress rule on 3389 is one of them, PASS after the fix.
+  const picked = proof.locator('dd', { hasText: /Picked for a fix\.$/ });
+  const pickedCount = await picked.count();
+  expect(pickedCount).toBeGreaterThanOrEqual(changes);
+  for (const one of await picked.all()) await expect(one).not.toHaveText(/FAIL after\. Picked/);
+  await expect(
+    proof.locator('dd', { hasText: 'ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389' }),
+  ).toHaveText(/^.*: FAIL before, PASS after\. Picked for a fix\.$/);
   await mei.screenshot({ path: `${SHOTS}/c-r4-proof.png`, fullPage: true });
   await mei.keyboard.press('Escape');
   await expect(proof).toBeHidden();
 
   // 6. After a reload, from the log on disk: the check line and the fix line (the old page's "📏 Rule check" and
-  //    "🔧 Rule fixes approved"), with the same proof.
+  //    "🔧 Rule fixes approved"), with the same proof. This fix's line is the last proof, and its rows stay.
   const checkLine = await auditLine(mei, /Rule check of the lab account/);
   await expect(checkLine).toBeVisible();
   const again = await auditLine(mei, /Rule fixes on this project's resources/);
   await again.getByRole('button').first().click();
-  await expect(mei.getByRole('dialog')).toContainText(fixes);
+  const lastProof = mei.getByRole('dialog');
+  await expect(lastProof).toContainText(fixes);
+  await expect(lastProof.locator('dd', { hasText: /Picked for a fix\.$/ })).toHaveCount(pickedCount);
   await mei.keyboard.press('Escape');
 
-  // 7. The rhythm on the card: the next check is due in 7 days, and the last one is named.
+  // 7. The rhythm on the card: the next check is due in 7 days, and the last one is named. The old card's own "last
+  //    proof" button has no console home: the last proof opens from its fix's Audit line, as step 6 does.
   await ben.goto('/rules');
   await expect(tileValue(ben, 'Next check')).toHaveText(/^In \d+ days?$/, { timeout: 60_000 });
   await expect(tile(ben, 'Next check')).toContainText('Last check');
-  // The old card's "last proof" button has no console home (row 57).
 });
