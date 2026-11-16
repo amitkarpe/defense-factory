@@ -39,7 +39,33 @@ test('a fix run: only every server fixed and healthy is "ran"', () => {
   );
   assert.throws(
     () => runVerdict({ state: 'done', results: fixed, proof: { batches: [{ state: 'stopped' }] } }),
-    /stopped before every server/,
+    /stopped before every server was done\. A person looks/,
+  );
+  // The stopped note names every server that is not fixed (Goal 42, M2 slice 2.1: FUTURE row 60).
+  assert.throws(
+    () =>
+      runVerdict({
+        state: 'done',
+        results: [
+          { server: 'a', status: 'fixed' },
+          { server: 'a', status: 'not-fixed' },
+          { server: 'b', status: 'not-started' },
+        ],
+        proof: { batches: [{ state: 'stopped' }] },
+      }),
+    /^Error: The fix stopped before every server was done: a, b not fixed\. A person looks\.$/,
+  );
+  assert.throws(
+    () =>
+      runVerdict({
+        state: 'done',
+        results: [
+          { server: 'a', status: 'fixed' },
+          { server: 'b', status: 'needs-person' },
+        ],
+        proof: { batches: [{ state: 'unhealthy' }] },
+      }),
+    /^Error: The fix stopped before every server was done: b not fixed\. A person looks\.$/,
   );
   assert.throws(
     () => runVerdict({ state: 'done', results: [...fixed, { server: 'c', status: 'needs-person' }] }),

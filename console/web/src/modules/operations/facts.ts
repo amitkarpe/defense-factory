@@ -144,14 +144,16 @@ export interface RunAnswer {
 export function runVerdict(run: RunAnswer): string {
   if (typeof run.error === 'string' && run.error) throw new Error(`The fix did not complete: ${run.error}`);
   const batches = run.proof?.batches ?? [];
+  const results = run.results ?? [];
   const sick = [...new Set(batches.flatMap((b) => b.sick ?? []))];
   if (sick.length)
     throw new Error(`The fix stopped: ${sick.join(', ')} not healthy after the fix. A person looks.`);
-  if (batches.some((b) => b.state === 'unhealthy' || b.state === 'stopped'))
-    throw new Error('The fix stopped before every server was done. A person looks.');
-  const results = run.results ?? [];
-  const servers = [...new Set(results.map((r) => r.server))];
   const open = [...new Set(results.filter((r) => r.status !== 'fixed').map((r) => r.server))];
+  if (batches.some((b) => b.state === 'unhealthy' || b.state === 'stopped'))
+    throw new Error(
+      `The fix stopped before every server was done${open.length ? `: ${open.join(', ')} not fixed` : ''}. A person looks.`,
+    );
+  const servers = [...new Set(results.map((r) => r.server))];
   if (open.length || !servers.length)
     throw new Error(
       `The fix ended: ${servers.length - open.length} of ${plural(servers.length, 'server')} fixed. A person looks${open.length ? ` at ${open.join(', ')}` : ''}.`,

@@ -13,6 +13,9 @@ const result = (server: string, status: 'fixed' | 'failed') =>
     note: status === 'fixed' ? 'checked' : 'did not install',
   }) as Proof['results'][number];
 
+const target = (server: string, pkg = 'rsync') =>
+  ({ server, pkg, fixedVersion: '3.4.1' }) as Proof['plan']['targets'][number];
+
 test('a critical lab fix: both people, why it was critical, the clock, and every server fixed', () => {
   const proof = {
     plan: { files: ['critical-notice.csv'] },
@@ -57,4 +60,64 @@ test('a fix that stopped: the server not fixed is named, and one approver is "Ap
   assert.equal(fields[0].value, '0 of 1 server fixed and checked again.');
   assert.ok(fields.some((x) => x.label === 'Approved by'));
   assert.ok(fields.some((x) => x.label === 'Not fixed 1' && x.value.startsWith('lab-a: rsync.')));
+});
+
+test('what changed on each server: fixed, stopped, and a server of the plan with no result', () => {
+  const proof = {
+    plan: {
+      files: ['lab-advisory.csv'],
+      targets: [target('lab-a'), target('lab-b'), target('lab-c')],
+    },
+    results: [result('lab-a', 'fixed'), result('lab-b', 'failed')],
+    finishedAt: '2026-11-14T10:00:00.000Z',
+    openItems: [],
+  } as unknown as Proof;
+  const lines = proofFields(proof).filter((x) => x.label.startsWith('What changed on '));
+  assert.deepEqual(lines, [
+    { label: 'What changed on lab-a', value: 'Changed and checked' },
+    { label: 'What changed on lab-b', value: 'Did not complete: did not install' },
+    { label: 'What changed on lab-c', value: 'Not touched' },
+  ]);
+});
+
+test('what changed on a server with a confirmed change and a fix that did not complete', () => {
+  const proof = {
+    plan: {
+      files: ['lab-advisory.csv'],
+      targets: [target('lab-a', 'curl-minimal'), target('lab-a', 'sudo'), target('lab-b', 'sudo')],
+    },
+    results: [
+      {
+        server: 'lab-a',
+        pkg: 'curl-minimal',
+        fixedVersion: '8.0.1',
+        status: 'fixed',
+        note: 'checked',
+      },
+      {
+        server: 'lab-a',
+        pkg: 'sudo',
+        fixedVersion: '1.9.15',
+        status: 'not-fixed',
+        note: 'did not install',
+      },
+      {
+        server: 'lab-b',
+        pkg: 'sudo',
+        fixedVersion: '1.9.15',
+        status: 'not-started',
+        note: 'Not touched, because the fix did not complete on lab-a.',
+      },
+    ],
+    finishedAt: '2026-11-14T10:00:00.000Z',
+    openItems: [],
+  } as unknown as Proof;
+  const lines = proofFields(proof).filter((x) => x.label.startsWith('What changed on '));
+  assert.deepEqual(lines, [
+    {
+      label: 'What changed on lab-a',
+      value: 'Changed and checked. Did not complete: did not install',
+    },
+    { label: 'What changed on lab-b', value: 'Not touched' },
+  ]);
 });
