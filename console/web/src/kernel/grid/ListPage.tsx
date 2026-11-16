@@ -221,10 +221,15 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const visible = query.columns?.length
     ? page.columns.filter((c) => c.opens || query.columns!.includes(c.id))
     : page.columns;
-  const run = async <A,>(action: SelectionAction<A>, answer?: string) => {
+  const run = async <A,>(action: SelectionAction<A>, answer?: string, whole?: number) => {
     try {
       // An empty answer says nothing: the action stopped by itself (a page that the person left).
-      const words = await action.run(forServer(selection), { ...kit, signal: life.current?.signal }, answer);
+      const words = await action.run(
+        forServer(selection),
+        { ...kit, signal: life.current?.signal },
+        answer,
+        whole,
+      );
       if (words) say(words, 'ok');
       // A command may have changed the list (M3: Approve): look again, so the grid shows it now.
       void cache.check();
@@ -392,26 +397,45 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 function ActionButton<T>(props: {
   action: SelectionAction<T>;
   disabled: boolean;
-  onRun(action: SelectionAction<T>, answer?: string): Promise<void>;
+  onRun(action: SelectionAction<T>, answer?: string, whole?: number): Promise<void>;
 }) {
   const may = useMay(props.action.action);
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState(false);
   const [answer, setAnswer] = useState('');
+  const [written, setWritten] = useState(() => String(props.action.whole?.start ?? ''));
   if (!may) return null;
-  const go = (written?: string) => {
+  const go = (justAsked?: string, whole?: number) => {
     setBusy(true);
-    void props.onRun(props.action, written).finally(() => setBusy(false));
+    void props.onRun(props.action, justAsked, whole).finally(() => setBusy(false));
   };
-  const { ask } = props.action;
+  const { ask, whole } = props.action;
+  // A whole number is checked here, in words, before anything is sent: the server checks it again.
+  const start = () => {
+    if (!whole) return go();
+    const problem = whole.problem(written);
+    if (problem) return say(problem, 'danger');
+    go(undefined, Number(written));
+  };
   return (
     <>
+      {whole && (
+        <TextField
+          label={whole.label}
+          type="number"
+          min={whole.min}
+          max={whole.max}
+          value={written}
+          onChange={(event) => setWritten(event.target.value)}
+          className="w-36"
+        />
+      )}
       <Button
         look="primary"
         icon={props.action.icon}
         disabled={props.disabled || busy}
         data-action={props.action.id}
-        onClick={() => (ask ? setAsking(true) : go())}
+        onClick={() => (ask ? setAsking(true) : start())}
       >
         {props.action.title}
       </Button>

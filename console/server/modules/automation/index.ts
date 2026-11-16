@@ -243,9 +243,14 @@ export const MOCK_PROVIDER: Provider = {
 };
 
 const nameOf = (type: string): string => FIX_TYPES.find((t) => t.id === type)?.name ?? type;
+/** The limit written with the ask, as the requests list and the type's row say it. */
+const limitOf = (r: RequestView): number => {
+  const input = r.input as { limit?: unknown } | null;
+  return typeof input?.limit === 'number' ? input.limit : DEFAULT_LIMIT;
+};
 const what = (ask: Ask, r: RequestView): string => {
   const type = nameOf(r.target.replace(/^type:/, ''));
-  if (ask === 'promote') return `Promote: ${type}`;
+  if (ask === 'promote') return `Promote: ${type} (up to ${plural(limitOf(r), 'server')})`;
   if (ask === 'demote') return `Stop: ${type}`;
   return r.target === 'fleet:batch' ? 'Fleet: batch size' : 'Fleet: restart window';
 };
@@ -274,7 +279,7 @@ function withPromotions(rows: FixTypeRow[], done: [Ask, RequestView][]): FixType
           ...row,
           state: 'promoted',
           stateText: STATES.promoted,
-          promoted: `Promoted by a second look: ${by}`,
+          promoted: `Promoted by a second look: ${by} The limit is up to ${plural(limitOf(r), 'server')} in one run.`,
         }
       : row.state === 'promoted' || row.state === 'ready'
         ? {

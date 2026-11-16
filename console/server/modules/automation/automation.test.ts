@@ -276,12 +276,15 @@ test('MOCK: promote a fix type. One person asks, a second person decides, and th
   assert.equal(done.data.command?.state, 'done');
   const row = await typeState();
   assert.equal(row?.state, 'promoted');
-  assert.equal(row?.promoted, 'Promoted by a second look: Ben Tan asked, Dev Kumar decided.');
+  assert.equal(
+    row?.promoted,
+    'Promoted by a second look: Ben Tan asked, Dev Kumar decided. The limit is up to 2 servers in one run.',
+  );
   const requests = ((await (await s.call('/v1/automation/requests')).json()) as Page<PromoteRow>).data;
   assert.deepEqual(requests.map((r) => [r.name, r.askedBy, r.stateText, r.decidedBy]).sort(), [
-    ['Promote: Package update, no restart', 'Ben Tan', 'Done', 'Dev Kumar'],
-    ['Promote: Package update, no restart', 'Mei Lin', 'Waits for a second person', ''],
-    ['Promote: Weekly patches, no restart', 'Ben Tan', 'Did not work', 'Dev Kumar'],
+    ['Promote: Package update, no restart (up to 2 servers)', 'Ben Tan', 'Done', 'Dev Kumar'],
+    ['Promote: Package update, no restart (up to 2 servers)', 'Mei Lin', 'Waits for a second person', ''],
+    ['Promote: Weekly patches, no restart (up to 2 servers)', 'Ben Tan', 'Did not work', 'Dev Kumar'],
   ]);
   assert.equal(
     (await decide('Dev Kumar', id)).data.command?.state,
@@ -330,7 +333,7 @@ test('MOCK: stop a promoted type and change a fleet setting, each with a second 
       'Fleet: restart window',
       'Fleet: batch size',
       'Stop: Package update, no restart',
-      'Promote: Package update, no restart',
+      'Promote: Package update, no restart (up to 3 servers)',
     ],
   );
 });

@@ -76,10 +76,20 @@ export interface SelectionAction<T = unknown> {
    */
   shown?(row: T): boolean;
   /** Does it, and returns the words of the note: "Exported 3 lines." A refusal of the server is thrown on.
-   * `answer`: what the person wrote in the `ask` drawer. */
-  run(selection: SelectionBody, kit: ActionKit, answer?: string): Promise<string>;
+   * `answer`: what the person wrote in the `ask` drawer. `whole`: the number written next to the button. */
+  run(selection: SelectionBody, kit: ActionKit, answer?: string, whole?: number): Promise<string>;
   /** One line of text to write before it runs (M5: a manager's own reason). The button opens a drawer for it. */
   ask?: { label: string; about: string };
+  /** A whole number written next to the button before it runs (row 42: the limit of a promotion). */
+  whole?: {
+    label: string;
+    min: number;
+    max: number;
+    /** The number the field shows first. */
+    start: number;
+    /** Why the written text is refused; empty when it may be sent. */
+    problem(text: string): string;
+  };
   /** One row at a time: the button is off for another count, so a request is never half done. */
   one?: boolean;
   /** MOCK only: the button is not there in LIVE, where the server refuses it. */
