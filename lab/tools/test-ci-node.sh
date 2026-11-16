@@ -17,16 +17,27 @@ for cmd in bash dirname grep; do
 done
 if PATH="$tools" command -v node >/dev/null 2>&1; then fail "node is on the PATH that should have none"; fi
 
+# A start-up file (BASH_ENV / ENV) that wipes PATH. The checks must not source it.
+printf '%s\n' 'echo STARTUP-RAN >&2' 'PATH="$(awk '\''BEGIN{print "/usr/bin:/bin"}'\'')"' > "$T/startup.sh"
+export BASH_ENV="$T/startup.sh" ENV="$T/startup.sh"
+
+# node-check with this PATH, and no shell start-up file.
+run_check() {
+  env -u BASH_ENV -u ENV PATH="$1" bash "$CI" node-check >"$T/out" 2>"$T/err" && rc=0 || rc=$?
+  if grep -q STARTUP-RAN "$T/out" "$T/err"; then fail "the check sourced the shell start-up file"; fi
+  return "$rc"
+}
+
 # A node that exits 0 stands in for that distro node. On a PATH, it is accepted. Off the PATH, it is absent.
 mkdir -p "$T/distro"
 printf '%s\n' '#!/bin/sh' 'exit 0' > "$T/distro/node"
 chmod +x "$T/distro/node"
-if ! PATH="$tools:$T/distro" bash "$CI" node-check >"$T/out" 2>"$T/err"; then
+if ! run_check "$tools:$T/distro"; then
   fail "a node on PATH was not accepted, so hiding it proves nothing: $(cat "$T/err")"
 fi
 
 # No node on PATH. The checks must not start.
-if PATH="$tools" bash "$CI" node-check >"$T/out" 2>"$T/err"; then fail "a missing node was accepted"; fi
+if run_check "$tools"; then fail "a missing node was accepted"; fi
 grep -q "no node is on PATH" "$T/err" || fail "a missing node was not named: $(cat "$T/err")"
 if grep -q "1/7" "$T/out"; then fail "the checks started before Node was accepted"; fi
 ok "no node on PATH stops before the checks"
@@ -45,11 +56,11 @@ echo "node was called for something other than the runtime check: $*" >&2
 exit 2
 EOF
 chmod +x "$T/node"
-if PATH="$T:$tools" bash "$CI" node-check >"$T/out" 2>"$T/err"; then fail "Node 22 was accepted"; fi
+if run_check "$T:$tools"; then fail "Node 22 was accepted"; fi
 grep -q "this is Node 22.0.0" "$T/err" || fail "Node 22 was not named: $(cat "$T/err")"
 if grep -q "1/7" "$T/out"; then fail "the checks started after Node was refused"; fi
 ok "a node that fails the console check stops before the checks"
 
 # The node the caller put on PATH is the one that proceeds.
-bash "$CI" node-check
+run_check "$PATH" || fail "the node on PATH was not accepted: $(cat "$T/err")"
 ok "the node on PATH is accepted"
