@@ -202,6 +202,38 @@ test('an operation: asked, approved, started, done. Each state has its audit lin
   );
 });
 
+test('a request that did not start is refused again, by the same manager or another (ADR 0010)', async () => {
+  const s = server('MOCK');
+  // Ben asks, Mei approves, and the provider refuses it: the request ends as "Did not start".
+  const asked = await command(
+    await send(s, '/v1/demo/commands/ask', BEN, { input: { id: 'b', value: 'fail' }, rev: 1 }),
+  );
+  const failed = await command(await send(s, '/v1/demo/approvals/ask', MEI, { command: asked.id }));
+  assert.deepEqual([failed.state, failed.result], ['failed', { error: 'The provider refused it.' }]);
+  const lines = events(s, asked.id).length;
+
+  // The same manager's approval again is not "the same approval": a request that did not start is final.
+  const same = await send(s, '/v1/demo/approvals/ask', MEI, { command: asked.id });
+  assert.equal(same.status, 409);
+  assert.match(await error(same), /^This request did not start\. Ask again\.$/);
+  // A second manager is refused as before.
+  const other = await send(s, '/v1/demo/approvals/ask', DEV, { command: asked.id });
+  assert.equal(other.status, 409);
+  assert.match(await error(other), /already decided/);
+
+  // Nothing ran again, and no line was written.
+  assert.deepEqual(s.applied(), ['b=fail']);
+  assert.equal(events(s, asked.id).length, lines);
+  assert.deepEqual(states(s, asked.id), ['asked', 'approved', 'started', 'failed']);
+
+  // A request that is done still answers the same approval again with its view.
+  const good = await command(
+    await send(s, '/v1/demo/commands/ask', BEN, { input: { id: 'a', value: 'x' }, rev: 1 }),
+  );
+  const done = await command(await send(s, '/v1/demo/approvals/ask', MEI, { command: good.id }));
+  assert.deepEqual(await command(await send(s, '/v1/demo/approvals/ask', MEI, { command: good.id })), done);
+});
+
 test('the second look: the person who asked never decides, also when the roles allow it', async () => {
   // A module whose managers may ask and decide. The kernel still wants a second person.
   const both: OperationCommand<{ id: string; value: string }> = {

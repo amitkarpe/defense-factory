@@ -37,6 +37,7 @@ To make A cheaper without a rule change, **M4 shows the window words on the appr
 - `console/web/e2e/lab/fleet.spec.ts`: outside the window, the first approval is refused ("Did not start"); Ben asks again; Mei approves with her reason; the Audit shows one `Restart outside the window` line.
 - The bridge: only a manager may override (`mayOverride`, with a people list).
 - **M2 adds:** an approval of a request that ended as "Did not start" is refused (409), so a refused request can never be approved again.
+- `console/server/kernel/commands.test.ts`: after "Did not start", the same manager's approval is refused (409, "This request did not start. Ask again.") and another manager's is 409; a done request still answers the same approval again with its view.
 
 ## Consequences
 
