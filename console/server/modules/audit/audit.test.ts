@@ -668,7 +668,7 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
       results: [{ fix: 'tag', resource: `lab ${path}`, status: 'failed', note }],
       rows: [
         {
-          rule: 's3-bucket-public',
+          rule: 's3_bucket_public',
           title: 'A bucket is public',
           severity: 'high',
           resource: path,
@@ -732,9 +732,35 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
       !JSON.stringify(row).includes('/Users/'),
       `no path of this Mac reaches a signed-out reader in ${what}`,
     );
-    for (const kind of kinds)
+    // A rule fix's proof has its own safe projection (G42 M3 slice 3.2, FUTURE row 57): a rule id and the check's
+    // words stay, and a title, a resource name and a note are hidden.
+    for (const kind of kinds.filter((kind) => kind !== 'rules'))
       assert.ok(!(kind in row), `a signed-out reader gets no ${kind} proof in ${what}`);
-    assert.deepEqual(row, entry(1, { kind: 'patched' }), `only the safe fields of the line stay in ${what}`);
+    assert.deepEqual(
+      row,
+      {
+        ...entry(1, { kind: 'patched' }),
+        rules: {
+          results: [],
+          rows: [
+            {
+              rule: 's3_bucket_public',
+              title: HIDDEN_NOTE,
+              severity: 'high',
+              resource: HIDDEN_NOTE,
+              before: 'FAIL',
+              after: 'FAIL',
+              picked: true,
+            },
+          ],
+          startedAt: minute(1),
+          finishedAt: minute(2),
+          approver: 'Ben Tan',
+          approval: 'HUMAN',
+        },
+      },
+      `only the safe fields of the line stay in ${what}`,
+    );
   }
 
   // A signed-in person reads and exports the line as it is: every one of the seven proofs unchanged.
@@ -1006,4 +1032,100 @@ test('G42 M3.1: a signed-out reader gets only the safe fields of a patch proof, 
     ) as Page<LedgerEntry>
   ).data[0];
   assert.deepEqual(mine, line, 'a signed-in person gets the patch proof as it is');
+});
+
+test('G42 M3.2: a signed-out reader gets only the safe fields of a rule fix’s proof, in the list and an export', async () => {
+  // The rule fix's proof (FUTURE row 57) holds each finding's title and resource name, and a failed fix's note: all can
+  // name a path of this Mac. A signed-out reader gets the rule ids, the words of a check, the counts, the times and the
+  // approver only, and every note, title and resource name says HIDDEN_NOTE; a row or a result whose own values are not
+  // safe is not shown (#376).
+  const path = '/Users/example/private/rules.log';
+  const row = (more: Partial<Record<string, unknown>> = {}) => ({
+    rule: 's3_bucket_object_versioning',
+    title: 'S3 buckets have versioning turned on',
+    severity: 'medium',
+    resource: 'sample-lab-bucket-a',
+    before: 'FAIL',
+    after: 'PASS',
+    picked: true,
+    ...more,
+  });
+  const forged = {
+    results: [
+      { fix: 'bucket-versioning', resource: path, status: 'fixed', note: path },
+      { fix: path, resource: 'sample-lab-bucket-a', status: 'fixed', note: path },
+      { fix: 'bucket-versioning', resource: 'sample-lab-bucket-a', status: path, note: path },
+      {
+        fix: 'protect-stack',
+        resource: 'sample-lab-stack',
+        status: 'fixed',
+        note: `Could not read ${path}`,
+      },
+    ],
+    rows: [
+      row({ rule: path, title: path, resource: path }),
+      row({ before: path }),
+      row({ after: path, picked: path }),
+      row({
+        rule: 'ec2_instance_detailed_monitoring_enabled',
+        title: path,
+        severity: path,
+        resource: path,
+        after: 'FAIL',
+        picked: false,
+      }),
+    ],
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  const line = entry(1, { kind: 'rule-fix', rules: forged as unknown as LedgerEntry['rules'] });
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // What a signed-out reader gets: a fix id, a resource name, a state, a rule id, the check's words, and a note that
+  // says nothing.
+  const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].rules!;
+  assert.deepEqual(seen.results, [
+    { fix: 'protect-stack', resource: 'sample-lab-stack', status: 'fixed', note: HIDDEN_NOTE },
+  ]);
+  assert.deepEqual(seen.rows, [
+    {
+      rule: 'ec2_instance_detailed_monitoring_enabled',
+      title: HIDDEN_NOTE,
+      severity: 'info',
+      resource: HIDDEN_NOTE,
+      before: 'FAIL',
+      after: 'FAIL',
+      picked: false,
+    },
+  ]);
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, undefined, 'the drawer draws no doer for a rule fix');
+  assert.equal(seen.reviewer, undefined, 'the drawer draws no reviewer for a rule fix');
+
+  // A signed-in person still reads the line as it is: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the rule proof as it is');
 });

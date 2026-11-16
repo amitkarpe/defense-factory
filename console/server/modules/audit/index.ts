@@ -3,6 +3,7 @@
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
+import { FIX, type RuleProof, type RuleRow } from '../../../../app/src/core/rules.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
@@ -66,6 +67,25 @@ const PATCH_STATUS: ReadonlySet<string> = new Set([
   'unknown',
   'not-started',
 ]);
+/** A rule id as Prowler writes it: lower-case letters, digits and underscores. Anything else is not shown. */
+const RULE_ID = /^[a-z0-9_]{1,120}$/;
+const isRuleId = (v: unknown): v is string => typeof v === 'string' && RULE_ID.test(v);
+/** The words of a rule finding: the check before a fix is always FAIL, and after it is one of these. Anything else is not shown. */
+const RULE_BEFORE: ReadonlySet<string> = new Set(['FAIL']);
+const RULE_AFTER: ReadonlySet<string> = new Set(['PASS', 'FAIL', 'gone', 'manual']);
+/** A severity as the findings file writes it. Anything else is not shown. */
+const RULE_SEVERITY: ReadonlySet<string> = new Set(['critical', 'high', 'medium', 'low', 'info']);
+/** The words a rule fix's result may hold for what became of one fix. Anything else is not shown. */
+const RULE_FIX_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'fixing',
+  'fixed',
+  'failed',
+  'unknown',
+  'not-started',
+]);
+/** The fixes the bridge can run, as a rule fix's proof names them. Anything else is not shown. */
+const RULE_FIX_IDS: ReadonlySet<string> = new Set(Object.keys(FIX));
 const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
   typeof v === 'string' && words.has(v);
 
@@ -140,7 +160,7 @@ function readerProof(p: Proof): Proof {
  * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
  * slice moves its kind out of this list.
  */
-const READER_HIDDEN_PROOFS = ['image', 'made', 'rules', 'containers', 'functions', 'tidy'] as const;
+const READER_HIDDEN_PROOFS = ['image', 'made', 'containers', 'functions', 'tidy'] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>
@@ -180,6 +200,39 @@ function readerPatch(p: PatchProof): PatchProof {
   } as PatchProof;
 }
 
+/**
+ * The rule fix's proof that a signed-out reader sees (G42 M3 slice 3.2, as `readerProof` does for a fix): built from a
+ * short list of safe fields (rule ids, the words of a check, counts, times and the approver's name), never by masking a
+ * copy. A row or a result whose own values are not safe is not shown, and every note, title and resource name says
+ * HIDDEN_NOTE. The drawer draws no doer and no reviewer for a rule fix, so a reader gets neither. A field added to
+ * RuleProof later stays hidden.
+ */
+function readerRules(p: RuleProof): RuleProof {
+  const row = (r: RuleRow): RuleRow => ({
+    rule: r.rule,
+    title: HIDDEN_NOTE,
+    severity: isOneOf(RULE_SEVERITY, r.severity) ? r.severity : 'info',
+    resource: HIDDEN_NOTE,
+    before: 'FAIL',
+    after: r.after,
+    picked: r.picked === true,
+  });
+  return {
+    // A result without a known fix, a safe resource name and a known status is not shown.
+    results: p.results
+      .filter((r) => isOneOf(RULE_FIX_IDS, r.fix) && isName(r.resource) && isOneOf(RULE_FIX_STATUS, r.status))
+      .map((r) => ({ fix: r.fix, resource: r.resource, status: r.status, note: HIDDEN_NOTE })),
+    // A row without a rule id, and a known word before and after, is not shown.
+    rows: p.rows
+      .filter((r) => isRuleId(r.rule) && isOneOf(RULE_BEFORE, r.before) && isOneOf(RULE_AFTER, r.after))
+      .map(row),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+  } as RuleProof;
+}
+
 /** A line as this person may see it: a signed-out reader gets the reader's proofs and no other per-kind proof; anybody else the line as it is. */
 export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
@@ -187,7 +240,9 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
-  return entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
+  const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
+  // A rule fix's proof too (Goal 42, M3 slice 3.2: FUTURE row 57).
+  return entry.rules ? { ...withPatch, rules: readerRules(entry.rules) } : withPatch;
 }
 
 /**

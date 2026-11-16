@@ -1,11 +1,13 @@
 // The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
-// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56).
+// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
 import type { Proof } from '../../../../../app/src/core/ledger.ts';
+import type { RuleProof, RuleRow } from '../../../../../app/src/core/rules.ts';
 import { approvalWords, proofFields } from './proof.ts';
 import { patchFields } from './proof-patch.ts';
+import { rulesFields } from './proof-rules.ts';
 
 const result = (server: string, status: 'fixed' | 'failed') =>
   ({
@@ -207,4 +209,84 @@ test('a patch proof with a server that has no state before or after, and no resu
     'Missing before not read, after 0; waiting for a restart before not read, after 0. Result: Not run.',
   );
   assert.ok(!('Server lab-b' in f), 'a server of no state and no result is not drawn');
+});
+
+// ---------- the rule fix's proof (Goal 42, M3 slice 3.2: FUTURE row 57) ----------
+
+const ruleRow = (rule: string, resource: string, after: RuleRow['after'], picked = false): RuleRow => ({
+  rule,
+  title: 'S3 buckets have versioning turned on',
+  severity: 'medium',
+  resource,
+  before: 'FAIL',
+  after,
+  picked,
+});
+
+const ruleProof = (more: Partial<RuleProof> = {}): RuleProof => ({
+  results: [
+    { fix: 'bucket-versioning', resource: 'sample-lab-bucket-a', status: 'fixed', note: '' },
+    { fix: 'bucket-versioning', resource: 'sample-lab-bucket-b', status: 'fixed', note: '' },
+  ],
+  rows: [
+    ruleRow('s3_bucket_object_versioning', 'sample-lab-bucket-a', 'PASS', true),
+    ruleRow('s3_bucket_versioning_b', 'sample-lab-bucket-b', 'PASS', true),
+    ruleRow('ec2_instance_detailed_monitoring_enabled', 'sample-server-a', 'FAIL'),
+  ],
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:05:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'AWS Systems Manager, fixed command',
+  reviewer: 'Rule checked again by Prowler',
+  ...more,
+});
+
+test('a rule fix’s proof: the job’s note, one row per finding before and after, the picked rows, the approver', () => {
+  const fields = rulesFields(ruleProof());
+  const f = byLabel(fields);
+  // The note of the job: how many fixes on how many resources were made, and that Prowler checked again.
+  assert.match(
+    f['Proof'],
+    /^2 fixes on 2 resources made\. Prowler checked again: 2 of 2 approved findings pass now\./,
+  );
+  // One field per finding: its rule, the resource, PASS or FAIL before and after, and whether it was picked.
+  assert.equal(
+    f['Finding 1'],
+    'S3 buckets have versioning turned on (s3_bucket_object_versioning) on sample-lab-bucket-a: FAIL before, PASS after. Picked for a fix.',
+  );
+  assert.equal(
+    f['Finding 3'],
+    'S3 buckets have versioning turned on (ec2_instance_detailed_monitoring_enabled) on sample-server-a: FAIL before, FAIL after.',
+  );
+  assert.equal(f['Picked'], '2 of 3 findings picked for a fix');
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a rule fix’s proof: a finding the new check did not list, and one for a person, are not proof', () => {
+  const proof = ruleProof({
+    rows: [
+      ruleRow('s3_bucket_object_versioning', 'sample-lab-bucket-a', 'gone', true),
+      ruleRow('s3_bucket_public_access', 'sample-other-bucket-1', 'manual'),
+    ],
+    approver: '',
+  });
+  const fields = rulesFields(proof);
+  const f = byLabel(fields);
+  assert.equal(
+    f['Finding 1'],
+    'S3 buckets have versioning turned on (s3_bucket_object_versioning) on sample-lab-bucket-a: FAIL before, not seen in the new check after. Picked for a fix.',
+  );
+  assert.equal(
+    f['Finding 2'],
+    'S3 buckets have versioning turned on (s3_bucket_public_access) on sample-other-bucket-1: FAIL before, MANUAL, a person looks after.',
+  );
+  assert.ok(!('Approved by' in f), 'a proof with no approver names nobody');
+});
+
+test('a rule fix’s proof with no rows draws no finding and no picked count', () => {
+  const f = byLabel(rulesFields(ruleProof({ rows: [] })));
+  assert.ok(!Object.keys(f).some((label) => label.startsWith('Finding')));
+  assert.ok(!('Picked' in f));
+  assert.match(f['Proof'], /Prowler checked again/);
 });

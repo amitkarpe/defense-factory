@@ -555,6 +555,102 @@ test('G42 M3.1: a patched line shows the install’s proof, before and after on 
   await expect(drawer.locator('dt', { hasText: /^Patches$/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.2 (FUTURE row 57): a rule fix's proof, on its Audit line. The drawer says what the job did ("Prowler
+// checked again"), one field for each finding with PASS or FAIL before and after, which rows were picked for a fix, and
+// who approved it. A line with no rule proof shows none of these rows.
+test('G42 M3.2: a rule fix’s line shows its proof, one row per finding before and after', async ({
+  page,
+}) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const ruleRow = (rule: string, resource: string, after: string, picked: boolean) => ({
+    rule,
+    title: 'S3 buckets have versioning turned on',
+    severity: 'medium',
+    resource,
+    before: 'FAIL',
+    after,
+    picked,
+  });
+  const lines = [
+    {
+      id: 'l-rules',
+      at: at(20),
+      kind: 'rule-fix',
+      mode: 'MOCK',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Rule fixes on this project’s resources, 2 fixes on 2 resources',
+      outcome:
+        '2 fixes on 2 resources made. Prowler checked again: 2 of 2 approved findings pass now. 1 finding on this project’s resources still fails.',
+      rules: {
+        results: [
+          { fix: 'bucket-versioning', resource: 'sample-lab-bucket-a', status: 'fixed', note: '' },
+          { fix: 'bucket-versioning', resource: 'sample-lab-bucket-b', status: 'fixed', note: '' },
+        ],
+        rows: [
+          ruleRow('s3_bucket_object_versioning', 'sample-lab-bucket-a', 'PASS', true),
+          ruleRow('s3_bucket_object_versioning', 'sample-lab-bucket-b', 'PASS', true),
+          ruleRow('ec2_instance_detailed_monitoring_enabled', 'sample-server-a', 'FAIL', false),
+        ],
+        startedAt: at(10),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Systems Manager, fixed command',
+        reviewer: 'Rule checked again by Prowler',
+      },
+    },
+    // A line that is not a rule fix has no rule proof, so it draws no finding row.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const ruleFix = page.locator('[role="row"][data-row="l-rules"]');
+  await ruleFix.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // The note of the job: the fixes and resources that were made, and that Prowler checked again.
+  await expect(field('Proof')).toContainText(
+    '2 fixes on 2 resources made. Prowler checked again: 2 of 2 approved findings pass now.',
+  );
+  // One field for each finding of the proof, with PASS or FAIL before and after.
+  await expect(field('Finding 1')).toHaveText(
+    'S3 buckets have versioning turned on (s3_bucket_object_versioning) on sample-lab-bucket-a: FAIL before, PASS after. Picked for a fix.',
+  );
+  await expect(field('Finding 3')).toHaveText(
+    'S3 buckets have versioning turned on (ec2_instance_detailed_monitoring_enabled) on sample-server-a: FAIL before, FAIL after.',
+  );
+  // Which rows were picked, and who approved the fix.
+  await expect(field('Picked')).toHaveText('2 of 3 findings picked for a fix');
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-rules-proof-light');
+
+  // The same rows in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await ruleFix.getByRole('button').first().click();
+  await expect(field('Picked')).toHaveText('2 of 3 findings picked for a fix');
+  await shot(page, 'audit-rules-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A line with no rule proof draws no finding row.
+  await row(page, 1).getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Finding \d+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Picked$/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {
