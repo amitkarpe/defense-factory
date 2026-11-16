@@ -4,9 +4,10 @@
 // Trivy runs as a throwaway docker container on this Mac; the bridge rebuilds the old image on the newest Amazon Linux
 // base as a new tag, and Trivy and the Amazon Linux advisories look again. It needs docker on this Mac and the two
 // sample images planted (lab/lab.sh containers plant), as lab/e2e.sh's step 6k sets them up. DF_E2E_CONTAINERS=1 runs
-// it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's per-image rows with their package lists, its running and done
-// banners and its proof panel are not drawn on the console yet (docs/FUTURE.md row 60); this spec reads the same
-// counts, results and proof from the console's own card and job answers, so every check is kept.
+// it; DF_E2E_LAB=1 comes from lab/e2e.sh. The console draws the proof on the rebuild's Audit line (Goal 42, M3 slice
+// 3.5: docs/FUTURE.md row 61): one field per image and one per library, so this spec reads it there. The old card's
+// running rows and its "Which images hold a library?" search are not drawn on the console yet (row 61); this spec reads
+// the same counts and results from the console's own card and job answers, so every check is kept.
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { approveNewest, auditLine, field, LAB, note, SERVER, SHOTS, signedIn, tileValue } from './kit.ts';
@@ -36,6 +37,10 @@ interface ProofRow {
   name: string;
   was: string;
   now: string;
+  /** The version that Trivy fixes it in (the old proof table's "Trivy fixed in"; row 61). */
+  trivy: string;
+  /** The version that the Amazon Linux advisories fix it in (the old table's second source; row 61). */
+  alas: string;
   state: string;
 }
 interface ImageProof {
@@ -43,6 +48,7 @@ interface ImageProof {
   newTag: string;
   before: number;
   after: number;
+  scanned: boolean;
   baseOk: boolean;
   rows: ProofRow[];
 }
@@ -65,7 +71,7 @@ interface ContainersCard {
   proof?: ContainerProof;
   job?: { id: string };
 }
-/** The job's own answer: the rows and the proof that the page does not draw yet (row 60). */
+/** The job's own answer: the results and the proof that its line's drawer draws (row 61). */
 interface ContainerJob {
   state: string;
   error?: string;
@@ -196,7 +202,7 @@ test('lab: container images. Trivy finds the old image; one approval rebuilds it
   await ben.screenshot({ path: `${SHOTS}/c-k2-rebuilt.png`, fullPage: true });
 
   // 6. The proof: every library that had a finding is fixed in both sources, the base is the newest, the new tag is
-  //    there, and the old tag stays. (The old card's proof panel; row 60 has the panel on the page.)
+  //    there, and the old tag stays. (The old card's proof panel; row 61 draws it on the rebuild's Audit line.)
   expect(after.proof ?? done.proof).toBeTruthy();
   const proof = done.proof!;
   expect(proof.approver).toContain('TEST approval by agent'); // a test approval is never a human one (POLICY.md)
@@ -212,26 +218,41 @@ test('lab: container images. Trivy finds the old image; one approval rebuilds it
   writeFileSync(`${SHOTS}/containers-page.json`, JSON.stringify({ libraries: rows.length }));
   await ben.screenshot({ path: `${SHOTS}/c-k3-proof.png`, fullPage: true });
 
-  // 7. The proof where the console shows it today: the rebuild's Audit line and its detail drawer (the old page's
-  //    "📦 Container rebuilds approved").
+  // 7. The proof where the console shows it: the rebuild's Audit line and its detail drawer (the old page's
+  //    "📦 Container rebuilds approved"; Goal 42, M3 slice 3.5: docs/FUTURE.md row 61). One field per image with its
+  //    tag, its new tag, its result, whether Trivy read it and the known vulnerabilities before and after (the old
+  //    card's proof row: data-scanned and data-total), then one field per library with its version before and after and
+  //    the version that Trivy and the Amazon Linux advisories name (the old table's two "fixed in" columns).
   const line = await auditLine(mei, /Rebuild 1 image on the newest Amazon Linux base/);
   await expect(line).toContainText(`all ${rows.length} libraries`);
   await line.getByRole('button').first().click();
   const drawer = mei.getByRole('dialog');
+  const result = done.results!.find((r) => r.tag === made.tag)!;
+  await expect(field(drawer, `Image ${made.tag}`)).toHaveText(
+    `New tag ${made.newTag}; result ${result.status}; scanned: ${made.scanned ? 'Yes' : 'No'}; known vulnerabilities before ${made.before}, after ${made.after}.`,
+  );
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(rows.length);
+  for (const [i, row] of rows.entries())
+    await expect(field(drawer, `Library ${i + 1}`)).toHaveText(
+      `${row.name}: was ${row.was || 'none'}, now ${row.now || 'none'}; Trivy ${row.trivy || 'none'}, advisories ${row.alas || 'none'}; ${row.state}.`,
+    );
+  await expect(field(drawer, 'Approved by')).toContainText('TEST approval by agent');
   await expect(field(drawer, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await mei.screenshot({ path: `${SHOTS}/c-k4-audit.png`, fullPage: true });
   await mei.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
 
-  // 8. After a reload, from the log on disk: the last proof is still the card's, and the Audit has the line. (The
-  //    proof's rows are not drawn on the page yet: row 60.)
+  // 8. After a reload, from the log on disk: the last proof is still the card's, and the Audit has the line with the
+  //    same library rows in its drawer (Goal 42, M3 slice 3.5: row 61).
   await ben.goto('/containers');
   expect((await card(ben)).proof!.images.flatMap((i) => i.rows)).toHaveLength(rows.length);
   await ben.goto('/audit');
-  await expect(
-    ben
-      .getByRole('row')
-      .filter({ hasText: /Rebuild 1 image on the newest Amazon Linux base/ })
-      .first(),
-  ).toBeVisible({ timeout: 60_000 });
+  const afterReload = ben
+    .getByRole('row')
+    .filter({ hasText: /Rebuild 1 image on the newest Amazon Linux base/ })
+    .first();
+  await expect(afterReload).toBeVisible({ timeout: 60_000 });
+  // The same library rows, from the log on disk (the old spec's proof-row count after a reload; row 61).
+  await afterReload.getByRole('button').first().click();
+  await expect(ben.getByRole('dialog').locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(rows.length);
 });

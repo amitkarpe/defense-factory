@@ -17,6 +17,7 @@ import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
+import { containersFields } from './proof-containers.ts';
 import { trailWords } from './trail.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
@@ -100,6 +101,9 @@ const audit: ListPage<LedgerEntry> = {
       // A tidy-up's proof: one row per leftover, the read-back and the saved money (Goal 42, M3 slice 3.4: FUTURE row
       // 59).
       ...(e.tidy ? tidyFields(e.tidy) : []),
+      // A container rebuild's proof: one row per image, then one per library, before and after in both sources (Goal 42,
+      // M3 slice 3.5: FUTURE row 61).
+      ...(e.containers ? containersFields(e.containers) : []),
       { label: 'Line', value: e.id, code: true },
     ],
   }),

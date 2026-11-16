@@ -885,6 +885,126 @@ test('G42 M3.4: a tidy-up’s line shows one row per leftover, the read-back and
   await expect(drawer.locator('dt', { hasText: /^Read back$/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.5 (FUTURE row 61): a container rebuild shows its proof on its Audit line: one field for each image
+// with its tag, its new tag, its result, whether Trivy read it and the known vulnerabilities before and after, then one
+// field for each library with its version before and after and the version that Trivy and the Amazon Linux advisories
+// name. A very long proof stops at 50 rows and says how many are left. A line with no containers proof shows none.
+test('G42 M3.5: a container rebuild’s line shows a row per image and per library', async ({ page }) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const row = (name: string, was: string, now: string, trivy: string, alas: string, state: string) => ({
+    name,
+    was,
+    now,
+    trivy,
+    alas,
+    state,
+  });
+  const image = (tag: string, rows: ReturnType<typeof row>[]) => ({
+    tag,
+    newTag: `${tag}-on-2023.12.20261109.0`,
+    base: '2023.12.20261109.0',
+    oldDigest: '5a3c1e9d2b40',
+    newDigest: '5a3c1efeeeee',
+    before: 34,
+    after: 0,
+    scanned: true,
+    baseNow: 'Amazon Linux 2023.12.20261109',
+    baseOk: true,
+    rows,
+    feed: 'Sample advisory data. Nothing real ran.',
+  });
+  const lines = [
+    {
+      id: 'l-containers',
+      at: at(20),
+      kind: 'container-fix',
+      mode: 'MOCK',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Rebuild 1 image on the newest Amazon Linux base (2023.12.20261109.0): sample-a-old as sample-a-old-on-2023.12.20261109.0. Each old tag stays.',
+      outcome:
+        '1 of 1 image rebuilt. sample-a-old-on-2023.12.20261109.0: all 2 libraries that had a finding are at or above the fixed version in Trivy and in the Amazon Linux advisories. The new scan lists no known vulnerability.',
+      containers: {
+        results: [
+          {
+            tag: 'sample-a-old',
+            newTag: 'sample-a-old-on-2023.12.20261109.0',
+            status: 'rebuilt',
+            note: 'sample-a-old-on-2023.12.20261109.0 is in the sample repo.',
+          },
+        ],
+        images: [
+          image('sample-a-old', [
+            row('sample-openssl-libs', '3.0.1-1', '3.0.9-1', '3.0.9-1', '3.0.9-1', 'fixed'),
+            row('sample-glibc', '2.34-1', '', '2.34-3', '2.34-3', 'gone'),
+            // 51 more rows: the drawer stops at 50 library rows and says how many are left (no scrolling list).
+            ...Array.from({ length: 51 }, (_, i) =>
+              row(`sample-other-${i + 1}`, '1.0-1', '1.0-2', '1.0-2', '1.0-2', 'fixed'),
+            ),
+          ]),
+        ],
+        startedAt: at(10),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'Docker',
+        reviewer: 'Trivy and the Amazon Linux advisories',
+      },
+    },
+    // A line that is not a container rebuild has no containers proof, so it draws no image and no library row.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const rebuild = page.locator('[role="row"][data-row="l-containers"]');
+  await rebuild.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // One field for the image: its tag, its new tag, its result, that Trivy read it, and the counts.
+  await expect(field('Image sample-a-old')).toHaveText(
+    'New tag sample-a-old-on-2023.12.20261109.0; result rebuilt; scanned: Yes; known vulnerabilities before 34, after 0.',
+  );
+  // One field for each library, in the drawer, with the version before and after and both sources' fixed version.
+  await expect(field('Library 1')).toHaveText(
+    'sample-openssl-libs: was 3.0.1-1, now 3.0.9-1; Trivy 3.0.9-1, advisories 3.0.9-1; fixed.',
+  );
+  await expect(field('Library 2')).toHaveText(
+    'sample-glibc: was 2.34-1, now none; Trivy 2.34-3, advisories 2.34-3; gone.',
+  );
+  // 53 rows in the proof: the drawer draws 50 and names the 3 that are left.
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(50);
+  await expect(field('More rows')).toHaveText('3 more rows');
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-containers-proof-light');
+
+  // The same rows in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await rebuild.getByRole('button').first().click();
+  await expect(field('Image sample-a-old')).toContainText('result rebuilt');
+  await expect(field('More rows')).toHaveText('3 more rows');
+  await shot(page, 'audit-containers-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A line with no containers proof draws no image and no library row.
+  await page.locator('[role="row"][data-row="l-plain"]').getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Image \S+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Library \d+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^More rows$/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {

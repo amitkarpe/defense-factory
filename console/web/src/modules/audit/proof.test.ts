@@ -1,8 +1,13 @@
 // The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
 // proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57), an
-// image's (M3 slice 3.3: row 58) and a tidy-up's (M3 slice 3.4: row 59).
+// image's (M3 slice 3.3: row 58), a tidy-up's (M3 slice 3.4: row 59) and a container rebuild's (M3 slice 3.5: row 61).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type {
+  ContainerProof,
+  ImageProof as ContainerImageProof,
+  PackageRow,
+} from '../../../../../app/src/core/containers.ts';
 import type { TidyProof, TidyResult } from '../../../../../app/src/core/costs.ts';
 import type { ImageMade, ImageProof, ServerImage } from '../../../../../app/src/core/images.ts';
 import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
@@ -14,6 +19,7 @@ import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
+import { containersFields } from './proof-containers.ts';
 
 const result = (server: string, status: 'fixed' | 'failed') =>
   ({
@@ -479,4 +485,136 @@ test('a tidy-up that stopped: a row that was not deleted, what AWS still holds, 
   assert.equal(f['Read back'], 'Still there after the read-back: 1');
   assert.equal(f['Saves'], 'Saves up to USD 0.10 a month');
   assert.ok(!('Approved by' in f), 'a proof with no approver names nobody');
+});
+
+// ---------- the container rebuild's proof (Goal 42, M3 slice 3.5: FUTURE row 61) ----------
+
+const packageRow = (
+  name: string,
+  was: string,
+  now: string,
+  trivy: string,
+  alas: string,
+  state: PackageRow['state'],
+): PackageRow => ({ name, was, now, trivy, alas, state });
+
+const containerImage = (more: Partial<ContainerImageProof> = {}): ContainerImageProof => ({
+  tag: 'sample-a-old',
+  newTag: 'sample-a-old-on-2023.12.20261109.0',
+  base: '2023.12.20261109.0',
+  oldDigest: '5a3c1e9d2b40',
+  newDigest: '5a3c1efeeeee',
+  before: 34,
+  after: 0,
+  scanned: true,
+  baseNow: 'Amazon Linux 2023.12.20261109',
+  baseOk: true,
+  rows: [
+    packageRow('sample-openssl-libs', '3.0.1-1', '3.0.9-1', '3.0.9-1', '3.0.9-1', 'fixed'),
+    packageRow('sample-glibc', '2.34-1', '', '2.34-3', '2.34-3', 'gone'),
+  ],
+  feed: 'Sample advisory data. Nothing real ran.',
+  ...more,
+});
+
+const containerProof = (more: Partial<ContainerProof> = {}): ContainerProof => ({
+  results: [
+    {
+      tag: 'sample-a-old',
+      newTag: 'sample-a-old-on-2023.12.20261109.0',
+      status: 'rebuilt',
+      note: 'sample-a-old-on-2023.12.20261109.0 is in the sample repo.',
+    },
+  ],
+  images: [containerImage()],
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:20:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'Docker',
+  reviewer: 'Trivy and the Amazon Linux advisories',
+  ...more,
+});
+
+test('a container rebuild’s proof: one field per image and one per library, before and after in both sources', () => {
+  const fields = containersFields(containerProof());
+  // The approver is first: a long list of libraries must not push the name out of sight.
+  assert.equal(fields[0].label, 'Approved by');
+  const f = byLabel(fields);
+  assert.equal(
+    f['Image sample-a-old'],
+    'New tag sample-a-old-on-2023.12.20261109.0; result rebuilt; scanned: Yes; known vulnerabilities before 34, after 0.',
+  );
+  // One field for each library: what it was, what it is now, and the version each source names.
+  assert.equal(
+    f['Library 1'],
+    'sample-openssl-libs: was 3.0.1-1, now 3.0.9-1; Trivy 3.0.9-1, advisories 3.0.9-1; fixed.',
+  );
+  // A library that is not in the new image any more: its state says that it is not proof.
+  assert.equal(f['Library 2'], 'sample-glibc: was 2.34-1, now none; Trivy 2.34-3, advisories 2.34-3; gone.');
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a container rebuild that stopped: each image names its own result, or that it did not run', () => {
+  const f = byLabel(
+    containersFields(
+      containerProof({
+        results: [
+          {
+            tag: 'sample-a-old',
+            newTag: 'sample-a-old-on-2023.12.20261109.0',
+            status: 'failed',
+            note: 'The push failed.',
+          },
+        ],
+        images: [
+          containerImage(),
+          containerImage({
+            tag: 'sample-b-old',
+            newTag: 'sample-b-old-on-2023.12.20261109.0',
+            scanned: false,
+            baseOk: false,
+            after: 34,
+            rows: [],
+          }),
+        ],
+      }),
+    ),
+  );
+  assert.equal(
+    f['Image sample-a-old'],
+    'New tag sample-a-old-on-2023.12.20261109.0; result failed; scanned: Yes; known vulnerabilities before 34, after 0.',
+  );
+  assert.equal(
+    f['Image sample-b-old'],
+    'New tag sample-b-old-on-2023.12.20261109.0; result not run; scanned: No; known vulnerabilities before 34, after 34.',
+  );
+});
+
+test('a very long container proof stops at 50 library rows and says how many are left', () => {
+  const rows = (n: number): PackageRow[] =>
+    Array.from({ length: n }, (_, i) =>
+      packageRow(`sample-library-${i + 1}`, '1.0-1', '1.0-2', '1.0-2', '1.0-2', 'fixed'),
+    );
+  const f = byLabel(
+    containersFields(
+      containerProof({
+        images: [
+          containerImage({ rows: rows(52) }),
+          containerImage({
+            tag: 'sample-b-old',
+            newTag: 'sample-b-old-on-2023.12.20261109.0',
+            rows: rows(3),
+          }),
+        ],
+      }),
+    ),
+  );
+  assert.equal(
+    f['Library 50'],
+    'sample-library-50: was 1.0-1, now 1.0-2; Trivy 1.0-2, advisories 1.0-2; fixed.',
+  );
+  assert.ok(!('Library 51' in f), 'a proof of 55 rows stops at 50');
+  assert.ok(!('Image sample-b-old' in f), 'an image with no row under it is not drawn');
+  assert.equal(f['More rows'], '5 more rows');
 });
