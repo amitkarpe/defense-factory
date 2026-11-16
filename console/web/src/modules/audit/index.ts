@@ -19,6 +19,7 @@ import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
 import { containersFields } from './proof-containers.ts';
 import { functionsFields } from './proof-functions.ts';
+import { rollbackOffered } from './rollback-offer.ts';
 import { trailWords } from './trail.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
@@ -145,8 +146,8 @@ const audit: ListPage<LedgerEntry> = {
       icon: RefreshIcon,
       action: 'operations.fix-rollback',
       one: true,
-      // Only a fix whose proof still offers a roll-back: one already asked or done is not offered again.
-      shown: (e) => e.kind === 'approved' && (e.proof?.undo ?? []).some((u) => u.state === 'offered'),
+      // Only a fix made on this Mac whose proof still offers a roll-back. An imported line is evidence.
+      shown: rollbackOffered,
       run: async (selection, kit) => {
         if (!('ids' in selection)) throw new Error('Pick one line.');
         const ask = asked('fix-rollback', 'Roll back', { entryId: selection.ids[0] });

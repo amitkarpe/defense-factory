@@ -888,6 +888,10 @@ const rollingBack = new Set<string>();
 /** Takes back the confirmed changes of a fix that stopped half-way. A person asks for it; each change is undone once and read back. */
 async function startRollback(body: { entryId?: string }) {
   const entryId = String(body.entryId ?? "");
+  // An imported line is evidence from another Mac. It never authorizes a roll-back on this lab.
+  // Refused before any wait, reservation, account or server lookup, log line, or operation.
+  const known = ledger.readAll().find((e) => e.id === entryId);
+  if (known?.imported) throw new Refusal(409, "This line came from another Mac. It is evidence only, so nothing is rolled back.");
   // A roll-back that failed can leave a second offer: the snapshot (Goal 17). The page shows it at once, while the first
   // roll-back still writes its last lines. A person who presses it in that moment waits for it here, up to 15 seconds.
   // (A full lab run pressed that fast, and was refused.)
