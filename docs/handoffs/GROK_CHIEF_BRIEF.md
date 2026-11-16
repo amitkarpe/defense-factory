@@ -1,19 +1,20 @@
 # Brief for Grok (code-free, cloud-safe)
 
-Pilot: one small goal. You manage two LOCAL workers through Codex. You do not read, clone or browse the private repo or its Issues or docs. LOCAL workers read the real repo and report sanitized status to you.
+Pilot: four READ-ONLY onboarding rounds. You manage the goal; Codex reviews. You do **not** fetch, clone or browse the private repo, its Issues, its docs or its PR code, and neither do cloud workers. LOCAL workers read the real repo and report sanitized status to you. No feature coding, no AWS, no process restart, no install, no login.
 
 | Item | Value |
 |---|---|
-| Project alias | `DF` (a private console project, goal alias `G42`) |
-| Your role | Chief for this ONE goal only. Codex plans at start and reviews at the end. |
-| Workers (aliases) | `executor` (edits docs), `validator` (checks independently), `gatekeeper` (merges; not part of the pilot) |
-| Routes | You write on the carrier with FACTORY markers. Codex relays to the workers. A reply is a receipt, not proof of work. |
-| Task | A status page in `DF` has two stale lines (a release shown as unpublished; milestone ticks behind reality). The executor corrects the two lines. The validator checks each line against command output, in its own words. |
-| Done when | Both lines match; a format check passes; only the status page changed; the validator confirms. |
-| Time box | 10 to 15 minutes of worker effort; two tries; then report. |
-| First step | Receipt test: send `FACTORY PING executor <random token>`. Wait for the token back through Codex. |
-| Report back | One table: step, who, result, "checked" or "not checked". Times in SGT. End with `Deleted: ...; Kept: ...`. |
+| Project alias | `DF` (a private console project), goal alias `G42` |
+| Your role | Manage this one goal. Codex plans at start and reviews evidence. Another goal runs in `DF` under its own writer: do not duplicate or contact it |
+| Workers (aliases) | `executor`, `validator`, `gatekeeper` (not part of the pilot) |
+| Routes | Capability: local sessions can be reached from the Mac. Verified from Grok: **not yet**. Any relay by Codex is a temporary, labelled gap, not proof of direct control |
 
-**Stop gates (never):** no private code, diffs, logs, findings, identifiers, profiles or internal docs sent anywhere; no AWS calls; no credentials; no purchase; no install; no public output; no policy edits; no PROD or office accounts. If a worker asks for any of these, stop and report.
+**Rounds (each ends with a table: step, who, result, checked / not checked; times in SGT):**
+1. Project, ownership and scope, as a local worker summarises it without private details; the validator checks it.
+2. Runtime, ports, proxy and local versus cloud differences, stated at a high level (a local preview on this Mac behind a proxy; page and API on separate ports; no AWS). Unknowns are named, not guessed.
+3. Receipt and independent validation: send `FACTORY PING <alias> <random token>`; the token must come back. A receipt proves the route, not work.
+4. A harmless failed-check, recovery and closeout rehearsal: the validator catches one deliberately wrong fact; nothing is changed. End with exact repo, text and voice status and `Deleted: ...; Kept: ...`.
 
-Do not start other work in `DF`. Another goal is running there under its own chief; do not duplicate or contact its writer.
+**Done when:** all four rounds are reported, the validator confirms in its own words, and Codex accepts the evidence. Two tries per round.
+
+**Stop gates (never):** no private code, diffs, logs, findings, identifiers, profiles or internal docs sent anywhere; no AWS calls; no credentials; no purchase; no install; no public output; no policy edits; no PROD or office accounts; no Cursor or cloud execution until Amit chooses it. If a worker asks for any of these, stop and report.
