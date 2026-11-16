@@ -6,6 +6,7 @@
 #   DF_CI_PORT=4490         the first port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4493 and 4494 are the bridge and the fake Cognito of the log test;
 #                           4497 and 4498 are the console page and the console server of Foundation M1)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
+#   ./ci.sh node-check      stop after the runtime check. The node on PATH must be 24 or newer; this script does not look for another.
 #
 # The repository is private. The owner's rule for private repositories is to reuse an approved CodeBuild runner path and
 # to add no new CI infrastructure; this repository has none yet, so lane 1 is this local script. It makes no AWS call:
@@ -15,6 +16,32 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 export AWS_PROFILE="df-ci-no-aws" AWS_CONFIG_FILE=/dev/null AWS_SHARED_CREDENTIALS_FILE=/dev/null AWS_EC2_METADATA_DISABLED=true
 unset AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN
+
+# The caller's node, and no other. A missing or older node stops here, before install, build or tests.
+require_supported_node() {
+  if ! command -v node >/dev/null 2>&1; then
+    echo "STOP: The console server cannot start. Node 24 or newer is needed, and no node is on PATH." >&2
+    exit 1
+  fi
+  local err
+  if err=$(
+    cd "$ROOT" && node -e '
+      import { requireRuntime } from "./console/server/kernel/db.ts";
+      try { requireRuntime(); }
+      catch (e) { console.error(e.message); process.exit(1); }
+    ' 2>&1
+  ); then
+    return 0
+  fi
+  # The console's own sentence when it can be loaded. One clear line when this node cannot load it.
+  if printf '%s\n' "$err" | grep -q "The console server cannot start"; then printf '%s\n' "$err" >&2
+  else echo "STOP: The console server cannot start. Node 24 or newer is needed; this is Node $(node -p process.versions.node 2>/dev/null || echo unknown)." >&2
+  fi
+  exit 1
+}
+require_supported_node
+if [ "${1:-}" = "node-check" ]; then exit 0; fi
+
 PORT="${DF_CI_PORT:-4490}"
 OUT="${DF_CI_OUT:-$HOME/.AGENTS-temp/defense-factory/ci/$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$OUT"
@@ -46,6 +73,7 @@ done
 say "3/7 lab.sh and bridge-role.sh against a fake aws, and every AWS call scoped to its own lab (no AWS call)"
 bash "$ROOT/lab/tools/test-own-scope.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-ci-node.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-bridge-role.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-tags.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-scanner-check.sh" | tee -a "$OUT/lab-sh.log"
