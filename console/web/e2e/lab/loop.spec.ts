@@ -5,18 +5,16 @@
 // (a kernel fix restarts server c; it is not healthy after it, and the snapshot takes it back to the earlier kernel).
 // Ben (ops) reads the notice and asks; Mei (manager), who did not ask, approves the fix and each roll-back (M5).
 //
-// What the console cannot do yet, named here rather than skipped (docs/FUTURE.md row 64):
+// What the console cannot do yet, named here rather than skipped (docs/FUTURE.md rows 51, 63 and 64):
 // - The old result screen ("Fixed and checked again" / "Stopped. Not everything was fixed", "A server was not healthy
 //   after the fix.", "N of 4 servers are on the safe version." and "Still open"), and its "Open the proof page" button
-//   with the "Proof of fix" page and its PDF (rows 49, 51 and 60 hold the same gap for the failure path and the fleet).
-// - The "What changed on each server" block with the `health-stop` line, `roll-back-offer`, `roll-back-result` and the
-//   "Roll back" / "Yes, roll back" controls (row 49). This spec asks each roll-back through the console's own command
-//   route, as the failure port does, and a manager approves it on Approvals.
+//   with the "Proof of fix" page and its PDF (rows 51 and 64 hold the proof page and the result screen).
 // - The proof's per-batch list drawn on the page (row 63): the batches are on the fix's Audit line (`proof.batches`),
 //   and this spec reads the same `batchLines` words from there.
+// The roll-back offers and their controls are on the fix's Audit line (Goal 42, slice 2.2): the drawer says what each
+// offer would take back, and "Roll back" asks it. A manager who did not ask approves it in Approvals.
 // Every count and word of the old spec is kept from the fix's own proof: its batches and their health checks, the sick
 // server and its fault, the offered snapshot, each roll-back note, the returned package and the still-open servers.
-import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { batchLines, batchPlanText, type Batch } from '../../../../app/src/core/batches.ts';
 import { summarize, type Proof, type Undo } from '../../../../app/src/core/ledger.ts';
@@ -52,12 +50,6 @@ interface Line {
 }
 
 test.skip(!LAB, 'Set DF_E2E_LAB=1 to run against the lab (lab/e2e.sh does).');
-
-/** A new idempotency key for one ask, as the page's own door makes one for each click. */
-const askHeaders = (): Record<string, string> => ({
-  'x-df-console': 'page',
-  'idempotency-key': randomUUID().replaceAll('-', ''),
-});
 
 /**
  * The old page waited while the scanner was behind and dropped the file again. The drawer says the same thing, so this
@@ -100,14 +92,15 @@ async function openLine(page: Page, id: string): Promise<Locator> {
   return drawer;
 }
 
-/** Asks for the roll-back through the console's own command route, as the failure port does (no button: row 49). */
+/** Asks for the roll-back from the fix's own Audit line (FUTURE rows 49 and 64): the button asks, and a manager who
+ * did not ask decides it in Approvals. The console never rolls a fix back by itself. */
 async function askRollback(page: Page, entryId: string): Promise<void> {
-  const answer = await page.request.post(`${SERVER}/v1/operations/commands/fix-rollback`, {
-    headers: askHeaders(),
-    data: { input: { entryId } },
-  });
-  const text = await answer.text();
-  expect(answer.status(), text).toBe(200);
+  await page.goto('/audit');
+  const line = page.locator(`[role="row"][data-row="${entryId}"]`);
+  await expect(line).toBeVisible({ timeout: 30_000 });
+  await line.getByRole('checkbox').check();
+  await page.locator('[data-action="rollback"]').click();
+  await expect(note(page, 'Asked. A manager who did not ask decides, in Approvals.')).toBeVisible();
 }
 
 /** One line of a batch, as the old proof page wrote it: "a, b: ✅ Fixed, healthy.". */
@@ -119,7 +112,7 @@ const packageOffer = (undo: Undo): string =>
   `${undo.server}: ${undo.packages.map((k) => `${k.name} back to ${k.from}`).join(', ')}`;
 
 /** The old page's offer for a whole server: "server: the whole server back to the disk snapshot taken before the fix
- * (wget back to ...)". The console does not draw it yet; the proof holds the same offer (row 64). */
+ * (wget back to ...)". The fix's proof drawer draws the same offer (row 64). */
 const snapshotOffer = (undo: Undo): string =>
   `${undo.server}: the whole server back to the disk snapshot taken before the fix (${undo.packages
     .map((k) => `${k.name} back to ${k.from}`)

@@ -5,12 +5,9 @@
 // or nothing would change before the failure.
 //
 // The proof lists what changed on each server (Goal 42, M2 slice 2.1: "Changed and checked", "Did not complete" and
-// "Not touched"), so the old review page's block has a console home. What the console cannot do yet, named here rather
-// than skipped (docs/FUTURE.md row 49):
-// - The "Roll back" button and its "Yes, roll back": no console control. The spec asks for the roll-back through the
-//   console's own command route, as the page would, and a manager approves it on the Approvals page, so the roll-back
-//   still runs, is checked, and the lab is left as it was (lab/e2e.sh reads the versions back after this step).
-import { randomUUID } from 'node:crypto';
+// "Not touched"), and the fix's own Audit line offers its roll-back (Goal 42, M2 slice 2.2: the "Roll back" action, in
+// the old page's words). Ben ticks the line and presses "Roll back"; Mei, who did not ask, approves it in Approvals,
+// so the roll-back runs, is checked, and the lab is left as it was (lab/e2e.sh reads the versions back after this step).
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -21,7 +18,6 @@ import {
   note,
   readNotice,
   SCENARIOS,
-  SERVER,
   server,
   SHOTS,
   signedIn,
@@ -32,11 +28,6 @@ const ok = process.env.DF_E2E_OK ?? 'curl-minimal';
 const fail = process.env.DF_E2E_FAIL ?? 'sudo';
 const A = server('a');
 const B = server('b');
-/** A new idempotency key for one ask, as the page's own door makes one for each click. */
-const askHeaders = (): Record<string, string> => ({
-  'x-df-console': 'page',
-  'idempotency-key': randomUUID().replaceAll('-', ''),
-});
 
 test.skip(
   !LAB || !process.env.DF_E2E_FAILURE,
@@ -123,14 +114,16 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
   await expect(proof).toContainText(/-b: /);
   await mei.screenshot({ path: `${SHOTS}/c-f2b-proof.png`, fullPage: true });
 
-  // 5. The roll-back: no console control yet (FUTURE row 49), so the ask goes through the console's own command route,
-  //    as the page's door would send it, and the manager approves it in Approvals.
-  const asked = await ben.request.post(`${SERVER}/v1/operations/commands/fix-rollback`, {
-    headers: askHeaders(),
-    data: { input: { entryId } },
-  });
-  const askAnswer = await asked.text();
-  expect(asked.status(), askAnswer).toBe(200);
+  // 5. The roll-back is asked from the fix's own Audit line (FUTURE row 49): Ben ticks it and presses "Roll back".
+  //    Nothing runs; Mei, who did not ask, decides it in Approvals.
+  await mei.keyboard.press('Escape');
+  await expect(mei.getByRole('dialog')).toBeHidden();
+  await ben.goto('/audit');
+  const benLine = ben.locator(`[role="row"][data-row="${entryId}"]`);
+  await expect(benLine).toBeVisible({ timeout: 30_000 });
+  await benLine.getByRole('checkbox').check();
+  await ben.locator('[data-action="rollback"]').click();
+  await expect(note(ben, 'Asked. A manager who did not ask decides, in Approvals.')).toBeVisible();
 
   await approveNewest(mei, 'Roll back a fix');
   await expect(
@@ -154,23 +147,14 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
   );
   await mei.screenshot({ path: `${SHOTS}/c-f3-rolled-back.png`, fullPage: true });
 
-  // 7. It cannot be asked twice: a second ask is refused at the manager's approval, with the bridge's own words.
-  const again = await ben.request.post(`${SERVER}/v1/operations/commands/fix-rollback`, {
-    headers: askHeaders(),
-    data: { input: { entryId } },
-  });
-  const againAnswer = await again.text();
-  expect(again.status(), againAnswer).toBe(200);
-  const second = JSON.parse(againAnswer) as { command: { id: string } };
-  const refused = await mei.request.post(`${SERVER}/v1/operations/approvals/fix-rollback`, {
-    headers: askHeaders(),
-    data: { command: second.command.id },
-  });
-  const refusedAnswer = (await refused.json()) as {
-    command: { state: string; result?: { error?: string } | null };
-  };
-  expect(refused.status(), JSON.stringify(refusedAnswer)).toBe(200);
-  expect(refusedAnswer.command.state).toBe('failed');
-  expect(refusedAnswer.command.result?.error ?? '').toMatch(/no roll-back to run/i);
+  // 7. It is not offered again: a roll-back that was asked and done leaves no offer, so the fix's line has no Roll
+  //    back action (the bridge refuses a second one with 409).
+  await mei.keyboard.press('Escape');
+  await expect(mei.getByRole('dialog')).toBeHidden();
+  await mei.goto('/audit');
+  const doneLine = mei.locator(`[role="row"][data-row="${entryId}"]`);
+  await expect(doneLine).toBeVisible({ timeout: 30_000 });
+  await doneLine.getByRole('checkbox').check();
+  await expect(mei.locator('[data-action="rollback"]')).toHaveCount(0);
   await mei.screenshot({ path: `${SHOTS}/c-f4-audit.png`, fullPage: true });
 });
