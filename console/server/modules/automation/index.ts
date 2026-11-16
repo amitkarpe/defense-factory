@@ -107,17 +107,27 @@ export function fleetRows(entries: LedgerEntry[], mode: LedgerEntry['mode']): Fl
   const window = lines.find(
     (e) => e.fleet && 'window' in e.fleet && JSON.stringify(e.fleet.window) === JSON.stringify(now.window),
   );
-  const row = (id: FleetRow['id'], order: number, setting: string, value: string, line?: LedgerEntry) => ({
+  const row = (
+    id: FleetRow['id'],
+    order: number,
+    setting: string,
+    value: string,
+    line?: LedgerEntry,
+    saved: Pick<FleetRow, 'batchSize' | 'window'> = {},
+  ) => ({
     id,
     order,
     setting,
     value,
     who: line?.who ?? 'Default',
     at: line?.at ?? '',
+    ...saved,
   });
   return [
-    row('batch', 0, 'Batch size', `${plural(now.batchSize, 'server')} at a time`, size),
-    row('window', 1, 'Restart window', windowText(now.window), window),
+    row('batch', 0, 'Batch size', `${plural(now.batchSize, 'server')} at a time`, size, {
+      batchSize: now.batchSize,
+    }),
+    row('window', 1, 'Restart window', windowText(now.window), window, { window: now.window }),
   ];
 }
 
@@ -307,6 +317,9 @@ function withSettings(rows: FleetRow[], done: [Ask, RequestView][]): FleetRow[] 
       value,
       who: `${last[1].askedBy}, approved by ${last[1].decidedBy}`,
       at: last[1].askedAt,
+      ...(row.id === 'batch'
+        ? { batchSize: note.batchSize ?? row.batchSize }
+        : { window: note.window ?? null }),
     };
   });
 }

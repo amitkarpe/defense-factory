@@ -2,10 +2,9 @@
 // Six lab servers a to f (lab/lab.sh servers 6). Ben (ops) asks for the batch size and the restart window; Mei
 // (manager), who did not ask, approves each in Requests (M5). A gawk fix (no restart) then runs in batches; a kernel
 // fix (it restarts every server) is refused outside the window and starts with a manager's own reason. Runs only when
-// asked: DF_E2E_FLEET=on, with the bridge started with DF_APPROVER=test-agent (lab/e2e.sh does). The console page does
-// not draw the old card's example plan or its "Closed now" line (docs/FUTURE.md row 63); the fix's per-batch list is in
-// its Audit line's drawer, so this spec reads the setting from the Fleet page's own answer and the batches from the
-// fix's Audit line, so every count and word is kept. The old proof page's PDF has no console home (row 51).
+// asked: DF_E2E_FLEET=on, with the bridge started with DF_APPROVER=test-agent (lab/e2e.sh does). The Fleet page says
+// the old card's example plan and its "Closed now" line (row 63); the fix's per-batch list is in its Audit line's
+// drawer. The old proof page's PDF has no console home (row 51).
 import { expect, test, type Page } from '@playwright/test';
 import { batchPlanText } from '../../../../app/src/core/batches.ts';
 import { hh, windowOpen } from '../../../../app/src/core/fleet.ts';
@@ -127,18 +126,24 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   await ben.goto('/fleet');
   const sizeRow = ben.getByRole('row').filter({ hasText: 'Batch size' }).first();
   const windowRow = ben.getByRole('row').filter({ hasText: 'Restart window' }).first();
+  const planLine = ben
+    .locator('dt', { hasText: /^Example plan of 8 servers$/ })
+    .locator('xpath=following-sibling::dd[1]');
+  const stateLine = ben
+    .locator('dt', { hasText: /^Restart window$/ })
+    .locator('xpath=following-sibling::dd[1]');
   await expect(sizeRow).toContainText(`${4} servers at a time`, { timeout: 60_000 });
   await expect(windowRow).toContainText(`${hh(start)} to ${hh(end)} Singapore time`);
   // Read the settings only now: the rows above wait until the decisions are applied (a read right after goto gave the old 2).
   const settings = await fleet(ben);
   expect(settings.find((f) => f.id === 'batch')?.value).toBe('4 servers at a time');
   expect(settings.find((f) => f.id === 'window')?.value).toBe(`${hh(start)} to ${hh(end)} Singapore time`);
-  // The old card's "Closed now": the same setting, read with the same core. The Fleet page does not draw the state
-  // yet (FUTURE row 63); the kernel approval below refuses it with the bridge's own words.
-  expect(windowOpen({ start, end }, new Date())).toBe(false);
-  // The old card's example plan, in its own words. The Fleet page does not draw it yet (FUTURE row 63).
-  expect(batchPlanText(8, 4)).toBe(
-    '8 servers in 3 batches: the first server alone, then 4 servers, then 3 servers, with a health check after each batch',
+  // Row 63: the old card's example plan for the sample's eight servers, and its window state, on the page itself.
+  await expect(planLine).toContainText(batchPlanText(8, 4));
+  await expect(stateLine).toContainText(
+    windowOpen({ start, end }, new Date())
+      ? 'Open now: a fix that restarts a server may start.'
+      : `Closed now: a fix that restarts a server waits until ${hh(start)}.`,
   );
   await ben.screenshot({ path: `${SHOTS}/c-f1-settings.png`, fullPage: true });
 
@@ -253,5 +258,8 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   await ben.goto('/fleet');
   await expect(sizeRow).toContainText('2 servers at a time', { timeout: 60_000 });
   await expect(windowRow).toContainText('no window: a restart may start at any time');
+  // Row 63: the plan follows the saved size, and with no window a restart may start at any time.
+  await expect(planLine).toContainText(batchPlanText(8, 2));
+  await expect(stateLine).toHaveText('No window: a restart may start at any time.');
   await ben.screenshot({ path: `${SHOTS}/c-f5-defaults.png`, fullPage: true });
 });

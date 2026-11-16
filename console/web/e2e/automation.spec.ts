@@ -15,6 +15,12 @@ import {
   tickFilter,
   total,
 } from './kit.ts';
+import { batchPlanText } from '../../../app/src/core/batches.ts';
+import type { Page } from '@playwright/test';
+
+/** One labelled value of the old Fleet card's lines: the `dd` under its `dt`. */
+const fact = (page: Page, label: string) =>
+  page.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
 
 for (const look of ['light', 'dark'] as const) {
   test(`Automation: the fix types and their record, ${look}`, async ({ page }) => {
@@ -41,14 +47,20 @@ test('Automation: a filter by state, and the detail of a type', async ({ page })
   await expect(detail).toContainText('No scanner runs on sample data.');
 });
 
-test('Fleet: the batch size and the restart window', async ({ page }) => {
+test('Fleet: the batch size, the restart window, and the old card’s own words', async ({ page }) => {
   await open(page, '/fleet');
   await expect(total(page)).toHaveText('2 settings');
   await expect(row(page, 0)).toContainText('Batch size');
   await expect(row(page, 0)).toContainText('at a time');
   await expect(row(page, 1)).toContainText('Restart window');
+  // Row 63: the old card's example plan for the sample's eight servers, and its window state.
+  await expect(fact(page, 'Example plan of 8 servers')).toHaveText(`${batchPlanText(8, 2)}.`);
+  await expect(fact(page, 'Restart window')).toHaveText('No window: a restart may start at any time.');
   expect(await findings(page)).toEqual([]);
   await shot(page, 'fleet-light');
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'fleet-dark');
 });
 
 // Last in this file: it changes the sample that the tests above read.
@@ -90,6 +102,8 @@ test('M5: ops asks to promote, stop and change the batch size; a manager who did
   await page.goto('/automation');
   await expect(row(page, 0)).toContainText('Clean record');
 
+  // Row 63: one moment for the window state (10:00 Singapore time), so a window of 12:00 to 14:00 is closed.
+  await page.clock.setFixedTime(new Date('2026-11-17T02:00:00Z'));
   await page.goto('/fleet');
   await as(page, ops);
   await page.getByRole('button', { name: 'Ask to change' }).click();
@@ -99,9 +113,28 @@ test('M5: ops asks to promote, stop and change the batch size; a manager who did
   await approve('Fleet: batch size');
   await page.goto('/fleet');
   await expect(row(page, 0)).toContainText('3 servers at a time');
+  // The example plan follows the saved batch size, and with no window a restart may start at any time.
+  await expect(fact(page, 'Example plan of 8 servers')).toHaveText(`${batchPlanText(8, 3)}.`);
+  await expect(fact(page, 'Restart window')).toHaveText('No window: a restart may start at any time.');
+
+  // A saved window: at 10:00 the 12:00 to 14:00 window is closed, in the old card's own words.
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Ask to change' }).click();
+  await page.getByLabel('Restart window starts (hour, Singapore time)').fill('12');
+  await page.getByLabel('Restart window ends (hour, Singapore time)').fill('14');
+  await page.getByRole('button', { name: 'Ask for this window' }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  await approve('Fleet: restart window');
+  await page.goto('/fleet');
+  await expect(fact(page, 'Restart window')).toHaveText(
+    'Closed now: a fix that restarts a server waits until 12:00. A manager can start one anyway, with a reason.',
+  );
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'fleet-after-change-light');
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'fleet-after-change-dark');
 });
 
 // Last in this file too: it promotes the package type again. A manager picks the limit of the promotion (row 42);

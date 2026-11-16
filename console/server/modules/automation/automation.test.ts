@@ -96,6 +96,8 @@ test('the new lists equal the old routes, on five fixture logs', async () => {
       name,
     );
     assert.equal(fleet[1].value, windowText(settings.window), name);
+    assert.equal(fleet[0].batchSize, settings.batchSize, name);
+    assert.deepEqual(fleet[1].window, settings.window, name);
     assert.deepEqual(fleet, fleetRows(old, 'LAB'), name);
   }
   // The last fleet fixture: a size that is not allowed, and a mock line, are not the setting.
