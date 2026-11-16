@@ -11,6 +11,7 @@ import type { Reader } from '../../kernel/db.ts';
 import { COMMANDS, operationRows } from './commands.ts';
 import { FIX_SAMPLE } from './fixes.ts';
 import { OPERATIONS_ACTIONS } from './actions.ts';
+import { windowFor } from '../automation/api.ts';
 
 export { OPERATIONS_ACTIONS };
 export { OPERATIONS_MOCK } from './commands.ts';
@@ -137,16 +138,20 @@ export function operationsModule(): ServerModule {
         return c.json(forReader(c.var.actor, await c.var.bridge.run(id)));
       });
       // Every request of every Operations command, newest first: the second person decides in Requests.
-      const asked = (read: Reader) =>
-        COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action))).sort((a, b) =>
-          b.askedAt.localeCompare(a.askedAt),
+      const windowNow = (read: Reader) => windowFor(read, live ? 'LAB' : 'MOCK');
+      const asked = (read: Reader, window = windowNow(read)) =>
+        COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action), window)).sort(
+          (a, b) => b.askedAt.localeCompare(a.askedAt),
         );
       listRoutes(kit, '/v1/operations/requests', 'operations.read', {
-        rev: (read) =>
-          asked(read)
+        // The window is part of a row's words, so a changed window is a new list, even when no request changed.
+        rev: (read) => {
+          const window = windowNow(read);
+          return `${asked(read, window)
             .map((r) => `${r.id}.${r.state}`)
-            .join(),
-        rows: asked,
+            .join()}:${JSON.stringify(window)}`;
+        },
+        rows: (read) => asked(read),
         id: (row) => row.id,
         sorts: { askedAt: (row) => row.askedAt, name: (row) => row.name },
         defaultSort: { sort: 'askedAt', order: 'desc' },

@@ -9,6 +9,7 @@ import type {
   Patching,
   Rules,
 } from '../../../../contract/operations.ts';
+import { restartGate } from '../../../../../app/src/core/fleet.ts';
 import type { ActionKit, ListPage, PageModule, SelectionBody } from '../../kernel/module.ts';
 import {
   CheckIcon,
@@ -35,6 +36,12 @@ import { patchingCommands, patchingFacts } from './patching.ts';
 import { rulesCommands, rulesFacts } from './rules.ts';
 
 const TONES: Record<string, Tone> = { asked: 'warn', done: 'ok', failed: 'danger', unknown: 'danger' };
+/** The restart gate's words for an approval (Goal 42, slice 4.4: ADR 0010). Empty unless the request itself says it
+ * restarts a server and the saved window is closed now. A notice fix has no `restart`: the old action stays. */
+const windowGate = (row: OperationRow): string =>
+  row.restart === true ? restartGate(row.window ?? null, true, new Date()) : '';
+/** A notice fix may restart, and the console cannot tell from the request: its approvals keep the old reason action. */
+const restartUnknown = (row: OperationRow): boolean => row.restart === undefined;
 /** The one request of a selection: its command's name and its journal id (`patch-install.<id>`). */
 const requestOf = (selection: SelectionBody): { name: string; command: string } => {
   if (!('ids' in selection) || selection.ids.length !== 1) throw new Error('Pick one request.');
@@ -111,17 +118,21 @@ const approvals: ListPage<OperationRow> = {
   ],
   defaultSort: { sort: 'askedAt', order: 'desc' },
   filters: [{ id: 'state', title: 'State' }],
-  detail: (r) => ({
-    title: r.name,
-    about: r.said ?? r.stateText,
-    fields: [
-      { label: 'What', value: r.target },
-      { label: 'Asked by', value: r.askedBy },
-      { label: 'Asked', value: time(r.askedAt) },
-      { label: 'Decided by', value: r.decidedBy || 'Nobody yet. A manager who did not ask decides.' },
-      ...(r.jobId ? [{ label: 'Job on the bridge', value: r.jobId }] : []),
-    ],
-  }),
+  detail: (r) => {
+    const gate = windowGate(r);
+    return {
+      title: r.name,
+      about: r.said ?? r.stateText,
+      fields: [
+        ...(gate ? [{ label: 'Restart window', value: gate }] : []),
+        { label: 'What', value: r.target },
+        { label: 'Asked by', value: r.askedBy },
+        { label: 'Asked', value: time(r.askedAt) },
+        { label: 'Decided by', value: r.decidedBy || 'Nobody yet. A manager who did not ask decides.' },
+        ...(r.jobId ? [{ label: 'Job on the bridge', value: r.jobId }] : []),
+      ],
+    };
+  },
   actions: [
     {
       id: 'approve',
@@ -129,16 +140,36 @@ const approvals: ListPage<OperationRow> = {
       icon: CheckIcon,
       action: 'operations.decide',
       one: true,
+      // A restart outside the window is approved with a reason instead (slice 4.4).
+      shown: (r) => !windowGate(r),
       run: (selection, kit) => approve(selection, kit),
     },
     {
-      // A fix that restarts a server outside the maintenance window: the approving manager writes the reason, at
-      // each approval. It is never the asker's and never taken from a stored request (#264, FUTURE row 40).
+      // A restart fix outside the window (Goal 42, slice 4.4: ADR 0010): the manager sees the window words on the
+      // approval, and writes the reason here. Empty stays off, and the server keeps the 200-character limit.
+      id: 'approve-window',
+      title: 'Approve',
+      icon: CheckIcon,
+      action: 'operations.decide',
+      one: true,
+      shown: (r) => !!windowGate(r),
+      ask: {
+        label: 'Reason to start now',
+        about:
+          'This fix restarts a server outside the restart window. Your reason starts it; it is never the asker’s.',
+        note: 'Write the reason: Approve is off until you do.',
+      },
+      run: (selection, kit, answer) => approve(selection, kit, answer),
+    },
+    {
+      // A notice fix may restart a server, and the console cannot tell from the request alone. Its approvals keep
+      // the old action for every one (#264, FUTURE row 40). The approving manager writes the reason, at each approval.
       id: 'approve-outside',
       title: 'Approve outside the window',
       icon: CheckIcon,
       action: 'operations.decide',
       one: true,
+      shown: restartUnknown,
       ask: {
         label: 'Your reason to restart outside the maintenance window',
         about:

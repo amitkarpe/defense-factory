@@ -1,5 +1,7 @@
 // The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
 // The equality with the old cards is proven on the server, in operations.test.ts.
+import { randomUUID } from 'node:crypto';
+import { hh, WINDOW_CLOSED, windowText } from '../../../app/src/core/fleet.ts';
 import { as, expect, findings, note, row, SERVER, shot, test } from './kit.ts';
 
 for (const look of ['light', 'dark'] as const) {
@@ -394,4 +396,154 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'approvals-critical-light');
+});
+
+// G42 slice 4.4 (Issue #406, ADR 0010): a restart approval outside the window says the window words, and its reason
+// is the manager's, written on the approval itself. The page reads the window and the request from the server.
+test('MOCK: a restart approval outside the window says its words and needs the manager’s reason', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.patch-install').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  const send = async (path: string, name: string, body: unknown) => {
+    const answer = await request.post(`${SERVER}${path}`, {
+      headers: {
+        'x-df-console': 'page',
+        'x-df-person': encodeURIComponent(name),
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID().replaceAll('-', ''),
+      },
+      data: body,
+    });
+    expect(answer.status(), path).toBe(200);
+    return (await answer.json()) as { command: { id: string; state: string; result: unknown } };
+  };
+  const askInstall = async (restart: boolean) =>
+    (await send('/v1/operations/commands/patch-install', ops, { input: { set: 'sample set', restart } }))
+      .command.id;
+  const rowFor = (command: string) => page.locator(`[data-row="patch-install.${command}"]`);
+  const name = 'Install the missing patches';
+
+  // This test owns the window: a suite before it may have left one. No window is open at any time.
+  const clear = await send('/v1/automation/commands/fleet', ops, { input: { window: null } });
+  const cleared = await send('/v1/automation/approvals/fleet', manager, { command: clear.command.id });
+  expect(cleared.command.state, 'the window is cleared').toBe('done');
+
+  // The window is open: a restart approval is the plain one, with no extra words and no field.
+  const first = await askInstall(true);
+  await page.goto('/approvals');
+  await as(page, manager);
+  await expect(rowFor(first)).toContainText(name);
+  await rowFor(first).getByRole('button', { name }).click();
+  const plain = page.getByRole('dialog');
+  await expect(plain.getByText('Restart window')).toHaveCount(0);
+  await expect(plain.getByText(WINDOW_CLOSED)).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await rowFor(first).getByRole('checkbox').check();
+  await expect(page.locator('[data-action="approve"]')).toBeVisible();
+  await expect(page.locator('[data-action="approve-window"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="approve-outside"]')).toHaveCount(0);
+
+  // Close the window now, with a window that does not include this hour in Singapore time.
+  const start = (new Date(Date.now() + 8 * 3600_000).getUTCHours() + 1) % 24;
+  const end = (start + 1) % 24;
+  const asked = await send('/v1/automation/commands/fleet', ops, { input: { window: { start, end } } });
+  const fleetDone = await send('/v1/automation/approvals/fleet', manager, {
+    command: asked.command.id,
+  });
+  expect(fleetDone.command.state, 'the fleet window is approved').toBe('done');
+  const fleet = (await (
+    await request.get(`${SERVER}/v1/automation/fleet`, {
+      headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
+    })
+  ).json()) as { data: { id: string; window: unknown }[] };
+  expect(fleet.data.find((r) => r.id === 'window')?.window, 'the Fleet list has the window').toEqual({
+    start,
+    end,
+  });
+  const gate = `${WINDOW_CLOSED} The window is ${windowText({ start, end })}; it opens at ${hh(start)}. A manager can start it now with a reason.`;
+  const saved = (await (
+    await request.get(`${SERVER}/v1/operations/requests`, {
+      headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
+    })
+  ).json()) as { data: { id: string; window: unknown; restart?: boolean }[] };
+  const savedRow = saved.data.find((r) => r.id === `patch-install.${first}`)!;
+  expect(savedRow.window, 'the approval GET carries the saved window').toEqual({ start, end });
+  expect(savedRow.restart, 'the approval GET says it restarts').toBe(true);
+
+  // Ben asked: he sees the words, and has no field and no Approve.
+  await as(page, ops);
+  await expect(rowFor(first)).toBeVisible();
+  await rowFor(first).getByRole('button', { name }).click();
+  const ben = page.getByRole('dialog');
+  await expect(ben.getByText(gate, { exact: true })).toBeVisible();
+  await expect(page.locator('[data-action="approve"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="approve-window"]')).toHaveCount(0);
+  await expect(page.getByLabel('Reason to start now')).toHaveCount(0);
+  await page.mouse.move(0, 0);
+  await shot(page, 'approvals-window-closed-light');
+  await page.keyboard.press('Escape');
+
+  // Mei, who did not ask, sees the same words and must write the reason. Empty keeps Approve off.
+  await as(page, manager);
+  await expect(rowFor(first)).toBeVisible();
+  await rowFor(first).getByRole('button', { name }).click();
+  const mei = page.getByRole('dialog');
+  await expect(mei.getByText(gate, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await rowFor(first).getByRole('button', { name }).click();
+  await expect(page.getByRole('dialog').getByText(gate, { exact: true })).toBeVisible();
+  await page.mouse.move(0, 0);
+  await shot(page, 'approvals-window-closed-dark');
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Use the light look' }).click();
+  await rowFor(first).getByRole('checkbox').check();
+  await expect(page.locator('[data-action="approve"]')).toHaveCount(0);
+  await page.locator('[data-action="approve-window"]').click();
+  const reason = page.getByRole('dialog');
+  await expect(reason.getByLabel('Reason to start now')).toBeVisible();
+  const go = reason.getByRole('button', { name: 'Approve', exact: true });
+  await expect(go).toBeDisabled();
+  await expect(reason.getByText('Write the reason: Approve is off until you do.')).toBeVisible();
+  await reason.getByLabel('Reason to start now').fill('The patch cannot wait');
+  await expect(go).toBeEnabled();
+  // The page's own call is caught: the page sends the manager's reason as `windowReason`, and nothing runs here.
+  let sent: unknown;
+  await page.route('**/v1/operations/approvals/patch-install', async (route) => {
+    sent = route.request().postDataJSON();
+    await route.fulfill({ json: { command: { state: 'done', result: { jobId: 'sample-job' } } } });
+  });
+  await go.click();
+  await expect(note(page, 'Approved. The work started')).toBeVisible();
+  expect((sent as { decision?: { windowReason?: string } }).decision?.windowReason).toBe(
+    'The patch cannot wait',
+  );
+  await page.unroute('**/v1/operations/approvals/patch-install');
+
+  // An install that does not restart shows nothing extra, even with the window closed.
+  await page.waitForTimeout(20);
+  const plainRequest = await askInstall(false);
+  await page.goto('/approvals');
+  await as(page, manager);
+  await expect(rowFor(plainRequest)).toContainText(name);
+  await rowFor(plainRequest).getByRole('button', { name }).click();
+  const noRestart = page.getByRole('dialog');
+  await expect(noRestart.getByText(gate, { exact: true })).toHaveCount(0);
+  await expect(noRestart.getByText('Restart window')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await rowFor(plainRequest).getByRole('checkbox').check();
+  await expect(page.locator('[data-action="approve"]')).toBeVisible();
+  await expect(page.locator('[data-action="approve-window"]')).toHaveCount(0);
+  await expect(page.locator('[data-action="approve-outside"]')).toHaveCount(0);
+  expect(await findings(page)).toEqual([]);
 });

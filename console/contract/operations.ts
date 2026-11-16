@@ -1,5 +1,7 @@
 // The Operations cards (docs/foundation/M4.md): the old cards' own answers, shared by the server and the page.
 // MOCK: the old cards' sample (app/src/sampleOps.ts). LIVE: the bridge's read routes, as they are.
+import type { RestartWindow } from '../../app/src/core/fleet.ts';
+
 export type {
   Containers,
   Costs,
@@ -79,4 +81,14 @@ export interface OperationRow {
   jobId?: string;
   /** The words of a refusal: the bridge's own, or the sample's. */
   said?: string;
+  /**
+   * The restart window at this read (Goal 42, slice 4.4: ADR 0010). The page words the gate from it and the
+   * request's own `restart`; a GET changes nothing.
+   */
+  window?: RestartWindow | null;
+  /**
+   * This request restarts a server. Absent when the console cannot know from the request itself (a notice fix:
+   * the bridge keeps that); the page then keeps the old "Approve outside the window" for every one.
+   */
+  restart?: boolean;
 }
