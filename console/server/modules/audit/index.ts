@@ -261,7 +261,8 @@ function readerImage(p: ImageProof): ImageProof | undefined {
   const serverImage = (s: ServerImage): ServerImage => ({
     server: s.server,
     image: s.image,
-    ...(s.patch ? { patch: readerPatchState(s.patch) } : {}),
+    // A patch state whose own server is not a safe name is not shown.
+    ...(s.patch && isName(s.patch.server) ? { patch: readerPatchState(s.patch) } : {}),
   });
   return {
     kind: p.kind,

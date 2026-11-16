@@ -1169,6 +1169,8 @@ test('G42 M3.3: a signed-out reader gets only the safe fields of an image proof 
         patch: patch('lab-c', { operation: path, at: path, missing: path }),
       },
       { server: 'lab-d', image: 'defense-factory-image-20260201-010101', patch: patch('lab-d') },
+      // A safe row whose patch state names a path: the state is not shown.
+      { server: 'lab-e', image: 'defense-factory-image-20260201-010101', patch: patch(path) },
     ],
     after: [{ server: 'lab-c', image: 'defense-factory-image-20260201-010101', patch: patch('lab-c') }],
     startedAt: path,
@@ -1222,6 +1224,7 @@ test('G42 M3.3: a signed-out reader gets only the safe fields of an image proof 
       patch: { server: 'lab-c', missing: 0, security: 1, installed: 40, restartPending: 0, failed: 0 },
     },
     { server: 'lab-d', image: image.image, patch: patch('lab-d') },
+    { server: 'lab-e', image: image.image },
   ]);
   assert.deepEqual(seen.after, [{ server: 'lab-c', image: image.image, patch: patch('lab-c') }]);
   assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
