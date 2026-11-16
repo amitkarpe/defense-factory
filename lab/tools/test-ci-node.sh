@@ -17,7 +17,10 @@ for cmd in bash dirname grep; do
 done
 if PATH="$tools" command -v node >/dev/null 2>&1; then fail "node is on the PATH that should have none"; fi
 
-# A start-up file (BASH_ENV / ENV) that wipes PATH. The checks must not source it.
+# A start-up file (BASH_ENV / ENV) that wipes PATH. The short-PATH checks must not source it.
+# The last check keeps the caller's own start-up, which is how ./ci.sh itself is started.
+caller_bash_env=${BASH_ENV-}
+caller_env=${ENV-}
 printf '%s\n' 'echo STARTUP-RAN >&2' 'PATH="$(awk '\''BEGIN{print "/usr/bin:/bin"}'\'')"' > "$T/startup.sh"
 export BASH_ENV="$T/startup.sh" ENV="$T/startup.sh"
 
@@ -61,6 +64,8 @@ grep -q "this is Node 22.0.0" "$T/err" || fail "Node 22 was not named: $(cat "$T
 if grep -q "1/7" "$T/out"; then fail "the checks started after Node was refused"; fi
 ok "a node that fails the console check stops before the checks"
 
-# The node the caller put on PATH is the one that proceeds.
-run_check "$PATH" || fail "the node on PATH was not accepted: $(cat "$T/err")"
+# The node the caller put on PATH is the one that proceeds, with the caller's own start-up file.
+if [ -n "$caller_bash_env" ]; then export BASH_ENV="$caller_bash_env"; else unset BASH_ENV; fi
+if [ -n "$caller_env" ]; then export ENV="$caller_env"; else unset ENV; fi
+bash "$CI" node-check
 ok "the node on PATH is accepted"
