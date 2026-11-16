@@ -270,6 +270,9 @@ export function createJournal(
           throw new Refusal(403, 'Another person must decide this request: you asked for it.');
         const mine = row.approved_by === request.actor.name;
         if (row.state !== 'asked' && !mine) throw new Refusal(409, 'This request is already decided.');
+        // A request that ended as "Did not start" is final (ADR 0010): its own approver cannot approve it again.
+        // A new try is a new request, with the approving manager's reason at that new approval.
+        if (row.state === 'failed') throw new Refusal(409, 'This request did not start. Ask again.');
         // The same approval again. After `started` it is only read. A request that stopped at `approved`
         // (the server ended between the two steps) never reached the provider, so it goes on from there.
         if (row.state !== 'asked' && row.state !== 'approved') return null;
