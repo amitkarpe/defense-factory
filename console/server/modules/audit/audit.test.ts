@@ -1736,40 +1736,62 @@ test('G42 M3.8: a signed-out reader’s who facets and filter count only the nam
   ];
   put(text(lines));
 
-  const reader = live();
-  const body = await (await reader.call(LIST)).text();
+  // One lab answers both people, so one person's kept answer is never handed to the other: a call with no session
+  // is the signed-out reader's, one with `me` is the signed-in person's.
+  const s = live(fakeBridge(person('Mei Tan', 'manager')).ask);
+  const me = { 'x-df-session': 'token-1' };
+  const body = await (await s.call(LIST)).text();
   for (const name of [joint, inHiddenImage])
     assert.ok(!body.includes(name), `the reader's line does not hold ${name}`);
 
-  const who = async (s: Lab, me: Record<string, string> = {}) =>
-    (await (await s.call(`${LIST}/facets`, me)).json()) as Facets;
-  const found = async (s: Lab, name: string, me: Record<string, string> = {}) => {
-    const r = await s.call(`${LIST}?limit=200&who=${encodeURIComponent(joinValues([name]))}`, me);
+  const who = async (query = '', mine: Record<string, string> = {}) =>
+    (await (await s.call(`${LIST}/facets${query}`, mine)).json()) as Facets;
+  const found = async (name: string, mine: Record<string, string> = {}) => {
+    const r = await s.call(`${LIST}?limit=200&who=${encodeURIComponent(joinValues([name]))}`, mine);
     assert.equal(r.status, 200, name);
     return ((await r.json()) as Page<LedgerEntry>).total;
   };
+  const exportLines = async (selection: unknown, mine: Record<string, string> = {}) => {
+    const r = await s.call(`${LIST}/export`, { ...PAGE, ...mine }, post(JSON.stringify({ selection })));
+    assert.equal(r.status, 200);
+    return ((await r.json()) as { entries: LedgerEntry[] }).entries;
+  };
 
-  const readerFacets = await who(reader);
-  assert.deepEqual(readerFacets.facets.who, [
+  assert.deepEqual((await who()).facets.who, [
     { value: 'Asha Rao', count: 1 },
     { value: 'Ben Tan', count: 1 },
     { value: 'Dev Kumar', count: 1 },
     { value: seenApprover, count: 1 },
   ]);
-  assert.equal(await found(reader, joint), 0, 'a name in a hidden patch approval finds no line');
-  assert.equal(await found(reader, inHiddenImage), 0, 'a name in a hidden image proof finds no line');
-  assert.equal(await found(reader, seenApprover), 1, 'a name the reader sees still finds its line');
+  assert.equal(await found(joint), 0, 'a name in a hidden patch approval finds no line');
+  assert.equal(await found(inHiddenImage), 0, 'a name in a hidden image proof finds no line');
+  assert.equal(await found(seenApprover), 1, 'a name the reader sees still finds its line');
 
   // A signed-in person's facets and filter are unchanged: both names are on the line, as they always were.
-  const signed = live(fakeBridge(person('Mei Tan', 'manager')).ask);
-  const me = { 'x-df-session': 'token-1' };
   assert.deepEqual(
-    (await who(signed, me)).facets.who,
+    (await who('', me)).facets.who,
     ['Asha Rao', joint, 'Ben Tan', 'Dev Kumar', seenApprover, inHiddenImage].map((value) => ({
       value,
       count: 1,
     })),
   );
-  assert.equal(await found(signed, joint, me), 1);
-  assert.equal(await found(signed, inHiddenImage, me), 1);
+  assert.equal(await found(joint, me), 1);
+  assert.equal(await found(inHiddenImage, me), 1);
+
+  // The answer a server keeps is one person's: the signed-in person, the reader, then the signed-in person again,
+  // each asking for the line by the hidden name.
+  assert.equal(await found(joint, me), 1);
+  assert.equal(await found(joint), 0, 'the reader is not handed the signed-in answer');
+  assert.equal(await found(joint, me), 1);
+
+  // The same for the facets of a ticked name and for an export's selection: the reader's counts and lines are made
+  // of what the reader sees. The signed-in person gets the line.
+  const byJoint = `?who=${encodeURIComponent(joinValues([joint]))}`;
+  const none = await who(byJoint);
+  assert.deepEqual(none.facets.kind, [], 'no kind counts a line the reader cannot see');
+  assert.equal(none.total, 0);
+  assert.equal((await who(byJoint, me)).total, 1);
+  const selection = { all: true, query: { who: joinValues([joint]) }, except: [], rev: none.rev };
+  assert.deepEqual(await exportLines(selection), [], 'the reader exports no line by a hidden name');
+  assert.equal((await exportLines(selection, me)).length, 1);
 });
