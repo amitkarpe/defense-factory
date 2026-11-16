@@ -1,8 +1,9 @@
 // The proof fields of an Audit line (G41 M2): the old proof page's checks, on the console's detail. A patch install's
-// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57) and an
-// image's (M3 slice 3.3: row 58).
+// proof is its own file (Goal 42, M3 slice 3.1: FUTURE row 56), and so is a rule fix's (M3 slice 3.2: row 57), an
+// image's (M3 slice 3.3: row 58) and a tidy-up's (M3 slice 3.4: row 59).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { TidyProof, TidyResult } from '../../../../../app/src/core/costs.ts';
 import type { ImageMade, ImageProof, ServerImage } from '../../../../../app/src/core/images.ts';
 import type { PatchProof, PatchState } from '../../../../../app/src/core/patching.ts';
 import type { Proof } from '../../../../../app/src/core/ledger.ts';
@@ -12,6 +13,7 @@ import { approvalWords, proofFields } from './proof.ts';
 import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
+import { tidyFields } from './proof-tidy.ts';
 
 const result = (server: string, status: 'fixed' | 'failed') =>
   ({
@@ -417,4 +419,64 @@ test('a made image’s proof: an image that was not made, and a builder that did
   );
   assert.equal(f['Available'], 'No');
   assert.equal(f['Builder online again'], 'No');
+});
+
+// ---------- the tidy-up's proof (Goal 42, M3 slice 3.4: FUTURE row 59) ----------
+
+const tidyResult = (
+  kind: TidyResult['kind'],
+  name: string,
+  monthly: number,
+  status: TidyResult['status'] = 'deleted',
+): TidyResult => ({
+  kind,
+  name,
+  monthly,
+  status,
+  note: '',
+});
+
+const tidyProof = (more: Partial<TidyProof> = {}): TidyProof => ({
+  results: [
+    tidyResult('disk', 'sample-lab-leftover-disk', 0.1),
+    tidyResult('snapshot', 'sample-lab-leftover-snapshot', 0.05),
+  ],
+  left: 0,
+  startedAt: '2026-11-14T10:00:00.000Z',
+  finishedAt: '2026-11-14T10:05:00.000Z',
+  approver: 'TEST approval by agent, as Mei Lin (Manager)',
+  approval: 'TEST',
+  doer: 'AWS Systems Manager, delete command',
+  reviewer: 'AWS read back',
+  ...more,
+});
+
+test('a tidy-up’s proof: one row per leftover, the read-back, the saved money and the approver', () => {
+  const f = byLabel(tidyFields(tidyProof()));
+  // One row for each leftover: its kind, its name, and that it was deleted.
+  assert.equal(f['Leftover 1'], 'disk sample-lab-leftover-disk: deleted.');
+  assert.equal(f['Leftover 2'], 'snapshot sample-lab-leftover-snapshot: deleted.');
+  assert.equal(f['Read back'], 'Still there after the read-back: 0');
+  // The same number the line states, from the rows' own monthly money.
+  assert.equal(f['Saves'], 'Saves up to USD 0.15 a month');
+  assert.equal(f['Approved by'], 'TEST approval by agent, as Mei Lin (Manager)');
+});
+
+test('a tidy-up that stopped: a row that was not deleted, what AWS still holds, and less money saved', () => {
+  const f = byLabel(
+    tidyFields(
+      tidyProof({
+        results: [
+          tidyResult('disk', 'sample-lab-leftover-disk', 0.1),
+          tidyResult('snapshot', 'sample-lab-leftover-snapshot', 0.05, 'failed'),
+        ],
+        left: 1,
+        approver: '',
+      }),
+    ),
+  );
+  assert.equal(f['Leftover 2'], 'snapshot sample-lab-leftover-snapshot: failed.');
+  assert.equal(f['Read back'], 'Still there after the read-back: 1');
+  assert.equal(f['Saves'], 'Saves up to USD 0.10 a month');
+  assert.ok(!('Approved by' in f), 'a proof with no approver names nobody');
 });

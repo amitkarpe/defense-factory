@@ -3,9 +3,9 @@
 // (manager), who did not ask, approves it in Approvals (M5). The bridge deletes them one at a time, reads AWS back,
 // and the pair's proof is on the tidy-up's Audit line. lab/e2e.sh plants the leftovers (lab/lab.sh leftovers plant)
 // and reads AWS back after this spec: one disk that no server uses, and one snapshot that no image uses. DF_E2E_COSTS=1
-// runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The old card's own note, its per-leftover result rows, its saved field
-// and its "last proof" button are not drawn on the console yet (docs/FUTURE.md row 59); this spec reads the rows and
-// the proof from the tidy-up line's own answer, so every check is kept.
+// runs it; DF_E2E_LAB=1 comes from lab/e2e.sh. The console draws the proof's rows, its saved field and its outcome in
+// the tidy-up line's drawer (docs/FUTURE.md row 59); this spec reads them from the drawer and the line's own answer, so
+// every check is kept.
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -59,7 +59,7 @@ interface TidyProof {
   approver: string;
   approval: string;
 }
-/** One line of the log, as the Audit page's own route gives it (the proof is not drawn yet: row 59). */
+/** One line of the log, as the Audit page's own route gives it (the proof is drawn in the drawer: row 59). */
 interface Entry {
   id: string;
   kind: string;
@@ -184,6 +184,13 @@ test('lab: cost and tidy-up. The page shows what costs money for nothing; one ap
   await expect(proof).toContainText('2 leftovers deleted. AWS read back: all of them are gone.');
   await expect(proof).toContainText('Not a human approval');
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  // The proof's rows and its saved field, in the drawer (docs/FUTURE.md row 59): one row for each leftover, all
+  // deleted, what the read-back still holds, and the money saved each month.
+  await expect(proof.locator('dt', { hasText: /^Leftover \d+$/ })).toHaveCount(2);
+  await expect(field(proof, 'Leftover 1')).toHaveText(`disk ${STACK}-leftover-disk: deleted.`);
+  await expect(field(proof, 'Leftover 2')).toHaveText(`snapshot ${STACK}-leftover-snapshot: deleted.`);
+  await expect(field(proof, 'Read back')).toHaveText('Still there after the read-back: 0');
+  await expect(field(proof, 'Saves')).toHaveText('Saves up to USD 0.15 a month');
   await mei.screenshot({ path: `${SHOTS}/c-c3-proof.png`, fullPage: true });
   await mei.keyboard.press('Escape');
   await expect(proof).toBeHidden();
