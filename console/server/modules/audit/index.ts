@@ -2,6 +2,7 @@
 // It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { ImageMade, ImageProof, ServerImage } from '../../../../app/src/core/images.ts';
+import type { ContainerProof, PackageRow } from '../../../../app/src/core/containers.ts';
 import type { TidyProof } from '../../../../app/src/core/costs.ts';
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
@@ -115,6 +116,24 @@ const TIDY_STATUS: ReadonlySet<string> = new Set([
   'unknown',
   'not-started',
 ]);
+/** The words a container rebuild's proof may hold for what became of one image. Anything else is not shown. */
+const REBUILD_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'building',
+  'rebuilt',
+  'failed',
+  'unknown',
+  'not-started',
+]);
+/** The words a library row may hold for its state. Anything else is not shown. */
+const PACKAGE_STATE: ReadonlySet<string> = new Set([
+  'fixed',
+  'gone',
+  'one-source',
+  'not-fixed',
+  'unread',
+  'unclear',
+]);
 const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
   typeof v === 'string' && words.has(v);
 
@@ -187,10 +206,10 @@ function readerProof(p: Proof): Proof {
 /**
  * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A signed-out reader gets
  * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
- * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), an image proof and a made image (3.3)
- * and a tidy-up (3.4) each have their own projection below.
+ * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), an image proof and a made image (3.3),
+ * a tidy-up (3.4) and a container rebuild (3.5) each have their own projection below.
  */
-const READER_HIDDEN_PROOFS = ['containers', 'functions'] as const;
+const READER_HIDDEN_PROOFS = ['functions'] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>
@@ -303,6 +322,72 @@ function readerTidy(p: TidyProof): TidyProof {
   } as TidyProof;
 }
 
+/** A version that a library row may hold, or an empty string: the log names no version in that column. */
+const isVersionOrNone = (v: unknown): v is string => v === '' || isVersion(v);
+
+/** A count in a container proof: a whole number that is not negative, or 0. Anything else is not shown. */
+const containerCount = (n: unknown): number =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+
+/**
+ * The container rebuild's proof that a signed-out reader sees (G42 M3 slice 3.5, as `readerProof` does for a fix): built
+ * from a short list of safe fields (image tags and new tags as names, library names and versions, a state's word,
+ * counts, times and the approver's name), never by masking a copy. A result or an image whose own tags are not safe is
+ * not shown, a library row whose own values are not safe is not shown, and the feed and every note say HIDDEN_NOTE. The
+ * drawer draws no doer and no reviewer for a rebuild, so a reader gets neither. A field added to ContainerProof later
+ * stays hidden.
+ */
+function readerContainers(p: ContainerProof): ContainerProof {
+  const row = (r: PackageRow): PackageRow => ({
+    name: r.name,
+    was: r.was,
+    now: r.now,
+    trivy: r.trivy,
+    alas: r.alas,
+    state: r.state,
+  });
+  return {
+    // A result without safe tags, or with a status that is not a known word, is not shown.
+    results: p.results
+      .filter((r) => isName(r.tag) && isName(r.newTag) && isOneOf(REBUILD_STATUS, r.status))
+      .map((r) => ({ tag: r.tag, newTag: r.newTag, status: r.status, note: HIDDEN_NOTE })),
+    // An image without safe tags is not shown; its deltas stay counts and its booleans stay booleans.
+    images: p.images
+      .filter((i) => isName(i.tag) && isName(i.newTag))
+      .map((i) => ({
+        tag: i.tag,
+        newTag: i.newTag,
+        base: '',
+        oldDigest: '',
+        newDigest: '',
+        before: containerCount(i.before),
+        after: containerCount(i.after),
+        scanned: i.scanned === true,
+        baseNow: '',
+        baseOk: i.baseOk === true,
+        // A library row whose name, versions or state are not of the known shapes is not shown.
+        rows: i.rows
+          .filter(
+            (r) =>
+              isName(r.name) &&
+              isVersionOrNone(r.was) &&
+              isVersionOrNone(r.now) &&
+              isVersionOrNone(r.trivy) &&
+              isVersionOrNone(r.alas) &&
+              isOneOf(PACKAGE_STATE, r.state),
+          )
+          .map(row),
+        feed: HIDDEN_NOTE,
+      })),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+    doer: '',
+    reviewer: '',
+  } as ContainerProof;
+}
+
 /**
  * The image proof that a signed-out reader sees (G42 M3 slice 3.3, as `readerProof` does for a fix): built from a short
  * list of safe fields (the kind's own words, image names, states, counts, times and the approver's name), never by
@@ -356,11 +441,12 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
   const safe: LedgerEntry = { ...entry };
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
-  // An image proof, a made image and a tidy-up are drawn from safe fields only (Goal 42, M3 slices 3.3 and 3.4): the
-  // line's own copy is gone until its projection below puts the safe fields back.
+  // An image proof, a made image, a tidy-up and a container rebuild are drawn from safe fields only (Goal 42, M3
+  // slices 3.3, 3.4 and 3.5): the line's own copy is gone until its projection below puts the safe fields back.
   delete safe.image;
   delete safe.made;
   delete safe.tidy;
+  delete safe.containers;
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
@@ -371,7 +457,11 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   const withImage = image ? { ...withRules, image } : withRules;
   // A tidy-up's proof (Goal 42, M3 slice 3.4: FUTURE row 59).
   const withTidy = entry.tidy ? { ...withImage, tidy: readerTidy(entry.tidy) } : withImage;
-  return entry.made ? { ...withTidy, made: readerMade(entry.made) } : withTidy;
+  // A container rebuild's proof (Goal 42, M3 slice 3.5: FUTURE row 61).
+  const withContainers = entry.containers
+    ? { ...withTidy, containers: readerContainers(entry.containers) }
+    : withTidy;
+  return entry.made ? { ...withContainers, made: readerMade(entry.made) } : withContainers;
 }
 
 /**

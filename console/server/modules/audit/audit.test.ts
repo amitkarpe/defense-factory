@@ -646,8 +646,8 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
 test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
   // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice draws a
   // kind with its own safe projection, none of them may reach a signed-out reader (default-deny). A slice moves its
-  // kind out of this list: `patch` (3.1), `rules` (3.2), `image` and `made` (3.3), and `tidy` (3.4) are drawn from safe
-  // fields only in the tests below this one.
+  // kind out of this list: `patch` (3.1), `rules` (3.2), `image` and `made` (3.3), `tidy` (3.4) and `containers` (3.5)
+  // are drawn from safe fields only in the tests below this one.
   const path = '/Users/example/private/fix.log';
   const note = `Could not read ${path}`;
   const perKind = {
@@ -721,7 +721,7 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
     );
     // A rule fix's proof has its own safe projection (G42 M3 slice 3.2, FUTURE row 57): a rule id and the check's
     // words stay, and a title, a resource name and a note are hidden.
-    for (const kind of kinds.filter((kind) => kind !== 'rules' && kind !== 'tidy'))
+    for (const kind of kinds.filter((kind) => kind !== 'rules' && kind !== 'tidy' && kind !== 'containers'))
       assert.ok(!(kind in row), `a signed-out reader gets no ${kind} proof in ${what}`);
     assert.deepEqual(
       row,
@@ -748,6 +748,18 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
         tidy: {
           results: [{ kind: 'disk', name: HIDDEN_NOTE, monthly: 1, status: 'failed', note: HIDDEN_NOTE }],
           left: 1,
+          startedAt: minute(1),
+          finishedAt: minute(2),
+          approver: 'Ben Tan',
+          approval: 'HUMAN',
+          doer: '',
+          reviewer: '',
+        },
+        // A container rebuild's proof has its own safe projection (G42 M3 slice 3.5, FUTURE row 61): the tags stay and
+        // the note is hidden.
+        containers: {
+          results: [{ tag: 'app', newTag: 'app-new', status: 'failed', note: HIDDEN_NOTE }],
+          images: [],
           startedAt: minute(1),
           finishedAt: minute(2),
           approver: 'Ben Tan',
@@ -1332,4 +1344,135 @@ test('G42 M3.4: a signed-out reader gets only the safe fields of a tidy-up’s p
     ) as Page<LedgerEntry>
   ).data[0];
   assert.deepEqual(mine, line, 'a signed-in person gets the tidy-up proof as it is');
+});
+
+test('G42 M3.5: a signed-out reader gets only the safe fields of a container rebuild’s proof', async () => {
+  // A container rebuild's proof (FUTURE row 61) holds image tags, library names and versions, and the advisory feed,
+  // which can name a path of this Mac. A signed-out reader gets the tags as names, the library names and versions, the
+  // state's word, the counts and times only; the feed and every note say HIDDEN_NOTE; a result, an image or a row whose
+  // own shape is not safe is not shown.
+  const path = '/Users/example/private/containers.log';
+  const row = (name: string, was: string, state: string) => ({
+    name,
+    was,
+    now: '3.0.9-1',
+    trivy: '3.0.9-1',
+    alas: '3.0.9-1',
+    state,
+  });
+  const containers = {
+    results: [
+      // A tag that is not a name is not shown.
+      { tag: path, newTag: 'app-new', status: 'rebuilt', note: path },
+      // A status that is not a known word is not shown.
+      { tag: 'app', newTag: 'app-new', status: path, note: path },
+      // A safe result keeps its tags and its status; its note says nothing.
+      { tag: 'app', newTag: 'app-new', status: 'rebuilt', note: `Wrote ${path}` },
+    ],
+    images: [
+      // An image without safe tags has no row to show.
+      {
+        tag: path,
+        newTag: 'app-new',
+        base: '',
+        oldDigest: '',
+        newDigest: '',
+        before: 1,
+        after: 1,
+        scanned: true,
+        baseNow: '',
+        baseOk: true,
+        rows: [],
+        feed: path,
+      },
+      {
+        tag: 'app',
+        newTag: 'app-new',
+        base: path,
+        oldDigest: path,
+        newDigest: path,
+        // A count that is not a whole number that is not negative becomes 0.
+        before: -1,
+        after: 0,
+        scanned: true,
+        baseNow: path,
+        baseOk: true,
+        rows: [
+          // A library row whose own values are not of the known shapes is not shown.
+          row(`lib ${path}`, '3.0.1-1', 'fixed'),
+          row('sample-openssl-libs', path, 'fixed'),
+          row('sample-glibc', '2.34-1', path),
+          // A safe row keeps its versions and its state.
+          row('sample-zlib', '1.2.11-1', 'fixed'),
+        ],
+        feed: `Advisories from ${path}`,
+      },
+    ],
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  const line = entry(1, {
+    kind: 'container-fix',
+    containers: containers as unknown as LedgerEntry['containers'],
+  });
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // What a signed-out reader gets: the safe result and image, and only the safe library row.
+  const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].containers!;
+  assert.deepEqual(seen.results, [{ tag: 'app', newTag: 'app-new', status: 'rebuilt', note: HIDDEN_NOTE }]);
+  assert.deepEqual(seen.images, [
+    {
+      tag: 'app',
+      newTag: 'app-new',
+      base: '',
+      oldDigest: '',
+      newDigest: '',
+      before: 0,
+      after: 0,
+      scanned: true,
+      baseNow: '',
+      baseOk: true,
+      rows: [
+        {
+          name: 'sample-zlib',
+          was: '1.2.11-1',
+          now: '3.0.9-1',
+          trivy: '3.0.9-1',
+          alas: '3.0.9-1',
+          state: 'fixed',
+        },
+      ],
+      feed: HIDDEN_NOTE,
+    },
+  ]);
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, '', 'the drawer draws no doer for a container rebuild');
+  assert.equal(seen.reviewer, '', 'the drawer draws no reviewer for a container rebuild');
+
+  // A signed-in person still reads the line as it is: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the container proof as it is');
 });
