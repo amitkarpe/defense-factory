@@ -74,6 +74,16 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
+## Sole writer after Goal 42
+
+Amit, 16 Nov 2026, 22:10 SGT: "Adopt 1000X in DF POLICY.md: DF builder becomes the sole writer once Goal 42 finishes".
+
+This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). Manager: Grok Bot, "Defense Factory Chief of Staff".
+
+The sole writer is the Cursor cloud session "DF builder". That starts only once Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed. Until that Issue is closed, the Goal 42 writer (the oo-fix lane) stays the sole writer, and the merge rules stay as they are today: the gatekeeper merges at the exact head after `./ci.sh` is green.
+
+No DEV AWS account is bound yet. AWS execution stays off until Amit names one. Stop gates stay with Amit: PROD, other accounts, credentials, public output, deletion of others' data, and material cost.
+
 ## Stop gates
 
 Stop and ask when:
