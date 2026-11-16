@@ -1,0 +1,82 @@
+# defense-factory: how to run it on this Mac (PRIVATE, one answer, no gaps)
+
+Written 16 Nov 2026, 21:3x SGT, by Claude Code. **Every command below was run by me on this Mac on 16 Nov 2026 unless the row says "not run by me".** Source of truth is the code (`console/server/config.ts`, `lab/labs.json`, `ci.sh`, `console/package.json`), not old text in `ENV.md` or `CONTEXT.md`.
+
+## 1. The one answer
+
+| Question | Answer |
+|---|---|
+| What runs | The **console**: a Node server (Hono) plus a Vite page. Mode **MOCK** (sample data, no AWS, no bridge) unless you ask for LIVE |
+| Where the code is | `origin/main` of `amitkarpe/defense-factory` (private). Work on a **git worktree of your own**, never in another session's checkout |
+| System | This Mac only. Everything binds to loopback `127.0.0.1`. Node `v26.12.1` (runs `.ts` files directly; no build step for the server). npm |
+| URL of the page | **http://127.0.0.1:4400/** (MOCK and LIVE use the same page port) |
+| URL of the console server (API) | **http://127.0.0.1:4408/** (for example `/v1/meta`) |
+| Start command | `cd <checkout>/console && npm run dev` (starts the server on 4408 and the page on 4400 together; stop with Ctrl+C) |
+| Not DF | `http://df.localhost/`, `claude-df.localhost`, `codex-df.localhost`, `proto-a.localhost`, `proto-b.localhost` (section 5) |
+
+## 2. One-time setup in a checkout (four installs; verified)
+
+```sh
+git -C ~/git/defense-factory fetch origin
+git -C ~/git/defense-factory worktree add ~/git/worktrees/defense-factory/<your-name> -b <your-branch> origin/main
+cd ~/git/worktrees/defense-factory/<your-name>
+(cd app && npm ci) && (cd bridge && npm ci) && (cd console && npm ci) && (cd console/web && npm ci)
+```
+
+Why four: the console server imports `app/src/core`; the bridge test needs `bridge/`. Skipping `app` stops the server at start (`Cannot find package 'read-excel-file'`, seen by me). Each checkout needs **its own** `node_modules`; a link to another checkout is refused by `ci.sh` and can empty the other checkout (`docs/LESSONS.md`, 2026-11-14).
+
+## 3. Run (MOCK)
+
+```sh
+cd <checkout>/console && npm run dev
+```
+
+Expected output (verified): `Database: 7 new steps applied.` (first start only), `Console server ready on 127.0.0.1:4408 (MOCK)`, `VITE ... Local: http://127.0.0.1:4400/`.
+
+| Port | Who | Set by | Default |
+|---|---|---|---|
+| **4400** | The console page (Vite) | `DF_CONSOLE_PORT` (or `DF_PAGE_PORT`) | the default lab `worker1` row in `lab/labs.json` |
+| **4408** | The console server (API) | `DF_CONSOLE_SERVER_PORT` | `worker1` `consoleServer` |
+| 4401 | The bridge (LIVE only, not started in MOCK) | the lab row | `worker1` `bridge` |
+| 4410, 4420, 4430 (+1, +8) | Other lab names `validator`, `fixer`, `main`: **reserved**; do not use | `DF_LAB_NAME` | — |
+| 4490 to 4498 | `./ci.sh` browser tests (4497 console page, 4498 console server) | `DF_CI_PORT` | 4490 |
+
+The two ports must differ and must not collide with a lab or the bridge: the server refuses to start and says so. Only the default ports (4400 and 4408) were run by me. Run **one** console per port pair: a second server on the same database stops at start.
+
+**Where the data lives (outside the checkout, private):** MOCK `~/.cache/defense-factory/console`; LIVE `~/.local/share/defense-factory/...`. `DF_CONSOLE_DIR=<folder>` overrides it (I used a scratch folder). Do not copy or print its contents.
+
+**Which checkout to run:** the one whose code you are testing. For Goal 42 the product truth is `origin/main` (at writing `e6fbe1b`). A preview of a branch is that branch's checkout.
+
+### Optional extra name `df.localhost` (MOCK only)
+
+`DF_CONSOLE_NAME=df.localhost npm run dev` adds that one name to the allowed hosts, so **http://df.localhost:4400/** (with the port!) and `http://df.localhost:4408/` are accepted. Verified by me: the **server** answers 200 on `df.localhost:4408` with the name set (403 without it); the Vite page answers 200 on `df.localhost:4400`. Not verified: a full browser session that opens the page by that name. The name without a port is **not** this app (section 5). The name must be `<one-label>.localhost`.
+
+## 4. Validate (offline, no AWS)
+
+| Check | Command | Result I saw |
+|---|---|---|
+| Server is up | `curl -s http://127.0.0.1:4408/v1/meta` | JSON with `"mode":"MOCK"` and `"actor":{"name":"This Mac","role":"reader"}` |
+| Page is up | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4400/` | `200`; title `Defense Factory console` |
+| Data answers | `curl -s http://127.0.0.1:4408/v1/overview/summary` | JSON (`lines` 12000 in MOCK) |
+| Console checks | `cd console && npm run ci` (format, `tsc`, tests) | **205 tests, 205 pass, 0 fail** (after the four installs; without `bridge` `npm ci` one LIVE test fails with "Run npm ci in bridge/ first") |
+| Page checks | `cd console/web && npm run ci` (types, tests, build) | passes; build prints a chunk-size warning only |
+| Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Its own "Done" line is the verdict. It uses ports 4490 to 4498 |
+
+## 5. What is NOT the console (the confusion)
+
+| Name | What it is (observed 16 Nov 2026, 21:0x SGT) | Use it? |
+|---|---|---|
+| `http://df.localhost/`, `http://anything.localhost/` (no port) | Port 80 belongs to **OrbStack**: a Caddy proxy in the container `amit-ai-lab-proxy-1` (another project). It answers **200 with an empty body for every `*.localhost` name**, including made-up ones. A 200 there proves nothing | **No** |
+| `claude-df.localhost`, `codex-df.localhost`, `proto-a.localhost`, `proto-b.localhost` | Four **old Goal 39 "Estate" prototype servers** (env `DF_ESTATE_*`, ports 4441, 4451, 4461, 4463), started from the old worktrees `preview-claude-df`, `preview-codex-df`, `preview-proto-a`, `preview-proto-b`. Goal 39 is parked; the Estate server was retired in M2 (`console/README.md`). They answer 404 or 401 and are **not** the current console | **No.** Not touched by me; the startup owner decides when to stop them |
+
+## 6. LIVE (needs the lab, AWS) and the lab
+
+Not part of onboarding. Not run by me: `lab/lab.sh up`, then `cd console && npm run lab` (starts the bridge on 4401 and the console server in LIVE on 4408, and the page on 4400). It needs the lab AWS account, so it is behind the stop gates in `POLICY.md`. Stop the MOCK console before it (same ports). The final real-lab run for Goal 42 is M5, one full run, owned by the lane and the gatekeeper, not by an onboarding worker.
+
+## 7. Stop
+
+Ctrl+C in the terminal that ran `npm run dev`. If it was started in the background, stop only the processes you started (`pkill -f '<your-checkout>/console'`). Read back: `lsof -nP -iTCP:4400 -iTCP:4408 -sTCP:LISTEN` shows nothing. I did this after my test runs.
+
+## 8. What I changed on this Mac for the test
+
+Created `node_modules` in `app`, `bridge`, `console`, `console/web` of my own worktree `~/git/worktrees/defense-factory/grok-handoff` (ignored by Git), and logs in my scratch folder. I started and stopped the console myself. I touched no other process, no other checkout, and made no AWS call.

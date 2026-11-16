@@ -63,21 +63,9 @@ Allowed in the pilot: read and edit docs in a local worktree, run `./ci.sh` offl
 - Grok has no verified route to local workers (section 4).
 - The real-lab run (M5) needs `lab/e2e.sh` gate (`manager#62`) first.
 
-## 6A. Runtime card (PRIVATE; observed 16 Nov 2026, 21:00 SGT, read-only)
+## 6A. Runtime card: see `DF_RUNTIME.md` (the single runtime answer)
 
-Observations are separate from the old defaults in `ENV.md` and `CONTEXT.md`. Nothing was started, stopped or changed; no raw config copied.
-
-| Question | Observed | Default in repo files (old) |
-|---|---|---|
-| Front proxy | Caddy in the OrbStack container `amit-ai-lab-proxy-1` owns port 80 (loopback and `::1`). `claude-df.localhost` and `codex-df.localhost` answer HEAD/GET `200` with an **empty body** (Content-Length 0) | `CONTEXT.md`: console at port 4400 (lab `worker1`); `lab/labs.json`: page 4400, 4410, 4420, 4430 |
-| Preview servers | Four node `index.ts` servers, each started from a preview worktree under `~/git/worktrees/defense-factory/`: `preview-claude-df/server` (port 4441), `preview-codex-df/server` (4451), `preview-proto-a/server` (4461), `preview-proto-b/server` (4463). Answers: 404 on `/` for the first three, 401 on 4463 | not mentioned |
-| Alias to upstream | **Not identified.** The proxy config was not found under the usual path inside the container; I did not copy raw configs or guess from a listening port. Ask the startup owner (below) or read the config on the Mac | not mentioned |
-| Page port versus API port | Not identified for the preview worktrees. 404 on `/` suggests the listed ports are the API servers; the page port is unknown | `lab/labs.json`: `consoleServer` = page + 8 |
-| Responsible checkout / head | The preview worktrees above, each at its own branch head (not read). The product `origin/main` head is `e6fbe1b`. A preview is not proven to be at `origin/main` | — |
-| Startup owner | Not identified (the processes were started outside this session). Likely the other agent sessions that named the previews (`claude-df`, `codex-df`); not verified | — |
-| AWS | No AWS in the previews: the console is MOCK/offline unless a lab is up; none observed. Not proven by me | `ENV.md` placeholder |
-
-Next step for a reader: confirm the alias-to-upstream mapping from the proxy config on the Mac and the startup owner, then fill the "not identified" rows. Do not trust a port number alone.
+`docs/handoffs/DF_RUNTIME.md` is the one place for how to run, which ports, which commands and how to validate. Summary: MOCK console = `cd console && npm run dev`; page **http://127.0.0.1:4400/**, server **http://127.0.0.1:4408/**; four installs first (`app`, `bridge`, `console`, `console/web`); validate with `npm run ci` (205 pass). **Corrections to my earlier card:** `http://df.localhost/` (no port) is OrbStack's Caddy, which answers 200 with an empty body for any `.localhost` name, so it proves nothing; `claude-df.localhost`, `codex-df.localhost`, `proto-a`, `proto-b` are four old Goal 39 Estate prototype servers (`DF_ESTATE_*`, not the current console). No gap is left in the card: startup owner of those four old servers is not identified, and they need no action for the pilot.
 
 ## 7. First small goal: FOUR read-only onboarding rounds (replaces the GOALS.md edit)
 
@@ -86,7 +74,7 @@ No feature coding, no AWS, no process restart, no install, no worker launched by
 | Round | Read-only task | Evidence |
 |---|---|---|
 | 1 | Current project, ownership and scope: Goal 42, the lane as writer, who merges, stop gates (sections 2, 3, 5 of this file, read locally by a local worker and summarised without private details) | A local worker's code-free summary; the validator checks it against `origin/main` and the open Issues |
-| 2 | Verified runtime, ports and proxy, and local versus cloud differences (section 6A and the Cursor research below) | The card with "observed" vs "default" columns filled; unknowns named |
+| 2 | Runtime, ports and proxy (`DF_RUNTIME.md`) and local versus cloud differences (the Cursor research below). The local worker repeats the three `curl` checks of `DF_RUNTIME.md` section 4 on a console it starts in its own worktree | The worker's own output of the three checks, and `npm run ci` pass count |
 | 3 | Code-free dispatch and receipt proof, and an independent local validation, using existing routes (section 4) | A PING token echoed by the alias; the validator's own words on one fact |
 | 4 | A harmless failed-check, recovery and closeout rehearsal: a deliberately wrong fact, caught by the validator; recovery without changing files | Report with `Deleted: ...; Kept: ...` and exact repo, text and voice status |
 
