@@ -1,6 +1,7 @@
 // The proof of a fix on its Audit line (Goal 41, M2): what the old page's proof page said, as detail fields. The lab
 // tests read these, so the console keeps every check of the old proof page (docs/foundation/G41.md, decision 3).
 import { summarize, type Approval, type Proof, type Undo } from '../../../../../app/src/core/ledger.ts';
+import { batchLines } from '../../../../../app/src/core/batches.ts';
 import { span } from '../../../../../app/src/core/critical.ts';
 
 export const TEST_WORDS = 'Test approval by agent. Not a human approval.';
@@ -44,12 +45,31 @@ function undoValue(u: Undo): string {
     : `${u.server}: ${back}`;
 }
 
+/**
+ * The batches of a fix over several servers, in the old proof page's words (Goal 42, M3 slice 3.7: FUTURE row 63):
+ * "Batch 1" with each server and its result, "Fixed, healthy" or, in a batch that failed its health check, which
+ * server was sick; then one field that says there was a health check after each batch. A fix in one batch has none.
+ */
+function batchFields(p: Proof): { label: string; value: string }[] {
+  if (!p.batches || p.batches.length < 2) return [];
+  return [
+    ...p.batches.map((b, i) => ({
+      label: `Batch ${i + 1}`,
+      value: batchLines(b)
+        .map((l) => `${l.servers.join(', ')}: ${l.label}.`)
+        .join(' '),
+    })),
+    { label: 'Health check', value: 'After each batch.' },
+  ];
+}
+
 export function proofFields(p: Proof): { label: string; value: string }[] {
   const sum = summarize(p.results);
   const plural = sum.total === 1 ? '' : 's';
   return [
     { label: 'Proof', value: `${sum.fixed} of ${sum.total} server${plural} fixed and checked again.` },
     { label: 'Advisory', value: p.plan.files.join(', ') },
+    ...batchFields(p),
     ...serverChanges(p),
     ...(p.approver
       ? [{ label: p.secondApprover ? 'First approval' : 'Approved by', value: p.approver }]

@@ -885,6 +885,89 @@ test('G42 M3.4: a tidy-up’s line shows one row per leftover, the read-back and
   await expect(drawer.locator('dt', { hasText: /^Read back$/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.7 (FUTURE row 63): a fix over several servers lists its batches on its Audit line, in order, each
+// with the servers and "Fixed, healthy" (an unhealthy batch names the server that was sick), and a health check after
+// each one. A line with no batches draws none of these fields.
+test('G42 M3.7: a fleet fix’s line lists its batches in order, with a health check after each', async ({
+  page,
+}) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const fixed = (server: string) => ({
+    server,
+    pkg: 'gawk',
+    fixedVersion: '5.3.2',
+    status: 'fixed',
+    note: 'Checked again.',
+  });
+  const lines = [
+    {
+      id: 'l-fleet',
+      at: at(20),
+      kind: 'approved',
+      mode: 'MOCK',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Fix gawk on 4 servers',
+      outcome: '4 of 4 servers fixed and checked again.',
+      proof: {
+        plan: { files: ['fleet-batches-notice.csv'] },
+        results: ['sample-a', 'sample-b', 'sample-c', 'sample-d'].map(fixed),
+        finishedAt: at(20),
+        openItems: [],
+        batches: [
+          { servers: ['sample-a'], state: 'healthy', note: 'It restarts once.' },
+          { servers: ['sample-b', 'sample-c'], state: 'unhealthy', note: '', sick: ['sample-c'] },
+          { servers: ['sample-d'], state: 'not-started', note: '' },
+        ],
+      },
+    },
+    // A line that is not a fleet fix has no batches, so it draws no batch field and no health-check field.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  await page.locator('[role="row"][data-row="l-fleet"]').getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // One field for each batch, in order; the second batch names the server that was sick, then the one that passed.
+  await expect(field('Batch 1')).toHaveText('sample-a: ✅ Fixed, healthy.');
+  await expect(field('Batch 2')).toHaveText(
+    'sample-c: ⚠️ Fixed, but not healthy. sample-b: ✅ Fixed, healthy.',
+  );
+  await expect(field('Batch 3')).toHaveText('sample-d: ⏸️ Not started.');
+  await expect(field('Health check')).toHaveText('After each batch.');
+  const labels = await drawer.locator('dt').allTextContents();
+  const batchAt = (n: number): number => labels.indexOf(`Batch ${n}`);
+  expect(batchAt(1)).toBeGreaterThan(-1);
+  expect(batchAt(2)).toBeGreaterThan(batchAt(1));
+  expect(batchAt(3)).toBeGreaterThan(batchAt(2));
+  await shot(page, 'audit-fleet-proof-light');
+
+  // The same list in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await page.locator('[role="row"][data-row="l-fleet"]').getByRole('button').first().click();
+  await expect(field('Batch 1')).toHaveText('sample-a: ✅ Fixed, healthy.');
+  await shot(page, 'audit-fleet-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A line with no batches draws no batch field and no health-check field.
+  await page.locator('[role="row"][data-row="l-plain"]').getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Batch \d+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Health check$/ })).toHaveCount(0);
+});
+
 // Goal 42, slice 3.5 (FUTURE row 61): a container rebuild shows its proof on its Audit line: one field for each image
 // with its tag, its new tag, its result, whether Trivy read it and the known vulnerabilities before and after, then one
 // field for each library with its version before and after and the version that Trivy and the Amazon Linux advisories

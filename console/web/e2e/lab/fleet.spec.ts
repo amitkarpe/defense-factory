@@ -3,9 +3,9 @@
 // (manager), who did not ask, approves each in Requests (M5). A gawk fix (no restart) then runs in batches; a kernel
 // fix (it restarts every server) is refused outside the window and starts with a manager's own reason. Runs only when
 // asked: DF_E2E_FLEET=on, with the bridge started with DF_APPROVER=test-agent (lab/e2e.sh does). The console page does
-// not draw the old card's example plan, its "Closed now" line, or the proof's per-batch list (docs/FUTURE.md row 63);
-// this spec reads the setting from the Fleet page's own answer and the batches from the fix's Audit line, so every
-// count and word is kept. The old proof page's PDF has no console home (row 51).
+// not draw the old card's example plan or its "Closed now" line (docs/FUTURE.md row 63); the fix's per-batch list is in
+// its Audit line's drawer, so this spec reads the setting from the Fleet page's own answer and the batches from the
+// fix's Audit line, so every count and word is kept. The old proof page's PDF has no console home (row 51).
 import { expect, test, type Page } from '@playwright/test';
 import { batchPlanText } from '../../../../app/src/core/batches.ts';
 import { hh, windowOpen } from '../../../../app/src/core/fleet.ts';
@@ -166,6 +166,13 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   const gawkField = mei.getByRole('dialog');
   await expect(field(gawkField, 'Proof')).toHaveText('6 of 6 servers fixed and checked again.');
   await expect(field(gawkField, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  // The per-batch list (row 63), in the old proof page's words: each batch in order, with each of its servers and
+  // "Fixed, healthy" (the old page's `proof-batch` rows), and a health check after each one. The old check joined the
+  // servers that were fixed the same way into one line: "b, c, d, e: ✅ Fixed, healthy.".
+  await expect(field(gawkField, 'Batch 1')).toHaveText(`${A}: ✅ Fixed, healthy.`);
+  await expect(field(gawkField, 'Batch 2')).toHaveText(`${B}, ${C}, ${D}, ${E}: ✅ Fixed, healthy.`);
+  await expect(field(gawkField, 'Batch 3')).toHaveText(`${F}: ✅ Fixed, healthy.`);
+  await expect(field(gawkField, 'Health check')).toHaveText('After each batch.');
   await mei.screenshot({ path: `${SHOTS}/c-f2-gawk.png`, fullPage: true });
   await mei.keyboard.press('Escape');
 
@@ -224,6 +231,12 @@ test('lab: six servers, batch size 4, restart window. A gawk fix in batches; a k
   await kernelLine.getByRole('button').first().click();
   const kernelField = mei.getByRole('dialog');
   await expect(field(kernelField, 'Proof')).toHaveText(`${need} of ${need} servers fixed and checked again.`);
+  // The per-batch list (row 63): one field for each batch, in order, each "Fixed, healthy" (the old page's
+  // `proof-batch` rows), and a health check after each one.
+  for (let b = 1; b <= batches; b += 1) {
+    await expect(field(kernelField, `Batch ${b}`)).toContainText('✅ Fixed, healthy.');
+  }
+  await expect(field(kernelField, 'Health check')).toHaveText('After each batch.');
   await mei.screenshot({ path: `${SHOTS}/c-f4-kernel.png`, fullPage: true });
   await mei.keyboard.press('Escape');
 
