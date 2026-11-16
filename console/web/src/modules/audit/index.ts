@@ -95,7 +95,7 @@ const audit: ListPage<LedgerEntry> = {
       // A patch install's proof: before and after per server (Goal 42, M3 slice 3.1: FUTURE row 56).
       ...(e.patch ? patchFields(e.patch) : []),
       // A rule fix's proof: one row per finding, before and after (Goal 42, M3 slice 3.2: FUTURE row 57).
-      ...(e.rules ? rulesFields(e.rules) : []),
+      ...(e.rules ? rulesFields(e.rules, e.outcome) : []),
       // An image replace or roll-back, and a made image (Goal 42, M3 slice 3.3: FUTURE row 58).
       ...(e.image ? imageFields(e.image) : []),
       ...(e.made ? madeFields(e.made, time) : []),
