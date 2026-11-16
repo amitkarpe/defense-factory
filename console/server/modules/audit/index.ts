@@ -2,6 +2,7 @@
 // It reads, and it has no command (a memory import is a fixed change of the Operations module, M5 slice 6). The old Audit tab and the bridge's route stay as they are.
 // The fold, the search, the names on a line and the export are the old page's own functions, from app/src/core.
 import type { ImageMade, ImageProof, ServerImage } from '../../../../app/src/core/images.ts';
+import type { TidyProof } from '../../../../app/src/core/costs.ts';
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
 import { FIX, type RuleProof, type RuleRow } from '../../../../app/src/core/rules.ts';
@@ -97,6 +98,23 @@ const RULE_FIX_STATUS: ReadonlySet<string> = new Set([
 ]);
 /** The fixes the bridge can run, as a rule fix's proof names them. Anything else is not shown. */
 const RULE_FIX_IDS: ReadonlySet<string> = new Set(Object.keys(FIX));
+/** The words a tidy-up proof may hold for a leftover's kind. Anything else is not shown. */
+const TIDY_KIND: ReadonlySet<string> = new Set([
+  'disk',
+  'snapshot',
+  'stopped-server',
+  'address',
+  'old-image',
+]);
+/** The words a tidy-up proof may hold for what became of one leftover. Anything else is not shown. */
+const TIDY_STATUS: ReadonlySet<string> = new Set([
+  'waiting',
+  'deleting',
+  'deleted',
+  'failed',
+  'unknown',
+  'not-started',
+]);
 const isOneOf = (words: ReadonlySet<string>, v: unknown): v is string =>
   typeof v === 'string' && words.has(v);
 
@@ -169,10 +187,10 @@ function readerProof(p: Proof): Proof {
 /**
  * The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. A signed-out reader gets
  * none of them until a slice draws that kind with its own safe projection, as `readerProof` does for a fix. A later
- * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), and an image proof and a made image
- * (3.3) each have their own projection below.
+ * slice moves its kind out of this list: a patch install (3.1), a rule fix (3.2), an image proof and a made image (3.3)
+ * and a tidy-up (3.4) each have their own projection below.
  */
-const READER_HIDDEN_PROOFS = ['containers', 'functions', 'tidy'] as const;
+const READER_HIDDEN_PROOFS = ['containers', 'functions'] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>
@@ -249,6 +267,42 @@ function readerRules(p: RuleProof): RuleProof {
   } as RuleProof;
 }
 
+/** A count in a tidy proof: a whole number that is not negative, or 0. Anything else is not shown. */
+const tidyCount = (n: unknown): number =>
+  typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
+
+/** Money in a tidy proof: a number that is not negative, or 0. Cents stay cents. Anything else is not shown. */
+const tidyMoney = (n: unknown): number => (typeof n === 'number' && Number.isFinite(n) && n > 0 ? n : 0);
+
+/**
+ * The tidy-up's proof that a signed-out reader sees (G42 M3 slice 3.4, as `readerProof` does for a fix): built from a
+ * short list of safe fields (a kind's word, a status, the money as a number, counts, times and the approver's name),
+ * never by masking a copy. A row whose own values are not safe is not shown, and every resource name and note says
+ * HIDDEN_NOTE. The drawer draws no doer and no reviewer for a tidy-up, so a reader gets neither. A field added to
+ * TidyProof later stays hidden.
+ */
+function readerTidy(p: TidyProof): TidyProof {
+  return {
+    // A result without a known kind and a known status has no row to show.
+    results: p.results
+      .filter((r) => isOneOf(TIDY_KIND, r.kind) && isOneOf(TIDY_STATUS, r.status))
+      .map((r) => ({
+        kind: r.kind,
+        name: HIDDEN_NOTE,
+        monthly: tidyMoney(r.monthly),
+        status: r.status,
+        note: HIDDEN_NOTE,
+      })),
+    left: tidyCount(p.left),
+    startedAt: isTime(p.startedAt) ? p.startedAt : '',
+    finishedAt: isTime(p.finishedAt) ? p.finishedAt : '',
+    ...(isPerson(p.approver) ? { approver: p.approver } : {}),
+    ...(p.approval === 'HUMAN' || p.approval === 'TEST' ? { approval: p.approval } : {}),
+    doer: '',
+    reviewer: '',
+  } as TidyProof;
+}
+
 /**
  * The image proof that a signed-out reader sees (G42 M3 slice 3.3, as `readerProof` does for a fix): built from a short
  * list of safe fields (the kind's own words, image names, states, counts, times and the approver's name), never by
@@ -302,10 +356,11 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   if (actor.role !== READER.role) return entry;
   const safe: LedgerEntry = { ...entry };
   for (const kind of READER_HIDDEN_PROOFS) delete safe[kind];
-  // An image proof and a made image are drawn from safe fields only (Goal 42, M3 slice 3.3: FUTURE row 58): the
+  // An image proof, a made image and a tidy-up are drawn from safe fields only (Goal 42, M3 slices 3.3 and 3.4): the
   // line's own copy is gone until its projection below puts the safe fields back.
   delete safe.image;
   delete safe.made;
+  delete safe.tidy;
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
@@ -314,7 +369,9 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   // And an image proof and a made image, when each has safe fields to show (Goal 42, M3 slice 3.3: FUTURE row 58).
   const image = entry.image ? readerImage(entry.image) : undefined;
   const withImage = image ? { ...withRules, image } : withRules;
-  return entry.made ? { ...withImage, made: readerMade(entry.made) } : withImage;
+  // A tidy-up's proof (Goal 42, M3 slice 3.4: FUTURE row 59).
+  const withTidy = entry.tidy ? { ...withImage, tidy: readerTidy(entry.tidy) } : withImage;
+  return entry.made ? { ...withTidy, made: readerMade(entry.made) } : withTidy;
 }
 
 /**

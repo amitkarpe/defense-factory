@@ -646,8 +646,8 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
 test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the list or an export; a signed-in person gets all', async () => {
   // The per-kind proofs of a line (G42 M3): each one holds notes, names and text of this Mac. Until a slice draws a
   // kind with its own safe projection, none of them may reach a signed-out reader (default-deny). A slice moves its
-  // kind out of this list: `patch` (3.1), `rules` (3.2), and `image` and `made` (3.3) are drawn from safe fields only
-  // in the tests below this one.
+  // kind out of this list: `patch` (3.1), `rules` (3.2), `image` and `made` (3.3), and `tidy` (3.4) are drawn from safe
+  // fields only in the tests below this one.
   const path = '/Users/example/private/fix.log';
   const note = `Could not read ${path}`;
   const perKind = {
@@ -721,7 +721,7 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
     );
     // A rule fix's proof has its own safe projection (G42 M3 slice 3.2, FUTURE row 57): a rule id and the check's
     // words stay, and a title, a resource name and a note are hidden.
-    for (const kind of kinds.filter((kind) => kind !== 'rules'))
+    for (const kind of kinds.filter((kind) => kind !== 'rules' && kind !== 'tidy'))
       assert.ok(!(kind in row), `a signed-out reader gets no ${kind} proof in ${what}`);
     assert.deepEqual(
       row,
@@ -744,6 +744,16 @@ test('G42 M3.0: a signed-out reader gets no per-kind proof of a line, in the lis
           finishedAt: minute(2),
           approver: 'Ben Tan',
           approval: 'HUMAN',
+        },
+        tidy: {
+          results: [{ kind: 'disk', name: HIDDEN_NOTE, monthly: 1, status: 'failed', note: HIDDEN_NOTE }],
+          left: 1,
+          startedAt: minute(1),
+          finishedAt: minute(2),
+          approver: 'Ben Tan',
+          approval: 'HUMAN',
+          doer: '',
+          reviewer: '',
         },
       },
       `only the safe fields of the line stay in ${what}`,
@@ -1254,4 +1264,72 @@ test('G42 M3.3: a signed-out reader gets only the safe fields of an image proof 
     [...mine].sort(byId).map((l) => [l.id, l.image, l.made]),
     [...lines].sort(byId).map((l) => [l.id, l.image, l.made]),
   );
+});
+
+test('G42 M3.4: a signed-out reader gets only the safe fields of a tidy-up’s proof', async () => {
+  // A tidy-up's proof (FUTURE row 59) holds leftover names and notes, which can name a path of this Mac. A signed-out
+  // reader gets the kind's word, a status, the money as a number, counts and times only; every resource name and note
+  // says HIDDEN_NOTE; a row or a value whose own shape is not safe is not shown.
+  const path = '/Users/example/private/cost.log';
+  const tidy = {
+    results: [
+      // A kind that is not a known word is not shown.
+      { kind: path, name: `vol ${path}`, monthly: 1, status: 'deleted', note: path },
+      // A status that is not a known word is not shown.
+      { kind: 'disk', name: `vol ${path}`, monthly: 0.1, status: path, note: path },
+      // A safe row keeps its kind, status and money; its name and note say nothing.
+      {
+        kind: 'snapshot',
+        name: `vol ${path}`,
+        monthly: 0.05,
+        status: 'failed',
+        note: `Could not read ${path}`,
+      },
+      // Money that is not a number that is not negative becomes 0.
+      { kind: 'disk', name: 'sample-leftover-disk', monthly: -1, status: 'deleted', note: '' },
+    ],
+    left: path,
+    startedAt: path,
+    finishedAt: minute(2),
+    approver: path,
+    approval: path,
+    doer: path,
+    reviewer: path,
+  };
+  const line = entry(1, { kind: 'tidied', tidy: tidy as unknown as LedgerEntry['tidy'] });
+  put(text([line]));
+
+  const selection = JSON.stringify({ selection: { ids: ['id-1'] } });
+  const reader = live();
+  const list = await (await reader.call(LIST)).text();
+  const file = await (await reader.call(`${LIST}/export`, PAGE, post(selection))).text();
+  for (const [what, body] of [
+    ['the list', list],
+    ['an export', file],
+  ])
+    assert.ok(!body.includes('/Users/'), `no path of this Mac reaches a signed-out reader in ${what}`);
+
+  // What a signed-out reader gets: a known kind, a known status, the money and a hidden name and note.
+  const seen = (JSON.parse(list) as Page<LedgerEntry>).data[0].tidy!;
+  assert.deepEqual(seen.results, [
+    { kind: 'snapshot', name: HIDDEN_NOTE, monthly: 0.05, status: 'failed', note: HIDDEN_NOTE },
+    { kind: 'disk', name: HIDDEN_NOTE, monthly: 0, status: 'deleted', note: HIDDEN_NOTE },
+  ]);
+  assert.equal(seen.left, 0, 'a count that is not a whole number becomes 0');
+  assert.equal(seen.startedAt, '', 'a time that is not a date is dropped');
+  assert.equal(seen.finishedAt, minute(2));
+  assert.equal(seen.approver, undefined, 'a person that is not a name is dropped');
+  assert.equal(seen.approval, undefined, 'an approval that is not a known state is dropped');
+  assert.equal(seen.doer, '', 'the drawer draws no doer for a tidy-up');
+  assert.equal(seen.reviewer, '', 'the drawer draws no reviewer for a tidy-up');
+
+  // A signed-in person still reads the line as it is: the check is the reader's view only.
+  const mine = (
+    JSON.parse(
+      await (
+        await live(fakeBridge(person('Mei Tan', 'manager')).ask).call(LIST, { 'x-df-session': 'token-1' })
+      ).text(),
+    ) as Page<LedgerEntry>
+  ).data[0];
+  assert.deepEqual(mine, line, 'a signed-in person gets the tidy-up proof as it is');
 });

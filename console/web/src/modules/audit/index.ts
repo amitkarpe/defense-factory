@@ -16,6 +16,7 @@ import { approvalWords, proofFields } from './proof.ts';
 import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
+import { tidyFields } from './proof-tidy.ts';
 import { trailWords } from './trail.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
@@ -96,6 +97,9 @@ const audit: ListPage<LedgerEntry> = {
       // An image replace or roll-back, and a made image (Goal 42, M3 slice 3.3: FUTURE row 58).
       ...(e.image ? imageFields(e.image) : []),
       ...(e.made ? madeFields(e.made, time) : []),
+      // A tidy-up's proof: one row per leftover, the read-back and the saved money (Goal 42, M3 slice 3.4: FUTURE row
+      // 59).
+      ...(e.tidy ? tidyFields(e.tidy) : []),
       { label: 'Line', value: e.id, code: true },
     ],
   }),

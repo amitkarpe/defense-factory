@@ -804,6 +804,87 @@ test('G42 M3.3: an image replace, a roll-back and a made image show their proof'
   await expect(drawer.locator('dt', { hasText: /^Server lab-/ })).toHaveCount(0);
 });
 
+// Goal 42, slice 3.4 (FUTURE row 59): a tidy-up shows its proof on its Audit line: one row for each leftover with its
+// kind, its name and that it was deleted, how many the read-back still holds, the money saved each month, and who
+// approved it. A line with no tidy proof shows none of these rows.
+test('G42 M3.4: a tidy-up’s line shows one row per leftover, the read-back and the saved money', async ({
+  page,
+}) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const lines = [
+    {
+      id: 'l-tidy',
+      at: at(20),
+      kind: 'tidied',
+      mode: 'MOCK',
+      who: 'Mei Lin',
+      approval: 'TEST',
+      what: 'Delete 2 leftovers: sample-leftover-disk, sample-leftover-snapshot',
+      outcome: '2 leftovers deleted. AWS read back: all of them are gone. Saves up to USD 0.15 a month.',
+      tidy: {
+        results: [
+          { kind: 'disk', name: 'sample-leftover-disk', monthly: 0.1, status: 'deleted', note: '' },
+          {
+            kind: 'snapshot',
+            name: 'sample-leftover-snapshot',
+            monthly: 0.05,
+            status: 'deleted',
+            note: '',
+          },
+        ],
+        left: 0,
+        startedAt: at(10),
+        finishedAt: at(20),
+        approver: 'TEST approval by agent, as Mei Lin (Manager)',
+        approval: 'TEST',
+        doer: 'AWS Systems Manager, delete command',
+        reviewer: 'AWS read back',
+      },
+    },
+    // A line that is not a tidy-up has no tidy proof, so it draws no leftover row and no saved field.
+    { id: 'l-plain', at: at(1), kind: 'handled', mode: 'MOCK', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(30) } });
+  });
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await expect(total(page)).toHaveText('2 lines');
+  const tidy = page.locator('[role="row"][data-row="l-tidy"]');
+  await tidy.getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  const field = (label: string) =>
+    drawer.locator('dt', { hasText: new RegExp(`^${label}$`) }).locator('xpath=following-sibling::dd[1]');
+
+  // One row for each leftover, the read-back, the saved money and who approved it.
+  await expect(field('Leftover 1')).toHaveText('disk sample-leftover-disk: deleted.');
+  await expect(field('Leftover 2')).toHaveText('snapshot sample-leftover-snapshot: deleted.');
+  await expect(field('Read back')).toHaveText('Still there after the read-back: 0');
+  await expect(field('Saves')).toHaveText('Saves up to USD 0.15 a month');
+  await expect(field('Approved by')).toHaveText('TEST approval by agent, as Mei Lin (Manager)');
+  await expect(field('Approval')).toHaveText('Test approval by agent. Not a human approval.');
+  await shot(page, 'audit-tidy-proof-light');
+
+  // The same proof in the dark look.
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await tidy.getByRole('button').first().click();
+  await expect(field('Saves')).toHaveText('Saves up to USD 0.15 a month');
+  await shot(page, 'audit-tidy-proof-dark');
+  await page.keyboard.press('Escape');
+
+  // A line with no tidy proof draws no leftover row and no saved field.
+  await page.locator('[role="row"][data-row="l-plain"]').getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.locator('dt', { hasText: /^Leftover \d+$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Saves$/ })).toHaveCount(0);
+  await expect(drawer.locator('dt', { hasText: /^Read back$/ })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {
