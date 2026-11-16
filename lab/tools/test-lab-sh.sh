@@ -103,6 +103,37 @@ run() { # run <lab> <command...>: lab.sh with the fake aws, the test's own lock 
 stacks() { echo "$1" > "$T/stacks.json"; : > "$T/calls.log"; }
 fail() { echo "FAIL: $*" >&2; echo "--- calls:" >&2; cat "$T/calls.log" >&2; exit 1; }
 ok() { echo "ok - $*"; }
+
+# Digits only (600). GNU stat answers `-c %a`; BSD stat answers `-f %Lp`. A form that fails can still write text:
+# only a form that exits 0 is the mode. Both failing is a failure, and the stat errors are kept.
+file_mode() {
+  local out
+  if out=$(stat -c %a "$1" 2>/dev/null); then printf '%s' "$out"; return 0; fi
+  if out=$(stat -f %Lp "$1" 2>/dev/null); then printf '%s' "$out"; return 0; fi
+  echo "The file mode of $1 could not be read." >&2
+  stat -c %a "$1" >&2 || true
+  stat -f %Lp "$1" >&2 || true
+  return 1
+}
+
+# Mode 600 is private. An open mode is not. A failed stat's text is not a mode.
+: > "$T/calls.log"
+install -m 600 /dev/null "$T/private-file"
+install -m 644 /dev/null "$T/open-file"
+[ "$(file_mode "$T/private-file")" = "600" ] || fail "a private file was not mode 600 (mode $(file_mode "$T/private-file"))"
+[ "$(file_mode "$T/open-file")" = "644" ] || fail "an open file was not mode 644 (mode $(file_mode "$T/open-file"))"
+[ "$(file_mode "$T/open-file")" = "600" ] && fail "an open file was treated as private"
+mkdir -p "$T/fakestat"
+printf '%s\n' '#!/bin/sh' 'if [ "$1" = "-c" ]; then echo "JUNK FROM A FAILED STAT"; exit 1; fi' 'if [ "$1" = "-f" ]; then echo 600; exit 0; fi' 'exit 1' > "$T/fakestat/stat"
+chmod +x "$T/fakestat/stat"
+[ "$(PATH="$T/fakestat:$PATH" file_mode "$T/private-file")" = "600" ] || fail "a failed GNU stat's text became the mode"
+printf '%s\n' '#!/bin/sh' 'if [ "$1" = "-c" ]; then echo 600; exit 0; fi' 'echo "JUNK FROM A FAILED STAT"; exit 1' > "$T/fakestat/stat"
+[ "$(PATH="$T/fakestat:$PATH" file_mode "$T/private-file")" = "600" ] || fail "a failed BSD stat's text became the mode"
+printf '%s\n' '#!/bin/sh' 'echo STAT-FAILED >&2; exit 1' > "$T/fakestat/stat"
+if PATH="$T/fakestat:$PATH" file_mode "$T/private-file" >"$T/mode.out" 2>"$T/mode.err"; then fail "a file whose mode could not be read was accepted"; fi
+[ ! -s "$T/mode.out" ] || fail "a failed stat wrote a mode: $(cat "$T/mode.out")"
+grep -q "STAT-FAILED" "$T/mode.err" || fail "the stat error was hidden: $(cat "$T/mode.err")"
+ok "file mode is the successful stat only: 600 is private, 644 is not, and a failed stat is a failure"
 st() { echo "{\"name\":\"$1\",\"status\":\"${3:-CREATE_COMPLETE}\",\"tags\":[{\"Key\":\"project\",\"Value\":\"defense-factory\"},{\"Key\":\"TTL\",\"Value\":\"$2\"}]}"; }
 PAST="2020-01-01T00:00:00Z" FUTURE="2099-01-01T00:00:00Z"
 
@@ -309,7 +340,8 @@ signin() { DF_COGNITO_FILE="$T/cognito.json" run main signin "$@"; }
 command rm -f "$T/signin" "$T/cognito.json"; stacks "[]"
 signin up > "$T/signin.out" 2>&1 || fail "signin up did not run: $(cat "$T/signin.out")"
 grep -q '"clientId":"fakeclient0000"' "$T/cognito.json" || fail "signin up did not write the client id"
-[ "$(stat -f %Lp "$T/cognito.json" 2>/dev/null || stat -c %a "$T/cognito.json")" = "600" ] || fail "the Cognito file is not private to this Mac user"
+mode=$(file_mode "$T/cognito.json") || fail "the Cognito file mode could not be read"
+[ "$mode" = "600" ] || fail "the Cognito file is not private to this Mac user (mode $mode)"
 : > "$T/calls.log"; signin up > "$T/signin.out" 2>&1 || fail "second signin up failed"
 [ "$(count 'create-stack')" = "0" ] || fail "a second signin up created the stack again"
 if signin add asha@example.test > "$T/signin.out" 2>&1; then fail "signin add ran with no password in the environment"; fi
