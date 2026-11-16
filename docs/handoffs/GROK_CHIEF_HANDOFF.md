@@ -1,6 +1,6 @@
 # Grok chief handoff — defense-factory (PRIVATE, stays on this Mac)
 
-Written 16 Nov 2026, about 20:55 SGT; amended 16 Nov 2026, about 21:05 SGT (review `DF-HANDOFF-REVIEW-02`), by Claude Code (chief of staff, Sonnet 5.5). Request: Codex message `DF-HANDOFF-20261116-01`. **Do not upload this file.** Cloud workers get only `GROK_CHIEF_BRIEF.md`. No values of credentials, profiles or ids here: aliases only.
+Written 16 Nov 2026, about 20:55 SGT; amended 16 Nov 2026, 21:0x SGT (read-only checks at 21:00 SGT) (review `DF-HANDOFF-REVIEW-02`), by Claude Code (chief of staff, Sonnet 5.5). Request: Codex message `DF-HANDOFF-20261116-01`. **Do not upload this file.** Cloud workers get only `GROK_CHIEF_BRIEF.md`. No values of credentials, profiles or ids here: aliases only.
 
 ## 1. Amit's words, and what they authorise
 
@@ -63,7 +63,7 @@ Allowed in the pilot: read and edit docs in a local worktree, run `./ci.sh` offl
 - Grok has no verified route to local workers (section 4).
 - The real-lab run (M5) needs `lab/e2e.sh` gate (`manager#62`) first.
 
-## 6A. Runtime card (PRIVATE; observed 16 Nov 2026, about 21:00 SGT, read-only)
+## 6A. Runtime card (PRIVATE; observed 16 Nov 2026, 21:00 SGT, read-only)
 
 Observations are separate from the old defaults in `ENV.md` and `CONTEXT.md`. Nothing was started, stopped or changed; no raw config copied.
 
