@@ -641,6 +641,11 @@ test('G41 M2.1: a signed-out reader gets no text of a proof, in the list or an e
   assert.equal(line.proof?.approver, 'Ben Tan', 'the approver is shown');
   assert.equal(line.proof?.summary, 'Sign in to read this note.');
   assert.equal(line.proof?.undo?.[0].note, 'The work did not complete. Sign in to see why.');
+  // G42 M3.7 (row 63): the batches stay hidden from a signed-out reader, as `readerProof` does for a fix; a signed-in
+  // person reads them.
+  assert.equal(line.proof?.batches, undefined, 'the batches stay hidden from a signed-out reader');
+  const mine = (JSON.parse(await (await signedIn.call(LIST, me)).text()) as Page<LedgerEntry>).data[0];
+  assert.equal(mine.proof?.batches?.length, 1, 'a signed-in person reads the batches');
 });
 
 test('G42 M3.0: a signed-out reader gets only the safe fields of each per-kind proof, in the list or an export; a signed-in person gets all', async () => {

@@ -722,6 +722,52 @@ test('a function fix that stopped: the result, an unread runtime and OSV’s mis
   );
 });
 
+// Goal 42, M3 slice 3.7 (FUTURE row 63): a fix over several servers lists its batches on its Audit line in the old
+// proof page's words, in order, with a health check after each one.
+test('a fleet fix lists its batches in order, with each server and a health check after each', () => {
+  const proof = {
+    plan: { files: ['fleet-batches-notice.csv'], targets: [target('lab-a'), target('lab-b')] },
+    results: [result('lab-a', 'fixed'), result('lab-b', 'fixed')],
+    finishedAt: '2026-11-14T10:00:00.000Z',
+    openItems: [],
+    batches: [
+      { servers: ['lab-a'], state: 'healthy', note: 'It restarts once.' },
+      { servers: ['lab-c', 'lab-b'], state: 'unhealthy', note: '', sick: ['lab-c'] },
+      { servers: ['lab-d'], state: 'not-started', note: '' },
+    ],
+  } as unknown as Proof;
+  const fields = proofFields(proof);
+  assert.deepEqual(
+    fields.filter((x) => x.label.startsWith('Batch ')),
+    [
+      { label: 'Batch 1', value: 'lab-a: ✅ Fixed, healthy.' },
+      // A batch that was not healthy names the server that was sick, then the servers that passed it.
+      { label: 'Batch 2', value: 'lab-c: ⚠️ Fixed, but not healthy. lab-b: ✅ Fixed, healthy.' },
+      { label: 'Batch 3', value: 'lab-d: ⏸️ Not started.' },
+    ],
+  );
+  assert.deepEqual(
+    fields.find((x) => x.label === 'Health check'),
+    {
+      label: 'Health check',
+      value: 'After each batch.',
+    },
+  );
+});
+
+test('a fix on one server in one batch draws no batch list', () => {
+  const proof = {
+    plan: { files: ['lab-advisory.csv'] },
+    results: [result('lab-a', 'fixed')],
+    finishedAt: '2026-11-14T10:00:00.000Z',
+    openItems: [],
+    batches: [{ servers: ['lab-a'], state: 'healthy', note: '' }],
+  } as unknown as Proof;
+  const labels = proofFields(proof).map((x) => x.label);
+  assert.ok(!labels.some((l) => l.startsWith('Batch ')));
+  assert.ok(!labels.includes('Health check'));
+});
+
 test('a very long function proof stops at 50 library rows and says how many are left', () => {
   const rows = (n: number): LibRow[] =>
     Array.from({ length: n }, (_, i) =>
