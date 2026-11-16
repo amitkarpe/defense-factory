@@ -57,7 +57,20 @@ test('Audit: an imported proof hides Roll back, and a local proof still offers i
   await expect(imported).toContainText('Imported fix');
   await imported.getByRole('checkbox').check();
   await expect(selection(page)).toContainText('1 line selected');
-  await expect(page.locator('[data-action="rollback"]')).toHaveCount(0);
+  // Export is drawn for any selected line. Roll back is drawn in the same bar, after its own
+  // permission answer, so a count of zero before that answer passes while the offer is still coming.
+  await expect(page.locator('[data-action="export"]')).toBeVisible();
+  const since = Date.now();
+  await expect
+    .poll(
+      async () => {
+        const count = await page.locator('[data-action="rollback"]').count();
+        if (count > 0) return count;
+        return Date.now() - since < 1500 ? -1 : 0;
+      },
+      { timeout: 4000, intervals: [16, 32, 50, 100] },
+    )
+    .toBe(0);
   await imported.getByRole('checkbox').uncheck();
 
   const local = page.locator('[role="row"][data-row="local-1"]');
