@@ -368,6 +368,108 @@ test('G42 M2.2: a stopped fix shows its roll-back offer, and asks it from the li
   await shot(page, 'audit-rollback-asked');
 });
 
+// Goal 42, slice 2.3 (FUTURE row 51): the old proof page's "Print or save as PDF" is on the fix's proof drawer. The
+// button asks the browser to print once, and the print view is the drawer's title and fields only, on white.
+test('G42 M2.3: a fix’s proof prints as a PDF, and only the proof', async ({ page }) => {
+  const at = (minute: number): string => new Date(Date.UTC(2026, 10, 12, 9, minute)).toISOString();
+  const lines = [
+    {
+      id: 'l-proof',
+      at: at(2),
+      kind: 'approved',
+      mode: 'LAB',
+      who: 'Mei Lin',
+      approval: 'HUMAN',
+      what: 'Fixed 1 server with rsync',
+      outcome: '1 of 1 server fixed and checked again.',
+      proof: {
+        plan: {
+          createdAt: at(0),
+          files: ['lab-advisory.csv'],
+          targets: [{ server: 'lab-a', pkg: 'rsync', fixedVersion: '3.4.1' }],
+          digest: 'd'.repeat(64),
+        },
+        results: [
+          {
+            server: 'lab-a',
+            pkg: 'rsync',
+            fixedVersion: '3.4.1',
+            status: 'fixed',
+            checks: 1,
+            note: '',
+          },
+        ],
+        finishedAt: at(1),
+        openItems: [],
+        mode: 'LAB',
+        approver: 'Ben Tan',
+        doer: 'AWS Systems Manager, fixed command',
+        reviewer: 'Package read-back',
+      },
+    },
+    // A line that is not a fix has no proof, so it offers no print.
+    { id: 'l-plain', at: at(0), kind: 'handled', mode: 'LAB', who: 'Mei Lin', what: 'Read a notice' },
+  ];
+  await page.route(new RegExp(`^${AUDIT}(\\?.*)?$`), async (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const from = Number(query.get('offset') ?? 0);
+    const data = lines.slice(from, from + Number(query.get('limit') ?? 200));
+    await route.fulfill({ json: { data, total: lines.length, rev: 'r1', asOf: at(3) } });
+  });
+  // Start light, so the look switch has one known label.
+  await page.addInitScript(() => localStorage.setItem('df-console-look', 'light'));
+  await open(page, '/audit');
+  await row(page, 0).getByRole('button').first().click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer).toContainText('Approved by');
+  const print = drawer.getByRole('button', { name: 'Print or save as PDF' });
+  await expect(print).toBeVisible();
+
+  // One click asks the browser to print, once, and writes no file by itself.
+  await page.evaluate(() => {
+    const seen = window as Window & { __printed?: number };
+    seen.__printed = 0;
+    window.print = () => {
+      seen.__printed = (seen.__printed ?? 0) + 1;
+    };
+  });
+  await print.click();
+  expect(await page.evaluate(() => (window as Window & { __printed?: number }).__printed)).toBe(1);
+
+  // The print view: the drawer's title and proof fields, and nothing of the rest of the page.
+  await page.emulateMedia({ media: 'print' });
+  await expect(drawer).toContainText('Fixed 1 server with rsync');
+  await expect(drawer).toContainText('1 of 1 server fixed and checked again.');
+  await expect(drawer).toContainText('Ben Tan');
+  await expect(page.getByRole('navigation', { name: 'Console' })).toBeHidden();
+  await expect(page.getByRole('heading', { level: 1, name: 'Audit' })).toBeHidden();
+  await expect(row(page, 0)).toBeHidden();
+  await expect(print).toBeHidden();
+  await expect(drawer.getByRole('button', { name: 'Close' })).toBeHidden();
+
+  // Always light: the same proof printed while the console itself is dark.
+  await page.emulateMedia({ media: 'screen' });
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await expect(drawer).toBeHidden();
+  await page.getByRole('button', { name: 'Use the dark look' }).click();
+  await expect(page.locator('html')).toHaveClass(/dark/);
+  await row(page, 0).getByRole('button').first().click();
+  await expect(drawer.getByRole('button', { name: 'Print or save as PDF' })).toBeVisible();
+  await page.emulateMedia({ media: 'print' });
+  const look = await drawer.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { background: style.backgroundColor, color: style.color };
+  });
+  expect(look).toEqual({ background: 'rgb(255, 255, 255)', color: 'rgb(0, 0, 0)' });
+
+  // Only a fix with a proof offers the print: a read line does not.
+  await page.emulateMedia({ media: 'screen' });
+  await drawer.getByRole('button', { name: 'Close' }).click();
+  await row(page, 1).getByRole('button').first().click();
+  await expect(drawer).toContainText('Read a notice');
+  await expect(drawer.getByRole('button', { name: 'Print or save as PDF' })).toHaveCount(0);
+});
+
 test('G13 on Audit: an "all that match" of an older list is refused', async ({ request }) => {
   // The page sends "all that match" with the revision that it saw. Another revision is refused (G13 on Audit).
   const stale = await request.post(`${AUDIT}/export`, {

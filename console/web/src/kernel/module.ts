@@ -138,6 +138,8 @@ export interface ListPage<T> {
     title: string;
     about?: string;
     fields: readonly { label: string; value: string; code?: boolean }[];
+    /** Offers "Print or save as PDF", and prints only this detail, always light. */
+    print?: boolean;
   };
   /** The buttons of the selection bar. */
   actions: readonly SelectionAction<T>[];

@@ -11,7 +11,7 @@
 // - The card of open critical notices on the old Security page, and why a fix is critical at the moment it waits for
 //   the second manager (the old waiting panel said it there). The console's proof says it after the fix; the reply
 //   page says it while the notice is open.
-// - The proof as a PDF (the old "Print or save as PDF"): row 51.
+
 import { expect, test, type Page } from '@playwright/test';
 import {
   approveNewest,
@@ -167,7 +167,16 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await expect(field(proof, 'Proof')).toHaveText('2 of 2 servers fixed and checked again.');
   await dev.screenshot({ path: `${SHOTS}/c-k4-proof.png`, fullPage: true });
-  // The proof as a PDF (the old savePdf) has no console home yet: FUTURE row 51.
+  // The proof as a PDF (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer asks the browser to print once.
+  await dev.evaluate(() => {
+    const seen = window as Window & { __printed?: number };
+    seen.__printed = 0;
+    window.print = () => {
+      seen.__printed = (seen.__printed ?? 0) + 1;
+    };
+  });
+  await proof.getByRole('button', { name: 'Print or save as PDF' }).click();
+  expect(await dev.evaluate(() => (window as Window & { __printed?: number }).__printed)).toBe(1);
 
   // 7. The reply for the sender: the notice is still open (the kernel fix was not approved), and the fix clock runs
   //    on. A person says that the reply was sent: ops asks, a manager decides. It stops the 72-hour clock; the tool

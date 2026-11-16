@@ -89,3 +89,37 @@
   animation: none !important;
   caret-color: transparent !important;
 }
+/* A fix's proof prints on its own (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer's title and fields on white,
+   black text, one column. The sidebar, the list and the buttons do not print, and the print view is always light. */
+@media print {
+  html:has([data-print='proof']),
+  body:has([data-print='proof']) {
+    background: #fff !important;
+    color: #000 !important;
+  }
+  body:has([data-print='proof']) > *:not([data-print='proof']) {
+    display: none !important;
+  }
+  [data-print='proof'] {
+    position: static !important;
+    inset: auto !important;
+    width: auto !important;
+    max-width: none !important;
+    height: auto !important;
+    max-height: none !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #000 !important;
+  }
+  [data-print='proof'] * {
+    overflow: visible !important;
+    border-color: #bbb !important;
+    background: transparent !important;
+    color: #000 !important;
+    box-shadow: none !important;
+  }
+  [data-print='proof'] button {
+    display: none !important;
+  }
+}

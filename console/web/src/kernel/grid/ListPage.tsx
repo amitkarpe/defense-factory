@@ -379,6 +379,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         onClose={() => setOpen(null)}
         title={detail?.title ?? ''}
         about={detail?.about}
+        onPrint={detail?.print ? () => window.print() : undefined}
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
         {detail && <Fields fields={detail.fields} />}

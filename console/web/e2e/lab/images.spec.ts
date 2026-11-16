@@ -248,7 +248,7 @@ test('lab: monthly image. Two images from the patched builder; a manager approve
   await ben.screenshot({ path: `${SHOTS}/c-i6-proof.png`, fullPage: true });
   await ben.keyboard.press('Escape');
   await expect(drawer).toBeHidden();
-  // The old proof page's "Print or save as PDF" has no console home yet: docs/FUTURE.md row 51.
+  // The proof's "Print or save as PDF" is on the drawer (Goal 42, M2 slice 2.3: docs/FUTURE.md row 51).
 });
 
 test('lab: monthly image. The old image is deleted; a manager approves a roll-back; audit', async ({
@@ -342,5 +342,5 @@ test('lab: monthly image. The old image is deleted; a manager approves a roll-ba
   await expect(made).toBeVisible();
   const removed = await auditLine(ben, /Deleted 1 image and 1 snapshot/);
   await expect(removed).toBeVisible();
-  // The old proof page's "Print or save as PDF" has no console home yet: docs/FUTURE.md row 51.
+  // The proof's "Print or save as PDF" is on the drawer (Goal 42, M2 slice 2.3: docs/FUTURE.md row 51).
 });
