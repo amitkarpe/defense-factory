@@ -508,6 +508,7 @@ test('MOCK: a restart approval outside the window says its words and needs the m
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Use the light look' }).click();
   await rowFor(first).getByRole('checkbox').check();
+  await expect(page.locator('[data-action="approve-window"]')).toBeVisible();
   await expect(page.locator('[data-action="approve"]')).toHaveCount(0);
   await page.locator('[data-action="approve-window"]').click();
   const reason = page.getByRole('dialog');
