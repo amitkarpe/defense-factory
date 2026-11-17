@@ -1,6 +1,6 @@
 // Where the Audit lines come from. LIVE: the console's own database, which follows the lab's log (M3 slice 3).
 // The bridge writes the log; this module only reads it. MOCK: generated lines (mock.ts), through the same fold.
-import { readFileSync, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
@@ -67,8 +67,10 @@ export function fileSource(path: string): LogFile {
       try {
         const s = statSync(path);
         // The log only grows, so its size moves with every line. The file's number and the time of its last
-        // write catch a file that was put in its place. The time of its last change of state moves when the
-        // right to read it is taken away: then the rows in memory are not served, and the read fails as it must.
+        // write catch a file that was put in its place. The right to read is its own check: some filesystems
+        // do not move the state time when that right is taken away, so a follow that cannot read must not
+        // look like the last good one.
+        accessSync(path, constants.R_OK);
         return `${s.ino}.${s.size}.${s.mtimeMs}.${s.ctimeMs}`;
       } catch (error) {
         if (missing(error)) return 'none';

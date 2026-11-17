@@ -79,6 +79,11 @@
 #
 #   DF_LAB_NAME                the lab (Goal 19, default worker1, see lab/labs.json): its own stack, servers and ports.
 #                              Two runs with two names run at the same time and never touch each other's servers.
+#   DF_GATE                    the stuck detector (default $HOME/git/manager/factory/gate.sh). Before step 1, and before
+#                              any AWS call, the run executes `check <goal>`. Exit 1 stops the run and prints the gate's
+#                              own line. A missing file stops the run in one line: an expensive run does not start blind.
+#   DF_GATE_GOAL               the goal number passed to the gate (default 42).
+#   DF_E2E_PREFLIGHT_ONLY=1    run the gate and the preflight, then exit 0. No AWS call.
 #
 # The steps run on the console (LIVE, Goal 41) and nowhere else: a console spec that is not there stops the run. A fake
 # Cognito and three test people sign in: Ben Tan (ops) asks, Mei Lin (manager) decides, Dev Kumar (manager) gives a
@@ -144,6 +149,73 @@ cleanup() {
 trap cleanup EXIT
 
 stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
+
+# Goal 42 slice 5.3 (Issue #417, manager#62 a and c). The gate, then a cheap preflight, both before the first AWS call.
+# The first "needs" line is the first header comment that says so. A header is the leading // block.
+needs_of() {
+  awk '
+    /^\/\// { sub(/^\/\/ ?/, ""); if (tolower($0) ~ /needs/) { print; exit } next }
+    /^$/ { next }
+    { exit }
+  ' "$1"
+}
+# $1 step name, $2 spec file. One line, then stop if the file is not there (the same line pw() uses later).
+plan() {
+  local spec="e2e/lab/$2" file="$ROOT/console/web/e2e/lab/$2" needs
+  [ -f "$file" ] || { echo "STOP: the console spec $spec is not there. The loop runs on the console only (Goal 41, M4)." >&2; exit 1; }
+  needs="$(needs_of "$file")"
+  [ -n "$needs" ] || needs="(none in the header)"
+  echo "step $1: $spec, needs: $needs"
+}
+preflight() {
+  plan people people.spec.ts
+  if [ -n "${DF_E2E_SIGNIN:-}" ]; then plan signin signin.spec.ts; plan signin-password signin-password.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then plan notices notices.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then plan outcomes outcomes.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_INTAKE:-}" ]; then plan intake intake.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then plan failure failure.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then plan critical critical.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then plan restart restart.spec.ts; fi
+  case "${DF_E2E_SOURCE:-}" in inspector|alas) plan source lab-source.spec.ts ;; esac
+  if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then plan fix fix.spec.ts; plan memory memory.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_PAIRS:-}" ] && [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
+    plan pairs pairs.spec.ts; plan memory-tools memory-tools.spec.ts
+  fi
+  if [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then plan scanner scanner.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_EARNED:-}" ] && [ -z "${DF_E2E_SKIP_SCANNER:-}" ]; then plan earned earned.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_LOOP:-}" ]; then plan loop loop.spec.ts; plan loop loop.spec.ts; plan loop loop.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_FLEET:-}" ]; then plan fleet fleet.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then plan ways ways.spec.ts; plan ways ways.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then plan rules rules.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_S3:-}" ]; then plan s3 s3.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then plan containers containers-lab.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_FUNCTIONS:-}" ]; then plan functions functions-lab.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_COSTS:-}" ]; then plan costs costs.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then plan patching patching.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_IMAGES:-}" ] && [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
+    plan images images.spec.ts; plan images images.spec.ts
+  fi
+  if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then plan trail trail.spec.ts; fi
+  # Lab specs compile with the console page's own check. The MOCK suite is the one ./ci.sh step 7c runs
+  # (playwright.config.ts, not the lab config), so a spec that breaks on the sample fails here.
+  (cd "$ROOT/console/web" && npx tsc --pretty false)
+  (cd "$ROOT/console/web" && npx playwright test)
+}
+
+gate="${DF_GATE:-$HOME/git/manager/factory/gate.sh}"
+if [ ! -f "$gate" ]; then
+  echo "STOP: the gate is not there ($gate). An expensive run does not start blind." >&2
+  exit 1
+fi
+gate_rc=0
+gate_out="$("$gate" check "${DF_GATE_GOAL:-42}" 2>&1)" || gate_rc=$?
+if [ "$gate_rc" != 0 ]; then
+  if [ -n "$gate_out" ]; then printf '%s\n' "$gate_out" >&2; fi
+  exit 1
+fi
+if [ -n "$gate_out" ]; then printf '%s\n' "$gate_out"; fi
+preflight
+if [ -n "${DF_E2E_PREFLIGHT_ONLY:-}" ]; then exit 0; fi
 
 if [ "$(stack)" = "NONE" ]; then
   say "1/7 Creating fresh lab servers"

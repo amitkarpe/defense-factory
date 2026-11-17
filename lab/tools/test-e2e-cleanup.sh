@@ -7,8 +7,9 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB_DIR="$(dirname "$HERE")"
 T="$(mktemp -d)"; trap '/bin/rm -rf "$T"' EXIT
-mkdir -p "$T/lab/tools" "$T/app/src/core" "$T/bin"
+mkdir -p "$T/lab/tools" "$T/app/src/core" "$T/bin" "$T/console/web"
 cp "$LAB_DIR/e2e.sh" "$T/lab/e2e.sh"; cp "$LAB_DIR/labs.json" "$T/lab/labs.json"; cp "$HERE/lab-name.ts" "$T/lab/tools/lab-name.ts"; cp "$LAB_DIR/../app/src/core/labname.ts" "$T/app/src/core/labname.ts"
+cp -R "$LAB_DIR/../console/web/e2e" "$T/console/web/e2e"
 # Fake aws: the first stack read says there is no stack (as a failed read does); nothing else is needed before "up".
 cat > "$T/bin/aws" <<'FAKE'
 #!/bin/bash
@@ -21,10 +22,13 @@ case "$1" in
   up) if [ "$DF_FAKE_UP" = created ]; then echo "Creating $DF_LAB_STACK. Waiting until it is ready..."; echo "ERROR: wait failed" >&2; else echo "ERROR: Stack $DF_LAB_STACK already exists (CREATE_COMPLETE)." >&2; fi; exit 1 ;;
 esac
 FAKE
-chmod +x "$T/bin/aws" "$T/lab/lab.sh"
+# Issue #417 runs the gate and a preflight before "up". This test is about the trap, so both are fakes that succeed.
+printf '#!/bin/bash\nexit 0\n' > "$T/bin/npx"
+printf '#!/bin/bash\necho "OK: no stuck pattern for goal ${2:-}"\nexit 0\n' > "$T/gate.sh"
+chmod +x "$T/bin/aws" "$T/bin/npx" "$T/lab/lab.sh" "$T/gate.sh"
 fail() { echo "FAIL: $*" >&2; exit 1; }
 ok() { echo "ok - $*"; }
-run() { : > "$T/lab.log"; env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_FAKE_UP="$1" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" bash "$T/lab/e2e.sh" > "$T/run.out" 2>&1 && rc=0 || rc=$?; }
+run() { : > "$T/lab.log"; env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_GATE="$T/gate.sh" DF_FAKE_UP="$1" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" bash "$T/lab/e2e.sh" > "$T/run.out" 2>&1 && rc=0 || rc=$?; }
 
 run refused
 [ "$rc" = 1 ] || fail "a refused up did not end the run with exit 1 (exit $rc): $(cat "$T/run.out")"
