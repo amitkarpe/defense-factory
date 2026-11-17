@@ -4,8 +4,6 @@
 // The run brings its own files (lab/e2e.sh writes them into the evidence folder; ./ci.sh 7b did it first for the old
 // page): the people list with a test password each, the fake Cognito, and one Cognito account that is not on the
 // people list (DF_E2E_STRANGER). DF_E2E_SIGNIN=1 runs it, DF_E2E_LAB=1 comes from lab/e2e.sh.
-// What the old page did and the console does not: a person's own profile (their e-mail, how they signed in, their own
-// actions) has no console page yet (docs/FUTURE.md row 65). The name and the role are kept, from the frame and meta.
 import { expect, test, type Browser, type Locator, type Page } from '@playwright/test';
 import { LAB, LOCAL, SERVER, SERVER_LOCAL, SHOTS, testPerson, type Who } from './kit.ts';
 
@@ -54,6 +52,13 @@ async function signInAs(page: Page, who: Who): Promise<void> {
   await expect(page.getByRole('button', { name: new RegExp(who) })).toBeVisible({ timeout: 30_000 });
 }
 
+/** The profile, opened from the person's name in the header (Goal 42, M5 slice 5.1: FUTURE row 65). */
+async function openProfile(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  await page.getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page.locator('[data-part="profile-who"]')).toBeVisible();
+}
+
 test('lab: two people sign in with an e-mail and a password, each window is its own person; sign out ends it', async ({
   browser,
   request,
@@ -94,6 +99,17 @@ test('lab: two people sign in with an e-mail and a password, each window is its 
   await expect(ben.locator('[data-part="person"]')).toContainText(benPerson.role);
   await expect(mei.locator('[data-part="person"]')).toContainText(meiPerson.role);
   await expect(mei.locator('[data-part="person"]')).not.toContainText(benPerson.name);
+  // The profile: each person's own e-mail and how they signed in, and nothing of the other person.
+  await openProfile(ben, benPerson.name);
+  const benProfile = ben.locator('[data-part="profile-who"]');
+  await expect(benProfile).toContainText(benPerson.email);
+  await expect(benProfile).toContainText('an e-mail and a password');
+  await expect(ben.locator('main')).not.toContainText(meiPerson.email);
+  await openProfile(mei, meiPerson.name);
+  const meiProfile = mei.locator('[data-part="profile-who"]');
+  await expect(meiProfile).toContainText(meiPerson.email);
+  await expect(meiProfile).toContainText('an e-mail and a password');
+  await expect(mei.locator('main')).not.toContainText(benPerson.email);
   await ben.screenshot({ path: `${SHOTS}/s5-password-ben.png`, fullPage: true });
   await mei.screenshot({ path: `${SHOTS}/s5-password-mei.png`, fullPage: true });
 
@@ -115,7 +131,6 @@ test('lab: two people sign in with an e-mail and a password, each window is its 
   expect(await ben.evaluate((name) => document.cookie.includes(name), cookie.name)).toBe(false);
   // Mei is not signed out by that.
   expect(await meta(mei)).toMatchObject({ actor: { name: 'Mei Lin' }, signedIn: true });
-  // The old page's own profile (e-mail, sign-in method, a person's own actions) has no console page yet (row 65).
 });
 
 test('lab: an account the fake Cognito knows, but the people list does not, is refused', async ({

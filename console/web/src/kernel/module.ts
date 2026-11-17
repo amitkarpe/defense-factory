@@ -123,6 +123,8 @@ export interface ViewPage {
   title: string;
   icon: Icon;
   group?: Group;
+  /** True: a page the frame opens (the profile, from the header), not one in the menu or the palette. */
+  hidden?: boolean;
   View: ComponentType<{ kit: ViewKit }>;
 }
 

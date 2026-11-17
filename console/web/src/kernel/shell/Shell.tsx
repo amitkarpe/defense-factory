@@ -24,6 +24,7 @@ import {
   MenuNote,
   NoContactIcon,
   Palette,
+  PersonIcon,
   say,
   SignInIcon,
   SignOutIcon,
@@ -38,7 +39,9 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
   const { meta, door, setPerson } = useSession();
   const [dark, toggleDark] = useDark();
   const contact = useSyncExternalStore(door.subscribe, door.contact);
-  const pages = props.modules.flatMap((module) => module.pages);
+  const pages = props.modules
+    .flatMap((module) => module.pages)
+    .filter((page) => !(page.kind === 'view' && page.hidden));
   const mock = meta.mode === 'MOCK';
   // LIVE (M3 slice 3): the pages read the console's copy of the lab's log. Its time is always on screen.
   const fresh = freshness(meta.followedAt, Date.now());
@@ -206,6 +209,12 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
                     })),
                   ]}
                 />
+                {door.person() !== null && (
+                  <MenuItem onSelect={() => void navigate('/profile')}>
+                    <PersonIcon aria-hidden className="absolute left-2 size-4" />
+                    Profile
+                  </MenuItem>
+                )}
               </Menu>
             ) : signedIn ? (
               <Menu
@@ -217,6 +226,10 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
                   </Button>
                 }
               >
+                <MenuItem onSelect={() => void navigate('/profile')}>
+                  <PersonIcon aria-hidden className="absolute left-2 size-4" />
+                  Profile
+                </MenuItem>
                 <MenuItem onSelect={leave}>
                   <SignOutIcon aria-hidden className="absolute left-2 size-4" />
                   Sign out
