@@ -103,6 +103,11 @@ body:has([data-part='drawer']) [data-part='notes'] {
     right: 1rem;
     bottom: auto;
   }
+  /* The drawer's body scrolls under the note, so the note never takes a click: a button below it stays clickable.
+     The note leaves by itself after a few seconds. */
+  body:has([data-part='drawer']) [data-part='notes'] > * {
+    pointer-events: none;
+  }
 }
 /* A fix's proof prints on its own (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer's title and fields on white,
    black text, one column. The sidebar, the list and the buttons do not print, and the print view is always light. */

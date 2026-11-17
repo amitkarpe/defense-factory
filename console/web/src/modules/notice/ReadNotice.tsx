@@ -3,8 +3,7 @@ import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../..
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
-import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
-import LAB_EXAMPLE from '../../../../../lab/scenarios/lab-advisory.csv?raw';
+import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
 import { fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
@@ -703,7 +702,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           <Button
             type="button"
             // The example is part of the page (no request): it fills the box at once, so nothing can arrive late.
-            onClick={() => change(live ? LAB_EXAMPLE : SAMPLE_ADVISORY_CSV)}
+            onClick={() => change(live ? LAB_ADVISORY_CSV : SAMPLE_ADVISORY_CSV)}
           >
             Use the example
           </Button>
