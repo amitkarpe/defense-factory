@@ -29,7 +29,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Read-only AWS calls | The same account and Region. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
 | Branches, commits, pull requests and Issues | This repository. No force push |
-| Merge a pull request (Amit, 10 Nov 2026) | Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
+| Merge a pull request (Amit, 10 Nov 2026) | The manager only. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
 
 ## Needs Amit's word
 
@@ -60,7 +60,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## How we work
 
-- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. The worker designs the goal after research and discovery; Amit, or the delegated manager, approves the plan; the worker then works the whole goal: build, test end to end in the browser, merge, evidence.
+- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. The writer designs the goal after research and discovery; Amit, or the delegated manager, approves the plan; the writer then builds and tests the whole goal, in the browser. The manager merges and keeps the evidence.
 - Before any AWS change: check the account and Region, the exact target, and the likely cost. After it: read AWS back. Record identifiers outside Git.
 - Intent acceptance and an ACTIVE `SPEC.md` never grant authority. Only this file, or Amit's current words, can.
 - Send the manager session a short note at each merged milestone.
@@ -70,19 +70,17 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## Manager
 
-[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). Manager: the Claude Code session "manager" (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`). In the lab only, it may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
+[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). The current manager and merger is Grok Bot, "Defense Factory Chief of Staff", effective 17 Nov 2026, 11:15 SGT (Amit's "go"). In the lab only, the manager may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
 
 The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
-Until Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed, this section is the only manager. After that Issue is closed, the manager is the one named under "Sole writer after Goal 42". This section does not then add a second approver. Its lab limits stay.
-
-## Sole writer after Goal 42
+## Sole writer
 
 Amit, 16 Nov 2026, 22:10 SGT: "Adopt 1000X in DF POLICY.md: DF builder becomes the sole writer once Goal 42 finishes".
 
-This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). Once Goal 42 ([Issue #356](https://github.com/amitkarpe/defense-factory/issues/356)) is closed, the manager is Grok Bot, "Defense Factory Chief of Staff". Until then, the only manager is the one in "Manager" above.
+Amit, 17 Nov 2026, 11:15 SGT, said "go". The current sole writer is the Cursor cloud session "DF builder".
 
-The sole writer is the Cursor cloud session "DF builder". That starts only once that Issue is closed. Until then, the Goal 42 writer (the oo-fix lane) stays the sole writer, and the merge rules stay as they are today: the gatekeeper merges at the exact head after `./ci.sh` is green.
+This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). The manager and merger is Grok Bot, "Defense Factory Chief of Staff".
 
 No DEV AWS account is bound yet. DEV AWS execution stays off until Amit names one. The personal lab grant in this file stays (profile `lab`, Region `ap-southeast-1`). Stop gates stay with Amit: PROD, other accounts, credentials, public output, deletion of others' data, and material cost.
 
