@@ -8,7 +8,7 @@ Source rule: [`~/.agents/TESTING.md`](https://github.com/amitkarpe/agents/blob/m
 |---|---|
 | **The proof** | End to end on the local Mac: browser specs in `console/web/e2e`, and the lab run `lab/e2e.sh` for real servers |
 | **A new unit test** | Only for small, pure safety logic (below) |
-| **No** | Coverage tests, many small tests to show numbers, mocks of AWS |
+| **No** | Coverage tests, many small tests to show numbers, new mocks of AWS (the fake-aws shell tests and the emulator tests stay) |
 
 ## Safety logic that may have a unit test
 
@@ -17,6 +17,7 @@ Source rule: [`~/.agents/TESTING.md`](https://github.com/amitkarpe/agents/blob/m
 - The asker never approves.
 - The parser refuses what it cannot read.
 - No IDs or secrets in output.
+- Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command.
 
 ## Rules
 
