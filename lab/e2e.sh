@@ -200,8 +200,10 @@ preflight() {
   # (playwright.config.ts, not the lab config), so a spec that breaks on the sample fails here.
   # Its ports are this lab's page and the console server (page + 8). The defaults, 4477 and 4478, are shared,
   # so two labs at once would stop each other before either run started.
+  # The build folder is this lab's own (dist/demo-<lab>). Vite empties it. The shared dist/demo is the CI lane,
+  # and emptying that would clear the files another lab's preview is serving.
   (cd "$ROOT/console/web" && npx tsc --pretty false)
-  (cd "$ROOT/console/web" && DF_CONSOLE_PORT="$PAGE_PORT" DF_CONSOLE_SERVER_PORT="$((PAGE_PORT + 8))" npx playwright test)
+  (cd "$ROOT/console/web" && DF_CONSOLE_PORT="$PAGE_PORT" DF_CONSOLE_SERVER_PORT="$((PAGE_PORT + 8))" DF_CONSOLE_OUT="dist/demo-$LAB" npx playwright test)
 }
 
 gate="${DF_GATE:-$HOME/git/manager/factory/gate.sh}"

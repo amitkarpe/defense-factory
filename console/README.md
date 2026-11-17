@@ -99,6 +99,7 @@ all of them with "Live changes still run in the old page."
 | `DF_CONSOLE_DIR`                            | The folder of the database. Unset: `~/.cache/defense-factory/console` (MOCK), `~/.local/share/defense-factory/console` (LIVE). A folder inside the checkout is refused |
 | `DF_PEOPLE_FILE`                            | LIVE: the owner's people file, read by the People module only. Unset: `~/.config/defense-factory/people.json`, as the bridge                                           |
 | `DF_CONSOLE_DEMO`                           | `1` builds the page with the test module beside the real modules, for the browser tests and a preview                                                                  |
+| `DF_CONSOLE_OUT`                            | A lab preflight only: `dist/demo-<lab name>`. Unset, the demonstration build stays `dist/demo` (the CI lane). Anything else is refused                                 |
 | `DF_LEDGER_FILE`                            | LIVE only: the log that the Audit module reads. Unset: the lab's log, by the bridge's own rule                                                                         |
 | `DF_APPROVER`                               | `test-agent` makes this server label its approvals `TEST`. Anything else: `HUMAN`. A request cannot name the label                                                     |
 
