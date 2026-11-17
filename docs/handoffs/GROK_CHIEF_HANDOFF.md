@@ -21,7 +21,10 @@ Preserve merged M3/M4 features plus distinct safety/CI/cache fixes. Shared files
 ## Product and proof
 The current console uses React/Vite, Hono /v1 and mode-specific SQLite. The bridge owns the ledger/fixed operations. Preserve existing kernel/module contracts, UI parts and sample/live separation; refer to ARCHITECTURE.md, MODULE.md and accepted ADRs.
 
-Local workers use a pinned exact checkout, their own packages/data, explicit MOCK mode, free loopback ports and the actual supported selected Node. Verify actual page/API/browser behavior. Independent final-head checks and actual @codex feedback gate merge; a baseline pass, copied subset, HTTP200 or old test count is not new-head proof. State host skips/limitations and fail closed on missing evidence.
+Local workers use a pinned exact checkout, their own packages/data, explicit MOCK mode, free loopback ports and the actual supported selected Node. Verify actual page/API/browser behavior. Independent final-head checks and completed Codex review gate merge; a baseline pass, copied subset, HTTP200 or old test count is not new-head proof. State host skips/limitations and fail closed on missing evidence.
+
+## Codex review fallback
+Amit approved this Defense Factory exception on 17 Nov 2026 (Issue393 comment6938829097). Request native Codex review once. After five minutes without usable current-head feedback, obtain a direct Codex review of the exact full commit SHA. Record reviewer, scope, findings/dispositions and limitations on the PR. A completed direct review satisfies the review requirement; do not wait for the connector afterward. Merge only when actionable findings are resolved or dispositioned with evidence, required checks and same-head validation pass, and platform protections permit. Timeout alone is never a pass. A changed HEAD needs matching review. Do not duplicate requests or override protections. This exception does not change other repositories' shared GITHUB.md defaults. No AWS; Issue418 remains held.
 
 Event ACK, worker admission, actual execution and test proof are distinct. Parent/routine worker ownership may differ; use the existing legitimate owner, no replacement/takeover after refusal. UNKNOWN is reconcile, not resend. Two tries per approach.
 
