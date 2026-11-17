@@ -192,9 +192,7 @@ export function fixSample() {
   let n = 0;
   const next = (kind: string) => `sample-${kind}-${++n}`;
   /** A run goes on here; the page follows it by its id, as in the lab. */
-  const start = (
-    go: (onUpdate: (results: TargetResult[]) => void) => Promise<Proof | PendingFix>,
-  ) => {
+  const start = (go: (onUpdate: (results: TargetResult[]) => void) => Promise<Proof | PendingFix>) => {
     const runId = next('run');
     const run: Run = { state: 'running', results: [] };
     runs.set(runId, run);
@@ -250,7 +248,9 @@ export function fixSample() {
           waiting.set(pending.pendingId, { ...pending, firstWho: run.who ?? '' });
           return pending;
         }
-        return start((onUpdate) => backend.approve(answer, picked, onUpdate, windowReason, undefined, run.who));
+        return start((onUpdate) =>
+          backend.approve(answer, picked, onUpdate, windowReason, undefined, run.who),
+        );
       },
     },
     'fix-second': {
