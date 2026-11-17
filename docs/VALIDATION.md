@@ -19,7 +19,7 @@ A builder has blind spots when testing their own work (Amit, 11 Nov 2026). So ea
 |---|---|---|---|---|
 | 1 | Fix an advisory; skip one group on purpose; open the proof. **Two people:** as Ben, drop the file, untick one group, Record it, Ask to fix. Then switch to Mei, open Approvals and Approve | Sample, Lab | `advisory-sample.csv`, `lab-advisory.csv` | The proof lists every item: fixed, skipped (by whom), needs a person, with CVE numbers. A critical fix still needs Dev's second approval |
 | 2 | Decline with a reason; find it in Audit. **Two people:** Ben asks to fix; Mei (not Ben) declines with a reason | Sample, Lab | same | Audit shows the reason, the name (Mei) and the time. A reason that is not true (for example "Already handled" while the log shows open items) is questioned. |
-| 3 | Drop the same advisory twice | Lab | same, twice | The page says what was handled before, and when. Only open items are ticked |
+| 3 | Drop the same advisory twice | Sample, Lab | same, twice | The page says what was handled before, and when. Only open items are ticked. Known: fails in Sample until the sample log fills "handled before" (#439 slice, after v0.3.0); do not report it as a new finding |
 | 4 | Drop wrong files | Sample, Lab | `demo-files/wrong-input/` | Never "all clear". A clear reason in view. **Needs a person**. Audit says "could not be read" |
 | 5 | Operations tab: what can a new user understand and do | Sample, Lab | none | Each card says what it does and what is next. In the lab: scan, Approve, proof |
 | 6 | Audit: search the memory (package, CVE, server, plain question); open a proof | Sample, Lab | after tasks 1–4 | Every drop and decision that touched the item is found, newest first. The proof from Audit equals the proof after the run |
