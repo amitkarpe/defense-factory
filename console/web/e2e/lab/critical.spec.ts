@@ -97,7 +97,13 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   const reply = await ben.context().newPage();
   await reply.goto(href);
   const box = reply.locator('[data-part="reply"]');
-  await expect(box.locator('[data-part="reply-status"]')).toContainText('Open');
+  // The console copies the log every 5 seconds. The page looks again for a few seconds; this check
+  // waits a little longer, the same way the later clock check does, so a copy that is a moment behind
+  // does not end the run.
+  await expect(async () => {
+    await reply.reload();
+    await expect(box.locator('[data-part="reply-status"]')).toContainText('Open');
+  }).toPass({ timeout: 20_000 });
   await expect(box.locator('[data-part="reply-clock"]')).toContainText('CVE-2025-38352 is on the CISA list');
   await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'running');
   await expect(box.locator('[data-part="reply-clock-reply"]')).toContainText('left');
