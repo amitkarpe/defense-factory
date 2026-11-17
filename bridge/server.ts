@@ -1154,10 +1154,6 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
     if (path === "/api/memory/export") return makeExport(ledger.readAll());
-    if (path === "/api/example") {
-      const name = "lab-advisory.csv";
-      return { name, text: await readFile(new URL(`../lab/scenarios/${name}`, import.meta.url), "utf8") };
-    }
     if (path === "/api/patching") return patchingNow();
     const job = /^\/api\/patching\/jobs\/([0-9a-f-]{36})$/.exec(path);
     if (job) return patchJob(job[1]);

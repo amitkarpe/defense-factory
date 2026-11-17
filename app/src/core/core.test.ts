@@ -7,7 +7,7 @@ import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
 import { makePlan, runPlan, type FixProvider, type Plan } from "./run.ts";
 import { scannerPause, showSeconds, summarize, undosFor } from "./ledger.ts";
-import { SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "./samplenotice.ts";
+import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV, SAMPLE_SERVERS } from "./samplenotice.ts";
 import { earlierNotices, handledBefore, readCompare, seenBefore } from "./memory.ts";
 import { askRegister, parseRegister, registerRows, MAX_REGISTER_BYTES } from "./register.ts";
 import { readFileSync } from "node:fs";
@@ -265,6 +265,8 @@ test("Excel: the sample sheet reads like a CSV; the same CVE in two files is one
   assert.deepEqual(sheet.items.map((i) => `${i.cve} ${i.pkg} ${i.fixedVersion} ${i.severity}`), [
     "CVE-2025-15467 openssl 3.2.2-1.amzn2023.0.4 high", "CVE-2026-92392 curl 8.21.0-5.amzn2023.0.3 high", "CVE-2025-32462 sudo 1.9.15-1.p5.amzn2023.0.2 high",
     "CVE-2023-22515 confluence 8.5.2 critical", "CVE-2023-20198 cisco-ios-xe 17.9.4a critical"]);
+  // The page shows LAB_ADVISORY_CSV for "Use the example" and the lab drops the file: they must be the same text.
+  assert.equal(LAB_ADVISORY_CSV, readFileSync(scenario("lab-advisory.csv"), "utf8"));
   const table = parseAdvisory(readFileSync(scenario("lab-advisory.csv"), "utf8"), "lab-advisory.csv");
   const both = mergeAdvisories([table, sheet]);
   assert.equal(both.items.length, table.items.length + 2); // three rows are in both files: counted once

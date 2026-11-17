@@ -3,7 +3,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MailFolder, MailRead } from '../../../contract/notice.ts';
-import { SAMPLE_ADVISORY_CSV, SAMPLE_FILE_NAME } from '../../../../app/src/core/samplenotice.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
 import { operationsModule } from '../operations/index.ts';
 import { noticeModule } from './index.ts';
@@ -11,13 +10,9 @@ import { noticeModule } from './index.ts';
 let n = 0;
 const key = () => ({ 'idempotency-key': `notice-inputs-${String(++n).padStart(6, '0')}` });
 
-test('MOCK: the example is the old page’s; the mail folder and the scan reader are on the lab Mac', async () => {
+test('MOCK: the mail folder and the scan reader are on the lab Mac', async () => {
   const s = server('MOCK', undefined, undefined, [noticeModule(), operationsModule()]);
   const ben = { ...PAGE, 'x-df-person': encodeURIComponent('Ben Tan') };
-  assert.deepEqual(await (await s.call('/v1/notice/example')).json(), {
-    name: SAMPLE_FILE_NAME,
-    text: SAMPLE_ADVISORY_CSV,
-  });
   const folder = (await (await s.call('/v1/notice/mail', ben)).json()) as MailFolder;
   assert.deepEqual(
     [folder.files, folder.words],
@@ -71,13 +66,11 @@ const MAIL = [
   '',
 ].join('\r\n');
 
-test('LIVE: the example, the mail folder, one mail read with its scan, and the mail moved into "read"', async () => {
+test('LIVE: the mail folder, one mail read with its scan, and the mail moved into "read"', async () => {
   const fb = fakeBridge(() => {
     const call = fb.calls.at(-1)!;
     const path = call.url.replace(/^http:\/\/[^/]+/, '');
     if (path === '/api/signin/me') return person('Ben Tan', 'ops')();
-    if (path === '/api/example')
-      return Response.json({ name: 'lab-advisory.csv', text: 'package,fixed version\n' });
     if (path === '/api/inbox')
       return Response.json({
         dir: '/Users/someone/mail',
@@ -95,10 +88,6 @@ test('LIVE: the example, the mail folder, one mail read with its scan, and the m
   const s = server('LIVE', fb.ask, undefined, [noticeModule(), operationsModule()]);
   const ben = { ...PAGE, 'x-df-session': 'ben-token' };
 
-  assert.deepEqual(await (await s.call('/v1/notice/example')).json(), {
-    name: 'lab-advisory.csv',
-    text: 'package,fixed version\n',
-  });
   // The folder's path on the bridge's Mac never leaves the server; a name that is not a mail file is left out.
   assert.deepEqual(await (await s.call('/v1/notice/mail', ben)).json(), {
     files: [{ name: 'notice.eml', bytes: MAIL.length, at: '2026-11-14T01:00:00.000Z' }],

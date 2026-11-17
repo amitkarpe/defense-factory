@@ -502,15 +502,6 @@ export function noticeModule(source?: Source): ServerModule {
         },
         2 * MAX_BODY,
       );
-      // The example notice: the old page's own in MOCK; the lab's (lab/scenarios) in LIVE, from the bridge.
-      kit.get('/v1/notice/example', 'notice.read', async (c) => {
-        if (!live) return c.json(sampleNotices()[0]);
-        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
-        const r = (await c.var.bridge.example()) as { name?: unknown; text?: unknown };
-        if (typeof r.name !== 'string' || typeof r.text !== 'string')
-          throw new Refusal(503, 'The bridge did not send the example.');
-        return c.json({ name: r.name, text: r.text });
-      });
       // The mail folder on the bridge's Mac (Goal 18): the mails that wait, by name only.
       kit.get('/v1/notice/mail', 'notice.match', async (c) => {
         if (!live || !c.var.bridge)
