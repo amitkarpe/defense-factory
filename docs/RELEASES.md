@@ -2,12 +2,12 @@
 
 ## Release rule
 
-1. **One release for each finished goal**, not for each pull request.
+1. **One release for a finished goal that a person can see**, not for each pull request, and not for a goal with no visible change.
 2. The **architect** writes the notes in the fixed shape below. A person reads the page, not the Issues or PRs. **One screen. High level, not every line.**
-3. The **gatekeeper** tags and publishes a **GitHub Release** (tag, title, "Latest" badge), **after the goal's close-out PR merges**. Tag the close-out commit.
+3. The **chief** (Grok Bot) makes one **private** tag and GitHub Release (tag, title, "Latest" badge), **after the goal's close-out PR merges**, and **only when that goal has a visible change**. Tag the candidate named under "Before a tag". The gatekeeper does not tag. Anything public needs Amit.
 4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
 5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
-6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; the screenshots are also release assets (the files in `docs/releases/<version>/`; add a GIF asset when a flow changes) and are shown in the notes. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
+6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots are linked from `docs/releases/<version>/`, are release assets (the files in that folder), and are shown in the notes. When the headline is a flow, a GIF of that flow is required and is a release asset too. The shot kit writes a PNG still and does not write a GIF. Record the flow with ffmpeg (free; no licence and no paid plan) and save the GIF beside the stills. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
 7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
 ## The shape (Amit, 14 Nov 2026)
@@ -17,7 +17,7 @@
 | **Headline** | One line: what the goal finished |
 | **A person can now** | At most 5 bullets. Each starts with a user-visible verb (Added, Fixed, Changed, or what the person does) and says what the person sees, not the file changed |
 | **Blast radius** | 3 lines: parts **touched**; parts **NOT touched**; **risk and proof**: one line naming what was run and its result, taken from the actual run, not memory (for example "`./ci.sh` green; console browser tests 87/87; live look: 0 AWS calls"). If only `./ci.sh` ran, say only that |
-| **Visual** | Screenshots, light and dark (before and after when a screen changed). A short GIF of the main flow when the change is a flow. A small diagram when a backend or architecture piece is new. Images live in `docs/releases/<version>/` |
+| **Visual** | Screenshots, light and dark (before and after when a screen changed). When the headline is a flow, a short GIF of that flow is required. The shot kit writes PNG stills only; record the GIF with ffmpeg (free). A small diagram when a backend or architecture piece is new. Images live in `docs/releases/<version>/` |
 | **Links** | The Issue and the PRs, one line |
 | **Not in this release** | What a reader might expect and does not get |
 
@@ -34,7 +34,7 @@ Template (copy into the release page and the GitHub release):
 - Not touched: ...
 - Risk and proof: <what was run: result>
 
-![before / after or light / dark](docs/releases/<version>/<name>.png)   <!-- GIF for a flow; a mermaid diagram for a backend piece -->
+![before / after or light / dark](docs/releases/<version>/<name>.png)   <!-- a GIF when the headline is a flow, recorded with ffmpeg when the shot kit writes only stills; a mermaid diagram for a backend piece -->
 
 **Links:** Issue #N · PRs #a to #b
 **Not in this release:** ...
@@ -69,7 +69,7 @@ Title: **v0.1.0: the new console (Goal 40)**. Notes to paste (the images are in 
 
 The first release has no previous tag, so its body keeps the one-screen top only: no `---` layer and no `--generate-notes`.
 
-Command for the gatekeeper:
+Command for this release (the chief runs it; rule 3):
 
 ```bash
 gh release create v0.1.0 --target bf68d316993304983ad2776e14a6ddee79e10307 --title "v0.1.0: the new console (Goal 40)" --notes-file <the notes above, without the "> " marks>
@@ -85,7 +85,7 @@ gh release create v0.N.0 --target <close-out merge> --title "v0.N.0: <headline>"
 
 ## v0.2.0: Goal 41, the old page is gone (16 Nov 2026)
 
-Tag target: the close-out merge of Goal 41 (the PR that adds these notes; the gatekeeper takes its merge commit).
+Tag target: the close-out merge of Goal 41 (the PR that adds these notes; the chief tags that commit, rule 3).
 Title: **v0.2.0: one page, the console (Goal 41)**. Top of the notes (a file that ends with a `---` line):
 
 > **Goal 41 is done: the whole lab loop and pilot mode run on the console, and the old page `app/` is deleted.**
@@ -107,11 +107,21 @@ Title: **v0.2.0: one page, the console (Goal 41)**. Top of the notes (a file tha
 >
 > ---
 
-Command for the gatekeeper (it adds the "What's changed" layer and the compare link):
+Command for this release (the chief runs it; rule 3). It adds the "What's changed" layer and the compare link:
 
 ```bash
 gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one page, the console (Goal 41)" --notes-file <the notes above, without the "> " marks> --generate-notes --notes-start-tag v0.1.0
 ```
+
+## Before a tag (17 Nov 2026)
+
+A tag stays private. The chief (Grok Bot) makes it, and only for a finished goal with a visible change. The gatekeeper does not tag. Anything public needs Amit.
+
+1. Capture the exact tag candidate: the commit that will be tagged. Take light and dark stills from MOCK, with fake data, on that commit. When the headline is a flow, a GIF of that flow is required. The shot kit writes PNG stills and does not write a GIF. Record the GIF with ffmpeg (free; no licence and no paid plan) on that same commit.
+2. Tag that commit. The stills, and the GIF when the headline is a flow, must be the pictures taken on it. If they do not match, retake them. Do not tag that commit.
+3. Record the tag SHA in `docs/releases/INDEX.md` in a **later** commit. One row per release (version, date, goal, headline, thumbnail, link). An index row cannot hold the SHA of the commit that contains the row, so the row is not part of the tagged commit. The other way is to point the row at the tag link and not write the SHA.
+
+A film is for a major (`v0.N.0`) only. It never blocks a tag.
 
 ## Maybe later
 
