@@ -7,7 +7,7 @@
 3. The **gatekeeper** tags and publishes a **GitHub Release** (tag, title, "Latest" badge), **after the goal's close-out PR merges**. Tag the close-out commit.
 4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
 5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
-6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots and the GIF are linked from `docs/releases/<version>/`; the screenshots are also release assets (the files in `docs/releases/<version>/`; add a GIF asset when a flow changes) and are shown in the notes. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
+6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots are linked from `docs/releases/<version>/`, are release assets (the files in that folder), and are shown in the notes. A GIF is a release asset only when the shot kit writes one. That kit writes a PNG still and does not write a GIF, so a flow does not get a GIF by hand. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
 7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
 ## The shape (Amit, 14 Nov 2026)
@@ -17,7 +17,7 @@
 | **Headline** | One line: what the goal finished |
 | **A person can now** | At most 5 bullets. Each starts with a user-visible verb (Added, Fixed, Changed, or what the person does) and says what the person sees, not the file changed |
 | **Blast radius** | 3 lines: parts **touched**; parts **NOT touched**; **risk and proof**: one line naming what was run and its result, taken from the actual run, not memory (for example "`./ci.sh` green; console browser tests 87/87; live look: 0 AWS calls"). If only `./ci.sh` ran, say only that |
-| **Visual** | Screenshots, light and dark (before and after when a screen changed). A short GIF of the main flow when the change is a flow. A small diagram when a backend or architecture piece is new. Images live in `docs/releases/<version>/` |
+| **Visual** | Screenshots, light and dark (before and after when a screen changed). A GIF of a flow only when the shot kit writes one (it writes PNG stills, not a GIF). A small diagram when a backend or architecture piece is new. Images live in `docs/releases/<version>/` |
 | **Links** | The Issue and the PRs, one line |
 | **Not in this release** | What a reader might expect and does not get |
 
@@ -34,7 +34,7 @@ Template (copy into the release page and the GitHub release):
 - Not touched: ...
 - Risk and proof: <what was run: result>
 
-![before / after or light / dark](docs/releases/<version>/<name>.png)   <!-- GIF for a flow; a mermaid diagram for a backend piece -->
+![before / after or light / dark](docs/releases/<version>/<name>.png)   <!-- a GIF only when the shot kit writes one; a mermaid diagram for a backend piece -->
 
 **Links:** Issue #N · PRs #a to #b
 **Not in this release:** ...
@@ -117,7 +117,7 @@ gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one 
 
 A tag stays private. Anything public needs Amit.
 
-The stills are light and dark, from MOCK, with fake data, taken on the tag-candidate commit (the commit that will be tagged). A GIF is added only when the existing shot kit writes one. That kit writes a PNG still; it does not write a GIF, so a release does not add one by hand.
+The stills are light and dark, from MOCK, with fake data, taken on the tag-candidate commit (the commit that will be tagged). A GIF follows the same rule as item 6 and the Visual row: only when the shot kit writes one. That kit writes a PNG still and does not write a GIF, so a flow does not get a GIF by hand.
 
 `docs/releases/INDEX.md` has one row for a release. That row's SHA is the tag SHA. The chief writes it when the tag is made.
 
