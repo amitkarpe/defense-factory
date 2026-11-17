@@ -236,13 +236,16 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
   return { restart: false };
 };
 
-/** The decided second approvals by the critical fix they belong to: that fix's first row follows their outcome. */
+/** The decided second approvals by the critical fix they belong to: that fix's first row follows their outcome.
+ * A fix that was started stays started: a later request for the same fix (a duplicate, refused because the pending
+ * approval is already used) never changes that outcome. */
 export const secondOutcomes = (requests: RequestView[]): Map<string, string> => {
   const outcomes = new Map<string, string>();
   for (const r of [...requests].reverse()) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
-    if (typeof pendingId === 'string' && r.state !== 'asked')
-      outcomes.set(pendingId, STATES[r.state] ?? r.state);
+    if (typeof pendingId !== 'string' || r.state === 'asked') continue;
+    if (outcomes.get(pendingId) === STATES.done) continue;
+    outcomes.set(pendingId, STATES[r.state] ?? r.state);
   }
   return outcomes;
 };
@@ -276,4 +279,6 @@ export const operationRows = (
     window,
     ...restarts(action, r.input),
     ...outcome(r),
+    // A fix that was started waits for no one: its row offers no second approval again.
+    ...(pendingOf(r) && seconds.get(pendingOf(r)!) === STATES.done ? { pendingId: undefined } : {}),
   }));

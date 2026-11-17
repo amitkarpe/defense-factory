@@ -412,6 +412,14 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   // The first row follows its second approval to the end; it does not keep saying it waits.
   await expect(row(page, 1)).toContainText('Fix a notice');
   await expect(row(page, 1)).toContainText('Started on the bridge');
+  // A finished fix is not asked about again: no duplicate request that could end as "Did not start" (Codex P2 on #454).
+  await as(page, manager);
+  await row(page, 1).getByRole('checkbox').check();
+  await page.locator('[data-action="second"]').click();
+  await expect(
+    note(page, 'This request has no critical fix that waits for a second approval.'),
+  ).toBeVisible();
+  await expect(row(page, 1)).toContainText('Started on the bridge');
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'approvals-critical-light');
