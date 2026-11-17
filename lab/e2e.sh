@@ -740,7 +740,7 @@ if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   # or the bridge role. The fix found above is the positive control (the same question over the whole run sees it).
   if [ -s "$OUT/ai-window.txt" ] && [ -s "$OUT/reader-roles.txt" ]; then
     # shellcheck disable=SC2046
-    python3 "$HERE/tools/ai-writes-readback.py" $(cat "$OUT/ai-window.txt") "$OUT/reader-roles.txt" "$START_ISO" | tee -a "$OUT/steps.log"
+    python3 "$HERE/tools/ai-writes-readback.py" $(cat "$OUT/ai-window.txt") "$OUT/reader-roles.txt" "$START_ISO" "test-agent-as-Mei-Lin@$LAB" | tee -a "$OUT/steps.log"
   else
     say "    AI path writes nothing, from CloudTrail: not run in this run (step 4p did not run), so not proven here"
   fi
