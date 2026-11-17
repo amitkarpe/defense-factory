@@ -11,7 +11,7 @@ Reconciled17Nov2026,10:27SGT from Claude's verified local guide844805f. Commands
 | System | This Mac only. Everything binds to loopback `127.0.0.1`. Node `v26.12.1` (runs `.ts` files directly; no build step for the server). npm |
 | URL of the page | **http://127.0.0.1:4400/** (MOCK and LIVE use the same page port) |
 | URL of the console server (API) | **http://127.0.0.1:4408/** (for example `/v1/meta`) |
-| Start command | `cd <checkout>/console && npm run dev` (starts the server on 4408 and the page on 4400 together; stop with Ctrl+C) |
+| Start command | The explicit isolated launch in section3, from your owned checkout's console directory; no inherited LIVE/shared data or ports |
 | Not DF | `http://df.localhost/`, `claude-df.localhost`, `codex-df.localhost`, `proto-a.localhost`, `proto-b.localhost` (section 5) |
 
 ## 2. One-time setup in a checkout (four installs; verified)
@@ -29,9 +29,22 @@ Why four: the console server imports `app/src/core`; the bridge test needs `brid
 
 For each new run, explicitly set DF_CONSOLE_MODE=MOCK and use a fresh task-owned DF_CONSOLE_DIR outside Git. Preserve other workers' ports/data. Historical commands below assume the guide's default MOCK environment.
 
+From the owned checkout's console directory, set the three DF_TASK variables to the existing allocation you own and ports checked free immediately before launch. These required inputs fail closed if unset. The data folder is freshly made outside Git. Then run:
+
 ```sh
-cd <checkout>/console && npm run dev
+: "${DF_TASK_LAB:?Set the existing lab allocation owned by this task}"
+: "${DF_TASK_PAGE_PORT:?Set a free page port allowed for that allocation}"
+: "${DF_TASK_API_PORT:?Set a different free API port allowed for it}"
+DF_TASK_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/df-mock.XXXXXX")"
+env -u DF_PAGE_PORT -u DF_BRIDGE_PORT -u DF_PILOT_INVENTORY \
+  -u DF_CONSOLE_NAME -u DF_CONSOLE_DEMO \
+  DF_LAB_NAME="$DF_TASK_LAB" DF_CONSOLE_MODE=MOCK \
+  DF_CONSOLE_DIR="$DF_TASK_DATA_DIR" DF_CONSOLE_PORT="$DF_TASK_PAGE_PORT" \
+  DF_CONSOLE_SERVER_PORT="$DF_TASK_API_PORT" DF_APPROVER=test-agent \
+  npm run dev
 ```
+
+The historical4400/4408 examples below are NOT a new worker allocation. Use your DF_TASK_PAGE_PORT and DF_TASK_API_PORT for the actual URLs. Do not borrow another worker's lab/ports; config validation is not an occupancy check.
 
 Expected output (verified): `Database: 7 new steps applied.` (first start only), `Console server ready on 127.0.0.1:4408 (MOCK)`, `VITE ... Local: http://127.0.0.1:4400/`.
 
@@ -51,15 +64,15 @@ The two ports must differ and must not collide with a lab or the bridge: the ser
 
 ### Optional extra name `df.localhost` (MOCK only)
 
-`DF_CONSOLE_NAME=df.localhost npm run dev` adds that one name to the allowed hosts, so **http://df.localhost:4400/** (with the port!) and `http://df.localhost:4408/` are accepted. Verified by me: the **server** answers 200 on `df.localhost:4408` with the name set (403 without it); the Vite page answers 200 on `df.localhost:4400`. Not verified: a full browser session that opens the page by that name. The name without a port is **not** this app (section 5). The name must be `<one-label>.localhost`.
+Adding `DF_CONSOLE_NAME=df.localhost` to the same fully isolated launch above (after its env cleanup) adds that one name to the allowed hosts, so **http://df.localhost:4400/** (with the port!) and `http://df.localhost:4408/` are accepted. Verified by me: the **server** answers 200 on `df.localhost:4408` with the name set (403 without it); the Vite page answers 200 on `df.localhost:4400`. Not verified: a full browser session that opens the page by that name. The name without a port is **not** this app (section 5). The name must be `<one-label>.localhost`.
 
 ## 4. Validate (offline, no AWS)
 
 | Check | Command | Result I saw |
 |---|---|---|
-| Server is up | `curl -s http://127.0.0.1:4408/v1/meta` | JSON with `"mode":"MOCK"` and `"actor":{"name":"This Mac","role":"reader"}` |
-| Page is up | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4400/` | `200`; title `Defense Factory console` |
-| Data answers | `curl -s http://127.0.0.1:4408/v1/overview/summary` | JSON (`lines` 12000 in MOCK) |
+| Server is up | `curl -fsS --noproxy "*" "http://127.0.0.1:${DF_TASK_API_PORT}/v1/meta"` | JSON with `"mode":"MOCK"` and `"actor":{"name":"This Mac","role":"reader"}` |
+| Page is up | `curl -fsS --noproxy "*" -o /dev/null -w "%{http_code}" "http://127.0.0.1:${DF_TASK_PAGE_PORT}/"` | `200`; title `Defense Factory console` |
+| Data answers | `curl -fsS --noproxy "*" "http://127.0.0.1:${DF_TASK_API_PORT}/v1/overview/summary"` | JSON (`lines` 12000 in MOCK) |
 | Console checks | `cd console && npm run ci` (format, `tsc`, tests) | **Historical baseline:205 tests,205 pass,0 fail** (after the four installs; without `bridge` `npm ci` one LIVE test fails with "Run npm ci in bridge/ first") |
 | Page checks | `cd console/web && npm run ci` (types, tests, build) | passes; build prints a chunk-size warning only |
 | Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Use the actual exit status, check summaries and explicit skips; a partial/skipped run is not full coverage. It uses ports 4490 to 4498 |
