@@ -20,6 +20,8 @@ const env = {
   DF_CONSOLE_SERVER_PORT: server,
   DF_CONSOLE_DIR: process.env.DF_CONSOLE_DIR,
   DF_CONSOLE_DEMO: '1',
+  // A lab preflight names its own build folder (vite.config.ts). Unset, the CI lane keeps dist/demo.
+  ...(process.env.DF_CONSOLE_OUT ? { DF_CONSOLE_OUT: process.env.DF_CONSOLE_OUT } : {}),
 };
 
 export default defineConfig({

@@ -14,12 +14,27 @@ const file = (path: string): string => fileURLToPath(new URL(path, import.meta.u
 const demo = process.env.DF_CONSOLE_DEMO === '1';
 const modules = demo ? './src/test/modules.ts' : './src/modules/index.ts';
 
+/**
+ * Where a demonstration build is written. Unset, it stays `dist/demo` (the one CI lane).
+ * A lab preflight sets `DF_CONSOLE_OUT` to `dist/demo-<lab>`. Vite empties that folder before writing,
+ * so the name has to be this lab's own: two labs must not empty one folder.
+ */
+export function demoOutDir(env: NodeJS.ProcessEnv): string {
+  const asked = env.DF_CONSOLE_OUT;
+  if (asked === undefined || asked === '') return 'dist/demo';
+  if (!/^dist\/demo-[a-z][a-z0-9]{1,11}$/.test(asked)) {
+    throw new Error(`DF_CONSOLE_OUT must be dist/demo- and a lab name, not "${asked}".`);
+  }
+  return asked;
+}
+
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   resolve: { alias: { '@modules': file(modules) } },
   define: { __DF_CONSOLE_SERVER_PORT__: JSON.stringify(serverPort) },
   // Two folders, so a demonstration build never takes the place of the real one.
-  build: { outDir: demo ? 'dist/demo' : 'dist/app', emptyOutDir: true },
+  // A named lab uses its own folder under dist/, so emptying it leaves the other labs' files.
+  build: { outDir: demo ? demoOutDir(process.env) : 'dist/app', emptyOutDir: true },
   // The development server may read the page, the contract and the shared core (a page module uses its types
   // and small functions), and nothing else of the repository. Vite also serves what an allowed file imports, and
   // only test files and the two config files import from outside, so those are refused (with Vite's own default list).

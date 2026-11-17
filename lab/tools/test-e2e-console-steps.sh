@@ -120,13 +120,19 @@ printf '#!/bin/bash\necho "the scanner is there (Trivy, on each server)"\nexit 0
 for t in patch-readback rules-readback s3-readback containers-readback functions-readback costs-readback image-readback trail-readback move-memory; do
   printf '#!/usr/bin/env python3\nprint("fake %s: ok")\n' "$t" > "$T/lab/tools/$t.py"
 done
-chmod +x "$T/bin/"* "$T/lab/lab.sh" "$T/lab/bridge-role.sh" "$T/lab/tools/scanner-check.sh"
+# Issue #417: the run asks the gate before any AWS call. This dry loop is not a stuck goal, so the fake says OK.
+cat > "$T/gate.sh" <<'FAKE'
+#!/bin/bash
+echo "OK: no stuck pattern for goal ${2:-}"
+exit 0
+FAKE
+chmod +x "$T/bin/"* "$T/lab/lab.sh" "$T/lab/bridge-role.sh" "$T/lab/tools/scanner-check.sh" "$T/gate.sh"
 
 # One run of the whole loop. No DF_E2E_SKIP_* is set: every step is switched on, so a step that the script drops would
 # show as a missing spec below. BASH_ENV is cleared, so PATH is the one with the fakes in it (LEARNINGS.md: a dry run
-# that calls the real aws is a real run).
+# that calls the real aws is a real run). The gate is the fake above: the real gate is not on this machine.
 run() { : > "$T/aws.log"; : > "$T/which-aws.log"; : > "$T/npx.log"; /bin/rm -f "$T/page-up" "$T/servers" "$T/last.txt" "$T"/n-*
-  env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" \
+  env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_GATE="$T/gate.sh" DF_LAB_NAME=fixer DF_LAB_EVIDENCE_DIR="$T/out" \
     bash "$T/lab/e2e.sh" > "$T/run.out" 2>&1 && rc=0 || rc=$?; }
 
 run
@@ -145,7 +151,7 @@ ok "the console page started, the old page was never started, and the aws the sc
 
 # Every step, in the loop's order: the console spec each step ran, as playwright was called.
 expected="people notices outcomes intake failure critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers-lab functions-lab costs patching images images trail"
-actual="$(grep "^npx playwright test" "$T/npx.log" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
+actual="$(grep "^npx playwright test" "$T/npx.log" | grep "e2e/lab/" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
 [ "$actual" = "$expected" ] || fail "the steps did not run in the loop's order.
   expected: $expected
   actual:   $actual"
@@ -174,7 +180,7 @@ ok "no step was skipped with a 'not on the console yet' line"
 # not a step stops the run with one line (a fix at step 6r costs 6r to the end, not the whole loop).
 DF_E2E_FROM=s3 run
 [ "$rc" = 0 ] || fail "a run from s3 did not finish (exit $rc): $(tail -5 "$T/run.out")"
-from="$(grep "^npx playwright test" "$T/npx.log" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
+from="$(grep "^npx playwright test" "$T/npx.log" | grep "e2e/lab/" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
 [ "$from" = "people s3 containers-lab functions-lab costs patching images images trail" ] || fail "DF_E2E_FROM=s3 ran the wrong steps: $from"
 DF_E2E_FROM=nope run
 [ "$rc" = 1 ] && grep -q "STOP: DF_E2E_FROM=nope is not a step" "$T/run.out" || fail "a wrong DF_E2E_FROM did not stop the run: $(tail -3 "$T/run.out")"
@@ -185,13 +191,15 @@ grep -qE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh" &&
 grep -qE '^CONSOLE=' "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still has a console switch"
 ok "lab/e2e.sh names no old page, no old spec and no console switch"
 
-# A console spec that is not there is an error, not a skip: the run stops at the first step and says why.
+# A console spec that is not there is an error, not a skip. Preflight (Issue #417) checks it before step 1, so the run
+# stops before any AWS call and before the browser step, and says why.
 /bin/rm "$T/console/web/e2e/lab/people.spec.ts"
 run
 [ "$rc" = 1 ] || fail "a missing console spec did not stop the run (exit $rc): $(tail -3 "$T/run.out")"
 grep -q "STOP: the console spec e2e/lab/people.spec.ts is not there" "$T/run.out" \
   || fail "a missing console spec did not say why it stopped: $(tail -3 "$T/run.out")"
-grep -q "^.*2c " "$T/run.out" || fail "the run did not stop at the first browser step: $(tail -3 "$T/run.out")"
-ok "a console spec that is not there stops the run at once, with one line (not a skip)"
+grep -q "describe-stacks" "$T/aws.log" && fail "a missing spec reached AWS: $(cat "$T/aws.log")"
+grep -q "^.*2c " "$T/run.out" && fail "a missing spec reached the browser step: $(tail -3 "$T/run.out")"
+ok "a console spec that is not there stops the run at once, with one line, before any AWS call (not a skip)"
 
 echo "lab/e2e.sh on the console only, with a fake aws, lab.sh and browser test: all checks passed"
