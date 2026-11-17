@@ -65,6 +65,8 @@
 #                              From pairs on the main fix and the memory step are skipped too: on kept servers they have nothing
 #                              left to fix, and a new bridge has no memory of it (run 11, 16 Nov 2026). Names in order: notices outcomes intake failure critical
 #                              restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail.
+#                              Two exceptions: trail is refused as a start (it needs this run's own critical and main fixes), and from
+#                              pairs on it is skipped, so only a full run proves it.
 #                              From rules on, the scanner wait is skipped too. With DF_E2E_KEEP=1 a failed run leaves its servers,
 #                              and the next run starts at the failed step with DF_E2E_REUSE=1 (end with a run without KEEP, or
 #                              lab/lab.sh down). A fix at step 6r then costs the setup and 6r to the end, not the whole loop.
