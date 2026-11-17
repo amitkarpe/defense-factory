@@ -767,4 +767,10 @@ test('Notice: Read right after the example works at the first click, and the not
       n!.y + n!.height <= a!.y ||
       n!.y >= a!.y + a!.height,
   ).toBe(true);
+
+  // A record is not an approval: Ben asks to fix, and Approvals lists that ask, not the record before it.
+  await ask.click();
+  await open(page, '/approvals');
+  await expect(page.getByText('Fix a notice').first()).toBeVisible();
+  await expect(page.getByText('Record and match a notice')).toHaveCount(0);
 });
