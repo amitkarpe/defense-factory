@@ -38,6 +38,10 @@ This comes first in every task, for every agent (Amit, 12 Nov 2026; agents#117).
 - Keep this file short: a new rule replaces or merges an old one. How to apply
   it: `~/.agents/GOALS.md` (KISS-FIRST decisions).
 
+**Done** means the smallest change that makes the Issue's acceptance statement
+true in a real run, with proof sized to the risk, and no line in the diff that
+cannot be justified. "All tests pass" alone is not done.
+
 ### 1. Who Amit is and how to talk to him
 
 - Amit Karpe: cloud, DevOps and AWS engineer. He runs a personal LAB and work
@@ -265,6 +269,8 @@ Do not reread all root files before every PR, handoff or continuation.
 
 - **First principle: KISS-FIRST** (Amit core, section 0): the smallest working solution with the tools
   that already exist. Before adding anything, ask: can we remove this? Can we do it with less?
+- **Done:** the smallest change that makes the Issue's acceptance statement true in a real run,
+  with proof sized to the risk, and no line in the diff that cannot be justified. Not only "all tests pass".
 - Preserve existing work. Do not revert unrelated changes or use destructive
   Git actions without authority.
 - Keep durable code, decisions and reports in Git. Never commit secrets,
