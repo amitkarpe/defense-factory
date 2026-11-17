@@ -59,6 +59,11 @@ export interface ListToolsKit extends ActionKit {
   /** `opens`: the column that opens the detail. It cannot be hidden. */
   columns: readonly { id: string; title: string; opens: boolean }[];
   get<A>(path: string): Promise<A>;
+  /**
+   * The rows already on screen, when the first page is loaded. Empty while that page is still loading.
+   * A tool that shows a fact about the list reads these, so it changes when the list changes.
+   */
+  rows: readonly unknown[];
   may(action: string): boolean;
   apply(state: SavedGridState): void;
 }

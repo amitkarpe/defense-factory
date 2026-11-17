@@ -47,6 +47,33 @@ test('Automation: a filter by state, and the detail of a type', async ({ page })
   await expect(detail).toContainText('No scanner runs on sample data.');
 });
 
+test('Fleet: the example plan follows the list when a later read has a new batch size', async ({ page }) => {
+  // Lab step 6f: the setting row follows the log and can move from 2 to 4, while a plan read once at open stayed at 2.
+  let seen = 0;
+  await page.route('**/v1/automation/fleet?*', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as {
+      data?: { id?: string; batchSize?: number; value?: string }[];
+      rev?: string;
+    };
+    seen += 1;
+    if (seen > 1) {
+      for (const row of body.data ?? []) {
+        if (row.id === 'batch') {
+          row.batchSize = 4;
+          row.value = '4 servers at a time';
+        }
+      }
+      body.rev = `${body.rev ?? ''}:4`;
+    }
+    await route.fulfill({ status: response.status(), contentType: 'application/json', json: body });
+  });
+  await open(page, '/fleet');
+  await expect(fact(page, 'Example plan of 8 servers')).toHaveText(`${batchPlanText(8, 2)}.`);
+  await expect(row(page, 0)).toContainText('4 servers at a time', { timeout: 15_000 });
+  await expect(fact(page, 'Example plan of 8 servers')).toHaveText(`${batchPlanText(8, 4)}.`);
+});
+
 test('Fleet: the batch size, the restart window, and the old card’s own words', async ({ page }) => {
   await open(page, '/fleet');
   await expect(total(page)).toHaveText('2 settings');

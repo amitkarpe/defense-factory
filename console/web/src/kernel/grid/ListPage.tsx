@@ -204,8 +204,23 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
     life.current = controller;
     return () => controller.abort();
   }, []);
+  // The first page, and only when every row of it is loaded. A tool reads this instead of asking again:
+  // a second read can stay on an older answer while this list has already moved on (the fleet example plan).
+  const rows: unknown[] = [];
+  if (cache.total !== null) {
+    const count = Math.min(cache.total, cache.size);
+    for (let i = 0; i < count; i += 1) {
+      const cell = cache.cell(i);
+      if (cell.state !== 'ready') {
+        rows.length = 0;
+        break;
+      }
+      rows.push(cell.row);
+    }
+  }
   const tools: ListToolsKit = {
     ...kit,
+    rows,
     source: page.source,
     mode: meta.mode,
     state: { ...query, columns: query.columns?.length ? query.columns : page.columns.map((c) => c.id) },
