@@ -236,10 +236,27 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
   return { restart: false };
 };
 
+/** The decided second approvals by the critical fix they belong to: that fix's first row follows their outcome. */
+export const secondOutcomes = (requests: RequestView[]): Map<string, string> => {
+  const outcomes = new Map<string, string>();
+  for (const r of [...requests].reverse()) {
+    const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
+    if (typeof pendingId === 'string' && r.state !== 'asked')
+      outcomes.set(pendingId, STATES[r.state] ?? r.state);
+  }
+  return outcomes;
+};
+
+const pendingOf = (r: RequestView): string | undefined => {
+  const id = (r.result as { pendingId?: unknown } | null)?.pendingId;
+  return typeof id === 'string' && id ? id : undefined;
+};
+
 export const operationRows = (
   action: string,
   requests: RequestView[],
   window: RestartWindow | null = null,
+  seconds: Map<string, string> = new Map(),
 ): OperationRow[] =>
   requests.map((r) => ({
     // The command's name and its journal id: the page's Approve needs both (`patch-install.<id>`).
@@ -252,8 +269,8 @@ export const operationRows = (
     askedAt: r.askedAt,
     state: r.state,
     // A critical fix after its first approval waits for a second manager: nothing ran yet (slice 5).
-    stateText: (r.result as { pendingId?: unknown } | null)?.pendingId
-      ? 'Waits for a second manager'
+    stateText: pendingOf(r)
+      ? (seconds.get(pendingOf(r)!) ?? 'Waits for a second manager')
       : (STATES[r.state] ?? r.state),
     decidedBy: r.decidedBy ?? '',
     window,
