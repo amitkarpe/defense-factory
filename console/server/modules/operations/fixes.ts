@@ -45,7 +45,7 @@ const groups = (raw: unknown): string[] => {
 const reason = (raw: unknown): string => text(raw, 80) || 'No reason';
 /** The approving manager's own reason to restart outside the maintenance window (#264, FUTURE row 40): given at each
  * approval, never by the asker and never taken from a stored request. The bridge asks for it only then. */
-const windowOf = (raw: unknown): { windowReason?: string } => {
+export const windowOf = (raw: unknown): { windowReason?: string } => {
   const w = text(fields(raw).windowReason, 200);
   if (fields(raw).windowReason !== undefined && !w)
     throw new Refusal(400, 'Write the reason, in 200 characters at most.');

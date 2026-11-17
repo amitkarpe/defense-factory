@@ -2,11 +2,12 @@
 // (the kernel's own provider, with the deciding person's session); in MOCK it runs the old card's sample.
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
 import type { OperationRow } from '../../../contract/operations.ts';
+import type { RestartWindow } from '../../../../app/src/core/fleet.ts';
 import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
 import { readImport } from '../../../../app/src/core/transfer.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
-import { FIX_COMMANDS, FIX_SAMPLE } from './fixes.ts';
+import { FIX_COMMANDS, FIX_SAMPLE, windowOf } from './fixes.ts';
 import { change, check, DECIDE, fields, nothing, seen, text } from './kinds.ts';
 import type { RequestView } from '../../kernel/journal.ts';
 import type { OperationCommand, Provider } from '../../kernel/module.ts';
@@ -27,8 +28,9 @@ export interface InstallInput {
   set: string;
   restart: boolean;
 }
-// No window override here: the bridge refuses a restart outside the window, and the page shows its words. A reason
-// to override must come from the approving manager, never from the person who asks (#264); see docs/FUTURE.md, row 40.
+// No window override in the ask: the bridge refuses a restart outside the window, and the page shows its words. A
+// reason to override must come from the approving manager, never from the person who asks (#264): it is the
+// approval's own `decision` (Goal 42, slice 4.4), posted as `windowReason`.
 export const patchInstall: OperationCommand<InstallInput> = {
   kind: 'operation',
   action: 'operations.patch-install',
@@ -43,6 +45,7 @@ export const patchInstall: OperationCommand<InstallInput> = {
     return { set, restart: f.restart };
   },
   target: (input) => (input.restart ? 'patching:install and restart' : 'patching:install'),
+  decision: windowOf,
 };
 
 // Images (slice 2): as the old card. The bridge refuses a replace when the newest image changed since the page read it.
@@ -133,9 +136,10 @@ export const COMMANDS = [
 export const OPERATIONS_MOCK: Provider = {
   'patch-scan': { apply: () => Promise.resolve(sampleOps.patchScan()) },
   'patch-install': {
-    apply: (input) => {
+    apply: (input, run) => {
       const i = input as InstallInput;
-      return Promise.resolve(sampleOps.patchInstall(i.set, i.restart));
+      const windowReason = run.decision?.windowReason as string | undefined;
+      return Promise.resolve(sampleOps.patchInstall(i.set, i.restart, windowReason));
     },
   },
   'image-make': { apply: () => Promise.resolve(sampleOps.imageMake()) },
@@ -220,7 +224,23 @@ const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'sa
     ...(typeof result?.error === 'string' ? { said: result.error } : {}),
   };
 };
-export const operationRows = (action: string, requests: RequestView[]): OperationRow[] =>
+/** A notice fix may or may not restart a server: the console cannot know it from the request alone (the bridge keeps
+ * that), so its approvals keep the old "Approve outside the window" for every one. */
+const NOTICE_FIXES = new Set(['operations.fix-run', 'operations.fix-second']);
+/** What a request's own input says about a restart. Every other fixed change restarts nothing. */
+const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'> => {
+  if (NOTICE_FIXES.has(action)) return {};
+  if (action === 'operations.patch-install') {
+    return { restart: !!input && typeof input === 'object' && (input as InstallInput).restart === true };
+  }
+  return { restart: false };
+};
+
+export const operationRows = (
+  action: string,
+  requests: RequestView[],
+  window: RestartWindow | null = null,
+): OperationRow[] =>
   requests.map((r) => ({
     // The command's name and its journal id: the page's Approve needs both (`patch-install.<id>`).
     id: `${action.slice('operations.'.length)}.${r.id}`,
@@ -236,5 +256,7 @@ export const operationRows = (action: string, requests: RequestView[]): Operatio
       ? 'Waits for a second manager'
       : (STATES[r.state] ?? r.state),
     decidedBy: r.decidedBy ?? '',
+    window,
+    ...restarts(action, r.input),
     ...outcome(r),
   }));

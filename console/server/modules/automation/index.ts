@@ -28,7 +28,7 @@ import { plural } from '../../../../app/src/core/plural.ts';
 import { learnedTiming, timingLine } from '../../../../app/src/core/timing.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import type { Reader } from '../../kernel/db.ts';
-import type { RequestView } from '../../kernel/journal.ts';
+import { requestsOf, type RequestView } from '../../kernel/journal.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import type { OperationCommand, Provider, ServerModule } from '../../kernel/module.ts';
 import { AUTOMATION_ACTIONS } from './actions.ts';
@@ -322,6 +322,32 @@ function withSettings(rows: FleetRow[], done: [Ask, RequestView][]): FleetRow[] 
         : { window: note.window ?? null }),
     };
   });
+}
+
+/** The restart window now, for another module that words a gate (Goal 42, slice 4.4: the Approvals page). LIVE: the
+ * log's newest line. MOCK: a done fleet request of the console on top of the sample, as the Fleet list shows it. */
+function fleetWindow(
+  entries: LedgerEntry[],
+  mode: LedgerEntry['mode'],
+  done: RequestView[] = [],
+): RestartWindow | null {
+  const overlay = done
+    .filter((r) => r.state === 'done' && r.target === 'fleet:window')
+    .map((r): [Ask, RequestView] => ['fleet', r]);
+  return withSettings(fleetRows(entries, mode), overlay).find((row) => row.id === 'window')?.window ?? null;
+}
+
+/** The same window for another module (Goal 42, slice 4.4). This module owns the fleet request, so it reads it here;
+ * the caller reads only the answer. A GET changes nothing. */
+export function windowFor(read: Reader, mode: LedgerEntry['mode']): RestartWindow | null {
+  let entries: LedgerEntry[] = [];
+  try {
+    entries = logSource(mode === 'LAB' ? 'LIVE' : 'MOCK').entries(read);
+  } catch {
+    // A log that cannot be read leaves no window here. The bridge still refuses a restart outside it; this page
+    // never turns a read of another module into a 500.
+  }
+  return fleetWindow(entries, mode, requestsOf(read, ASKS.fleet));
 }
 
 /** LIVE: the lines that the Audit module keeps in the database (M3 slice 3). `now`: the clock, for a test. */

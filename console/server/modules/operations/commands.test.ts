@@ -13,6 +13,7 @@ import type {
 } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
+import { automationModule } from '../automation/index.ts';
 import { HIDDEN_ERROR, operationsModule } from './index.ts';
 
 type Answer = {
@@ -265,6 +266,27 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     JSON.stringify({ set: 'digest-1', restart: true }),
   ]);
 
+  // The approving manager's own reason (Goal 42, slice 4.4: ADR 0010) goes with the approval as `windowReason`.
+  const urgent = await send('/v1/operations/commands/patch-install', 'Ben Tan', {
+    input: { set: 'digest-1', restart: true },
+  });
+  const withReason = await send('/v1/operations/approvals/patch-install', 'Mei Lin', {
+    command: urgent.data.command!.id,
+    decision: { windowReason: 'The patch cannot wait' },
+  });
+  assert.equal(withReason.data.command?.state, 'done');
+  assert.deepEqual(posts().at(-1), [
+    '/api/patching/install',
+    'mei-token',
+    JSON.stringify({ set: 'digest-1', restart: true, windowReason: 'The patch cannot wait' }),
+  ]);
+  // The server keeps the 200-character limit that the page's field also has.
+  const tooLong = await send('/v1/operations/approvals/patch-install', 'Mei Lin', {
+    command: urgent.data.command!.id,
+    decision: { windowReason: 'x'.repeat(201) },
+  });
+  assert.equal(tooLong.status, 400);
+
   refuse = true;
   const again = await send('/v1/operations/commands/patch-install', 'Ben Tan', { input });
   const failed = await send('/v1/operations/approvals/patch-install', 'Mei Lin', {
@@ -343,4 +365,36 @@ test('LIVE: each change posts its one bridge route with the decider’s session;
     fb.calls.at(-1)!.url.replace(/^http:\/\/[^/]+/, ''),
     '/api/images/jobs/0b7c2b1e-3f7a-4a51-9a3e-2d8f1c6b5a40',
   );
+});
+
+test('MOCK: the approval GET carries the saved window and whether the request restarts (Goal 42, slice 4.4)', async () => {
+  const s = server('MOCK', undefined, undefined, [operationsModule(), automationModule()]);
+  const send = sender(s, (name): Record<string, string> => ({
+    'x-df-person': encodeURIComponent(name),
+  }));
+  const restart = await send('/v1/operations/commands/patch-install', 'Ben Tan', {
+    input: { set: 'digest-1', restart: true },
+  });
+  const plain = await send('/v1/operations/commands/patch-install', 'Ben Tan', {
+    input: { set: 'digest-1', restart: false },
+  });
+  const askedWindow = await send('/v1/automation/commands/fleet', 'Ben Tan', {
+    input: { window: { start: 2, end: 4 } },
+  });
+  assert.equal(askedWindow.data.command?.state, 'asked');
+  const decided = await send('/v1/automation/approvals/fleet', 'Mei Lin', {
+    command: askedWindow.data.command!.id,
+  });
+  assert.equal(decided.data.command?.state, 'done');
+  const rows = (
+    (await (
+      await s.call('/v1/operations/requests', { 'x-df-person': encodeURIComponent('Mei Lin') })
+    ).json()) as { data: OperationRow[] }
+  ).data;
+  const rowOf = (answer: Answer) =>
+    rows.find((row) => row.id === `patch-install.${answer.data.command!.id}`)!;
+  assert.equal(rowOf(restart).restart, true);
+  assert.deepEqual(rowOf(restart).window, { start: 2, end: 4 });
+  assert.equal(rowOf(plain).restart, false);
+  assert.deepEqual(rowOf(plain).window, { start: 2, end: 4 });
 });

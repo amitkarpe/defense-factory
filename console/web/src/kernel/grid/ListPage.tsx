@@ -457,6 +457,7 @@ function ActionButton<T>(props: {
               value={answer}
               onChange={(event) => setAnswer(event.target.value)}
             />
+            {ask.note && !answer.trim() && <p className="text-sm text-muted-foreground">{ask.note}</p>}
             <Button look="primary" icon={props.action.icon} type="submit" disabled={!answer.trim()}>
               {props.action.title}
             </Button>

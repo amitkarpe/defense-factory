@@ -79,7 +79,12 @@ export interface SelectionAction<T = unknown> {
    * `answer`: what the person wrote in the `ask` drawer. `whole`: the number written next to the button. */
   run(selection: SelectionBody, kit: ActionKit, answer?: string, whole?: number): Promise<string>;
   /** One line of text to write before it runs (M5: a manager's own reason). The button opens a drawer for it. */
-  ask?: { label: string; about: string };
+  ask?: {
+    label: string;
+    about: string;
+    /** Said under the field while it is empty: why the action stays off (Goal 42, slice 4.4). */
+    note?: string;
+  };
   /** A whole number written next to the button before it runs (row 42: the limit of a promotion). */
   whole?: {
     label: string;
