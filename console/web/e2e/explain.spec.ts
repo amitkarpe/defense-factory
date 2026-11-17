@@ -73,6 +73,7 @@ test('Notice: the result of "Read a notice" has the same reading, and a text wit
   page,
 }) => {
   await open(page, '/notice');
+  await as(page, 'Ben Tan'); // the next step reads "Ask to fix" for a person who can ask; with nobody picked it says to pick one
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('button', { name: 'Use the example' }).click();
