@@ -14,6 +14,7 @@
 // "no Promote button after a demotion" is the row's state ("Earning") on the console; the bridge still refuses a
 // promotion of a record that is not clean.
 import { expect, test, type Page } from '@playwright/test';
+import { STOPPED_FIX, stoppedFixGaps } from '../acceptance.ts';
 import {
   approveNewest,
   askToFix,
@@ -176,10 +177,17 @@ test('lab: earned automation. A clean record, a promotion, a fix, and a failed f
   await askToFix(ben);
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
-  await expect(
-    note(mei, /The fix (stopped before every server was done|ended: 0 of 2 servers fixed)\. A person looks/),
-  ).toBeVisible({ timeout: 40 * 60_000 });
+  const stoppedNote = note(mei, /stopped/i);
+  await expect(stoppedNote.first()).toBeVisible({ timeout: 40 * 60_000 });
+  const noteText = await stoppedNote.first().innerText();
   const stopped = await auditLine(mei, /Stopped\. 0 of 2 servers fixed/, 10 * 60_000, knownBind);
+  await stopped.getByRole('button').first().click();
+  const proof = mei.getByRole('dialog');
+  await expect(proof).toBeVisible();
+  const seen = [noteText, await stopped.innerText(), await proof.innerText()].join('\n');
+  expect(stoppedFixGaps(seen, server('a'), server('b')), STOPPED_FIX).toEqual([]);
+  await mei.keyboard.press('Escape');
+  await expect(proof).toBeHidden();
   const stoppedId = await stopped.getAttribute('data-row');
   if (!stoppedId) throw new Error('The stopped fix line has no log id.');
   const bind = await line(mei, stoppedId);

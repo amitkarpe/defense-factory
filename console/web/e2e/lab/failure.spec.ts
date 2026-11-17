@@ -9,6 +9,7 @@
 // the old page's words). Ben ticks the line and presses "Roll back"; Mei, who did not ask, approves it in Approvals,
 // so the roll-back runs, is checked, and the lab is left as it was (lab/e2e.sh reads the versions back after this step).
 import { expect, test, type Page } from '@playwright/test';
+import { STOPPED_FIX, stoppedFixGaps } from '../acceptance.ts';
 import {
   approveNewest,
   auditLine,
@@ -80,19 +81,14 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
   await expect(note(ben, /^Asked\./)).toBeVisible({ timeout: 30_000 });
   await ben.screenshot({ path: `${SHOTS}/c-f1b-asked.png`, fullPage: true });
 
-  // 3. Mei approves once. The broken fix stops the run on the first server; the console says it stopped, names both
-  //    servers that are not fixed, and says that a person looks (the old page's "Stopped. Not everything was fixed":
-  //    FUTURE row 60). The second half of the match is the run without a stopped batch, whose own note names the server.
+  // 3. Mei approves once. The broken fix stops the run. The page has to show the stop, both servers, and that nothing
+  //    was fixed. It does not have to name the servers in one order, or repeat an old sentence.
   const mei = await signedIn(browser, 'Mei Lin');
   await approveNewest(mei, 'Fix a notice');
   await expect(note(mei, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
-  const stopped = note(
-    mei,
-    new RegExp(
-      `The fix (stopped before every server was done: ${A}, ${B} not fixed|ended: 0 of 2 servers fixed)`,
-    ),
-  );
-  await expect(stopped).toBeVisible({ timeout: 10 * 60_000 });
+  const stoppedNote = note(mei, /stopped/i);
+  await expect(stoppedNote.first()).toBeVisible({ timeout: 10 * 60_000 });
+  const noteText = await stoppedNote.first().innerText();
   await mei.screenshot({ path: `${SHOTS}/c-f2-stopped.png`, fullPage: true });
 
   // 4. The proof on the fix's Audit line: no server is fixed, and every open fix is listed with its server. The proof
@@ -112,6 +108,8 @@ test('lab: a fix fails half-way; the run stops, the second server is not touched
   await expect(proof).toContainText(/-a: sudo\./);
   await expect(proof).toContainText(/Not touched, because the fix did not complete on \S+-a\./);
   await expect(proof).toContainText(/-b: /);
+  const seen = [noteText, await line.innerText(), await proof.innerText()].join('\n');
+  expect(stoppedFixGaps(seen, A, B), STOPPED_FIX).toEqual([]);
   await mei.screenshot({ path: `${SHOTS}/c-f2b-proof.png`, fullPage: true });
 
   // 5. The roll-back is asked from the fix's own Audit line (FUTURE row 49): Ben ticks it and presses "Roll back".
