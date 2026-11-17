@@ -44,4 +44,19 @@ test('MOCK: Approvals lists the ask to fix, not the record that came before it',
     ['Fix a notice'],
   );
   assert.equal(rows[0]!.decidedBy, '');
+
+  // A scan runs at once for the one who asked: Approvals never lists it as "asked by Ben, decided by Ben".
+  const scan = (await (
+    await send(s, '/v1/operations/commands/patch-scan', 'Ben Tan', { input: {} })
+  ).json()) as {
+    command: { state: string };
+  };
+  assert.notEqual(scan.command.state, 'asked');
+  const after = (
+    (await (await s.call('/v1/operations/requests', who('Mei Lin'))).json()) as { data: { name: string }[] }
+  ).data;
+  assert.deepEqual(
+    after.map((r) => r.name),
+    ['Fix a notice'],
+  );
 });

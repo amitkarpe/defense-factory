@@ -236,10 +236,6 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
   return { restart: false };
 };
 
-/** Commands that keep a record and decide nothing: the person who records is the only one, so there is no one to approve.
- * Approvals does not list them (the record shows in the memory). A check or a scan is different: it has a run to follow. */
-export const NOT_APPROVALS: ReadonlySet<string> = new Set(['operations.notice-drop']);
-
 export const operationRows = (
   action: string,
   requests: RequestView[],

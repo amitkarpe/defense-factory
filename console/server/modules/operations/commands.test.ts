@@ -86,7 +86,6 @@ test('MOCK: one person scans at once; an install waits for a second person, and 
   assert.deepEqual(rows.map((r) => [r.name, r.askedBy, r.decidedBy, r.stateText]).sort(), [
     ['Install the missing patches', 'Ben Tan', 'Mei Lin', 'Did not start'],
     ['Install the missing patches', 'Ben Tan', 'Mei Lin', 'Started on the bridge'],
-    ['Scan for missing patches', 'Ben Tan', 'Ben Tan', 'Started on the bridge'],
   ]);
   assert.ok(rows.some((r) => r.jobId === installJob));
 });
