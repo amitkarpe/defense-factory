@@ -11,7 +11,11 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 **Current: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 19 of the 27 gap rows stay (8 slices); 8 are not done, with reasons in `docs/FUTURE.md`.
 
-- [ ] 1 Notices (reply page, clock, several files) · 2 Fix runs (failure page, Roll back, PDF; ADR for start-now-with-reason) · 3 The proof, in rows · 4 Choices · 5 Own profile, one full lab run, close-out.
+- [x] 1 Notices: the reply page, the 72-hour clock, several files in one record (PRs #364 to #433).
+- [x] 2 Fix runs: the failure page, Roll back, the PDF proof; ADR 0010 for a restart outside the window (#371 to #375).
+- [x] 3 The proof, in rows: one reader of the proof, per server and per finding (#384 to #400).
+- [x] 4 Choices: pick the rule fixes, pick 1 to 10 servers, the window state, the reason on a restart approval (#407 to #413).
+- [ ] 5 Own profile (#420), the lab gate (#429), the stopped fix judged by what a manager sees (#432): done (5.1 to 5.3). Still open: the full lab run ([#418](https://github.com/amitkarpe/defense-factory/issues/418)) and v0.3.0 (notes in `docs/releases/v0.3.0/`; the gatekeeper tags after the run).
 - Lab run [#418](https://github.com/amitkarpe/defense-factory/issues/418): two checks of one kind were stale (Record after three files; the stopped note wanted one server order). The checks now judge what a manager sees. Run 3 passed that check and stopped on the reply page, which read the log copy once. The page now looks again for a few seconds before it says the notice is not in the log, and the lab check waits for Open. This is not a stale-spec change. This change starts no AWS.
 
 **Done: Goal 41 — the lab loop and pilot mode on the console; the old page is deleted** — [#271](https://github.com/amitkarpe/defense-factory/issues/271). Plan: [`docs/foundation/G41.md`](docs/foundation/G41.md). Release notes: [`docs/RELEASES.md`](docs/RELEASES.md) (v0.2.0).
@@ -19,7 +23,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 - [x] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop on the console only (PRs #279 to #352).
 - [x] M3 proof: one full real-lab run from the start (run 11, 16 Nov 2026, 02:50 to 04:33 SGT): exit 0, 0 failed; teardown read back 0 / 0 / 0, stack NONE ([#325](https://github.com/amitkarpe/defense-factory/issues/325)).
 - [x] 5 The old page leaves (#353): 71 files, about 7,900 lines deleted. Learning pass: #354.
-- [ ] v0.2.0: the gatekeeper tags the close-out merge and publishes after this PR merges. Left for later: `docs/FUTURE.md` rows 44 to 66.
+- [x] v0.2.0: tagged and published (the tag exists; release "v0.2.0: one page, the console (Goal 41)"). Left for later: `docs/FUTURE.md` rows 44 to 66.
 
 **Done: Goal 40, M5 — the fixed commands, the switch, the old page as a test harness** — [#214](https://github.com/amitkarpe/defense-factory/issues/214). Plan and close-out: [`docs/foundation/M5.md`](docs/foundation/M5.md).
 
