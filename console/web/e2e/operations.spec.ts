@@ -94,6 +94,8 @@ test('Rules: a person ticks the fixes to ask for, and the ask covers only those'
   const boxes = offers.getByRole('checkbox');
   const ask = page.locator('[data-action="rule-fix"]');
   // One tick box for each fix on offer, ticked as the card of the old page had it: the one that costs money is not ticked.
+  // The list draws after the person is chosen. A count taken before that is zero, and the check then fails.
+  await expect(offers.getByRole('listitem').first()).toBeVisible();
   const offersInCard = await offers.getByRole('listitem').count();
   await expect(boxes).toHaveCount(offersInCard);
   await expect(inbound.getByRole('checkbox')).toBeChecked();
