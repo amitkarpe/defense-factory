@@ -113,6 +113,16 @@ Command for the gatekeeper (it adds the "What's changed" layer and the compare l
 gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one page, the console (Goal 41)" --notes-file <the notes above, without the "> " marks> --generate-notes --notes-start-tag v0.1.0
 ```
 
+## Before a tag (17 Nov 2026)
+
+A tag stays private. Anything public needs Amit.
+
+The stills are light and dark, from MOCK, with fake data, taken on the tag-candidate commit (the commit that will be tagged). A GIF is added only when the existing shot kit writes one. That kit writes a PNG still; it does not write a GIF, so a release does not add one by hand.
+
+`docs/releases/INDEX.md` has one row for a release. That row's SHA is the tag SHA. The chief writes it when the tag is made.
+
+A film is for a major (`v0.N.0`) only. It never blocks a tag.
+
 ## Maybe later
 
 - Immutable releases (a repository setting; Amit decides). Claude Code marks its releases immutable.
