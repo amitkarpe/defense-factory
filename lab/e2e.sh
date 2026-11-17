@@ -41,7 +41,7 @@
 #   DF_E2E_SKIP_SCANNER=1      skip only the final agreement of the scanner (step 6). Step 3 still needs the scanner
 #   DF_SCANNER=auto|inspector|oss   which scanner (Goal 29, #167). auto (the default): Amazon Inspector when it is on in the account, else Trivy (open source), run on each server
 #                              through Systems Manager. In the free lab account Inspector is not available (known gap, #157), so Trivy is used.
-#   exit code 3                only with DF_SCANNER=inspector: step 3 found no Amazon Inspector in this account; it stops at once instead of waiting 30 minutes
+#   exit code 3                only with DF_SCANNER=inspector: step 3 found no Amazon Inspector in this account; it stops at once instead of waiting 10 minutes
 #   DF_E2E_SKIP_FAILURE=1      do not run the failure path first (a fix that fails on purpose, then the roll-back)
 #   DF_E2E_SKIP_NOTICES=1      do not read the three sample notices first
 #   DF_E2E_SKIP_OUTCOMES=1     do not run the four outcomes (fix, hosted, not ours, needs a person)
@@ -308,17 +308,35 @@ say "3/7 Waiting until both servers are online and the scanner has started (it m
 scanner_rc=0; scanner_out="$("$HERE/tools/scanner-check.sh" 2>&1)" || scanner_rc=$?
 printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 [ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
-ready=""
-for _ in $(seq 1 90); do
-  curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
-  ready="$(python3 -c 'import json,sys
+# Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is ready
+# in under a minute (run 5: 22 s), so the wait is 10 minutes. If a server is still not online and this run made the stack,
+# ONE fresh try follows (lab.sh down, then up, as step 1), another 10 minutes, and only then the run stops.
+wait_ready() {
+  ready=""
+  for _ in $(seq 1 30); do
+    curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
+    ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
 print("yes" if len(s)==2 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers.json")"
-  [ -n "$ready" ] && break
-  sleep 20
-done
-[ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
+    [ -n "$ready" ] && break
+    sleep 20
+  done
+}
+wait_ready
+if [ -z "$ready" ] && made_stack; then
+  not_online="$(python3 -c 'import json,sys
+try: s=json.load(open(sys.argv[1]))["servers"]
+except Exception: s=[]
+print(", ".join(x["name"] for x in s if not x["online"]) or ("a server" if len(s) < 2 else ""))' "$OUT/servers.json")"
+  if [ -n "$not_online" ]; then
+    say "    server $not_online did not boot; one fresh try"
+    "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1 || { echo "STOP: the fresh try could not delete the servers: run lab/lab.sh down." >&2; exit 1; }
+    "$HERE/lab.sh" up >> "$OUT/lab-up.log" 2>&1 || { echo "STOP: the fresh try could not create the servers." >&2; exit 1; }
+    wait_ready
+  fi
+fi
+[ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 10 minutes (and one fresh try, if a server did not boot)." >&2; exit 1; }
 say "    ready: $(python3 -c 'import json,sys; print(", ".join("%s %d findings" % (x["name"], x["findings"]) for x in json.load(open(sys.argv[1]))["servers"]))' "$OUT/servers.json")"
 
 versions() { # the installed versions on both servers, read from AWS without the bridge
