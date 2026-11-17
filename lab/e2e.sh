@@ -23,7 +23,7 @@
 #          -> more ways in: a mail file from the mail folder (a forwarded notice); one drop of a mail with a table attached,
 #             a scanned PDF (read on this Mac) and notices for GitLab, MongoDB and Docker, each with the right outcome;
 #             the jq fix from the table in the mail, read back from AWS                                  [more ways in]
-#          -> rule checks: Prowler reads the account; one Approve runs two fixed fixes on this project's own resources (the paid one is not asked);
+#          -> rule checks: Prowler reads the account; one Approve runs the three fixes the person ticked on this project's own resources (the paid one is ticked by the spec on purpose);
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
 #             other work is listed and is as it was                                                        [routine work]
@@ -117,7 +117,10 @@ if [ -n "${DF_E2E_FROM:-}" ]; then
     export "DF_E2E_SKIP_$(echo "$step" | tr a-z A-Z)=1"
   done
   [ -n "$found" ] || { echo "STOP: DF_E2E_FROM=$DF_E2E_FROM is not a step. Steps in order: notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail." >&2; exit 1; }
-  case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_MAIN=1 ;; esac
+  case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*)
+    export DF_E2E_SKIP_MAIN=1 DF_E2E_SKIP_TRAIL=1
+    echo "DF_E2E_FROM=$DF_E2E_FROM: the critical and main fixes are skipped, so step 6t (AWS's own record) is skipped too: it needs this run's own approved rsync line. Only a full run proves it." ;;
+  esac
   case " rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_SCANNER=1 ;; esac
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
@@ -614,7 +617,7 @@ if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
-  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, two fixed fixes, Prowler again, proof"
+  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixes, Prowler again, proof"
   python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
   pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/rules.spec.ts
