@@ -1,6 +1,6 @@
-# defense-factory: how to run it on this Mac (PRIVATE, one answer, no gaps)
+# Defense Factory MOCK runtime guide
 
-Written 16 Nov 2026, 21:3x SGT, by Claude Code. **Every command below was run by me on this Mac on 16 Nov 2026 unless the row says "not run by me".** Source of truth is the code (`console/server/config.ts`, `lab/labs.json`, `ci.sh`, `console/package.json`), not old text in `ENV.md` or `CONTEXT.md`.
+Reconciled17Nov2026,10:27SGT from Claude's verified local guide844805f. Commands/counts below are historical observations at that checkout, not new executions or universal current counts. Read the current pinned source and GROK_CHIEF_HANDOFF.md for scope/ownership. Explicit MOCK only for this reconciliation; no AWS is authorized.
 
 ## 1. The one answer
 
@@ -26,6 +26,8 @@ cd ~/git/worktrees/defense-factory/<your-name>
 Why four: the console server imports `app/src/core`; the bridge test needs `bridge/`. Skipping `app` stops the server at start (`Cannot find package 'read-excel-file'`, seen by me). Each checkout needs **its own** `node_modules`; a link to another checkout is refused by `ci.sh` and can empty the other checkout (`docs/LESSONS.md`, 2026-11-14).
 
 ## 3. Run (MOCK)
+
+For each new run, explicitly set DF_CONSOLE_MODE=MOCK and use a fresh task-owned DF_CONSOLE_DIR outside Git. Preserve other workers' ports/data. Historical commands below assume the guide's default MOCK environment.
 
 ```sh
 cd <checkout>/console && npm run dev
@@ -58,24 +60,24 @@ The two ports must differ and must not collide with a lab or the bridge: the ser
 | Server is up | `curl -s http://127.0.0.1:4408/v1/meta` | JSON with `"mode":"MOCK"` and `"actor":{"name":"This Mac","role":"reader"}` |
 | Page is up | `curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4400/` | `200`; title `Defense Factory console` |
 | Data answers | `curl -s http://127.0.0.1:4408/v1/overview/summary` | JSON (`lines` 12000 in MOCK) |
-| Console checks | `cd console && npm run ci` (format, `tsc`, tests) | **205 tests, 205 pass, 0 fail** (after the four installs; without `bridge` `npm ci` one LIVE test fails with "Run npm ci in bridge/ first") |
+| Console checks | `cd console && npm run ci` (format, `tsc`, tests) | **Historical baseline:205 tests,205 pass,0 fail** (after the four installs; without `bridge` `npm ci` one LIVE test fails with "Run npm ci in bridge/ first") |
 | Page checks | `cd console/web && npm run ci` (types, tests, build) | passes; build prints a chunk-size warning only |
-| Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Its own "Done" line is the verdict. It uses ports 4490 to 4498 |
+| Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Use the actual exit status, check summaries and explicit skips; a partial/skipped run is not full coverage. It uses ports 4490 to 4498 |
 
 ## 5. What is NOT the console (the confusion)
 
-| Name | What it is (observed 16 Nov 2026, 21:0x SGT) | Use it? |
+| Name | What it is (observed 16 Nov 2026, about21:00SGT) | Use it? |
 |---|---|---|
-| `http://df.localhost/`, `http://anything.localhost/` (no port) | Port 80 belongs to **OrbStack**: a Caddy proxy in the container `amit-ai-lab-proxy-1` (another project). It answers **200 with an empty body for every `*.localhost` name**, including made-up ones. A 200 there proves nothing | **No** |
+| `http://df.localhost/`, `http://anything.localhost/` (no port) | Port 80 belongs to **OrbStack**: an unrelated pre-existing Caddy proxy. It answers **200 with an empty body for every `*.localhost` name**, including made-up ones. A 200 there proves nothing | **No** |
 | `claude-df.localhost`, `codex-df.localhost`, `proto-a.localhost`, `proto-b.localhost` | Four **old Goal 39 "Estate" prototype servers** (env `DF_ESTATE_*`, ports 4441, 4451, 4461, 4463), started from the old worktrees `preview-claude-df`, `preview-codex-df`, `preview-proto-a`, `preview-proto-b`. Goal 39 is parked; the Estate server was retired in M2 (`console/README.md`). They answer 404 or 401 and are **not** the current console | **No.** Not touched by me; the startup owner decides when to stop them |
 
 ## 6. LIVE (needs the lab, AWS) and the lab
 
-Not part of onboarding. Not run by me: `lab/lab.sh up`, then `cd console && npm run lab` (starts the bridge on 4401 and the console server in LIVE on 4408, and the page on 4400). It needs the lab AWS account, so it is behind the stop gates in `POLICY.md`. Stop the MOCK console before it (same ports). The final real-lab run for Goal 42 is M5, one full run, owned by the lane and the gatekeeper, not by an onboarding worker.
+Not part of onboarding. Not run by me: `lab/lab.sh up`, then `cd console && npm run lab` (starts the bridge on 4401 and the console server in LIVE on 4408, and the page on 4400). It needs the lab AWS account, so it is behind the stop gates in `POLICY.md`. Stop the MOCK console before it (same ports). The final G42 real-lab run is Issue418 after415-417; Grok coordinates it, but it stays HELD under this task's no-AWS scope until separately approved.
 
 ## 7. Stop
 
-Ctrl+C in the terminal that ran `npm run dev`. If it was started in the background, stop only the processes you started (`pkill -f '<your-checkout>/console'`). Read back: `lsof -nP -iTCP:4400 -iTCP:4408 -sTCP:LISTEN` shows nothing. I did this after my test runs.
+For a future owned run, Ctrl+C in its own terminal or use only its recorded task-owned PIDs/process group. Never broad name-pattern kills or other workers' processes. Verify owned listeners only. This reconciliation starts/stops no process.
 
 ## 8. What I changed on this Mac for the test
 
