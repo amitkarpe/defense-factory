@@ -117,6 +117,7 @@ if [ -n "${DF_E2E_FROM:-}" ]; then
     export "DF_E2E_SKIP_$(echo "$step" | tr a-z A-Z)=1"
   done
   [ -n "$found" ] || { echo "STOP: DF_E2E_FROM=$DF_E2E_FROM is not a step. Steps in order: notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail." >&2; exit 1; }
+  [ "$DF_E2E_FROM" != trail ] || { echo "STOP: trail needs the critical and main steps of the same run; start earlier." >&2; exit 1; }
   case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*)
     export DF_E2E_SKIP_MAIN=1 DF_E2E_SKIP_TRAIL=1
     echo "DF_E2E_FROM=$DF_E2E_FROM: the critical and main fixes are skipped, so step 6t (AWS's own record) is skipped too: it needs this run's own approved rsync line. Only a full run proves it." ;;
