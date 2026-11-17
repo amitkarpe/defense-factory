@@ -126,10 +126,10 @@ if [ -n "${DF_E2E_FROM:-}" ]; then
   esac
   case " rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_SCANNER=1 ;; esac
 fi
-# The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
-# A run that checks a source row (DF_E2E_SOURCE) gets a cache in the run's folder, which the lab-source step fills.
-ALAS_FILE="$OUT/no-alas.xml.gz"
-if [ -n "${DF_E2E_SOURCE:-}" ]; then ALAS_FILE="$OUT/alas.xml.gz"; fi
+# The Amazon Linux advisories (ALAS) of this run's bridge: a cache in the run's folder. The file is absent until a step reads the feed
+# (step 4s with DF_E2E_SOURCE=alas, and always step 6k, whose proof needs it as the second source) and is removed after each,
+# so the memory pairs stay "one source only" (the old rule). A missing file means no advisories. (Run 9, 18 Nov 2026: with no feed 6k ended "not proven".)
+ALAS_FILE="$OUT/alas.xml.gz"
 STARTED=()
 TRIED_UP=""     # 1 from the moment this run calls "lab.sh up" until its own final "down"
 GREW=""         # 1 while this run has more than two servers (the four- and six-server steps)
@@ -675,10 +675,8 @@ if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   say "6k  Container images (Operations tab): two planted sample images of this lab, Trivy, Approve, a rebuild on the newest base as a new tag, Trivy and the Amazon Linux advisories agree, ECR read back, proof"
   # The rebuild's proof needs the second source (the Amazon advisories): the feed of the 4s step was removed after it, so that the
   # memory pairs stay "one source only". Read it again here, and remove it after this step for the steps that follow (G41 M3, 16 Nov 2026).
-  if [ "${DF_E2E_SOURCE:-}" = "alas" ]; then
-    DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" >> "$OUT/steps.log" 2>&1 \
-      || { echo "STOP: the ALAS feed could not be read, so the container proof has only one source." >&2; exit 1; }
-  fi
+  DF_ALAS_FILE="$ALAS_FILE" "$HERE/tools/alas-refresh.sh" >> "$OUT/steps.log" 2>&1 \
+    || { echo "STOP: the ALAS feed could not be read, so the container proof has only one source." >&2; exit 1; }
   "$HERE/lab.sh" containers plant >> "$OUT/steps.log" 2>&1
   python3 "$HERE/tools/containers-readback.py" before "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   pw env DF_E2E_CONTAINERS=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/containers-lab.spec.ts
@@ -686,7 +684,7 @@ if [ -z "${DF_E2E_SKIP_CONTAINERS:-}" ]; then
   python3 "$HERE/tools/containers-readback.py" after "$OUT/containers-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" containers clear 2>&1 | tee -a "$OUT/steps.log"
   python3 "$HERE/tools/containers-readback.py" gone 2>&1 | tee -a "$OUT/steps.log"
-  if [ "${DF_E2E_SOURCE:-}" = "alas" ]; then /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"; fi
+  /bin/rm -f "$ALAS_FILE" "$ALAS_FILE.meta.json"
   say "    containers of this run left: $(docker ps -a --format '{{.Names}}' | grep -cE '^df-(old|new|trivy)-' || true)"
 fi
 
