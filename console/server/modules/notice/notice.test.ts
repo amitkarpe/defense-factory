@@ -5,7 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
-import { NOT_IN_LOG } from '../../../contract/explain.ts';
+import { explainNotice, NO_SAMPLES, NOT_IN_LOG, type Reading } from '../../../contract/explain.ts';
 import type { NoticeRow } from '../../../contract/notice.ts';
 import { sampleBackend } from '../../../../app/src/backend.ts';
 import { clockFor } from '../../../../app/src/core/critical.ts';
@@ -43,18 +43,31 @@ const mock = () => server('MOCK', undefined, undefined, [noticeModule()]);
 const read = (s: ReturnType<typeof mock>, text: string, name = 'pasted.csv') =>
   s.call('/v1/notice/read', PAGE, post(JSON.stringify({ name, text })));
 
-test('explain reads one sample row, and a missing notice is not invented', async () => {
+test('explain reads one sample row with the same builder as the drawer, and a missing notice is not invented', async () => {
   const s = mock();
   const ok = await s.call('/v1/notice/explain?id=advisory-sample.csv');
   assert.equal(ok.status, 200);
-  const body = (await ok.json()) as { id: string; words: string };
+  const body = (await ok.json()) as { id: string; found: boolean; reading: Reading[] };
   assert.equal(body.id, 'advisory-sample.csv');
-  assert.match(body.words, /advisory-sample\.csv/);
-  assert.match(body.words, /openssl/);
-  assert.doesNotMatch(body.words, /Bedrock|knowledge base/);
+  assert.equal(body.found, true);
+  const rows = ((await (await s.call('/v1/notice/samples?limit=200')).json()) as Page<NoticeRow>).data;
+  // The route says exactly what the builder says for that row: one text, two callers.
+  assert.deepEqual(body.reading, explainNotice(rows.find((r) => r.id === 'advisory-sample.csv')!));
+  assert.match(JSON.stringify(body.reading), /openssl/);
+  assert.doesNotMatch(JSON.stringify(body.reading), /Bedrock|knowledge base/);
   const missing = await s.call('/v1/notice/explain?id=not-a-notice.csv');
   assert.equal(missing.status, 404);
   assert.equal(await error(missing), NOT_IN_LOG);
+});
+
+test('explain in LIVE says there are no sample notices, with 200 and no row invented', async () => {
+  const live = server('LIVE', undefined, undefined, [noticeModule()]);
+  const answer = await live.call('/v1/notice/explain?id=advisory-sample.csv');
+  assert.equal(answer.status, 200);
+  const body = (await answer.json()) as { found: boolean; reading: Reading[] };
+  assert.equal(body.found, false);
+  assert.deepEqual(body.reading, [{ label: 'What', text: NO_SAMPLES }]);
+  assert.doesNotMatch(JSON.stringify(body), /openssl/);
 });
 
 test('each sample notice reads as on the old page with sample data', async () => {

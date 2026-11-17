@@ -403,8 +403,12 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
         {detail?.panel && (
-          <section aria-label="In plain words" data-part="explain" className="mb-4">
-            <p className="text-sm">{detail.panel}</p>
+          <section aria-label="In plain words" data-part="explain" className="mb-4 space-y-2 text-sm">
+            {detail.panel.map((part) => (
+              <p key={part.label} data-part={`explain-${part.label.toLowerCase().replace(' ', '-')}`}>
+                <strong>{part.label}.</strong> {part.text}
+              </p>
+            ))}
           </section>
         )}
         {detail && <Fields fields={detail.fields} />}

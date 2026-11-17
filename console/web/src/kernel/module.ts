@@ -160,8 +160,8 @@ export interface ListPage<T> {
     title: string;
     about?: string;
     fields: readonly { label: string; value: string; code?: boolean }[];
-    /** A short reading of this row, from its own fields. Shown only while the row is open. */
-    panel?: string;
+    /** A short reading of this row (What, Why, Next step), from its own fields. Shown only while the row is open. */
+    panel?: readonly { label: string; text: string }[];
     /** Offers "Print or save as PDF", and prints only this detail, always light. */
     print?: boolean;
   };
