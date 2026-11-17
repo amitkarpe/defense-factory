@@ -618,6 +618,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(true); // the example's arrival cleared the old answer, and with it the busy mark
     const body = waited ?? text;
     const files = waited === undefined ? chosen : [];
+    // The mail that was open at the click is not the input when the example was submitted: it is not completed.
+    const mailRead = waited === undefined ? mail : '';
     const mine = ++round.current;
     setError('');
     setAnswers([]);
@@ -633,9 +635,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
       );
       if (mine === round.current) setAnswers(Array.isArray(found) ? found : [found]);
       // A mail of the mail folder that was read moves into its folder "read", as the old page moved it (slice 2.4c).
-      if (mail && live && mine === round.current)
+      if (mailRead && live && mine === round.current)
         await kit
-          .post('/v1/operations/commands/mail-done', { input: { names: [mail] } })
+          .post('/v1/operations/commands/mail-done', { input: { names: [mailRead] } })
           .catch(() => undefined);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
