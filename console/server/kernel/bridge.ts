@@ -32,6 +32,8 @@ export interface Bridge {
   health(): Promise<unknown>;
   /** The AI agent's recent steps: what the bridge's event stream sends first, read for a moment, then closed. */
   agentEvents(): Promise<unknown[]>;
+  /** Who the session is: the name and role, and the e-mail, method and start that the profile shows (M5 slice 5.1). */
+  me(): Promise<unknown>;
 }
 const JOB_ID = /^[0-9a-f-]{36}$/;
 /** A line of the log: its time and a short random part, for example "2026-11-14T01:00:00.000Z-ab12cd". */
@@ -64,6 +66,7 @@ export function bridgePort(options: {
       | '/api/scan'
       | `/api/trail?entry=${string}`
       | '/api/health'
+      | '/api/signin/me'
       | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
     body: unknown,
     token?: string,
@@ -121,6 +124,7 @@ export function bridgePort(options: {
       return call(`/api/trail?entry=${encodeURIComponent(entryId)}`, undefined, token);
     },
     health: () => call('/api/health', undefined, token),
+    me: () => call('/api/signin/me', {}, token),
     agentEvents: async () => {
       let answer: Response;
       try {

@@ -13,6 +13,7 @@ import { NOTICE_ACTIONS } from './modules/notice/index.ts';
 import { OPERATIONS_ACTIONS } from './modules/operations/index.ts';
 import { OVERVIEW_ACTIONS } from './modules/overview/index.ts';
 import { PEOPLE_ACTIONS } from './modules/people/index.ts';
+import { PROFILE_ACTIONS } from './modules/profile/index.ts';
 import { estateModule } from './modules/estate/index.ts';
 import { viewsModule } from './modules/views/index.ts';
 import { tempFolder } from './test/store.ts';
@@ -111,10 +112,21 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       ...OPERATIONS_ACTIONS,
       ...OVERVIEW_ACTIONS,
       ...PEOPLE_ACTIONS,
+      ...PROFILE_ACTIONS,
       ...viewsModule.actions,
       ...estateModule.actions,
     },
-    modules: ['audit', 'automation', 'notice', 'operations', 'overview', 'people', 'views', 'estate'],
+    modules: [
+      'audit',
+      'automation',
+      'notice',
+      'operations',
+      'overview',
+      'people',
+      'profile',
+      'views',
+      'estate',
+    ],
     people: SAMPLE_PEOPLE,
     signedIn: false,
     followedAt: null,
@@ -231,10 +243,21 @@ test('a LIVE server with no bridge: the reader reads, and a session token gets 5
         ...OPERATIONS_ACTIONS,
         ...OVERVIEW_ACTIONS,
         ...PEOPLE_ACTIONS,
+        ...PROFILE_ACTIONS,
         ...viewsModule.actions,
         ...estateModule.actions,
       },
-      modules: ['audit', 'automation', 'notice', 'operations', 'overview', 'people', 'views', 'estate'],
+      modules: [
+        'audit',
+        'automation',
+        'notice',
+        'operations',
+        'overview',
+        'people',
+        'profile',
+        'views',
+        'estate',
+      ],
       people: [],
       signedIn: false,
       followedAt: 0,

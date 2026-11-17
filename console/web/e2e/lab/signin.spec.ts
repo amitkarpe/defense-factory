@@ -77,6 +77,13 @@ async function openSignIn(page: Page): Promise<Locator> {
   return drawer;
 }
 
+/** The profile, opened from the person's name in the header (Goal 42, M5 slice 5.1: FUTURE row 65). */
+async function openProfile(page: Page, name: string): Promise<void> {
+  await page.getByRole('button', { name: new RegExp(name) }).click();
+  await page.getByRole('menuitem', { name: 'Profile' }).click();
+  await expect(page.locator('[data-part="profile-who"]')).toBeVisible();
+}
+
 /** A new passkey with a one-time code, then a sign-in with it (the old page's Register form and its name pick). */
 async function register(page: Page, name: string, code: string): Promise<void> {
   const drawer = page.getByRole('dialog');
@@ -173,6 +180,18 @@ test('lab: two people register a passkey and sign in; the wrong person is refuse
     actor: { name: meiPerson.name, role: meiPerson.role },
     signedIn: true,
   });
+
+  // The profile of each person: the e-mail of the run's people list and the passkey words, and nothing of the other.
+  await openProfile(ben.page, benPerson.name);
+  const benProfile = ben.page.locator('[data-part="profile-who"]');
+  await expect(benProfile).toContainText(benPerson.email);
+  await expect(benProfile).toContainText('a passkey');
+  await expect(ben.page.locator('main')).not.toContainText(meiPerson.email);
+  await openProfile(mei.page, meiPerson.name);
+  const meiProfile = mei.page.locator('[data-part="profile-who"]');
+  await expect(meiProfile).toContainText(meiPerson.email);
+  await expect(meiProfile).toContainText('a passkey');
+  await expect(mei.page.locator('main')).not.toContainText(benPerson.email);
 
   // 3. A session is its person, and nobody else. The old page's name header is ignored in LIVE: Ben's session with
   //    Mei's name is still Ben. A made-up session, or none, is nobody, so only a real sign-in passes a change's gate.

@@ -7,6 +7,7 @@ import { overviewModule } from './overview/index.ts';
 import { noticeModule } from './notice/index.ts';
 import { OPERATIONS_MOCK, operationsModule } from './operations/index.ts';
 import { peopleModule } from './people/index.ts';
+import { profileModule } from './profile/index.ts';
 import { estateModule } from './estate/index.ts';
 import { viewsModule } from './views/index.ts';
 
@@ -17,6 +18,7 @@ export const MODULES: ServerModule[] = [
   operationsModule(),
   overviewModule(),
   peopleModule(),
+  profileModule(),
   viewsModule,
   estateModule,
 ];

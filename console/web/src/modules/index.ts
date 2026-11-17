@@ -7,6 +7,7 @@ import { noticePages } from './notice/index.ts';
 import { operationsPages } from './operations/index.ts';
 import { overviewPages } from './overview/index.tsx';
 import { peoplePages } from './people/index.ts';
+import { profilePages } from './profile/index.tsx';
 import { withSavedViews } from './views/api.ts';
 
 export const MODULES: readonly PageModule[] = [
@@ -16,5 +17,6 @@ export const MODULES: readonly PageModule[] = [
   noticePages,
   operationsPages,
   peoplePages,
+  profilePages,
   estatePages,
 ];

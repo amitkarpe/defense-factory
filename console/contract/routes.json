@@ -205,6 +205,7 @@
     { "method": "GET", "path": "/v1/overview/lab", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items", "owner": "console" },
     { "method": "GET", "path": "/v1/people/items/facets", "owner": "console" },
+    { "method": "GET", "path": "/v1/profile/me", "owner": "console" },
     { "method": "GET", "path": "/v1/views/items", "owner": "console" },
     { "method": "POST", "path": "/v1/views/commands/save", "owner": "console" },
     { "method": "POST", "path": "/v1/views/commands/delete", "owner": "console" },
