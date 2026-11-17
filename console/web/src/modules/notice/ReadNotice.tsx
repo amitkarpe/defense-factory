@@ -503,6 +503,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   /** The example that is on its way (it fills the box when it arrives). A click on Read meanwhile waits for it. */
   const example = useRef<Promise<string> | null>(null);
   const [loadingExample, setLoadingExample] = useState(false);
+  /** Counts the times that newer input (typing, a file, a mail part) cancelled the example on its way. */
+  const exampleCancelled = useRef(0);
   const live = kit.mode === 'LIVE';
   // Pilot mode (Goal 41, MOCK only): the person's inventory, read again when the drawer opens.
   const [pilot, setPilot] = useState<PilotInfo | null>(null);
@@ -519,6 +521,13 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(false);
     setRecorded(null);
   };
+  /** Newer input wins: a person who types or picks a file while the example is loading keeps that, and the example never arrives. */
+  const dropExample = () => {
+    if (!example.current) return;
+    example.current = null;
+    exampleCancelled.current += 1;
+    setLoadingExample(false);
+  };
   const change = (next: string, from = '', note = '') => {
     // A pasted text or a mail part is the notice: it replaces the files chosen before. A scan joins them instead.
     setChosen([]);
@@ -529,6 +538,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   };
   const choose = async (list: File[]) => {
     if (!list.length) return;
+    dropExample();
     const mine = ++round.current;
     setBusy(true);
     const files: ChosenFile[] = [];
@@ -597,7 +607,10 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const read = async () => {
     setBusy(true);
     // A click that comes before the example has arrived waits for it, then reads it (the button is not dead).
+    const cancelled = exampleCancelled.current;
     const waited = example.current ? await textToRead(example.current, text) : undefined;
+    // Typing or a file chosen while it waited is newer than the click: that input stays, and this read is dropped.
+    if (cancelled !== exampleCancelled.current) return;
     if (waited === null) {
       setBusy(false);
       return;
@@ -677,7 +690,10 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             label="The notice"
             value={text}
             autoFocus
-            onChange={(event) => change(event.target.value)}
+            onChange={(event) => {
+              dropExample();
+              change(event.target.value);
+            }}
           />
           <FileField
             label="Or choose a file (CSV, JSON or text), or several files (Excel too)"
@@ -742,6 +758,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                 const file = event.target.files?.[0];
                 event.currentTarget.value = '';
                 if (!file) return;
+                dropExample();
                 void base64Of(file)
                   .then((data) =>
                     kit.post<{ name: string; text: string }>('/v1/notice/scan', { name: file.name, data }),
@@ -759,7 +776,13 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               }}
             />
           )}
-          <Mail kit={kit} use={(part, name) => change(part.text, name, folderNote())} />
+          <Mail
+            kit={kit}
+            use={(part, name) => {
+              dropExample();
+              change(part.text, name, folderNote());
+            }}
+          />
           {notes.length > 0 && (
             // How the files were read (slice 2.4c): a mail's attachments and what was left out, and a scan's own text.
             <Lines
