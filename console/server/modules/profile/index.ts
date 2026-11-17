@@ -26,13 +26,13 @@ const SHOWN = 5;
 /** The words of a role, as the People list writes them. A reader has no row there; the route refuses it first. */
 const roleWords = (role: Actor['role']): string => ROLE_LABEL[role as keyof typeof ROLE_LABEL] ?? 'Reader';
 
-/** A name as the log writes a person: "Ben Tan", "Ben Tan (Ops engineer), signed in". */
-const shown = (actor: Actor): string => `${actor.name} (${roleWords(actor.role)})`;
-
-/** True when a name on a line is this person's: the bare name, the log's form, or a test approval's "as" form. */
+/**
+ * True when a log name is this person. The role on an old line can differ from the role now:
+ * "Asha Rao", "Asha Rao (Ops engineer), signed in", or "…, as Asha Rao (Ops engineer)".
+ */
 function isOwn(name: string, actor: Actor): boolean {
-  const mine = shown(actor);
-  return name === actor.name || name.startsWith(mine) || name.includes(`, as ${mine}`);
+  const person = actor.name;
+  return name === person || name.startsWith(`${person} (`) || name.includes(`, as ${person} (`);
 }
 
 /** The person's own lines, newest first, as the Audit filter finds them (`namesOn`, #385). */

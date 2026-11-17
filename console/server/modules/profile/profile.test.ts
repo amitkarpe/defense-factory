@@ -4,13 +4,14 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import type { Profile } from '../../../contract/profile.ts';
 import { namesOn } from '../../../../app/src/core/transfer.ts';
 import { fakeBridge, PAGE, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import { logSource } from '../audit/api.ts';
 import { auditModule } from '../audit/index.ts';
-import { profileModule } from './index.ts';
+import { ownActions, profileModule } from './index.ts';
 
 const at = (n: number) => new Date(Date.UTC(2026, 10, 17, 1, n)).toISOString();
 const line = (n: number, more: Record<string, unknown>) =>
@@ -121,4 +122,30 @@ test('LIVE: an e-mail that the bridge does not have is no e-mail, not a blank', 
   assert.equal(profile.email, null);
   assert.equal(profile.method, 'password');
   assert.equal(profile.since, '');
+});
+
+test('a line kept under an old role is still this person', () => {
+  const line = (id: string, who: string): LedgerEntry => ({
+    id,
+    at: at(1),
+    kind: 'replied',
+    mode: 'LAB',
+    who,
+    what: id,
+    outcome: 'Done.',
+  });
+  const actions = ownActions(
+    [
+      line('old-role', 'Asha Rao (Ops engineer), signed in'),
+      line('test-as', 'TEST approval by agent, as Asha Rao (Ops engineer)'),
+      line('bare', 'Asha Rao'),
+      line('other', 'Mei Lin (Manager), signed in'),
+      line('longer', 'Asha Rao Extra (Ops engineer), signed in'),
+    ],
+    { name: 'Asha Rao', role: 'manager' },
+  );
+  assert.deepEqual(
+    actions.map((action) => action.id),
+    ['old-role', 'test-as', 'bare'],
+  );
 });

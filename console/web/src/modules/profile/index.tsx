@@ -22,7 +22,11 @@ function ProfileView({ kit }: { kit: ViewKit }) {
   useEffect(() => {
     let current = true;
     kit.get<Profile>('/v1/profile/me').then(
-      (answer) => current && setProfile(answer),
+      (answer) => {
+        if (!current) return;
+        setProfile(answer);
+        setError('');
+      },
       (e: Error) => current && setError(e.message),
     );
     return () => {
