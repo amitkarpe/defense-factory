@@ -73,10 +73,10 @@ export function Palette(props: { entries: readonly Entry[] }) {
         </button>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
+        <Dialog.Overlay className="fixed inset-0 z-[65] bg-foreground/30" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="fixed top-24 left-1/2 z-50 w-palette max-w-full -translate-x-1/2 rounded-lg border bg-card shadow-xl"
+          className="fixed top-24 left-1/2 z-[70] w-palette max-w-full -translate-x-1/2 rounded-lg border bg-card shadow-xl"
         >
           <Dialog.Title className="sr-only">Command palette</Dialog.Title>
           <div className="flex items-center gap-2 border-b px-3">
