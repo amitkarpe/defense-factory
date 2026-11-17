@@ -32,17 +32,22 @@ For each new run, explicitly set DF_CONSOLE_MODE=MOCK and use a fresh task-owned
 From the owned checkout's console directory, set the three DF_TASK variables to the existing allocation you own and ports checked free immediately before launch. These required inputs fail closed if unset. The data folder is freshly made outside Git. Then run:
 
 ```sh
-: "${DF_TASK_LAB:?Set the existing lab allocation owned by this task}"
-: "${DF_TASK_PAGE_PORT:?Set a free page port allowed for that allocation}"
-: "${DF_TASK_API_PORT:?Set a different free API port allowed for it}"
-DF_TASK_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/df-mock.XXXXXX")"
-env -u DF_PAGE_PORT -u DF_BRIDGE_PORT -u DF_PILOT_INVENTORY \
-  -u DF_CONSOLE_NAME -u DF_CONSOLE_DEMO \
-  DF_LAB_NAME="$DF_TASK_LAB" DF_CONSOLE_MODE=MOCK \
-  DF_CONSOLE_DIR="$DF_TASK_DATA_DIR" DF_CONSOLE_PORT="$DF_TASK_PAGE_PORT" \
-  DF_CONSOLE_SERVER_PORT="$DF_TASK_API_PORT" DF_APPROVER=test-agent \
-  npm run dev
+(
+  set -eu
+  : "${DF_TASK_LAB:?Set the existing lab allocation owned by this task}"
+  : "${DF_TASK_PAGE_PORT:?Set a free page port allowed for that allocation}"
+  : "${DF_TASK_API_PORT:?Set a different free API port allowed for it}"
+  DF_TASK_DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/df-mock.XXXXXX")"
+  env -u DF_PAGE_PORT -u DF_BRIDGE_PORT -u DF_PILOT_INVENTORY \
+    -u DF_CONSOLE_NAME -u DF_CONSOLE_DEMO \
+    DF_LAB_NAME="$DF_TASK_LAB" DF_CONSOLE_MODE=MOCK \
+    DF_CONSOLE_DIR="$DF_TASK_DATA_DIR" DF_CONSOLE_PORT="$DF_TASK_PAGE_PORT" \
+    DF_CONSOLE_SERVER_PORT="$DF_TASK_API_PORT" DF_APPROVER=test-agent \
+    npm run dev
+)
 ```
+
+The subshell exits on any failed prerequisite (including mktemp); it cannot fall through to the shared data default and leaves the caller's shell settings unchanged.
 
 The historical4400/4408 examples below are NOT a new worker allocation. Use your DF_TASK_PAGE_PORT and DF_TASK_API_PORT for the actual URLs. Do not borrow another worker's lab/ports; config validation is not an occupancy check.
 
