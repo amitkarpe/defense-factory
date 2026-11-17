@@ -151,6 +151,21 @@ actual="$(grep "^npx playwright test" "$T/npx.log" | sed -E 's#.*e2e/lab/([a-z0-
   actual:   $actual"
 ok "every step ran, in order ($(echo "$expected" | wc -w | tr -d ' ') browser tests), and each one is a console spec"
 
+# A spec the default run never calls is still on the skip list (Issue #416). The real script passes.
+# A fixture of the same script that skips notices, even with no switch set, must stop and name that spec.
+bash "$HERE/check-skipped-steps.sh" "$T/npx.log" "$WEB/e2e/lab" \
+  || fail "the real lab run still skips a step that has a console spec"
+ok "the default run calls every console spec, apart from the named opt-in steps"
+cp "$T/lab/e2e.sh" "$T/lab/e2e.real.sh"
+awk 'NR==1{print; print "export DF_E2E_SKIP_NOTICES=1"; next} {print}' "$T/lab/e2e.real.sh" > "$T/lab/e2e.sh"
+run
+[ "$rc" = 0 ] || fail "the fixture run did not finish (exit $rc): $(tail -3 "$T/run.out")"
+skip_out="$(bash "$HERE/check-skipped-steps.sh" "$T/npx.log" "$WEB/e2e/lab" 2>&1)" && fail "a skipped notices step was accepted"
+printf '%s\n' "$skip_out" | grep -qx "STOP: step notices has a console spec (e2e/lab/notices.spec.ts) and is still on the skip list" \
+  || fail "the skip was not named: $skip_out"
+cp "$T/lab/e2e.real.sh" "$T/lab/e2e.sh"
+ok "a step left on the skip list, with its spec still there, stops the check"
+
 # No step was waved through.
 grep -q "not on the console yet: " "$T/run.out" && fail "the run still skips a step: $(grep "not on the console yet: " "$T/run.out")"
 ok "no step was skipped with a 'not on the console yet' line"

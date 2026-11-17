@@ -1,0 +1,19 @@
+#!/bin/bash
+# Goal 42 slice 5.2 (Issue #416). A console spec the default lab run never calls is still skipped.
+# Allowed, each on purpose:
+#   signin.spec.ts, signin-password.spec.ts — opt-in; they need one-time codes.
+#   lab-source.spec.ts — opt-in; it needs a fresh Amazon feed or Inspector.
+#   mailbox.spec.ts — not a step of this run; it needs an AgentMail key.
+set -euo pipefail
+log="${1:?}"
+dir="${2:?}"
+allow=" signin.spec.ts signin-password.spec.ts lab-source.spec.ts mailbox.spec.ts "
+bad=0
+for spec in "$dir"/*.spec.ts; do
+  base="$(basename "$spec")"
+  case "$allow" in *" $base "*) continue ;; esac
+  grep -q "e2e/lab/$base" "$log" && continue
+  echo "STOP: step ${base%.spec.ts} has a console spec (e2e/lab/$base) and is still on the skip list" >&2
+  bad=1
+done
+[ "$bad" = 0 ]
