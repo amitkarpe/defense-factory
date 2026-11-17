@@ -53,18 +53,21 @@ export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): Match
   }
   const handled: Handled[] = [];
   const groups = match.groups.flatMap((g) => {
-    // Handled only when every CVE of the group was fixed on that server (a group with no CVE number is never handled). The newest fix stands for it.
+    // Handled only when every CVE of the group was fixed on that server (a group with no CVE number is never handled).
+    // The CVEs may have been fixed by different fixes: each fix gets its own line, with only its own CVEs and servers.
     const before = g.servers.map((s) => {
       const each = g.cves.map((cve) => done.get(`${s.name}|${g.pkg.toLowerCase()}|${g.fixedVersion}|${cve.toUpperCase()}`));
-      const all = g.cves.length > 0 && each.every((d) => d);
-      return { s, d: all ? each.map((d) => d!).sort((a, b) => b.at.localeCompare(a.at))[0] : undefined };
+      return { s, each: g.cves.length > 0 && each.every((d) => d) ? each.map((d) => d!) : undefined };
     });
-    const fixed = before.filter((b) => b.d);
-    for (const id of new Set(fixed.map((b) => b.d!.entryId))) {
-      const mine = fixed.filter((b) => b.d!.entryId === id);
-      handled.push({ pkg: g.pkg, cves: g.cves, servers: mine.map((b) => b.s.name), at: mine[0].d!.at, entryId: id, by: mine[0].d!.by, result: mine[0].d!.result });
-    }
-    const open = before.filter((b) => !b.d).map((b) => b.s);
+    const byFix = new Map<string, { d: { at: string; by: string; result: string }; cves: Set<string>; servers: Set<string> }>();
+    for (const b of before) b.each?.forEach((d, i) => {
+      const f = byFix.get(d.entryId) ?? { d, cves: new Set<string>(), servers: new Set<string>() };
+      f.cves.add(g.cves[i]);
+      f.servers.add(b.s.name);
+      byFix.set(d.entryId, f);
+    });
+    for (const [entryId, f] of byFix) handled.push({ pkg: g.pkg, cves: g.cves.filter((c) => f.cves.has(c)), servers: g.servers.map((s) => s.name).filter((n) => f.servers.has(n)), at: f.d.at, entryId, by: f.d.by, result: f.d.result });
+    const open = before.filter((b) => !b.each).map((b) => b.s);
     const skippedAt = skipped.get(`${g.pkg} → ${g.fixedVersion}`.toLowerCase());
     return open.length ? [{ ...g, servers: open, ...(skippedAt ? { skippedAt } : {}) }] : [];
   });

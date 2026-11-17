@@ -59,11 +59,11 @@ export interface Backend {
   /** `names` are all the files that were dropped, also those the page could not open: the log names them. */
   drop(inputs: FileInput[], extraProblems: string[], names?: string[]): Promise<DropAnswer>;
   /** Lab with a people list, and sample data: a critical fix comes back as a PendingFix. It waits for a manager (on sample data: the Team leader), and nothing has run. */
-  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal): Promise<Proof | PendingFix>;
+  approve(answer: DropAnswer, chosen: FixGroup[], onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal, who?: string): Promise<Proof | PendingFix>;
   /** Follows a fix that the bridge started by itself (a promoted fix type). Lab only. */
   followRun?(runId: string, onUpdate: (results: TargetResult[]) => void, signal?: AbortSignal): Promise<Proof>;
   /** The second approval of a critical fix, by the named manager (on sample data: the Team leader). Only then the fix runs. */
-  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal): Promise<Proof>;
+  second?(pending: PendingFix, manager: string, onUpdate: (results: TargetResult[]) => void, windowReason?: string, signal?: AbortSignal, who?: string): Promise<Proof>;
   /** Declines a critical fix that waits for the second approval. */
   declineSecond?(pending: PendingFix, reason: string): Promise<void>;
   decline(answer: DropAnswer, chosen: FixGroup[], reason: string): Promise<void>;
@@ -174,9 +174,10 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
   /** When each notice arrived: the 7-day clock of a critical fix starts there, as in the lab. */
   const arrived = new WeakMap<DropAnswer, string>();
   const whatOf = (chosen: FixGroup[]) => `${chosen.map((g) => `${g.pkg} → ${g.fixedVersion}`).join(", ")} on ${plural(countServers(chosen), "server")}`;
-  /** Runs an approved sample fix and writes its log line. `names` are set on a critical fix with two approvals. */
-  async function run(answer: DropAnswer, chosen: FixGroup[], plan: Plan, onUpdate: (results: TargetResult[]) => void, names?: Pick<Proof, "approver" | "secondApprover" | "critical" | "doer">): Promise<Proof> {
-    const entryId = addEntry(store, { kind: "approved", mode: "MOCK", ...(names?.secondApprover ? { who: names.secondApprover } : {}), what: whatOf(chosen), outcome: "Started" })[0].id;
+  /** Runs an approved sample fix and writes its log line. `names` are set on a critical fix with two approvals. `who` is the console person who decided it; it goes on the log line itself. */
+  async function run(answer: DropAnswer, chosen: FixGroup[], plan: Plan, onUpdate: (results: TargetResult[]) => void, names?: Pick<Proof, "approver" | "secondApprover" | "critical" | "doer">, who?: string): Promise<Proof> {
+    const by = who ?? names?.secondApprover;
+    const entryId = addEntry(store, { kind: "approved", mode: "MOCK", ...(by ? { who: by } : {}), what: whatOf(chosen), outcome: "Started" })[0].id;
     const results = await runPlan(plan, provider(), { pauseMs: SAMPLE_PAUSE_MS, onUpdate });
     const sum = summarize(results);
     const leftOut = leftOutOf(answer.match, chosen, answer.problems, OPERATOR);
@@ -221,7 +222,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       arrived.set(answer, dropped.at);
       return answer;
     },
-    async approve(answer, chosen, onUpdate, windowReason) {
+    async approve(answer, chosen, onUpdate, windowReason, _signal, who) {
       sampleWindowGate(chosen, windowReason);
       const plan = await makePlan(answer.files, chosen);
       // A critical fix (Goal 8): this is the first approval, by the L1 ops engineer. Nothing runs; the Team leader gives the second one.
@@ -234,9 +235,9 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
         waiting.set(pendingId, { answer, chosen, plan, why, receivedAt: arrived.get(answer) ?? plan.createdAt, at: Date.now(), entryId: first.id });
         return { pendingId, plan, first: OPERATOR, managers: [SAMPLE_TEAM_LEADER], why, servers: countServers(chosen) };
       }
-      return run(answer, chosen, plan, onUpdate);
+      return run(answer, chosen, plan, onUpdate, undefined, who);
     },
-    async second(pending, manager, onUpdate, windowReason) {
+    async second(pending, manager, onUpdate, windowReason, _signal, who) {
       const p = waiting.get(pending.pendingId);
       if (!p) throw new Error("This approval is not known any more. Drop the files again.");
       sampleWindowGate(p.chosen, windowReason);
@@ -245,7 +246,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       waiting.delete(pending.pendingId);
       updateEntry(store, p.entryId, { outcome: SAMPLE_FIRST_APPROVED });
       // What runs is what the engineer approved: the kept plan, not the one the page sends back.
-      return run(p.answer, p.chosen, p.plan, onUpdate, { approver: OPERATOR, secondApprover: manager, critical: { why: p.why, receivedAt: p.receivedAt }, doer: SAMPLE_DOER });
+      return run(p.answer, p.chosen, p.plan, onUpdate, { approver: OPERATOR, secondApprover: manager, critical: { why: p.why, receivedAt: p.receivedAt }, doer: SAMPLE_DOER }, who);
     },
     async declineSecond(pending, reason) {
       const p = waiting.get(pending.pendingId);
