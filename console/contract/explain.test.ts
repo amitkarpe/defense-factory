@@ -186,6 +186,8 @@ test('the next step fits the reader: ask, pick a person, or sign in', () => {
   assert.equal(viewerOf(true, true), 'asks');
   assert.equal(viewerOf(false, true), 'live-reader');
   assert.equal(viewerOf(false, false), 'sample-reader');
+  assert.equal(viewerOf(true, true, true), 'pilot-reader');
+  assert.match(part(explain(row(), 'pilot-reader'), 'Next step'), /^Pilot mode only reads/);
 });
 
 test('a file with 0 rows says to drop it again as CSV, Excel or JSON, not "A person reads the rows"', () => {

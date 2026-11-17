@@ -765,7 +765,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                     </p>
                   )}
                   <ReadingPanel
-                    parts={explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live)).parts}
+                    parts={
+                      explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
+                    }
                   />
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />

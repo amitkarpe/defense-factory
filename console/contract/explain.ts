@@ -20,11 +20,11 @@ export interface Explanation {
   parts: Reading[];
 }
 
-/** Who reads: a person who may ask to fix, a signed-out reader in Sample, a signed-out reader in LIVE. */
-export type Viewer = 'asks' | 'sample-reader' | 'live-reader';
+/** Who reads: a person who may ask to fix, a signed-out reader in Sample, a signed-out reader in LIVE, or anyone in pilot mode (read only). */
+export type Viewer = 'asks' | 'sample-reader' | 'live-reader' | 'pilot-reader';
 
-export const viewerOf = (mayAsk: boolean, live: boolean): Viewer =>
-  mayAsk ? 'asks' : live ? 'live-reader' : 'sample-reader';
+export const viewerOf = (mayAsk: boolean, live: boolean, pilot = false): Viewer =>
+  pilot ? 'pilot-reader' : mayAsk ? 'asks' : live ? 'live-reader' : 'sample-reader';
 
 const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
@@ -65,15 +65,19 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
     next.push('Read the notice again in a few minutes: the scanner may not be finished with these servers.');
   if (row.items === 0) next.push(NO_ROWS);
   if (row.state === 'fixes') {
-    const who =
-      viewer === 'asks'
-        ? 'Ask'
-        : viewer === 'live-reader'
-          ? 'Sign in to ask'
-          : 'Pick a person in the header to ask';
-    next.push(
-      `${who} to fix. A manager decides in Approvals${critical.length ? ', and a critical fix then needs a second manager' : ''}.`,
-    );
+    // Pilot mode is read only: nothing is recorded, so no fix is offered there.
+    if (viewer === 'pilot-reader') next.push('Pilot mode only reads: nothing is recorded and nothing runs.');
+    else {
+      const who =
+        viewer === 'asks'
+          ? 'Ask'
+          : viewer === 'live-reader'
+            ? 'Sign in to ask'
+            : 'Pick a person in the header to ask';
+      next.push(
+        `${who} to fix. A manager decides in Approvals${critical.length ? ', and a critical fix then needs a second manager' : ''}.`,
+      );
+    }
   }
   if (row.items > 0 && (row.state === 'person' || row.person.length || row.problems.length))
     next.push('A person reads the rows marked for a person and decides. Nothing runs.');
