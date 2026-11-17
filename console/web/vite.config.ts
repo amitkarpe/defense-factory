@@ -43,7 +43,7 @@ export default defineConfig({
     port: pagePort,
     strictPort: true,
     fs: {
-      allow: ['.', '../contract', '../../app/src/core'],
+      allow: ['.', '../contract', '../../app/src/core', '../../lab/scenarios'],
       deny: [
         '.env',
         '.env.*',

@@ -3,7 +3,8 @@ import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../..
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
-import { textToRead } from './example.ts';
+import { SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
+import LAB_EXAMPLE from '../../../../../lab/scenarios/lab-advisory.csv?raw';
 import { fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
@@ -500,11 +501,6 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [chosen, setChosen] = useState<ChosenFile[]>([]);
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
-  /** The example that is on its way (it fills the box when it arrives). A click on Read meanwhile waits for it. */
-  const example = useRef<Promise<string> | null>(null);
-  const [loadingExample, setLoadingExample] = useState(false);
-  /** Counts the times that newer input (typing, a file, a mail part) cancelled the example on its way. */
-  const exampleCancelled = useRef(0);
   const live = kit.mode === 'LIVE';
   // Pilot mode (Goal 41, MOCK only): the person's inventory, read again when the drawer opens.
   const [pilot, setPilot] = useState<PilotInfo | null>(null);
@@ -521,13 +517,6 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     setBusy(false);
     setRecorded(null);
   };
-  /** Newer input wins: a person who types or picks a file while the example is loading keeps that, and the example never arrives. */
-  const dropExample = () => {
-    if (!example.current) return;
-    example.current = null;
-    exampleCancelled.current += 1;
-    setLoadingExample(false);
-  };
   const change = (next: string, from = '', note = '') => {
     // A pasted text or a mail part is the notice: it replaces the files chosen before. A scan joins them instead.
     setChosen([]);
@@ -538,7 +527,6 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   };
   const choose = async (list: File[]) => {
     if (!list.length) return;
-    dropExample();
     const mine = ++round.current;
     setBusy(true);
     const files: ChosenFile[] = [];
@@ -605,22 +593,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     (chosen.length > 0 || answers.length === 1) &&
     (answers.some((answer) => answer.fixes.length > 0) || toAnswer.length > 0);
   const read = async () => {
-    setBusy(true);
-    // A click that comes before the example has arrived waits for it, then reads it (the button is not dead).
-    const cancelled = exampleCancelled.current;
-    const waited = example.current ? await textToRead(example.current, text) : undefined;
-    // Typing or a file chosen while it waited is newer than the click: that input stays, and this read is dropped.
-    if (cancelled !== exampleCancelled.current) return;
-    if (waited === null) {
-      setBusy(false);
-      return;
-    }
-    setBusy(true); // the example's arrival cleared the old answer, and with it the busy mark
-    const body = waited ?? text;
-    const files = waited === undefined ? chosen : [];
-    // The mail that was open at the click is not the input when the example was submitted: it is not completed.
-    const mailRead = waited === undefined ? mail : '';
     const mine = ++round.current;
+    setBusy(true);
     setError('');
     setAnswers([]);
     setRecorded(null);
@@ -629,15 +603,15 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
       // Several chosen files go in one body: MOCK answers one row per file, LIVE one row for the merged set.
       const found = await kit.post<NoticeRow | NoticeRow[]>(
         live ? '/v1/notice/match' : '/v1/notice/read',
-        files.length
-          ? { files: files.map((f) => ({ name: f.name, text: f.text })) }
-          : { name: live ? pastedName(body) : TABLE_NAME, text: body },
+        chosen.length
+          ? { files: chosen.map((f) => ({ name: f.name, text: f.text })) }
+          : { name: live ? pastedName(text) : TABLE_NAME, text },
       );
       if (mine === round.current) setAnswers(Array.isArray(found) ? found : [found]);
       // A mail of the mail folder that was read moves into its folder "read", as the old page moved it (slice 2.4c).
-      if (mailRead && live && mine === round.current)
+      if (mail && live && mine === round.current)
         await kit
-          .post('/v1/operations/commands/mail-done', { input: { names: [mailRead] } })
+          .post('/v1/operations/commands/mail-done', { input: { names: [mail] } })
           .catch(() => undefined);
     } catch (e) {
       if (mine === round.current) setError(e instanceof Error ? e.message : 'The notice could not be read.');
@@ -692,10 +666,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             label="The notice"
             value={text}
             autoFocus
-            onChange={(event) => {
-              dropExample();
-              change(event.target.value);
-            }}
+            onChange={(event) => change(event.target.value)}
           />
           <FileField
             label="Or choose a file (CSV, JSON or text), or several files (Excel too)"
@@ -731,21 +702,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           )}
           <Button
             type="button"
-            onClick={() => {
-              const coming = kit.get<{ text: string }>('/v1/notice/example').then((e) => e.text);
-              example.current = coming;
-              setLoadingExample(true);
-              coming
-                .then((fetched) => {
-                  if (example.current === coming) change(fetched);
-                })
-                .catch((e: Error) => say(e.message, 'danger'))
-                .finally(() => {
-                  if (example.current !== coming) return;
-                  example.current = null;
-                  setLoadingExample(false);
-                });
-            }}
+            // The example is part of the page (no request): it fills the box at once, so nothing can arrive late.
+            onClick={() => change(live ? LAB_EXAMPLE : SAMPLE_ADVISORY_CSV)}
           >
             Use the example
           </Button>
@@ -760,7 +718,6 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                 const file = event.target.files?.[0];
                 event.currentTarget.value = '';
                 if (!file) return;
-                dropExample();
                 void base64Of(file)
                   .then((data) =>
                     kit.post<{ name: string; text: string }>('/v1/notice/scan', { name: file.name, data }),
@@ -778,13 +735,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               }}
             />
           )}
-          <Mail
-            kit={kit}
-            use={(part, name) => {
-              dropExample();
-              change(part.text, name, folderNote());
-            }}
-          />
+          <Mail kit={kit} use={(part, name) => change(part.text, name, folderNote())} />
           {notes.length > 0 && (
             // How the files were read (slice 2.4c): a mail's attachments and what was left out, and a scan's own text.
             <Lines
@@ -792,11 +743,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               lines={notes.map((note, i) => ({ id: `${i}:${note}`, part: 'reading-note', text: note }))}
             />
           )}
-          <Button
-            type="submit"
-            look="primary"
-            disabled={busy || (!chosen.length && !text.trim() && !loadingExample)}
-          >
+          <Button type="submit" look="primary" disabled={busy || (!chosen.length && !text.trim())}>
             {busy ? 'Reading' : 'Read'}
           </Button>
           {error && (

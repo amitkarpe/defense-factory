@@ -734,18 +734,13 @@ test('Notice: a product at or above the fixed version is shown as no action', as
   await shot(page, 'notice-at-or-above');
 });
 
-// Demo bugs. A click on Read that comes before "Use the example" has arrived is not lost, and the note "Recorded. ..."
-// never covers the Ask button (it sits to the left of the drawer).
+// Demo bugs. "Use the example" fills the box at once (the example is part of the page), so Read right after it works
+// at the first click, and the note "Recorded. ..." never covers the Ask button (it sits to the left of the drawer).
 test('Notice: Read right after the example works at the first click, and the note does not cover Ask', async ({
   page,
 }) => {
   await open(page, '/notice');
   await as(page, 'Ben Tan');
-  // The example comes slowly: a person's click on Read comes while it is still on its way.
-  await page.route('**/v1/notice/example', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 800));
-    await route.continue();
-  });
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('button', { name: 'Use the example' }).click();
