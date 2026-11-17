@@ -78,5 +78,65 @@ test('a stopped fix shows both servers, in whatever order the run listed them', 
 
   const said = note(page, /stopped/i);
   await expect(said.first()).toBeVisible({ timeout: 60_000 });
-  expect(stoppedFixGaps(await said.first().innerText(), FIRST, HELD), STOPPED_FIX).toEqual([]);
+  const noteText = await said.first().innerText();
+
+  // The note names who is not fixed. Only this server's own proof line says it was not sent a command.
+  const what = 'openssl on 2 servers';
+  await page.route('**/v1/audit/entries?*', (route) => {
+    if (!route.request().url().includes('/v1/audit/entries?')) return route.continue();
+    return route.fulfill({
+      json: {
+        total: 1,
+        rev: 'stopped',
+        asOf: '2026-11-17T10:00:00.000Z',
+        data: [
+          {
+            id: 'stopped-fix',
+            at: '2026-11-17T10:00:00.000Z',
+            kind: 'approved',
+            mode: 'MOCK',
+            who: 'Mei Lin',
+            what,
+            outcome: 'Stopped. 0 of 2 servers fixed',
+            approval: 'HUMAN',
+            proof: {
+              plan: {
+                files: ['advisory-stopped.csv'],
+                createdAt: '2026-11-17T10:00:00.000Z',
+                targets: [{ server: FIRST }, { server: HELD }],
+              },
+              finishedAt: '2026-11-17T10:00:00.000Z',
+              openItems: [],
+              batches: [{ state: 'stopped' }],
+              // The same package order as the run: the held server's rows are not-started.
+              results: [
+                { server: FIRST, pkg: 'curl-minimal', status: 'fixed', note: 'checked', fixedVersion: '1' },
+                {
+                  server: HELD,
+                  pkg: 'curl-minimal',
+                  status: 'not-started',
+                  note: 'Not touched, because the fix did not complete on lab-web-1.',
+                  fixedVersion: '1',
+                },
+                { server: FIRST, pkg: 'sudo', status: 'needs-person', note: 'a person', fixedVersion: '1' },
+                {
+                  server: HELD,
+                  pkg: 'sudo',
+                  status: 'not-started',
+                  note: 'Not touched, because the fix did not complete on lab-web-1.',
+                  fixedVersion: '1',
+                },
+              ],
+            },
+          },
+        ],
+      },
+    });
+  });
+  await open(page, '/audit');
+  await page.getByRole('button', { name: what }).click();
+  const proof = page.getByRole('dialog');
+  await expect(proof).toBeVisible();
+  const seen = [noteText, await proof.innerText()].join('\n');
+  expect(stoppedFixGaps(seen, FIRST, HELD), STOPPED_FIX).toEqual([]);
 });
