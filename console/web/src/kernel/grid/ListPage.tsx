@@ -3,6 +3,7 @@
 import { useDataProvider, type CrudFilter } from '@refinedev/core';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useSearchParams } from 'react-router';
 import { DoorError, newKey } from '../data/door.ts';
 import { useMay } from '../data/may.ts';
 import { SEARCH, allowed } from '../data/providers.ts';
@@ -21,6 +22,7 @@ import {
   EmptyIcon,
   ErrorState,
   Fields,
+  ReadingPanel,
   FilterIcon,
   Menu,
   MenuCheck,
@@ -100,6 +102,33 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   const { selection } = picked;
   const [open, setOpen] = useState<T | null>(null);
   const frame = useRef<HTMLDivElement>(null);
+  // An address `?open=<id>` opens that row once the list is loaded. A name that is no row says so, and nothing opens.
+  const [params] = useSearchParams();
+  const wanted = params.get('open');
+  const opened = useRef<string | null>(null);
+  const [missing, setMissing] = useState<string | null>(null);
+  useEffect(() => {
+    if (!wanted) {
+      opened.current = null;
+      setMissing(null);
+      return;
+    }
+    if (opened.current === wanted || cache.total === null) return;
+    const hit = cache.find((line) => page.id(line) === wanted);
+    if (hit) {
+      opened.current = wanted;
+      setMissing(null);
+      setOpen(() => hit);
+      return;
+    }
+    const loaded =
+      cache.total <= 200 &&
+      Array.from({ length: cache.total }, (_, i) => cache.cell(i).state === 'ready').every(Boolean);
+    if (loaded) {
+      opened.current = wanted;
+      setMissing(wanted);
+    }
+  }, [wanted, cache, cache.version, page]);
 
   const row = useCallback(
     (index: number): T | null => {
@@ -256,7 +285,12 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   };
   // An open drawer follows the newest copy of its row: the list asks the source again every few seconds, so a proof
   // that the scanner fills in later shows in the drawer without closing it (G41 slice 2.3b).
-  const detail = open ? page.detail(cache.find((row) => page.id(row) === page.id(open)) ?? open) : null;
+  const detail = open
+    ? page.detail(cache.find((row) => page.id(row) === page.id(open)) ?? open, {
+        mode: meta.mode,
+        may: (action) => allowed(meta, action),
+      })
+    : null;
   const firstError = cache.firstError();
 
   return (
@@ -352,6 +386,12 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
           ))}
       </div>
 
+      {missing && (
+        <p role="status" data-part="open-missing" className="rounded-lg border bg-card p-3 text-sm">
+          No {page.noun[0]} named “{missing}” was found in this list.
+        </p>
+      )}
+
       {firstError ? (
         <ErrorState
           title={`Could not load the ${page.noun[1]}`}
@@ -402,15 +442,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         onPrint={detail?.print ? () => window.print() : undefined}
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
-        {detail?.panel && (
-          <section aria-label="In plain words" data-part="explain" className="mb-4 space-y-2 text-sm">
-            {detail.panel.map((part) => (
-              <p key={part.label} data-part={`explain-${part.label.toLowerCase().replace(' ', '-')}`}>
-                <strong>{part.label}.</strong> {part.text}
-              </p>
-            ))}
-          </section>
-        )}
+        {detail?.panel && <ReadingPanel parts={detail.panel} />}
         {detail && <Fields fields={detail.fields} />}
       </Drawer>
     </div>

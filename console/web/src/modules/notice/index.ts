@@ -1,7 +1,7 @@
 // The Notice page (docs/foundation/M2.md, slice 4): notices read and matched to the sample servers, as the old
 // page does on sample data. The list is the sample notices; "Read a notice" reads a pasted one. Nothing runs.
 // LIVE (M3 slice 4): "Read a notice" asks the bridge, read-only. Sources: how fresh the fixed versions are.
-import { explainNotice } from '../../../../contract/explain.ts';
+import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
 import type { ListPage, PageModule, ViewPage } from '../../kernel/module.ts';
 import { NoticeIcon, SourcesIcon } from '../../kernel/ui/index.ts';
@@ -43,7 +43,12 @@ const notices: ListPage<NoticeRow> = {
   defaultSort: { sort: 'order', order: 'asc' },
   filters: [{ id: 'state', title: 'State' }],
   search: 'Search by file name',
-  detail: (n) => ({ title: n.id, about: n.stateText, fields: noticeFields(n), panel: explainNotice(n) }),
+  detail: (n, viewer) => ({
+    title: n.id,
+    about: n.stateText,
+    fields: noticeFields(n),
+    panel: explainNotice(n, viewerOf(viewer.may('operations.fix-run'), viewer.mode === 'LIVE')).parts,
+  }),
   actions: [],
   empty: {
     title: 'No sample notices here',

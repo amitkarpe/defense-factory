@@ -37,7 +37,6 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
-import { explainNotice, NO_SAMPLES, NOT_IN_LOG } from '../../../contract/explain.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
 import { splitEntry } from '../../../../app/src/core/register.ts';
@@ -278,6 +277,17 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
 }
 
 /**
+ * MOCK: two sample rows carry what only pilot mode and LIVE fill, so the list shows those lines in Sample too: one
+ * "handled before" line and the four answers. Fixed sample facts; they are not read from the file.
+ */
+const SAMPLE_EXTRAS: Record<string, Partial<NoticeRow>> = {
+  'earned-vim-notice.csv': {
+    handled: ['vim-minimal (CVE-2026-73077) on 2 servers: handled before on 2026-11-10.'],
+  },
+  'fleet-batches-notice.csv': { answers: { fix: 0, hosted: 0, notOurs: 1, person: 0 } },
+};
+
+/**
  * Pilot mode (Goal 41): one notice on the person's inventory, as the old pilot page read it (backend.ts, sampleBackend
  * with a pilot): the inventory is the one source of what is installed and of the register; a row that nothing can
  * answer goes to a person. Every row gets one of the four answers. An inventory that cannot be read refuses the notice.
@@ -446,7 +456,13 @@ export function noticeModule(source?: Source): ServerModule {
       const log = source ?? logSource(kit.mode);
       // Pilot mode (MOCK only): the person brings the notices, so the invented sample notices are not listed.
       const pilot = !live && !!process.env.DF_PILOT_INVENTORY;
-      const rows = live || pilot ? [] : sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
+      const rows =
+        live || pilot
+          ? []
+          : sampleNotices().map((f, order) => ({
+              ...readNotice(f.name, f.text, order),
+              ...SAMPLE_EXTRAS[f.name],
+            }));
       const list: ListDef<NoticeRow> = {
         rev: () => 'sample',
         rows: () => rows,
@@ -457,16 +473,6 @@ export function noticeModule(source?: Source): ServerModule {
         search: (rows, q) => rows.filter((row) => row.id.toLowerCase().includes(q.toLowerCase())),
       };
       listRoutes(kit, '/v1/notice/samples', 'notice.read', list);
-      // A reading of one sample notice, from the fields already on its row (contract/explain.ts: the one builder that
-      // the page's drawer uses too). The seam for the AgentCore reader later. A name that is not a row is refused
-      // (MOCK). LIVE and pilot mode list no sample rows, so there the answer says so with 200, not 404.
-      kit.get('/v1/notice/explain', 'notice.read', (c) => {
-        const id = c.req.query('id') ?? '';
-        const row = rows.find((item) => item.id === id);
-        if (row) return c.json({ id: row.id, found: true, reading: explainNotice(row) });
-        if (!rows.length) return c.json({ id, found: false, reading: [{ label: 'What', text: NO_SAMPLES }] });
-        throw new Refusal(404, NOT_IN_LOG);
-      });
       // The reply for the sender of one notice (Goal 42, M1 slice 1.1): a read of the log, like the Audit list.
       // A person only (a notice's rows may name a server and a proof), and `now` is the page's own clock.
       kit.get('/v1/notice/reply', 'notice.reply', (c) => {
