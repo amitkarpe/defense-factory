@@ -309,39 +309,26 @@ scanner_rc=0; scanner_out="$("$HERE/tools/scanner-check.sh" 2>&1)" || scanner_rc
 printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 [ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
 # Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is ready
-# in under a minute (run 5: 22 s), so the wait is 10 minutes. If a server is still not online and this run made the stack,
-# ONE fresh try follows (lab.sh down, then up, as step 1), another 10 minutes, and only then the run stops.
-wait_ready() { # step-3-wait: lab/tools/test-scanner-check.sh finds the first wait by this tag, not by its loop count
-  ready=""
-  for _ in $(seq 1 30); do
-    curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
-    ready="$(python3 -c 'import json,sys
+# in under a minute (run 5: 22 s), so the wait is 10 minutes. No retry here: the exit trap deletes the stack this run made, and the run is started again.
+ready=""
+for _ in $(seq 1 30); do # step-3-wait: lab/tools/test-scanner-check.sh finds this wait by the tag, not by its loop count
+  curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
+  ready="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
 print("yes" if len(s)==2 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers.json")"
-    [ -n "$ready" ] && break
-    sleep 20
-  done
-}
-wait_ready
-if [ -z "$ready" ] && made_stack; then
+  [ -n "$ready" ] && break
+  sleep 20
+done
+if [ -z "$ready" ]; then
   not_online="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
 print(", ".join(x["name"] for x in s if not x["online"]) or ("a server" if len(s) < 2 else ""))' "$OUT/servers.json")"
-  if [ -n "$not_online" ]; then
-    say "    server $not_online did not boot; one fresh try"
-    # The first "Creating" line is no proof for the second stack: the old log is kept apart and ownership starts again, so the exit trap
-    # deletes only a stack that this retry's own "up" created (not one that another invocation made after our "down").
-    TRIED_UP=""
-    "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1 || { echo "STOP: the fresh try could not delete the servers: run lab/lab.sh down." >&2; exit 1; }
-    /bin/mv "$OUT/lab-up.log" "$OUT/lab-up-first.log"
-    TRIED_UP=1
-    "$HERE/lab.sh" up >> "$OUT/lab-up.log" 2>&1 || { echo "STOP: the fresh try could not create the servers." >&2; exit 1; }
-    wait_ready
-  fi
+  if [ -n "$not_online" ]; then echo "STOP: server $not_online did not boot in 10 min; rerun." >&2
+  else echo "STOP: the scanner was not ready in 10 minutes; rerun." >&2; fi
+  exit 1
 fi
-[ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 10 minutes (and one fresh try, if a server did not boot)." >&2; exit 1; }
 say "    ready: $(python3 -c 'import json,sys; print(", ".join("%s %d findings" % (x["name"], x["findings"]) for x in json.load(open(sys.argv[1]))["servers"]))' "$OUT/servers.json")"
 
 versions() { # the installed versions on both servers, read from AWS without the bridge
