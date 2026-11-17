@@ -8,7 +8,7 @@ import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts'
 import { listRoutes } from '../../kernel/list.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import type { Reader } from '../../kernel/db.ts';
-import { COMMANDS, operationRows } from './commands.ts';
+import { COMMANDS, NOT_APPROVALS, operationRows } from './commands.ts';
 import { FIX_SAMPLE } from './fixes.ts';
 import { OPERATIONS_ACTIONS } from './actions.ts';
 import { windowFor } from '../automation/api.ts';
@@ -140,9 +140,9 @@ export function operationsModule(): ServerModule {
       // Every request of every Operations command, newest first: the second person decides in Requests.
       const windowNow = (read: Reader) => windowFor(read, live ? 'LAB' : 'MOCK');
       const asked = (read: Reader, window = windowNow(read)) =>
-        COMMANDS.flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action), window)).sort(
-          (a, b) => b.askedAt.localeCompare(a.askedAt),
-        );
+        COMMANDS.filter((cmd) => !NOT_APPROVALS.has(cmd.action))
+          .flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action), window))
+          .sort((a, b) => b.askedAt.localeCompare(a.askedAt));
       listRoutes(kit, '/v1/operations/requests', 'operations.read', {
         // The window is part of a row's words, so a changed window is a new list, even when no request changed.
         rev: (read) => {

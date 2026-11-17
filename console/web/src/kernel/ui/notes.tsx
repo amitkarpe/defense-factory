@@ -45,6 +45,7 @@ export function Notes() {
   return (
     <div
       role="status"
+      data-part="notes"
       aria-live="polite"
       className="pointer-events-none fixed right-4 bottom-4 z-[60] flex max-w-[calc(100vw-2rem)] flex-col gap-2"
     >

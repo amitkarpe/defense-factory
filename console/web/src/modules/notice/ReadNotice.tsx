@@ -3,6 +3,7 @@ import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../..
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
+import { textToRead } from './example.ts';
 import { fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
@@ -499,6 +500,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [chosen, setChosen] = useState<ChosenFile[]>([]);
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
   const round = useRef(0);
+  /** The example that is on its way (it fills the box when it arrives). A click on Read meanwhile waits for it. */
+  const example = useRef<Promise<string> | null>(null);
+  const [loadingExample, setLoadingExample] = useState(false);
   const live = kit.mode === 'LIVE';
   // Pilot mode (Goal 41, MOCK only): the person's inventory, read again when the drawer opens.
   const [pilot, setPilot] = useState<PilotInfo | null>(null);
@@ -591,8 +595,17 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     (chosen.length > 0 || answers.length === 1) &&
     (answers.some((answer) => answer.fixes.length > 0) || toAnswer.length > 0);
   const read = async () => {
-    const mine = ++round.current;
     setBusy(true);
+    // A click that comes before the example has arrived waits for it, then reads it (the button is not dead).
+    const waited = example.current ? await textToRead(example.current, text) : undefined;
+    if (waited === null) {
+      setBusy(false);
+      return;
+    }
+    setBusy(true); // the example's arrival cleared the old answer, and with it the busy mark
+    const body = waited ?? text;
+    const files = waited === undefined ? chosen : [];
+    const mine = ++round.current;
     setError('');
     setAnswers([]);
     setRecorded(null);
@@ -601,9 +614,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
       // Several chosen files go in one body: MOCK answers one row per file, LIVE one row for the merged set.
       const found = await kit.post<NoticeRow | NoticeRow[]>(
         live ? '/v1/notice/match' : '/v1/notice/read',
-        chosen.length
-          ? { files: chosen.map((f) => ({ name: f.name, text: f.text })) }
-          : { name: live ? pastedName(text) : TABLE_NAME, text },
+        files.length
+          ? { files: files.map((f) => ({ name: f.name, text: f.text })) }
+          : { name: live ? pastedName(body) : TABLE_NAME, text: body },
       );
       if (mine === round.current) setAnswers(Array.isArray(found) ? found : [found]);
       // A mail of the mail folder that was read moves into its folder "read", as the old page moved it (slice 2.4c).
@@ -700,12 +713,21 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           )}
           <Button
             type="button"
-            onClick={() =>
-              void kit
-                .get<{ text: string }>('/v1/notice/example')
-                .then((e) => change(e.text))
+            onClick={() => {
+              const coming = kit.get<{ text: string }>('/v1/notice/example').then((e) => e.text);
+              example.current = coming;
+              setLoadingExample(true);
+              coming
+                .then((fetched) => {
+                  if (example.current === coming) change(fetched);
+                })
                 .catch((e: Error) => say(e.message, 'danger'))
-            }
+                .finally(() => {
+                  if (example.current !== coming) return;
+                  example.current = null;
+                  setLoadingExample(false);
+                });
+            }}
           >
             Use the example
           </Button>
@@ -745,7 +767,11 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               lines={notes.map((note, i) => ({ id: `${i}:${note}`, part: 'reading-note', text: note }))}
             />
           )}
-          <Button type="submit" look="primary" disabled={busy || (!chosen.length && !text.trim())}>
+          <Button
+            type="submit"
+            look="primary"
+            disabled={busy || (!chosen.length && !text.trim() && !loadingExample)}
+          >
             {busy ? 'Reading' : 'Read'}
           </Button>
           {error && (

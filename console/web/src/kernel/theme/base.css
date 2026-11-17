@@ -89,6 +89,18 @@
   animation: none !important;
   caret-color: transparent !important;
 }
+/* A note sits at the bottom right. With the drawer open it moves to the drawer's left, so it never covers the drawer's
+   buttons. Where the drawer fills the screen (a phone) it moves to the top of the screen instead. */
+body:has([role='dialog']) [data-part='notes'] {
+  right: calc(var(--df-drawer) + 1rem);
+}
+@media (max-width: 52rem) {
+  body:has([role='dialog']) [data-part='notes'] {
+    top: 1rem;
+    right: 1rem;
+    bottom: auto;
+  }
+}
 /* A fix's proof prints on its own (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer's title and fields on white,
    black text, one column. The sidebar, the list and the buttons do not print, and the print view is always light. */
 @media print {
