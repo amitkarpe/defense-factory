@@ -5,6 +5,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { test } from 'node:test';
+import { NOT_IN_LOG } from '../../../contract/explain.ts';
 import type { NoticeRow } from '../../../contract/notice.ts';
 import { sampleBackend } from '../../../../app/src/backend.ts';
 import { clockFor } from '../../../../app/src/core/critical.ts';
@@ -12,7 +13,7 @@ import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { replyFor } from '../../../../app/src/core/notice.ts';
 import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import type { Page } from '../../kernel/list.ts';
-import { fakeBridge, PAGE, post, server } from '../../test/app.ts';
+import { error, fakeBridge, PAGE, post, server } from '../../test/app.ts';
 import { tempFolder } from '../../test/store.ts';
 import {
   FILES_TOO_LARGE,
@@ -41,6 +42,20 @@ const noProvider = () => {
 const mock = () => server('MOCK', undefined, undefined, [noticeModule()]);
 const read = (s: ReturnType<typeof mock>, text: string, name = 'pasted.csv') =>
   s.call('/v1/notice/read', PAGE, post(JSON.stringify({ name, text })));
+
+test('explain reads one sample row, and a missing notice is not invented', async () => {
+  const s = mock();
+  const ok = await s.call('/v1/notice/explain?id=advisory-sample.csv');
+  assert.equal(ok.status, 200);
+  const body = (await ok.json()) as { id: string; words: string };
+  assert.equal(body.id, 'advisory-sample.csv');
+  assert.match(body.words, /advisory-sample\.csv/);
+  assert.match(body.words, /openssl/);
+  assert.doesNotMatch(body.words, /Bedrock|knowledge base/);
+  const missing = await s.call('/v1/notice/explain?id=not-a-notice.csv');
+  assert.equal(missing.status, 404);
+  assert.equal(await error(missing), NOT_IN_LOG);
+});
 
 test('each sample notice reads as on the old page with sample data', async () => {
   const s = mock();

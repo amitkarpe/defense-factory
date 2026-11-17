@@ -387,6 +387,11 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         onPrint={detail?.print ? () => window.print() : undefined}
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
+        {detail?.panel && (
+          <section aria-label="In plain words" data-part="explain" className="mb-4">
+            <p className="text-sm">{detail.panel}</p>
+          </section>
+        )}
         {detail && <Fields fields={detail.fields} />}
       </Drawer>
     </div>
