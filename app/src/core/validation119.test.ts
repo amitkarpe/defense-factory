@@ -6,7 +6,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { mkdtempSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { gzipSync } from "node:zlib";
@@ -135,6 +135,91 @@ test("F3: a cache that changed after it was read is read again (and a clock that
   assert.equal(loadAlas(file, NOW - 3 * DAY), null); // the note says "an hour ago", the clock says three days ago: not trusted
   writeFileSync(file, gzipSync("<updates></updates>"));
   assert.equal(loadAlas(file, NOW), null);
+});
+
+// A fixed timestamp, put back after the rewrite. The proof is the bytes, not a clock that moved.
+const STAMP = new Date("2020-01-01T00:00:00Z");
+function holdTime(path: string): void {
+  utimesSync(path, STAMP, STAMP);
+}
+function rewriteAt(path: string, data: Buffer | string): void {
+  writeFileSync(path, data);
+  holdTime(path);
+  assert.equal(statSync(path).mtimeMs, STAMP.getTime());
+}
+
+test("F3: an unchanged feed is the same feed the second time", () => {
+  const { file } = cache();
+  holdTime(file);
+  holdTime(alasMetaFile(file));
+  const first = loadAlas(file, NOW);
+  const second = loadAlas(file, NOW);
+  assert.deepEqual(second?.index, first?.index);
+  assert.equal(second?.fetchedAt, iso(NOW - 3600_000));
+});
+
+test("F3: a shorter feed with the old timestamp is not the previous feed", () => {
+  const { file } = cache();
+  holdTime(file);
+  holdTime(alasMetaFile(file));
+  assert.equal(loadAlas(file, NOW)?.index["examplelib|CVE-2026-9101"]?.[0], "2.0.1-1.al2023");
+  const next = gzipSync("<updates></updates>");
+  assert.ok(next.length < statSync(file).size);
+  rewriteAt(file, next);
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("F3: a same-length feed with the old timestamp is not the previous feed", () => {
+  const { file } = cache();
+  holdTime(file);
+  holdTime(alasMetaFile(file));
+  assert.ok(loadAlas(file, NOW));
+  const flipped = Buffer.from(readFileSync(file));
+  flipped[flipped.length - 1] ^= 0xff;
+  assert.equal(flipped.length, statSync(file).size);
+  rewriteAt(file, flipped);
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("F3: a shorter note with the old timestamp is not the previous feed", () => {
+  const { file } = cache();
+  const note = alasMetaFile(file);
+  holdTime(file);
+  holdTime(note);
+  assert.ok(loadAlas(file, NOW));
+  const before = statSync(note).size;
+  rewriteAt(note, "{}");
+  assert.ok(statSync(note).size < before);
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("F3: a same-length note with the old timestamp is not the previous feed", () => {
+  const { file } = cache();
+  const note = alasMetaFile(file);
+  holdTime(file);
+  holdTime(note);
+  assert.ok(loadAlas(file, NOW));
+  const text = readFileSync(note, "utf8");
+  const flipped = text.replace(/"sha256":"([0-9a-f])/, (_m, ch: string) => `"sha256":"${ch === "a" ? "b" : "a"}`);
+  assert.notEqual(flipped, text);
+  assert.equal(Buffer.byteLength(flipped), Buffer.byteLength(text));
+  rewriteAt(note, flipped);
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("F3: a new matching feed and note replace the previous feed", () => {
+  const { file } = cache();
+  const note = alasMetaFile(file);
+  holdTime(file);
+  holdTime(note);
+  assert.ok(loadAlas(file, NOW)?.index["examplelib|CVE-2026-9101"]);
+  const xml = FEED.replace("examplelib", "otherlib");
+  const bytes = gzipSync(xml);
+  rewriteAt(file, bytes);
+  rewriteAt(note, JSON.stringify({ sha256: createHash("sha256").update(bytes).digest("hex"), newestUpdated: "2026-11-09 09:00:00", fetchedAt: iso(NOW - 3600_000) }));
+  const again = loadAlas(file, NOW);
+  assert.equal(again?.index["otherlib|CVE-2026-9101"]?.[0], "2.0.1-1.al2023");
+  assert.equal(again?.index["examplelib|CVE-2026-9101"], undefined);
 });
 
 test("F3: the refresh script checks repomd.xml, writes the note, and keeps the old cache on any mismatch", () => {
