@@ -1,48 +1,34 @@
 // The Fleet page's one tool (M5 slice 6): ask to change a fleet setting. A manager who did not ask decides, in
 // Requests. The server and the bridge check the values; the words of a refusal show as they are.
 // Row 63 (M4 slice 4.3): the old card's example plan and its window state go above the settings' own rows, from the
-// saved settings (a read, which changes nothing).
-import { useCallback, useEffect, useState } from 'react';
+// same rows the list is showing (a read, which changes nothing).
+import { useState } from 'react';
 import type { FleetRow } from '../../../../contract/automation.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import { Button, Drawer, Fields, FleetIcon, Form, say, TextField } from '../../kernel/ui/index.ts';
 import { DEFAULT_FLEET } from '../../../../../app/src/core/fleet.ts';
-import { fleetLines, type FleetLine } from './fleetLines.ts';
+import { fleetLines } from './fleetLines.ts';
 
 const ASKED = 'Asked. A manager who did not ask decides, in Requests.';
-
-/** The two settings as the Fleet page's own list gives them: the words, and the value that made them. */
-interface FleetAnswer {
-  data: FleetRow[];
-}
 
 export function FleetTools({ kit }: { kit: ListToolsKit }) {
   const [open, setOpen] = useState(false);
   const [size, setSize] = useState('');
   const [start, setStart] = useState('');
   const [end, setEnd] = useState('');
-  const [lines, setLines] = useState<FleetLine[] | null>(null);
-  const { get, source } = kit;
-  // One read of the saved settings for the two lines. The hour is read here, once, when the answer comes.
-  const load = useCallback(async () => {
-    try {
-      const answer = await get<FleetAnswer>(source);
-      const batch = answer.data.find((row) => row.id === 'batch')?.batchSize ?? DEFAULT_FLEET.batchSize;
-      const window = answer.data.find((row) => row.id === 'window')?.window ?? null;
-      setLines(fleetLines(batch, window, new Date()));
-    } catch {
-      setLines(null);
-    }
-  }, [get, source]);
-  useEffect(() => {
-    void load();
-  }, [load]);
+  // The same rows the setting list is showing. The list follows the log; a separate read taken once at
+  // open stayed on the default size after the list had moved (lab step 6f: the row said 4, the plan said 2).
+  const saved = kit.rows as FleetRow[];
+  const batch = saved.find((row) => row.id === 'batch');
+  const window = saved.find((row) => row.id === 'window');
+  const lines = saved.length
+    ? fleetLines(batch?.batchSize ?? DEFAULT_FLEET.batchSize, window?.window ?? null, new Date())
+    : null;
   const ask = async (input: object) => {
     try {
       await kit.post('/v1/automation/commands/fleet', { input });
       say(ASKED, 'ok');
       setOpen(false);
-      void load();
     } catch (e) {
       say(e instanceof Error ? e.message : 'The request was not taken.', 'danger');
     }
