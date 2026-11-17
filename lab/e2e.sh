@@ -311,7 +311,7 @@ printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 # Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is ready
 # in under a minute (run 5: 22 s), so the wait is 10 minutes. If a server is still not online and this run made the stack,
 # ONE fresh try follows (lab.sh down, then up, as step 1), another 10 minutes, and only then the run stops.
-wait_ready() {
+wait_ready() { # step-3-wait: lab/tools/test-scanner-check.sh finds the first wait by this tag, not by its loop count
   ready=""
   for _ in $(seq 1 30); do
     curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
@@ -331,7 +331,12 @@ except Exception: s=[]
 print(", ".join(x["name"] for x in s if not x["online"]) or ("a server" if len(s) < 2 else ""))' "$OUT/servers.json")"
   if [ -n "$not_online" ]; then
     say "    server $not_online did not boot; one fresh try"
+    # The first "Creating" line is no proof for the second stack: the old log is kept apart and ownership starts again, so the exit trap
+    # deletes only a stack that this retry's own "up" created (not one that another invocation made after our "down").
+    TRIED_UP=""
     "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1 || { echo "STOP: the fresh try could not delete the servers: run lab/lab.sh down." >&2; exit 1; }
+    /bin/mv "$OUT/lab-up.log" "$OUT/lab-up-first.log"
+    TRIED_UP=1
     "$HERE/lab.sh" up >> "$OUT/lab-up.log" 2>&1 || { echo "STOP: the fresh try could not create the servers." >&2; exit 1; }
     wait_ready
   fi
