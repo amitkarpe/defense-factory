@@ -1,5 +1,7 @@
 // Sample memory (#439 slice 2). This test has its own file because the sample log is one for the whole process: a fix
 // here changes what a read of the same notice says afterwards, so no other test may share the process.
+// Safety rules this test guards: (1) "handled before" is true only when every CVE of the group was fixed, so a CVE that
+// was never handled stays open even on the same package and version; (2) the line names the person who decided.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { NoticeRow } from '../../../contract/notice.ts';
@@ -62,8 +64,23 @@ test('Sample: after a fix, a second read of the same notice says "handled before
   for (const pkg of ['openssl', 'lodash'])
     assert.match(
       after.handled!.find((l) => l.startsWith(pkg)) ?? '',
-      /^\w+ \(CVE-[\d-]+(, CVE-[\d-]+)*\) on \d+ servers?: handled before on \d{4}-\d{2}-\d{2}, by .+: \d+ of \d+ servers fixed and checked\.$/,
+      /^\w+ \(CVE-[\d-]+(, CVE-[\d-]+)*\) on \d+ servers?: handled before on \d{4}-\d{2}-\d{2}, by Mei Lin: \d+ of \d+ servers fixed and checked\.$/,
     );
+  // The same package and version with one more CVE that was never handled: that group stays open, and is not "handled".
+  const withNew = (await (
+    await s.call(
+      '/v1/notice/read',
+      PAGE,
+      post(
+        JSON.stringify({
+          name: SAMPLE_FILE_NAME,
+          text: `${text}CVE-2099-0001,openssl,3.0.7,High,A new one\n`,
+        }),
+      ),
+    )
+  ).json()) as NoticeRow;
+  assert.deepEqual(withNew.fixes.map((f) => f.pkg).sort(), ['curl', 'openssl']);
+  assert.equal(withNew.handled?.length, 1, 'only lodash is handled; openssl has a CVE that was never fixed');
   // A record of it again offers (and the page ticks) only what is still open.
   const again = await send('/v1/operations/commands/notice-drop', 'Ben Tan', {
     input: { name: SAMPLE_FILE_NAME, text },

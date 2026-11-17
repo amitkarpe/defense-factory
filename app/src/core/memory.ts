@@ -39,7 +39,8 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
 
 /**
  * Memory on sample data. The sample servers are invented and a sample fix changes nothing, so their versions never move.
- * A server counts as handled for a group when an earlier sample fix confirmed that same package and version on it.
+ * A server counts as handled for a group when an earlier sample fix confirmed that same package, version and every CVE of the group on it.
+ * The CVE matters: the same package at the same version can have a CVE that was never asked, and that one stays open.
  * The rest of the group stays on the list, ticked as usual. A skipped group was never fixed, so it stays open.
  */
 export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): MatchResult {
@@ -47,12 +48,17 @@ export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): Match
   const skipped = new Map<string, string>();
   for (const e of [...entries].sort((a, b) => a.at.localeCompare(b.at))) {
     if (e.kind !== "approved" || e.mode !== "MOCK" || !e.proof) continue;
-    for (const r of e.proof.results) if (r.status === "fixed") done.set(`${r.server}|${r.pkg.toLowerCase()}|${r.fixedVersion}`, { at: e.proof.finishedAt, entryId: e.id, by: e.who, result: e.outcome });
+    for (const r of e.proof.results) if (r.status === "fixed") for (const cve of r.cves ?? []) done.set(`${r.server}|${r.pkg.toLowerCase()}|${r.fixedVersion}|${cve.toUpperCase()}`, { at: e.proof.finishedAt, entryId: e.id, by: e.who, result: e.outcome });
     for (const l of e.proof.leftOut ?? []) if (l.kind === "skipped") skipped.set(l.what.toLowerCase(), e.proof.finishedAt);
   }
   const handled: Handled[] = [];
   const groups = match.groups.flatMap((g) => {
-    const before = g.servers.map((s) => ({ s, d: done.get(`${s.name}|${g.pkg.toLowerCase()}|${g.fixedVersion}`) }));
+    // Handled only when every CVE of the group was fixed on that server (a group with no CVE number is never handled). The newest fix stands for it.
+    const before = g.servers.map((s) => {
+      const each = g.cves.map((cve) => done.get(`${s.name}|${g.pkg.toLowerCase()}|${g.fixedVersion}|${cve.toUpperCase()}`));
+      const all = g.cves.length > 0 && each.every((d) => d);
+      return { s, d: all ? each.map((d) => d!).sort((a, b) => b.at.localeCompare(a.at))[0] : undefined };
+    });
     const fixed = before.filter((b) => b.d);
     for (const id of new Set(fixed.map((b) => b.d!.entryId))) {
       const mine = fixed.filter((b) => b.d!.entryId === id);

@@ -189,15 +189,23 @@ export function fixSample() {
   /** A critical fix after its first approval, with the manager who gave it. */
   const waiting = new Map<string, PendingFix & { firstWho: string }>();
   const runs = new Map<string, Run>();
+  /** The console person who decided each finished sample fix, by the proof's finish time. The old backend names only its own sample people. */
+  const decidedBy = new Map<string, string>();
   let n = 0;
   const next = (kind: string) => `sample-${kind}-${++n}`;
   /** A run goes on here; the page follows it by its id, as in the lab. */
-  const start = (go: (onUpdate: (results: TargetResult[]) => void) => Promise<Proof | PendingFix>) => {
+  const start = (
+    by: string | undefined,
+    go: (onUpdate: (results: TargetResult[]) => void) => Promise<Proof | PendingFix>,
+  ) => {
     const runId = next('run');
     const run: Run = { state: 'running', results: [] };
     runs.set(runId, run);
     go((results) => void (run.results = results)).then(
-      (proof) => Object.assign(run, { state: 'done', proof: proof as Proof }),
+      (proof) => {
+        if (by) decidedBy.set((proof as Proof).finishedAt, by);
+        Object.assign(run, { state: 'done', proof: proof as Proof });
+      },
       (e: Error) => Object.assign(run, { state: 'done', error: e.message }),
     );
     return { runId };
@@ -246,7 +254,7 @@ export function fixSample() {
           waiting.set(pending.pendingId, { ...pending, firstWho: run.who ?? '' });
           return pending;
         }
-        return start((onUpdate) => backend.approve(answer, picked, onUpdate, windowReason));
+        return start(run.who, (onUpdate) => backend.approve(answer, picked, onUpdate, windowReason));
       },
     },
     'fix-second': {
@@ -259,7 +267,7 @@ export function fixSample() {
           throw new Error('The manager who gave the first approval cannot give the second one.');
         waiting.delete(p.pendingId);
         // The old sample backend names one second approver, the Team leader; the proof says who decided here.
-        return start(async (onUpdate) => ({
+        return start(run.who, async (onUpdate) => ({
           ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, windowReason)),
           secondApprover: run.who!,
         }));
@@ -291,7 +299,11 @@ export function fixSample() {
   return {
     provider,
     /** The sample log: what the sample fixes wrote. A read of a notice asks it for "handled before". */
-    ledger: (): LedgerEntry[] => readLedger(storage),
+    ledger: (): LedgerEntry[] =>
+      readLedger(storage).map((e) => {
+        const by = e.proof && decidedBy.get(e.proof.finishedAt);
+        return by ? { ...e, who: by } : e;
+      }),
     run: (runId: string): Run => {
       const run = runs.get(runId);
       if (!run) throw new Error('Run not found.');
