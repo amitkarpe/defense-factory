@@ -282,7 +282,7 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
  */
 const SAMPLE_EXTRAS: Record<string, Partial<NoticeRow>> = {
   'earned-vim-notice.csv': {
-    handled: ['vim-minimal (CVE-2026-73077) on 2 servers: handled before on 2026-11-10.'],
+    handled: ['vim-minimal (CVE-2026-73077): handled before on 2026-11-10.'], // no server count: no sample server has vim-minimal now
   },
   'fleet-batches-notice.csv': { answers: { fix: 0, hosted: 0, notOurs: 1, person: 0 } },
 };
