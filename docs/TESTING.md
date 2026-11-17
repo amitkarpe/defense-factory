@@ -16,7 +16,7 @@ Source rule: [`~/.agents/TESTING.md`](https://github.com/amitkarpe/agents/blob/m
 - The AI path writes nothing.
 - The asker never approves.
 - The parser refuses what it cannot read.
-- No IDs or secrets in output.
+- No account numbers, resource identifiers or secrets in output (public CVE numbers are part of the output and stay).
 - Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command.
 
 ## Rules
@@ -25,4 +25,4 @@ Source rule: [`~/.agents/TESTING.md`](https://github.com/amitkarpe/agents/blob/m
 - Existing tests stay until Amit decides (after v0.3.0). Do not delete them in a feature PR.
 - Each Issue names the E2E step that proves it done, before the code.
 - Once the check that proves the change passes, stop. Do not add tests to show effort.
-- **Gatekeeper:** a PR that adds a unit test names the safety rule it guards (one line in the PR). If it names none, the verdict is **STOP**.
+- **Gatekeeper:** a PR that adds a unit test names the safety rule it guards (one line in the PR). If it names none, the verdict is **STOP**. A test that the owning Issue, goal or specification requires is allowed: the PR names that line instead.
