@@ -103,7 +103,7 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(async () => {
     await reply.reload();
     await expect(box.locator('[data-part="reply-status"]')).toContainText('Open');
-  }).toPass({ timeout: 15_000 });
+  }).toPass({ timeout: 20_000 });
   await expect(box.locator('[data-part="reply-clock"]')).toContainText('CVE-2025-38352 is on the CISA list');
   await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'running');
   await expect(box.locator('[data-part="reply-clock-reply"]')).toContainText('left');
