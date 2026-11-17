@@ -369,6 +369,9 @@ if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then
   if [ "$AI_BEFORE" != "$AI_AFTER" ]; then
     echo "STOP: the AI path changed something. Calls that change something:" >&2; "$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log" list >&2; exit 1
   fi
+  # The reader acts in AWS as its own roles, not as the bridge's role: they are asked (read only, IAM's policy simulator) for six writes.
+  "$HERE/tools/reader-role-denies.sh" | tee -a "$OUT/steps.log" || { echo "STOP: a role of the AI reader is not denied a write. That is a finding, not a test to change." >&2; exit 1; }
+  say "    the bridge did nothing on the AI's word; the reader's roles denied every write to our servers, storage, IAM and tables (they may write their own logs, metrics and memory)"
 fi
 
 if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
