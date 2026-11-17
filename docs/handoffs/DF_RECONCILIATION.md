@@ -8,7 +8,8 @@ private handoff/source upload or a policy change.
 
 | Claude work | Grok/Codex work | duplicate? | keep which | action |
 |---|---|---|---|---|
-| Local handoff844805f, later new PR424 at18856e8; three docs | Local review branch initially2757ec4/04d4aeb, later3d29796 | Same source inherited, not independently recreated:844805f is an ancestor; diff adds only review doc | Claude runtime/product handoff plus Codex current routing/roles/proof corrections | Consolidated one PRIVATE local set at a840374; former long review now pointer; no private branch pushed |
+| Local handoff844805f, later new PR424 at18856e8; three docs | Local review branch initially2757ec4/04d4aeb, later3d29796 | Same source inherited, not independently recreated:844805f is an ancestor; diff adds only review doc | Claude runtime/product handoff plus Codex current routing/roles/proof corrections | Source consolidation a840374 kept locally; current extracted set in retained PR424; Codex private review branch not pushed |
+| Newly published handoff PR424 at18856e8 | Codex ledger PR425 | Overlapping handoff submission, found during reconciliation | Retain Claude PR424 with consolidated four-file set | Folded ledger/current corrections into424; redundant425 closed after verification |
 | Original sandbox19 onboarding | DF393 | Same Issue natively transferred, not two tasks | DF393 with preserved comments/old-URL redirect | Keep single coordination owner Grok; no sandbox writes |
 | Sandbox7 optional CLI experiment | DF394 | Same transferred history; different from active onboarding | DF394, PARKED | Do not restart as another goal |
 | PR420 /415 profile at82d8951 | No competing current Grok profile PR found | No proven duplicate; current title/branch inventory finds only420 for415 | Reuse Claude420, not a new profile implementation | Grok takes over existing PR, reviews exact head and validates; close only with recorded concrete reason/extraction |
@@ -50,7 +51,7 @@ this documentation reconciliation.
 
 Claude844805ff35d4903fab69f81d8bf5668fea6df4de contains four local commits
 after e6fbe1b, not four commits after today's advancing main. Codex's review
-branch inherits them unchanged. The consolidated private set at local a840374:
+branch inherits them unchanged. The intermediate private source consolidation at local a840374 (now archived as working evidence, not a second live instruction set):
 - GROK_CHIEF_HANDOFF.md: current private owner/queue/validation/communications.
 - DF_RUNTIME.md: retained Claude run guide and four-package setup, with truthful
   historical-count labels and owned-process cleanup instead of broad pkill.
@@ -75,16 +76,16 @@ POLICY.md or approve held PR398.
 ## Queue, reusing rather than rebuilding
 
 Finish already-active414/421 first, no competing cache branch. Then:
-1.415: adopt420 at its actual current head. Run own final-head review and
+1. **415:** adopt420 at its actual current head. Run own final-head review and
   meaningful MOCK/independent checks. Existing green CI/cheap advisory is not
   final acceptance. Keep and merge if sound; close only with evidence and
   preservation of useful changes.
-2.416: skip-list/default-step coverage check, synthetic fixture first.
-3.417: gate plus MOCK preflight; inspect existing manager/factory/gate.sh
+2. **416:** skip-list/default-step coverage check, synthetic fixture first.
+3. **417:** gate plus MOCK preflight; inspect existing manager/factory/gate.sh
   locally and reuse it without modifying it or restarting the old chain.
-4.418: real-lab RUN, not oo-fix. NO AWS in this reconciliation. Hold execution
+4. **418:** real-lab RUN, not oo-fix. NO AWS in this reconciliation. Hold execution
   pending separate direct approval; no account lookup or resource action here.
-5.419: notes after418 actual success. No invented lab proof, premature tag,
+5. **419:** notes after418 actual success. No invented lab proof, premature tag,
   publication or G42-complete assertion. Release actions are not this task.
 
 This preserves356's order415→416→417→418→419. The candidate claim that416-419
