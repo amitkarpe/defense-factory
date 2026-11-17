@@ -38,6 +38,8 @@ This comes first in every task, for every agent (Amit, 12 Nov 2026; agents#117).
 - Keep this file short: a new rule replaces or merges an old one. How to apply
   it: `~/.agents/GOALS.md` (KISS-FIRST decisions).
 
+**Done** means the Issue's acceptance statement is true in a real run, with proof sized to the risk, and no line in the diff that cannot be justified. For docs and tiny fixes, the PR's stated purpose is the acceptance. 'All tests pass' alone is not done.
+
 ### 1. Who Amit is and how to talk to him
 
 - Amit Karpe: cloud, DevOps and AWS engineer. He runs a personal LAB and work

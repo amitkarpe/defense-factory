@@ -11,6 +11,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 ## Principles
 
 - KISS: the smallest thing that gives a strong, useful result.
+- Done: see core section 0 (`AGENTS.md`).
 - Simple and visual first. See the visual-first rule in `AGENTS.md`.
 - Read first, change second. Stop when the account, Region or target is not certain.
 - In the product, a person approves every real change, and the product's AI agent reads and prepares only.
