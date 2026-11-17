@@ -43,11 +43,11 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
  * The rest of the group stays on the list, ticked as usual. A skipped group was never fixed, so it stays open.
  */
 export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): MatchResult {
-  const done = new Map<string, { at: string; entryId: string }>();
+  const done = new Map<string, { at: string; entryId: string; by: string; result: string }>();
   const skipped = new Map<string, string>();
   for (const e of [...entries].sort((a, b) => a.at.localeCompare(b.at))) {
     if (e.kind !== "approved" || e.mode !== "MOCK" || !e.proof) continue;
-    for (const r of e.proof.results) if (r.status === "fixed") done.set(`${r.server}|${r.pkg.toLowerCase()}|${r.fixedVersion}`, { at: e.proof.finishedAt, entryId: e.id });
+    for (const r of e.proof.results) if (r.status === "fixed") done.set(`${r.server}|${r.pkg.toLowerCase()}|${r.fixedVersion}`, { at: e.proof.finishedAt, entryId: e.id, by: e.who, result: e.outcome });
     for (const l of e.proof.leftOut ?? []) if (l.kind === "skipped") skipped.set(l.what.toLowerCase(), e.proof.finishedAt);
   }
   const handled: Handled[] = [];
@@ -56,7 +56,7 @@ export function sampleHandled(match: MatchResult, entries: LedgerEntry[]): Match
     const fixed = before.filter((b) => b.d);
     for (const id of new Set(fixed.map((b) => b.d!.entryId))) {
       const mine = fixed.filter((b) => b.d!.entryId === id);
-      handled.push({ pkg: g.pkg, cves: g.cves, servers: mine.map((b) => b.s.name), at: mine[0].d!.at, entryId: id });
+      handled.push({ pkg: g.pkg, cves: g.cves, servers: mine.map((b) => b.s.name), at: mine[0].d!.at, entryId: id, by: mine[0].d!.by, result: mine[0].d!.result });
     }
     const open = before.filter((b) => !b.d).map((b) => b.s);
     const skippedAt = skipped.get(`${g.pkg} → ${g.fixedVersion}`.toLowerCase());
