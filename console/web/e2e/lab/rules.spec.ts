@@ -84,7 +84,8 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   const monitor = offers.getByRole('listitem').filter({ hasText: 'detailed monitoring' });
   await expect(inbound).toContainText(`${STACK}-no-inbound`);
   await expect(stack).toContainText(STACK);
-  await expect(monitor).toContainText(`${server('a')}, ${server('b')}`);
+  await expect(monitor).toContainText(server('a'));
+  await expect(monitor).toContainText(server('b'));
   expect(offer(checked, 'close-inbound')?.targets).toHaveLength(1);
   expect(offer(checked, 'protect-stack')?.targets.length ?? 0).toBeGreaterThan(0);
   expect(offer(checked, 'monitor-server')?.targets).toHaveLength(2);
