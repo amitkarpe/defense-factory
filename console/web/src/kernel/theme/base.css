@@ -108,6 +108,10 @@ body:has([data-part='drawer']) [data-part='notes'] {
   body:has([data-part='drawer']) [data-part='notes'] > * {
     pointer-events: none;
   }
+  /* Only the note's own Close button takes a tap. */
+  body:has([data-part='drawer']) [data-part='notes'] > * button {
+    pointer-events: auto;
+  }
 }
 /* A fix's proof prints on its own (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer's title and fields on white,
    black text, one column. The sidebar, the list and the buttons do not print, and the print view is always light. */
