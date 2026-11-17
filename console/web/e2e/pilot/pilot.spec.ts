@@ -1,12 +1,14 @@
 // Pilot mode on the console (Goal 41, milestone 1), in the browser: the old page's pilot test (app/e2e/pilot.spec.ts)
 // on the console. The server is the console in MOCK on the example inventory (playwright.pilot.config.ts). The
-// second sources and the four answers are proven on the server, in server/modules/notice/pilot.test.ts.
-import { readFileSync, writeFileSync } from 'node:fs';
-import { as, expect, findings, shot, test } from '../kit.ts';
+// second sources and the four answers were proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
+import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { as, expect, findings, note, shot, test } from '../kit.ts';
 
 const NOTICE = readFileSync('../../lab/pilot/advisory-pilot-example.csv', 'utf8');
 const INVENTORY = readFileSync('../../lab/pilot/pilot-inventory.example.json', 'utf8');
 const file = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/inventory.json` : '';
+const osvDir = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/osv` : '';
+const FILE_LABEL = 'Or choose a file (CSV, JSON or text), or several files (Excel too)';
 
 test.afterEach(() => writeFileSync(file, INVENTORY));
 
@@ -89,4 +91,57 @@ test('pilot Sources: one line per cache on this Mac; with none, each is a proble
     'cannot be reached and nothing is cached',
   );
   expect(await findings(page)).toEqual([]);
+});
+
+// The steps below replace unit tests that were deleted (docs/TESTING.md: the proof is E2E). They guard safety rules of
+// the pilot reader, which runs the same code as the bridge. Written without a run; the first CI run proves them.
+
+test('pilot: a row that cannot be used is never an all-clear and never a fix: a person reads it', async ({
+  page,
+}) => {
+  // Rule: a notice that cannot be read is never "all clear" (the old validation-g20 and validation tests).
+  await page.goto('/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('The notice')
+    .fill('cve,package,fixed_version,severity,title\nCVE-2026-1111,openssl,,High,No fixed version given\n');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found.getByText('🙋 Needs a person', { exact: true }).locator('xpath=..')).toContainText('1');
+  await expect(found.getByText('🩹 Fix', { exact: true }).locator('xpath=..')).toContainText('0');
+});
+
+test('pilot: a mail over 8 MB is refused before it is read', async ({ page }) => {
+  // Rule: a file over its limit is refused before its bytes are read (the old mail.test).
+  await page.goto('/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  await page
+    .getByRole('dialog')
+    .getByLabel(FILE_LABEL)
+    .setInputFiles({
+      name: 'big.eml',
+      mimeType: 'message/rfc822',
+      buffer: Buffer.alloc(8 * 1024 * 1024 + 1, 'a'),
+    });
+  await expect(note(page, 'big.eml: the mail is larger than 8 MB.')).toBeVisible();
+});
+
+test('pilot Sources: a cache dated in the future is no source; a fresh one is used', async ({ page }) => {
+  // Rule: a feed dated in the future is no source (the old validation119 test). The cache file is planted here and
+  // removed at the end, so the other tests see an empty cache.
+  const planted = `${osvDir}/CVE-2026-9201.json`;
+  mkdirSync(osvDir, { recursive: true });
+  try {
+    writeFileSync(planted, JSON.stringify({ fetchedAt: new Date().toISOString(), records: [] }));
+    await page.goto('/sources');
+    await expect(page.locator('[data-part="feed-osv"]')).toContainText('using the');
+    const year2099 = new Date('2099-01-01T00:00:00Z');
+    utimesSync(planted, year2099, year2099);
+    await page.goto('/sources');
+    await expect(page.locator('[data-part="feed-osv"]')).toHaveAttribute('data-problem', 'true');
+    await expect(page.locator('[data-part="feed-osv"]')).toContainText('nothing is cached');
+  } finally {
+    rmSync(planted, { force: true });
+  }
 });

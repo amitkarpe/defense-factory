@@ -1,6 +1,6 @@
 // The reply page for the sender of a notice (Goal 42, M1 slice 1.1; FUTURE rows 45 and 50): its status, one block
 // per row, the "same as" note, and the 72-hour and 7-day clock of a critical notice. The server's answer is proven
-// against replyFor and clockFor in notice.test.ts; here the page reads an answer with no log and no lab.
+// against replyFor and clockFor in a unit test that is deleted (docs/TESTING.md); here the page reads an answer with no log and no lab.
 import { expect, findings, shot, test } from './kit.ts';
 
 /** A notice that is still open, with no clock: the reply of an ordinary notice. */

@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a file or a row that cannot be read stays open on the list, the proof and the Audit line.
 // The findings of the independent validation (Issues #56 and #57): the proof and the log tell the whole truth.
 // They run the sample backend end to end, with a provider that answers at once.
 import { test } from "node:test";

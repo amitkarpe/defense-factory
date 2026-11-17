@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: a change applies once, also after kill -9; an unknown state is never repeated.
 // Durable state with real processes that are killed (docs/foundation/M1.md, section 4.4): D3, D4, D8, D9.
 // The server is the real start (main.ts) with the test module and the mock provider. `kill -9` is SIGKILL.
 import assert from 'node:assert/strict';

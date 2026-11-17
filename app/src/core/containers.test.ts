@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: an image that was not scanned is never "no finding"; one source alone is never green.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { dbProblem, withDbCheck, reaches, baseOs, containerOutcome, containerProofOk, holding, containerSummary, newTagOf, packageRows, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof, type TrivyReport } from "./containers.ts";

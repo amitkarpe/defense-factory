@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: every bridge route has a console home; a change is a fixed command of the closed bridge list.
 // Nothing is lost (docs/foundation/M5.md, decision 6): every route of the bridge (routes.json, which routes.test.ts
 // compares with the bridge's code) has a console home before the old page goes. A change is a fixed command of the
 // closed bridge list; a read is a console route that reads the same thing. OPEN is what is not done yet: it must

@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a version that is not known is never current.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compareRelease, fixedIn, releaseOf, verdictFor } from "./release.ts";
