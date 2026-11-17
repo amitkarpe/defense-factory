@@ -132,6 +132,16 @@ function ReplyRow({ line }: { line: ReplyLine }) {
   );
 }
 
+/** The console's own words when this notice is not in the log the page reads. */
+const NOT_IN_LOG = 'This notice is not in the log.';
+/**
+ * The console copies the lab log every 5 seconds. A reply opened just after a record can miss the new
+ * line, so the page looks again once a second, a little longer than that copy, before it says the notice
+ * is missing. A notice that stays missing still ends on those words.
+ */
+const LOOK_EVERY_MS = 1000;
+const LOOK_FOR_MS = 8000;
+
 /** The reply page: one notice, named by `drop` and `file` in the page's own address. */
 export function ReplyView({ kit }: { kit: ViewKit }) {
   const drop = kit.query.get('drop') ?? '';
@@ -142,19 +152,34 @@ export function ReplyView({ kit }: { kit: ViewKit }) {
   useEffect(() => {
     if (!drop || !file) return;
     let mine = true;
+    let wait = 0;
+    const started = Date.now();
     setFailed('');
     // The page's own clock, so the page and a test that moves it 8 days on see the same time.
-    const now = encodeURIComponent(new Date().toISOString());
-    kit
-      .get<ReplyAnswer>(
-        `/v1/notice/reply?drop=${encodeURIComponent(drop)}&file=${encodeURIComponent(file)}&now=${now}`,
-      )
-      .then(
-        (found) => mine && setAnswer(found),
-        (e: Error) => mine && setFailed(e.message),
-      );
+    const look = (): void => {
+      const now = encodeURIComponent(new Date().toISOString());
+      kit
+        .get<ReplyAnswer>(
+          `/v1/notice/reply?drop=${encodeURIComponent(drop)}&file=${encodeURIComponent(file)}&now=${now}`,
+        )
+        .then(
+          (found) => mine && setAnswer(found),
+          (e: unknown) => {
+            if (!mine) return;
+            const words = e instanceof Error ? e.message : 'It failed.';
+            // Only this miss is the copy being a few seconds behind. Any other failure is shown at once.
+            if (words === NOT_IN_LOG && Date.now() - started < LOOK_FOR_MS) {
+              wait = window.setTimeout(look, LOOK_EVERY_MS);
+              return;
+            }
+            setFailed(words);
+          },
+        );
+    };
+    look();
     return () => {
       mine = false;
+      window.clearTimeout(wait);
     };
   }, [kit, drop, file, tick]);
 

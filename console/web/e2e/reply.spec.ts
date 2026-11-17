@@ -119,3 +119,33 @@ test('Notice: the reply page shows the status and rows, and a critical notice bo
   expect(await findings(page)).toEqual([]);
   await shot(page, 'reply-critical');
 });
+
+test('Notice: a reply that arrives a few seconds late still opens, and a missing notice still says it is not in the log', async ({
+  page,
+}) => {
+  const miss = { status: 404, json: { error: 'This notice is not in the log.' } };
+  let missing = false;
+  let calls = 0;
+  await page.route('**/v1/notice/reply?*', (route) => {
+    calls += 1;
+    if (!missing && calls >= 4) return route.fulfill({ status: 200, json: open });
+    return route.fulfill(miss);
+  });
+
+  // Three misses, then the notice is in the copy. The page looks again and reaches Open. It does not
+  // stop on the first miss.
+  await page.goto('/notice/reply?drop=d-late&file=advisory-sample.csv');
+  await expect(page.locator('[data-part="reply-status"]')).toContainText('Open', { timeout: 12_000 });
+  expect(calls).toBeGreaterThanOrEqual(4);
+
+  // A notice that stays missing still ends on the same words, and not on the first read.
+  missing = true;
+  calls = 0;
+  await page.goto('/notice/reply?drop=d-missing&file=missing.csv');
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('The reply is not here', { timeout: 12_000 });
+  await expect(alert).toContainText('This notice is not in the log.');
+  expect(calls).toBeGreaterThan(1);
+  await expect(page.locator('[data-part="reply-status"]')).toHaveCount(0);
+});
