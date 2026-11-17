@@ -400,6 +400,72 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await shot(page, 'approvals-critical-light');
 });
 
+// The two approvers differ: the manager who gave the first approval is refused the second, before any change. The
+// request stays asked, and the other manager then decides it and the fix runs.
+test('M5: the first approver is refused the second approval; the request stays asked and the other manager decides', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  const second = may('operations.decide').find((n) => n !== ops && n !== manager)!;
+
+  await page.goto('/notice');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  await page.goto('/approvals');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'A critical fix: nothing runs until a second manager approves.')).toBeVisible();
+  await as(page, ops);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="second"]').click();
+  await expect(row(page, 0)).toContainText('Second approval of a critical fix');
+
+  // The first approver tries the second approval: refused in words, and the request is final.
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve-outside"]').click();
+  const again = page.getByRole('dialog');
+  await again
+    .getByLabel('Your reason to restart outside the maintenance window')
+    .fill('Trying to approve twice');
+  await again.getByRole('button', { name: 'Approve outside the window' }).click();
+  await expect(
+    note(page, 'The manager who gave the first approval cannot give the second one.'),
+  ).toBeVisible();
+  await expect(row(page, 0)).toContainText('Waits for a second person');
+  // The other manager still decides it, with their own reason, and the fix runs.
+  await as(page, second);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve-outside"]').click();
+  const reason = page.getByRole('dialog');
+  await reason
+    .getByLabel('Your reason to restart outside the maintenance window')
+    .fill('The patch cannot wait');
+  await reason.getByRole('button', { name: 'Approve outside the window' }).click();
+  await expect(note(page, 'Approved. The fix runs; this page follows it')).toBeVisible();
+  await expect(note(page, /The fix ran: \d+ servers? fixed and healthy\./)).toBeVisible({ timeout: 60_000 });
+});
+
 // G42 slice 4.4 (Issue #406, ADR 0010): a restart approval outside the window says the window words, and its reason
 // is the manager's, written on the approval itself. The page reads the window and the request from the server.
 test('MOCK: a restart approval outside the window says its words and needs the manager’s reason', async ({
