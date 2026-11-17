@@ -311,7 +311,7 @@ printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 # Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is online
 # in under a minute (run 5: 22 s), so BOOT has 10 minutes: a server not online by then stops the run, and the exit trap deletes the
 # stack this run made (no retry here; the run is started again). Once both servers are online, the scanner keeps its own 30 minutes.
-ready=""
+ready=""; both_online=""
 for round in $(seq 1 90); do # step-3-wait: lab/tools/test-scanner-check.sh finds this wait by the tag, not by its loop count
   curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
   state="$(python3 -c 'import json,sys
@@ -320,7 +320,9 @@ except Exception: s=[]
 online = len(s)==2 and all(x["online"] for x in s)
 print("yes" if online and all(x["scanned"] and x["findings"]>100 for x in s) else "online" if online else "")' "$OUT/servers.json")"
   [ "$state" = "yes" ] && { ready=yes; break; }
-  if [ "$round" -ge 30 ] && [ -z "$state" ]; then
+  # Once both servers have been seen online, the boot is over: one failed poll later (an SSM hiccup shows every server offline) is no boot fault.
+  [ -n "$state" ] && both_online=1
+  if [ "$round" -ge 30 ] && [ -z "$both_online" ]; then
     not_online="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
