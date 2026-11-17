@@ -95,7 +95,8 @@
 body:has([role='dialog']) [data-part='notes'] {
   right: calc(var(--df-drawer) + 1rem);
 }
-@media (max-width: 52rem) {
+/* 55rem = the drawer (30rem) + the gap (1rem) + a note (24rem): below it the note would start off the left edge. */
+@media (max-width: 55rem) {
   body:has([role='dialog']) [data-part='notes'] {
     top: 5rem;
     right: 1rem;
