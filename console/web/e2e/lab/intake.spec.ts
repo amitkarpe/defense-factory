@@ -118,10 +118,10 @@ test('lab: an Excel file gives the right list; three files at once give one list
     .locator('dt', { hasText: /^A person checks \d+$/ })
     .locator('xpath=following-sibling::dd[1]');
   await expect(person.filter({ hasText: 'GitLab' }).first()).toBeVisible();
-  // Nothing is approved: the console records one notice at a time, so a read of three files has nothing to record and
-  // nothing to ask. The old page offered "Approve fix on 2 servers" here; the ways step (slice 2.4) needs that for its
-  // mixed drop, so it is a gap in docs/FUTURE.md and not skipped here.
-  await expect(drawer.getByRole('button', { name: /^Record it|^Ask to fix|^Confirm:/ })).toHaveCount(0);
+  // One read of several files is one record (Goal 42, slice 1.2). The record button is there. Nothing is asked or
+  // confirmed yet, and this step presses neither. The old page offered "Approve fix on 2 servers" here.
+  await expect(drawer.getByRole('button', { name: 'Record it to fix it' })).toHaveCount(1);
+  await expect(drawer.getByRole('button', { name: /^Ask to fix|^Confirm:/ })).toHaveCount(0);
   await ben.screenshot({ path: `${SHOTS}/c-x2-three-files.png`, fullPage: true });
 
   // 4. The reply page for the sender of each notice (open, one line per fix "Waiting for approval", the Excel sheet's
