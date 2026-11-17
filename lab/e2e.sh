@@ -308,14 +308,28 @@ say "3/7 Waiting until both servers are online and the scanner has started (it m
 scanner_rc=0; scanner_out="$("$HERE/tools/scanner-check.sh" 2>&1)" || scanner_rc=$?
 printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 [ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
-ready=""
-for _ in $(seq 1 90); do
+# Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is online
+# in under a minute (run 5: 22 s), so BOOT has 10 minutes: a server not online by then stops the run, and the exit trap deletes the
+# stack this run made (no retry here; the run is started again). Once both servers are online, the scanner keeps its own 30 minutes.
+ready=""; both_online=""
+for round in $(seq 1 90); do # step-3-wait: lab/tools/test-scanner-check.sh finds this wait by the tag, not by its loop count
   curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
-  ready="$(python3 -c 'import json,sys
+  state="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
-print("yes" if len(s)==2 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers.json")"
-  [ -n "$ready" ] && break
+online = len(s)==2 and all(x["online"] for x in s)
+print("yes" if online and all(x["scanned"] and x["findings"]>100 for x in s) else "online" if online else "")' "$OUT/servers.json")"
+  [ "$state" = "yes" ] && { ready=yes; break; }
+  # Once both servers have been seen online, the boot is over: one failed poll later (an SSM hiccup shows every server offline) is no boot fault.
+  [ -n "$state" ] && both_online=1
+  if [ "$round" -ge 30 ] && [ -z "$both_online" ]; then
+    not_online="$(python3 -c 'import json,sys
+try: s=json.load(open(sys.argv[1]))["servers"]
+except Exception: s=[]
+print(", ".join(x["name"] for x in s if not x["online"]) or "a server")' "$OUT/servers.json")"
+    echo "STOP: server $not_online did not boot in 10 min; rerun." >&2
+    exit 1
+  fi
   sleep 20
 done
 [ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
