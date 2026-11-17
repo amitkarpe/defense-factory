@@ -89,15 +89,16 @@
   animation: none !important;
   caret-color: transparent !important;
 }
-/* A note sits at the bottom right. With the drawer open it moves to the drawer's left, so it never covers the drawer's
+/* A note sits at the bottom right. With the drawer open (only the drawer: the command palette is a dialog too, and a note stays
+   where it is over it) it moves to the drawer's left, so it never covers the drawer's
    buttons. Where the drawer fills the screen (a phone) it sits just under the drawer's header, so it never covers the
    header's Close and Print buttons. */
-body:has([role='dialog']) [data-part='notes'] {
+body:has([data-part='drawer']) [data-part='notes'] {
   right: calc(var(--df-drawer) + 1rem);
 }
 /* 55rem = the drawer (30rem) + the gap (1rem) + a note (24rem): below it the note would start off the left edge. */
 @media (max-width: 55rem) {
-  body:has([role='dialog']) [data-part='notes'] {
+  body:has([data-part='drawer']) [data-part='notes'] {
     top: 5rem;
     right: 1rem;
     bottom: auto;

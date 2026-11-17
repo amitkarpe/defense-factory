@@ -27,6 +27,7 @@ export function Drawer(props: DrawerProps) {
         <Dialog.Overlay className="fixed inset-0 z-40 bg-foreground/30" />
         <Dialog.Content
           aria-describedby={undefined}
+          data-part="drawer"
           data-print={props.onPrint ? 'proof' : undefined}
           onCloseAutoFocus={(event) => {
             if (!props.returnFocus) return;
