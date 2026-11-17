@@ -198,8 +198,10 @@ preflight() {
   if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then plan trail trail.spec.ts; fi
   # Lab specs compile with the console page's own check. The MOCK suite is the one ./ci.sh step 7c runs
   # (playwright.config.ts, not the lab config), so a spec that breaks on the sample fails here.
+  # Its ports are this lab's page and the console server (page + 8). The defaults, 4477 and 4478, are shared,
+  # so two labs at once would stop each other before either run started.
   (cd "$ROOT/console/web" && npx tsc --pretty false)
-  (cd "$ROOT/console/web" && npx playwright test)
+  (cd "$ROOT/console/web" && DF_CONSOLE_PORT="$PAGE_PORT" DF_CONSOLE_SERVER_PORT="$((PAGE_PORT + 8))" npx playwright test)
 }
 
 gate="${DF_GATE:-$HOME/git/manager/factory/gate.sh}"

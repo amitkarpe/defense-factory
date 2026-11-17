@@ -27,7 +27,8 @@ FAKE
 # Preflight's compiler and MOCK suite. Recording them is the proof they were asked; this test opens no port.
 cat > "$T/bin/npx" <<'FAKE'
 #!/bin/bash
-echo "npx $*" >> "$DF_FAKE/npx.log"
+# The ports travel in the environment. A MOCK run that omits them falls back to 4477 and 4478, which every lab would share.
+echo "npx $*${DF_CONSOLE_PORT:+ port=$DF_CONSOLE_PORT server=${DF_CONSOLE_SERVER_PORT:-}}" >> "$DF_FAKE/npx.log"
 exit 0
 FAKE
 cat > "$T/gate.sh" <<'FAKE'
@@ -63,8 +64,8 @@ run
 grep -q "STOP: lab servers already exist" "$T/run.out" || fail "a passing gate did not reach the stack check: $(tail -5 "$T/run.out")"
 grep -q "cloudformation describe-stacks" "$T/aws.log" || fail "a passing gate made no AWS call: $(cat "$T/aws.log")"
 grep -qx "npx tsc --pretty false" "$T/npx.log" || fail "the preflight did not compile: $(cat "$T/npx.log")"
-grep -qx "npx playwright test" "$T/npx.log" || fail "the preflight did not run the MOCK suite: $(cat "$T/npx.log")"
-ok "a gate that exits 0 runs the preflight and then the first AWS call"
+grep -qx "npx playwright test port=4420 server=4428" "$T/npx.log" || fail "the MOCK suite did not use this lab's ports: $(cat "$T/npx.log")"
+ok "a gate that exits 0 runs the preflight on this lab's ports and then the first AWS call"
 
 run DF_E2E_PREFLIGHT_ONLY=1
 [ "$rc" = 0 ] || fail "preflight only did not exit 0 (exit $rc): $(tail -5 "$T/run.out")"
@@ -81,7 +82,7 @@ grep -q "^step rules: e2e/lab/rules.spec.ts, needs: .*It needs Prowler" "$T/run.
 grep -q "^step signin:" "$T/run.out" && fail "sign-in is opt-in and was listed on the default run"
 grep -q "^step mailbox:" "$T/run.out" && fail "mailbox is not a step of this run and was listed"
 grep -qx "npx tsc --pretty false" "$T/npx.log" || fail "preflight only did not compile"
-grep -qx "npx playwright test" "$T/npx.log" || fail "preflight only did not run the MOCK suite"
+grep -qx "npx playwright test port=4420 server=4428" "$T/npx.log" || fail "preflight only did not use this lab's ports: $(cat "$T/npx.log")"
 ok "preflight only lists the steps the default run will call, with each spec and its needs line, then exits 0 with no AWS call"
 
 run DF_E2E_PREFLIGHT_ONLY=1 DF_E2E_SKIP_NOTICES=1
