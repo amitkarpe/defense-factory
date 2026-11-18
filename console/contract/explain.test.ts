@@ -32,3 +32,15 @@ test('explainNotice: no action when the row was confirmed before, and in pilot m
   assert.equal(next(row(true)), 'No action is needed.');
   assert.equal(next(row(false), 'pilot-reader'), 'No action is needed.');
 });
+
+test('explainNotice: a notice with no rows that the reader left to a person still says a person reads it', () => {
+  const unread: NoticeRow = {
+    ...row(true),
+    state: 'person',
+    items: 0,
+    register: undefined,
+    person: ['A person reads it'],
+  };
+  assert.match(next(unread), /A person reads the notice and decides/);
+  assert.match(next(unread), /Drop it again as CSV, Excel or JSON/);
+});
