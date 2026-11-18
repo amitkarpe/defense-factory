@@ -1,7 +1,25 @@
 // F-1: click a notice row and read a panel built only from that row (What, then Why when the row gives a reason,
 // then Next step). With the row closed the panel is not there. No model host is called. There is no route for the
 // reading: the builder is in contract/explain.ts and its text is proved in explain.test.ts.
-import { as, auditRev, expect, findings, open, row, test, total } from './kit.ts';
+import type { APIRequestContext } from '@playwright/test';
+import { as, expect, findings, note, open, row, SERVER, test, total } from './kit.ts';
+
+/** What the console holds that a write would change: the recorded notices, the requests and the Audit lines. */
+async function held(
+  request: APIRequestContext,
+): Promise<{ notices: number; requests: number; audit: number }> {
+  const headers = { 'x-df-console': 'page', 'x-df-person': encodeURIComponent('Ben Tan') };
+  const total = async (path: string): Promise<number> => {
+    const answer = await request.get(`${SERVER}${path}`, { headers });
+    expect(answer.status(), path).toBe(200);
+    return ((await answer.json()) as { total: number }).total;
+  };
+  return {
+    notices: await total('/v1/notice/samples?limit=1'),
+    requests: await total('/v1/operations/requests?limit=1'),
+    audit: await total('/v1/audit/entries?limit=1'),
+  };
+}
 
 const MODEL_HOST = /bedrock|openai\.com|anthropic\.com|generativelanguage|cohere\.ai|mistral\.ai/i;
 
@@ -108,7 +126,7 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
 }) => {
   await open(page, '/notice');
   await as(page, 'Ben Tan');
-  const before = await auditRev(request);
+  const before = await held(request);
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
   await drawer.getByRole('button', { name: 'Use the example' }).click();
@@ -124,7 +142,7 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
   await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
     'Nothing has been written.',
   );
-  expect(await auditRev(request)).toBe(before);
+  expect(await held(request)).toEqual(before);
 
   // A text with no rows gives no plan, and still says that nothing was written.
   await drawer.getByLabel('The notice').fill('Please patch curl on every server.');
@@ -134,5 +152,15 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
   await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
     'Nothing has been written.',
   );
-  expect(await auditRev(request)).toBe(before);
+  expect(await held(request)).toEqual(before);
+
+  // The check can fail: asking for a fix is a write, and the same counts then move (one more request).
+  await drawer.getByLabel('The notice').fill('');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await drawer.getByRole('button', { name: /^Ask to fix \d+ groups?$/ }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  expect((await held(request)).requests).toBe(before.requests + 1);
 });

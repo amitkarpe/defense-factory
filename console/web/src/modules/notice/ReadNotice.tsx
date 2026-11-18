@@ -766,7 +766,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
                     }
                   />
-                  {fixPlan(answer).map((line) => (
+                  {/* Pilot mode only reads: nothing runs there, so it shows no plan of a fix. */}
+                  {(pilot ? [] : fixPlan(answer)).map((line) => (
                     <p key={line} data-part="explain-plan">
                       {line}
                     </p>
