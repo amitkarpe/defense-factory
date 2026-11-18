@@ -1,6 +1,6 @@
-# v0.3.0: the console does what the old page did (Goal 42)
+# v0.3.0: the console does what a person needs (Goal 42)
 
-Draft for the gatekeeper. Title for the release: **v0.3.0: the console does what a person needs (Goal 42)**.
+Draft for the gatekeeper. The old page's gaps this release leaves out are under **Not in this release**.
 The real-lab run of [#418](https://github.com/amitkarpe/defense-factory/issues/418) is **green: run 10**, a full run on main `364e250` (every step 1 to 7 passed, including 6k and 6t; 07:04 to 08:59 SGT). Evidence: `e2e-20261117T230410Z-38212` (in the lab's evidence folder on the build Mac).
 
 **Goal 42 is done: the console gives a person what they needed from the old page, in five steps. Drop three files, record them as one notice, ask to fix, and read the reply with its 72-hour clock.**
@@ -8,8 +8,7 @@ The real-lab run of [#418](https://github.com/amitkarpe/defense-factory/issues/4
 ![One drop of three files: read, recorded as one notice, then asked to fix](flow.gif)
 
 **A person can now** (each line says where it is proven; the pictures show only what the Sample console shows)
-- drop several files (or a mail folder) as one notice, record it once, and ask to fix every group of all of them in one go. *Proven: Sample console, `/notice`, as Ben Tan (the pictures); in a real lab run: run 10 (step 4x, an Excel file and three files at once), also runs 2 to 4 and 9.*
-- tick the fixes to ask for. *Proven: Sample console, `/notice`, the ticks in the same drawer; in a real lab run: run 10 (step 6r, the ticked fixes and the readback of #453), also run 9.*
+- drop several files (or a mail folder) as one notice, record it once, tick the fixes to ask for, and ask to fix every group of all of them in one go. *Proven: Sample console, `/notice`, as Ben Tan (the pictures); in a real lab run: run 10 (step 4x, an Excel file and three files at once), also runs 2 to 4 and 9. The ticks: Sample console, `/notice`, the ticks in the same drawer; in a real lab run: run 10 (step 6r, the ticked fixes and the readback of #453), also run 9.*
 - pick 1 to 10 servers for a promotion, and see whether the maintenance window is open (with the reason asked for a restart outside it). *Proven: in a real lab run: run 10 (step 6f: six servers, batch size 4, a gawk fix in 3 batches, and a kernel fix refused by the closed window, then started with a manager's reason; the lab used 6 servers, not 1 to 10), also runs 7 and 9; the restart step 4r passed in run 10 too. Not shown in Sample.*
 - read a reply page for the sender of a notice: its status, one block per row, and the 72-hour reply clock and 7-day fix clock of a critical notice. *Proven: in a real lab run: run 10 (step 4c, `critical.spec.ts`: the reply page says status "Open" and both clocks run), also run 4. Not shown in Sample.*
 - open the proof of a fix in rows (what was checked, per server and per finding), save it as a PDF, and press Roll back after a fix that stopped. *Proven: in a real lab run: run 10 (step 4c: the proof's rows; the "Print or save as PDF" button asks the browser to print once, and no PDF file is saved or read; step 4a: the stopped fix and its roll-back), also runs 3 and 4. Not shown in Sample.*
