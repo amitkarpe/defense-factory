@@ -5,10 +5,10 @@
 export const AGENT_PRICE: Record<string, { in: number; out: number; name: string }> = {
   "global.amazon.nova-2-lite-v1:0": { in: 0.00041, out: 0.00339, name: "Nova 2 Lite" },
   // The direct providers (Issue #474), USD per million tokens in / out. Haiku 5.5 (prompts up to 100,000 tokens) 0.10 / 0.50: the table of
-  // platform.claude.com/docs/en/about-claude/pricing, read 18 Nov 2026. gpt-5-nano 0.05 / 0.40: developers.openai.com/api/docs/pricing, read
+  // platform.claude.com/docs/en/about-claude/pricing, read 18 Nov 2026. gpt-6-luna 0.10 / 0.50: developers.openai.com/api/docs/pricing, read
   // 18 Nov 2026 through a page-fetch summary, not checked against a bill. List prices, an estimate.
   "claude-haiku-5-5": { in: 0.0001, out: 0.0005, name: "Claude Haiku 5.5" },
-  "gpt-5-nano": { in: 0.00005, out: 0.0004, name: "GPT-5 nano" },
+  "gpt-6-luna": { in: 0.0001, out: 0.0005, name: "GPT-6 luna" },
 };
 /** The model that lab/agent.sh creates when DF_AGENT_MODEL is not set. */
 export const DEFAULT_AGENT_MODEL = "global.amazon.nova-2-lite-v1:0";

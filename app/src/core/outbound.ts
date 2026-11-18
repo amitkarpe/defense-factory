@@ -15,17 +15,26 @@ export function providerOf(value: string | undefined): Provider | null {
 /** The name of the environment variable that holds each provider's key. Only the name is ever shown. */
 export const KEY_NAME = { anthropic: "ANTHROPIC_API_KEY", openai: "OPENAI_API_KEY" } as const;
 /** The small model of each provider (DF_AI_MODEL replaces it). List prices are in agentcost.ts. */
-export const DEFAULT_MODEL = { anthropic: "claude-haiku-5-5", openai: "gpt-5-nano" } as const;
+// OpenAI's deprecations page (read 18 Nov 2026) lists gpt-5-nano for shutdown on 11 Dec 2026 and names gpt-6-luna as its replacement.
+export const DEFAULT_MODEL = { anthropic: "claude-haiku-5-5", openai: "gpt-6-luna" } as const;
 /** The most the model may write for one answer. The answers are short JSON. */
 export const MAX_TOKENS = 1500;
 export const DEFAULT_DAILY_CALLS = 200;
 
 const PRIVATE_ADDRESS = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b|\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b/g;
 
-/** The text with account numbers, ARNs, resource identifiers (i-, ami-, snap-, vol- …), private addresses and key shapes replaced. Public CVE numbers stay. */
-export const maskOutbound = (text: string): string => scrub(text).replace(PRIVATE_ADDRESS, "(address)");
+/** Private IPv6: unique-local (fc00::/7: fc.., fd..) and link-local (fe80::/10), compressed or not, with an optional %zone. */
+const PRIVATE_IPV6 = /(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::{1,2}[0-9a-f]{1,4}){1,7}(?:%[\w.]+)?(?![\w:])/gi;
+/** Resource ids that scrub() does not know: file systems, NAT and internet gateways, route tables, ACLs, elastic IPs, peering, transit gateways, endpoints, VPN … */
+const MORE_IDS = /\b(fsap|fs|nat|rtbassoc|rtb|igw|eigw|acl|eipalloc|eipassoc|pcx|tgw-attach|tgw-rtb|tgw|vpce-svc|vpce|vgw|cgw|vpn|dopt|sgr|fl|r)-[0-9a-f]{8,17}\b/g;
+
+/** The text with account numbers, ARNs, resource identifiers (i-, ami-, snap-, vol-, fs-, nat-, rtb- …), private addresses (IPv4 and IPv6) and key shapes replaced. Public CVE numbers stay. */
+export const maskOutbound = (text: string): string => scrub(text).replace(MORE_IDS, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(PRIVATE_IPV6, "(address)");
 
 export interface ProviderRequest { url: string; headers: (key: string) => Record<string, string>; body: Record<string, unknown> }
+
+/** gpt-5 and o-models take "minimal"; gpt-6 models list "none" as their lowest effort ("minimal" is not listed for them). Other models: nothing. */
+const reasoningFor = (model: string): Record<string, string> => /^(gpt-5|o\d)/.test(model) ? { reasoning_effort: "minimal" } : /^gpt-6/.test(model) ? { reasoning_effort: "none" } : {};
 
 /** The request for one question. `text` is the wrapped document (TASK line and <document>); it is masked here, once, so no caller can forget. */
 export function providerRequest(provider: "anthropic" | "openai", model: string, system: string, text: string): ProviderRequest {
@@ -42,7 +51,7 @@ export function providerRequest(provider: "anthropic" | "openai", model: string,
     body: {
       model,
       max_completion_tokens: MAX_TOKENS,
-      ...(/^(gpt-5|o\d)/.test(model) ? { reasoning_effort: "minimal" } : {}), // a reasoning model would spend the limit on thinking
+      ...reasoningFor(model), // a reasoning model would spend the limit on thinking
       response_format: { type: "json_object" },
       messages: [{ role: "system", content: system }, { role: "user", content: user }],
     },

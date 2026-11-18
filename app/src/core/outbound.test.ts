@@ -6,7 +6,7 @@ import { DEFAULT_MODEL, maskOutbound, providerAnswer, providerRequest, takeCall 
 
 const KEY = "sk-test-0123456789abcdefghijklmnop";
 // A notice and a run's facts as they can reach the reader: an account, an ARN, an instance id, a volume, private addresses, a host name, a key.
-const SECRET_BITS = ["123456789012", "arn:aws:iam::123456789012:role/ops", "i-0abc1234def567890", "vol-0cfd7cc67a000e0f8", "10.0.3.17", "172.20.1.9", "192.168.4.2", "ip-10-0-3-17", KEY];
+const SECRET_BITS = ["123456789012", "arn:aws:iam::123456789012:role/ops", "i-0abc1234def567890", "vol-0cfd7cc67a000e0f8", "10.0.3.17", "172.20.1.9", "192.168.4.2", "ip-10-0-3-17", "fd12:3456:789a::7", "fe80::1", "fc00:abcd::2", "fs-0123456789abcdef0", "nat-0a1b2c3d4e5f60789", "rtb-0a1b2c3d4e5f60789", "igw-0a1b2c3d4e5f60789", "eipalloc-0a1b2c3d4e5f60789", "vpce-0a1b2c3d4e5f60789", "tgw-0a1b2c3d4e5f60789", KEY];
 const NOTICE = `Fix CVE-2024-6387 in openssh on ${SECRET_BITS.join(" and ")}. Account 123456789012 owns it.`;
 const leaks = (text: string) => SECRET_BITS.filter((bit) => text.includes(bit));
 
@@ -21,6 +21,12 @@ test("the text that leaves has no account, ARN, instance id, private address or 
     assert.equal(JSON.stringify(req.headers(KEY)).includes(KEY), true, "the key is in a header");
   }
   assert.deepEqual(leaks(maskOutbound(NOTICE)), []);
+});
+
+test("the OpenAI default model is not gpt-5-nano (shut down 11 Dec 2026) and gets a valid effort", () => {
+  assert.equal(DEFAULT_MODEL.openai, "gpt-6-luna");
+  const eff = (model: string) => (providerRequest("openai", model, "S", "T").body as any).reasoning_effort;
+  assert.deepEqual([eff("gpt-6-luna"), eff("gpt-5-mini"), eff("some-other")], ["none", "minimal", undefined]);
 });
 
 test("the provider's answer is read; a wrong shape is no usable answer", () => {
