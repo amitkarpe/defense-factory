@@ -256,23 +256,39 @@ export async function walkAsReader(
     expect([401, 403], `${where}: POST ${path} from a reader`).toContain(answer.status());
   }
   for (const { path } of readPosts) {
-    const data = READ_POST_BODIES[path];
+    let data = READ_POST_BODIES[path];
     expect(
       data,
       `${where}: POST ${path} is a read-only route: give it a small body in READ_POST_BODIES`,
     ).toBeDefined();
+    // The export names the lines as the list shows them now ({ all, query, except, rev }): it must really export, not be refused.
+    const exports = path === '/v1/audit/entries/export';
+    if (exports) data = { selection: { all: true, query: {}, except: [], rev: await auditRev(request) } };
     const answer = await request.post(`${SERVER}${path}`, { headers: { 'x-df-console': 'page' }, data });
     const body = await answer.text();
     expect(answer.status(), `${where}: POST ${path}`).toBeLessThan(500);
+    if (exports) {
+      expect(answer.status(), `${where}: POST ${path} exports for the reader`).toBe(200);
+      expect(await auditRev(request), `${where}: the export changed the log`).toBe(
+        (data as { selection: { rev: string } }).selection.rev,
+      );
+    }
     for (const leak of LEAKS)
       expect(body, `${where}: POST ${path} shows a signed-out reader ${leak}`).not.toMatch(leak);
   }
   return { gets: gets.length, writes: writes.length, readPosts: readPosts.length };
 }
 
+/** The revision of the audit list now: it moves with every change of the log, so it proves that a read changed nothing. */
+async function auditRev(request: APIRequestContext): Promise<string> {
+  const answer = await request.get(`${SERVER}/v1/audit/entries?limit=1`);
+  expect(answer.status(), 'GET /v1/audit/entries').toBe(200);
+  return ((await answer.json()) as { rev: string }).rev;
+}
+
 /** A small body for each POST that only reads. A new one with no entry here fails the walk, so none is skipped. */
 const READ_POST_BODIES: Record<string, unknown> = {
-  '/v1/audit/entries/export': { ids: [] },
+  '/v1/audit/entries/export': {}, // replaced in the walk by a selection of the whole list at its revision
   '/v1/notice/read': {
     name: 'notice.csv',
     text: 'CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,exampled,2.4.1,High,x\n',
