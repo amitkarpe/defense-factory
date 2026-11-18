@@ -1,15 +1,17 @@
 #!/bin/bash
 # Defense Factory: the lab console for a hand trial of Goal B (docs/foundation/B-try.md, Issue #473).
-# It starts what lab/e2e.sh starts for a run, and nothing else: the bridge with test approvals, a fake Cognito with three
-# test people, the console server in LIVE and the page. It prints the page address, the three sign-ins, and a line
+# It starts what lab/e2e.sh starts for a run, and nothing else: the bridge with test approvals, a fake Cognito with six
+# test people, the console server in LIVE and the page. It prints the page address, the six sign-ins, and a line
 # each time the lab servers change state. It never makes, changes or deletes a lab server: lab/lab.sh does that.
 #
 #   lab/hand-trial.sh      Runs until Ctrl+C, then stops only the processes it started.
 #
 # Needs: lab/lab.sh up has made the servers; npm ci in app, bridge, console and console/web.
-# One lab: DF_LAB_NAME (default worker1, see lab/labs.json) picks the ports. The test people are Ben Tan (asks),
-# Mei Lin and Dev Kumar (managers: one approves, the other gives a critical fix's second approval). Their passwords
-# are new test values each run. They work only on the fake Cognito, and stay in a private folder outside Git.
+# One lab: DF_LAB_NAME (default worker1, see lab/labs.json) picks the ports. The test people are Amit, Deepika and Derek
+# (ops: they ask) and Kishore, Jeremy and Sarwanand (managers: one approves, another gives a critical fix's second approval).
+# All six have one test password: DF_TRIAL_PASSWORD from the environment, else from ~/.config/defense-factory/trial.env (outside Git),
+# else a random one. It is printed at the start. It works only on this fake sign-in (the fake Cognito has no password rule), never on a
+# real Cognito. The people file stays in a private folder outside Git.
 # A test approval says "Test approval by agent. Not a human approval."
 set -uo pipefail
 
@@ -42,8 +44,8 @@ cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 
-# Three test people and a fake Cognito (lab/tools/test-people.ts, fake-cognito.ts), as the lab run makes them.
-(umask 077 && node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env") || die "could not make the test people."
+# Six test people and a fake Cognito (lab/tools/test-people.ts --trial, fake-cognito.ts).
+(umask 077 && node "$HERE/tools/test-people.ts" "$OUT" --trial > "$OUT/fake-cognito.env") || die "could not make the test people."
 # shellcheck disable=SC1091
 . "$OUT/fake-cognito.env"
 (FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & COG_PID=$!; STARTED+=($COG_PID)
@@ -72,14 +74,14 @@ grep -q '"approval":"TEST"' "$OUT/health.json" || die "the bridge is not in test
 echo "$(sgt) SGT Lab $LAB: the console is up (LIVE, test approvals)."
 echo
 echo "  Page:  http://localhost:$PAGE_PORT/   (open it as localhost: a passkey is tied to that name)"
-echo "  Sign in with e-mail and password (a fake Cognito on port $COGNITO_PORT; test values, only for this run):"
+echo "  Sign in with e-mail and password (a fake sign-in on port $COGNITO_PORT, on this Mac only: test people, test password, no real account):"
 python3 - "$OUT/test-people.json" <<'EOF'
 import json, sys
 for p in json.load(open(sys.argv[1]))["people"]:
-    print(f'    {p["name"]:<10} ({p["role"]:<7}) {p["email"]}   {p["password"]}')
+    print(f'    {p["name"]:<10} {p["role"]:<8} {p["email"]:<26} password {p["password"]}')
 EOF
 echo
-echo "  Ben Tan asks. Mei Lin approves (a different manager). Dev Kumar gives a critical fix's second approval."
+echo "  Amit asks. Kishore approves (a different person). Jeremy or Sarwanand gives a critical fix's second approval."
 echo "  Logs and the people file: $OUT"
 echo "  Ctrl+C stops this console. It does not touch the lab servers: lab/lab.sh down does that."
 echo
