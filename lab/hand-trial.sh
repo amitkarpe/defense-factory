@@ -52,7 +52,7 @@ export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
 export DF_PASSKEY_FILE="$OUT/passkeys.json"
 
 (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" \
-  DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & BRIDGE_PID=$!; STARTED+=($BRIDGE_PID)
+  DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node --env-file-if-exists=../.env ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & BRIDGE_PID=$!; STARTED+=($BRIDGE_PID)
 (cd "$ROOT/console" && DF_APPROVER=test-agent DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" \
   DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & CONSOLE_PID=$!; STARTED+=($CONSOLE_PID)
 (cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)

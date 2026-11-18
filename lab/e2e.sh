@@ -285,7 +285,7 @@ export DF_PASSKEY_FILE="$OUT/passkeys.json"
 # DF_E2E_LEDGER_SEED=<ledger.jsonl of an earlier run>: a find-the-slip run (DF_E2E_FROM) starts with that log, so the
 # steps that read the main fix's line (6t) have it. Never for the final proof run.
 if [ -n "${DF_E2E_LEDGER_SEED:-}" ]; then command cp -f "$DF_E2E_LEDGER_SEED" "$OUT/ledger.jsonl"; fi
-(cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_AWS_COMMAND="$HERE/tools/aws-audit.sh" DF_AWS_AUDIT="$OUT/aws-calls.log" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+(cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_AWS_COMMAND="$HERE/tools/aws-audit.sh" DF_AWS_AUDIT="$OUT/aws-calls.log" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node --env-file-if-exists=../.env ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
 # Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
 # The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
