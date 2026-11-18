@@ -105,7 +105,7 @@ say "    console: $(grep -E '^ℹ (pass|fail)' "$OUT/console-unit.log" | tr '\n'
 (cd "$ROOT/console/web" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-web.log" 2>&1 || { tail -40 "$OUT/console-web.log"; exit 1; }
 say "    console page: $(grep -E '^ℹ (pass|fail)' "$OUT/console-web.log" | tr '\n' ' ')"
 
-say "6/7 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code and the lesson set against a local fake AWS (no real AWS; skipped when there is no emulator)"
+say "6/7 Floci emulator tests: the bridge's S3, EC2 and CloudFormation code against a local fake AWS (no real AWS; skipped when there is no emulator)"
 if SKIP="$("$ROOT/lab/tools/emulator.sh" check 2>&1)"; then
   export DF_EMULATOR_DIR="$EMU_DIR"
   "$ROOT/lab/tools/emulator.sh" up > "$OUT/emulator-up.log" 2>&1 || { cat "$OUT/emulator-up.log"; exit 1; }
