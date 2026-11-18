@@ -16,20 +16,7 @@ Draft for the gatekeeper. The real-lab run of [#418](https://github.com/amitkarp
 **Blast radius**
 - **Touched:** the console pages Notice, Reply, Audit, Fleet, Approvals and the new Profile; the notice drawer (several files, ticks); the bridge got one new refusal (#402: an imported proof cannot roll back) and a fix to the advisory cache (#421).
 - **Not touched:** the bridge as the only writer of the log and the only door to AWS; the fixed commands; no AWS calls from the console. Nothing of anyone else was deleted.
-- **Risk and proof:** run 10, torn down to stack NONE (monthly images 0, snapshots 0). Still to do before the tag: `./ci.sh` green on the tag commit.
-
-**The lab runs of #418** (fresh lab servers each time; run 8 started at step 6r; no stop was a safety fault; the full story is on #418)
-
-| Run | Head | Furthest step | Result | Cause |
-|---|---|---|---|---|
-| 3 | `9f13690` | 4c | stopped | the reply page read the log once, before its sync (#433) |
-| 4 | `afecb5e` | 6f | stopped | the example plan kept batch size 2 (#437) |
-| 5 | `fda7599` | 5p | aborted | not the product: a stray `pkill` killed the run's console server |
-| 6 | `fda7599` | 3 | stopped | cause not found: a server never came online (#451 stops after 10 minutes, no retry) |
-| 7 | `fda7599` | 6r | stopped | the test counted fixes where the page counts findings (#452) |
-| 8 | `b90cad7` | 6r readback | stopped | the readback ignored what the person ticked (#453) |
-| 9 | `951dcc8` | 6k | stopped | launched without the advisory feed, so 6k had one source (#456, merges after the tag) |
-| 10 | `364e250` | 7 | **passed** | every step 1 to 7, 6k and 6t included |
+- **Risk and proof:** run 10, torn down to stack NONE (monthly images 0, snapshots 0). Runs 3 to 9 stopped before it; no stop was a safety fault, and each cause and fix is on [#418](https://github.com/amitkarpe/defense-factory/issues/418). Still to do before the tag: `./ci.sh` green on the tag commit.
 
 **Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan. Taken on main `364e250`; the tag commit differs from it in `docs/` and `GOALS.md` only. The GIF has four stills: files chosen, read, recorded, asked)
 
