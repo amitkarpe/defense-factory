@@ -1,9 +1,8 @@
-// Safety rule (docs/TESTING.md): an OSV record that is open, wrong or from the notice itself never closes a row; an operating-system copy is never asked; a higher branch fixed later is not safe at a lower branch fix.
-// Cut down from the full file: only the cases that no browser step or other test reaches.
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: an OSV record that is open, wrong or from the notice itself never closes a row.
 // OSV.dev as a source of the fixed version for npm, pip and maven parts (Goal 20 phase B M4, Issue #99). Invented names and numbers; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { ecosystemsOf, osvEntries, osvIndexOf, osvPick, type OsvFeed } from "./osv.ts";
+import { ecosystemsOf, osvBecause, osvEntries, osvIndexOf, osvPick, osvUrl, type OsvFeed } from "./osv.ts";
 import { parseAdvisory } from "./advisory.ts";
 import { matchFindings } from "./lab.ts";
 import { answersFor } from "./notice.ts";
@@ -64,6 +63,16 @@ function run(version: string, notice: string, osv: OsvFeed | undefined, via: "np
 const kinds = (...a: Parameters<typeof run>) => run(...a).rows.map((r) => r.outcome);
 const GOOD = feed([rec(GHSA, "npm", "examplejs", [range({ fixed: "4.17.21" })])]);
 
+test("pilot: a notice that says 0.0.1 is closed only by OSV and a server at or above its fix", () => {
+  assert.deepEqual(kinds("4.17.21", "0.0.1", GOOD), ["safe"]);
+  assert.deepEqual(kinds("4.18.0", "0.0.1", GOOD), ["safe"]);
+  assert.deepEqual(kinds("4.17.15", "0.0.1", GOOD), ["person"]); // below the fix
+  assert.deepEqual(kinds("4.17.21", "0.0.1", undefined), ["person"]); // no OSV data: one source only
+  assert.deepEqual(kinds("4.17.21", "0.0.1", feed([])), ["person"]); // OSV is silent about it
+  assert.deepEqual(kinds("4.17.21", "0.0.1", GOOD, "os"), ["person"]); // installed as an operating-system package: OSV is not asked
+  assert.deepEqual(kinds("4.17.21", "0.0.1", GOOD, "pip"), ["person"]); // a pip part is not an npm record
+});
+
 test("pilot: a GitHub-advisory notice cannot be confirmed by the GHSA record, but can by another source", () => {
   assert.deepEqual(kinds("4.17.21", "0.0.1", GOOD, "npm", true), ["person"]);
   assert.deepEqual(kinds("4.17.21", "0.0.1", feed([rec(GHSA, "npm", "examplejs", [range({ fixed: "4.17.21" })]), rec(PYSEC, "npm", "examplejs", [range({ fixed: "4.17.20" })])]), "npm", true), ["safe"]);
@@ -75,3 +84,15 @@ test("pilot: a branch that is fixed only in a higher version is not called safe 
   assert.deepEqual(kinds("4.2.0", "0.0.1", two), ["safe"]);
 });
 
+test("pilot: OSV data older than 7 days is no source and the row says so; a safe row names the record with its link", () => {
+  const old = feed([rec(GHSA, "npm", "examplejs", [range({ fixed: "4.17.21" })])], "2026-11-01T00:00:00Z");
+  assert.deepEqual(kinds("4.17.21", "0.0.1", old), ["person"]);
+  assert.match(run("4.17.21", "0.0.1", old).match.register![0].reason, /One source only\..*OSV\.dev data is 11 days old/);
+  assert.match(run("4.17.21", "0.0.1", GOOD).match.safeBecause!["CVE-2026-1111"], /OSV\.dev GHSA-cfgh-2345-jmpq fixed in 4\.17\.21, installed 4\.17\.21, data from 12 Nov 2026\./);
+  assert.equal(osvUrl(GHSA), `https://github.com/advisories/${GHSA}`);
+  assert.equal(osvUrl(PYSEC), `https://osv.dev/vulnerability/${PYSEC}`);
+});
+
+test("osvBecause: nothing named for a row that OSV does not close", () => {
+  assert.deepEqual(osvBecause(["examplejs (CVE-2026-1111)"], () => ["4.17.21"], () => undefined, "2026-11-12T00:00:00Z"), {});
+});

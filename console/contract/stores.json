@@ -1,5 +1,5 @@
 {
-  "about": "Foundation M1 (docs/foundation/M1.md, section 1): every durable store and its one writer. the grep in ci.sh fails when the console's source touches a store that is not its own.",
+  "about": "Foundation M1 (docs/foundation/M1.md, section 1): every durable store and its one writer. console/contract/stores.test.ts fails when the console's source touches a store that is not its own.",
   "stores": [
     {
       "id": "ledger",
