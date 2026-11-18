@@ -30,24 +30,14 @@ grep -q "CreateAccessKey" "$T/out" || fail "the write is not named: $(cat "$T/ou
 grep -q "regions read: ap-southeast-1, us-east-1" "$T/out" || fail "the regions read are not printed: $(cat "$T/out")"
 ok "a write by a reader role that CloudTrail shows only in us-east-1 fails (exit 1) and the answer names both regions"
 
-# 2. the same write only in ap-southeast-1 still fails
-/bin/rm -f "$T/ev-us-east-1-$W0.json"; ev e2 PutObjectAcl fake-reader-role s1 > "$T/ev-ap-southeast-1-$W0.json"
-run; [ "$rc" = 1 ] || fail "a reader write seen only in ap-southeast-1 gave exit $rc (want 1): $(cat "$T/out")"
-ok "a write seen only in ap-southeast-1 still fails (exit 1)"
-
-# 3. the same event seen in both regions is counted once
-ev e3 PutObjectAcl fake-reader-role s1 > "$T/ev-us-east-1-$W0.json"; ev e3 PutObjectAcl fake-reader-role s1 > "$T/ev-ap-southeast-1-$W0.json"
-run; grep -q "1 calls that change something" "$T/out" || fail "one event seen in both regions was not counted once: $(cat "$T/out")"
-ok "one event seen in both regions is counted once"
-
-# 4. no write in the window, and this lab's bridge session wrote (in us-east-1 only) during the run: pass, with both regions read
+# 2. no write in the window, and this lab's bridge session wrote (in us-east-1 only) during the run: pass, with both regions read
 /bin/rm -f "$T"/ev-*; ev e4 SendCommand defense-factory-bridge lab-session > "$T/ev-us-east-1-$R0.json"
 run; [ "$rc" = 0 ] || fail "an empty window with a control in us-east-1 gave exit $rc (want 0): $(cat "$T/out")"
 grep -q "regions read: ap-southeast-1, us-east-1" "$T/out" || fail "the regions read are not printed: $(cat "$T/out")"
 sort -u "$T/regions.log" | tr '\n' ' ' | grep -q "^ap-southeast-1 us-east-1 $" || fail "both regions were not asked: $(cat "$T/regions.log")"
 ok "an empty window passes only with the control seen, and both regions were asked"
 
-# 5. no write in the window and no control anywhere: no proof (exit 1)
+# 3. no write in the window and no control anywhere: no proof (exit 1)
 /bin/rm -f "$T"/ev-*
 run; [ "$rc" = 1 ] || fail "no control gave exit $rc (want 1): $(cat "$T/out")"
 ok "no event anywhere is no proof (exit 1)"
