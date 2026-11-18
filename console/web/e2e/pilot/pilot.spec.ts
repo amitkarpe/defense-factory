@@ -359,3 +359,26 @@ test('pilot: an OSV cache whose own time is in the future is no source, although
     rmSync(`${osvDir}/${cve}.json`, { force: true });
   }
 });
+
+test('pilot: a product version that is not known, or is a prerelease, is never called current', async ({
+  page,
+}) => {
+  // Rule: a version that is not known is never current (release). GitLab: the notice says fixed in 16.7.2.
+  for (const [version, needs, said] of [
+    ['16.5.3', '3', 'We run GitLab 16.5.3. The fixed version is 16.7.2. An update is needed'],
+    ['16.7.2', '2', null],
+    ['16.9.0', '2', null],
+    [null, '3', 'We run GitLab, and there is no fixed command for it yet.'],
+    ['16.7.3-pre', '3', '16.7.3-pre is a prerelease; it can be older than the fixed version 16.7.2.'],
+  ] as const) {
+    const inv = JSON.parse(INVENTORY) as { register: { products: { name: string; version?: string }[] } };
+    const gitlab = inv.register.products.find((p) => p.name === 'GitLab')!;
+    if (version) gitlab.version = version;
+    else delete gitlab.version;
+    writeFileSync(file, JSON.stringify(inv));
+    const drawer = await readExample(page);
+    await expect(NEEDS(drawer), `GitLab ${version}`).toContainText(needs);
+    if (said) await expect(drawer, `GitLab ${version}`).toContainText(said);
+    else await expect(drawer, `GitLab ${version}`).not.toContainText('GitLab (CVE-2023-7028)');
+  }
+});
