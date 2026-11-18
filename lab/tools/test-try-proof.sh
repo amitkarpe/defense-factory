@@ -74,7 +74,7 @@ cat > "$S/lab/lab.sh" <<'FAKE'
 echo "lab.sh $*" >> "$DF_FAKE/lab.log"
 case "$1" in
   up) echo "Creating $DF_LAB_STACK. Waiting until it is ready..."; echo CREATE_COMPLETE > "$DF_FAKE/stack" ;;
-  down) echo NONE > "$DF_FAKE/stack" ;;
+  down) echo NONE > "$DF_FAKE/stack"; [ -z "${DF_FAKE_FAIL_DOWN:-}" ] || { echo "cleanup failed" >&2; exit 1; } ;;
   fault) if [ "$3" = clear ]; then echo "fault-cleared"; else echo "fault-set"; fi ;;
 esac
 FAKE
@@ -99,6 +99,7 @@ cat > "$T/bin/npx" <<'FAKE'
 #!/bin/bash
 echo "npx $* | part=$DF_TRY_PART lab=$DF_E2E_LAB port=$DF_CONSOLE_PORT people=$DF_E2E_PEOPLE out=$DF_TRY_OUT" >> "$DF_FAKE/npx.log"
 [ "${DF_FAKE_FAIL_PART:-}" = "$DF_TRY_PART" ] && { echo "1 failed"; exit 1; }
+trap '[ -z "${DF_FAKE_RO_OUT:-}" ] || chmod 555 "$DF_TRY_OUT"' EXIT
 for pic in $(grep -v '^#' "$DF_FAKE/tree/lab/try-steps.tsv" | cut -f1); do
   n="${pic%%-*}"; n=$((10#$n))
   if { [ "$DF_TRY_PART" = 1 ] && [ "$n" -le 7 ]; } || { [ "$DF_TRY_PART" = 2 ] && [ "$n" -ge 8 ]; }; then echo png > "$DF_TRY_OUT/$pic.png"; fi
@@ -152,6 +153,19 @@ run CREATE_COMPLETE
 ! grep -q '^lab.sh' "$T/lab.log" || fail "a stack this run did not make was touched: $(cat "$T/lab.log")"
 ! grep -q 'part=' "$T/npx.log" || fail "the browser test ran on a stack this run did not make"
 ok "a lab stack that already exists is refused and never deleted"
+
+# lab.sh down that fails after the stack is gone (snapshots, images, the lock): the readback says 0, but the run must still FAIL.
+export DF_FAKE_FAIL_DOWN=1; run NONE; unset DF_FAKE_FAIL_DOWN
+[ "$rc" = 1 ] && grep -q '^Result: FAIL (lab.sh down failed' "$T/out/STEPS.txt" || fail "a failed lab.sh down did not make the run FAIL (exit $rc): $(head -3 "$T/out/STEPS.txt")"
+ok "a lab.sh down that fails still fails the run (exit 1, STEPS.txt says why), though the readback says 0"
+
+# STEPS.txt that cannot be written: the run is not a PASS (as a non-root user the folder can be made read-only).
+if [ "$(id -u)" != 0 ]; then
+  export DF_FAKE_RO_OUT=1; run NONE; unset DF_FAKE_RO_OUT
+  chmod 755 "$T/out"
+  [ "$rc" = 1 ] && grep -q 'could not write' "$T/run.out" && ! grep -q 'PASS' "$T/run.out" || fail "a STEPS.txt that cannot be written did not fail the run (exit $rc): $(tail -3 "$T/run.out")"
+  ok "a STEPS.txt that cannot be written fails the run, never PASS"
+fi
 
 # An --out folder with something in it (an old "Creating <stack>." line) is refused before any lab call.
 /bin/rm -rf "$T/out" "$T/ht"; : > "$T/lab.log"; echo NONE > "$T/stack"; mkdir -p "$T/out/logs"; echo "Creating defense-factory-lab-validator. old" > "$T/out/logs/lab-up.log"

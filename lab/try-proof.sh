@@ -113,8 +113,10 @@ teardown() {
   stop_console
   if made_stack && [ -z "$DOWN_DONE" ]; then
     say "Deleting the lab servers this run made"
-    "$HERE/lab.sh" down >> "$LOGS/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
+    down_rc=0
+    "$HERE/lab.sh" down >> "$LOGS/lab-down.log" 2>&1 || down_rc=$?
     DOWN_DONE=1
+    [ "$down_rc" = 0 ] || say "    lab down did not finish (exit $down_rc): run lab/lab.sh down"
     say "    stack: $(stack)"
     READBACK="$(python3 "$HERE/tools/teardown-readback.py" 2>&1)"; rb=$?
     printf '%s\n' "$READBACK" | tee -a "$LOGS/steps.log"
@@ -122,6 +124,10 @@ teardown() {
       RESULT="FAIL"; WHY="the teardown readback did not say 0 servers and 0 disks"; return 1
     fi
     [ "$(stack)" = "NONE" ] || { RESULT="FAIL"; WHY="the stack is not gone"; return 1; }
+    # The readback looks at servers and disks only: a down that failed after the stack went (snapshots, images, the lock) is still a failure.
+    if [ "$down_rc" != 0 ]; then
+      RESULT="FAIL"; WHY="lab.sh down failed (exit $down_rc, see $LOGS/lab-down.log): snapshots, images or the lock may be left. Run lab/lab.sh down"; return 1
+    fi
   fi
   return 0
 }
@@ -130,7 +136,7 @@ cleanup() {
   trap - EXIT
   teardown || rc=1
   if [ "$rc" != 0 ] && [ "$RESULT" = "PASS" ]; then RESULT="FAIL"; fi
-  write_steps
+  if ! write_steps; then RESULT="FAIL"; WHY="could not write $OUT/STEPS.txt"; rc=1; fi
   say "$RESULT${WHY:+: $WHY}. Pictures and STEPS.txt: $OUT"
   exit "$rc"
 }
