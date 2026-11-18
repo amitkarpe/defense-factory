@@ -1,4 +1,4 @@
-// Safety rule (docs/TESTING.md): The AI path writes nothing. Here: a reader module imports only what it may and writes no file.
+// Safety rule (docs/TESTING.md): The AI path writes nothing. Here: a reader module imports only what it may, opens no database and writes no file; a page calls the server only through its one door.
 // A browser cannot see an import or a write inside a module. Each rule is first shown a file that breaks it.
 import assert from 'node:assert/strict';
 import { posix } from 'node:path';
@@ -45,6 +45,17 @@ const RULES: Record<string, (file: string, text: string) => string | false> = {
     const bad = imports(file, text).filter((path) => !allowed(path));
     return bad.length > 0 && `imports ${bad.join(', ')}`;
   },
+  // A module never opens a database. From kernel/db.ts it takes types only: the kernel hands it a reader or a transaction.
+  'a module opens no database': (file, text) =>
+    MODULE.test(file) &&
+    /\bimport\s+(?!type\b)[^;]*kernel\/db\.ts|\bimport\s*\([^)]*kernel\/db\.ts/.test(text) &&
+    'imports more than types from kernel/db.ts',
+  // The page's one call out is the door to the console server.
+  'one door from the page': (file, text) =>
+    file.startsWith('console/web/src/') &&
+    file !== 'console/web/src/kernel/data/door.ts' &&
+    /(?<![.\w])fetch\s*\(|XMLHttpRequest|WebSocket|EventSource|sendBeacon/.test(text) &&
+    'calls a server outside kernel/data/door.ts',
   // A module reads files at most. What it keeps, it keeps in the database, through a command.
   'a module writes no file': (file, text) =>
     MODULE.test(file) && FS_WRITE.test(text) && 'can write, move or delete a file',
@@ -78,7 +89,31 @@ test('each rule sees a file that breaks it, and lets a look-alike pass', () => {
       'module imports',
       `${audit}index.ts`,
       `const m = await import('../../../../bridge/ledger.ts');`,
-      `import { x } from '../../kernel/db.ts';`,
+      `import type { Reader } from '../../kernel/db.ts';`,
+    ],
+    [
+      'a module opens no database',
+      `${audit}index.ts`,
+      `import { openStore } from '../../kernel/db.ts';`,
+      `import type { Reader } from '../../kernel/db.ts';`,
+    ],
+    [
+      'a module opens no database',
+      `${audit}index.ts`,
+      `const db = await import('../../kernel/db.ts');`,
+      `const a = 'audit.kernel-db';`,
+    ],
+    [
+      'one door from the page',
+      'console/web/src/modules/audit/AuditPage.tsx',
+      `const r = await fetch('/v1/audit/entries');`,
+      `const a = 'audit.prefetch'; const t = fetcher.fetched;`,
+    ],
+    [
+      'one door from the page',
+      'console/web/src/modules/audit/AuditPage.tsx',
+      `const s = new EventSource('/events');`,
+      `const a = 'audit.websocket-note';`,
     ],
     [
       'a module writes no file',
