@@ -1,7 +1,10 @@
 // Pilot mode on the console (Goal 41, milestone 1), in the browser: the old page's pilot test (app/e2e/pilot.spec.ts)
 // on the console. The server is the console in MOCK on the example inventory (playwright.pilot.config.ts). The
 // second sources and the four answers were proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
+import { createHash } from 'node:crypto';
+import { gzipSync } from 'node:zlib';
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import type { Locator, Page } from '@playwright/test';
 import { as, expect, findings, note, shot, test } from '../kit.ts';
 
 const NOTICE = readFileSync('../../lab/pilot/advisory-pilot-example.csv', 'utf8');
@@ -10,7 +13,11 @@ const file = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/inventory.j
 const osvDir = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/osv` : '';
 const FILE_LABEL = 'Or choose a file (CSV, JSON or text), or several files (Excel too)';
 
-test.afterEach(() => writeFileSync(file, INVENTORY));
+test.afterEach(() => {
+  writeFileSync(file, INVENTORY);
+  rmSync(alasFile, { force: true });
+  rmSync(`${alasFile}.meta.json`, { force: true });
+});
 
 test('pilot: the four answers come from the inventory, never an invented server, and nothing can be recorded', async ({
   page,
@@ -143,5 +150,83 @@ test('pilot Sources: a cache dated in the future is no source; a fresh one is us
     await expect(page.locator('[data-part="feed-osv"]')).toContainText('nothing is cached');
   } finally {
     rmSync(planted, { force: true });
+  }
+});
+
+// Second source ALAS (Amazon's advisories) on the pilot inventory. The cache is the file the bridge reads: the packed feed and its
+// note (sha256 of the packed file, newest advisory date, fetch time), planted here and removed after each step.
+const alasFile = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/updateinfo.xml.gz` : '';
+function plantAlas(curlFixed: string | null, cve = 'CVE-2023-38545', fetchedDaysAgo = 0): void {
+  const day = (n: number): string =>
+    new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+  const pkg = curlFixed
+    ? `<package name="curl" version="${curlFixed.split('-')[0]}" release="${curlFixed.split('-')[1] ?? '1.amzn2023'}" epoch="0" arch="x86_64"><filename>x</filename></package>`
+    : '';
+  const xml = `<?xml version="1.0" ?>\n<updates>\n<update status="final" type="security"><id>ALAS2023-2026-777</id><updated date="${day(fetchedDaysAgo + 1)}"/>
+<references><reference href="http://x" title="" id="${cve}" type="cve" /></references>
+<pkglist><collection short="amazon-linux-2023"><name>Amazon Linux 2023</name>${pkg}</collection></pkglist></update>
+</updates>`;
+  const packed = gzipSync(Buffer.from(xml));
+  writeFileSync(alasFile, packed);
+  writeFileSync(
+    `${alasFile}.meta.json`,
+    JSON.stringify({
+      sha256: createHash('sha256').update(packed).digest('hex'),
+      newestUpdated: new Date(`${day(fetchedDaysAgo + 1).replace(' ', 'T')}Z`).toISOString(),
+      fetchedAt: new Date(Date.now() - fetchedDaysAgo * 86_400_000 - 3_600_000).toISOString(),
+    }),
+  );
+}
+
+/** Reads the example notice on the pilot inventory and gives the drawer. */
+async function readExample(page: Page): Promise<Locator> {
+  await page.goto('/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel(FILE_LABEL).setInputFiles('../../lab/pilot/advisory-pilot-example.csv');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toBeVisible();
+  return drawer;
+}
+const NEEDS = (drawer: Locator): Locator =>
+  drawer
+    .getByRole('region', { name: 'What the reader found' })
+    .getByText('🙋 Needs a person', { exact: true })
+    .locator('xpath=..');
+const ONE_SOURCE =
+  /curl \(CVE-2023-38545\)\. One source only\. The notice says it is fixed in 8\.4\.0, 8\.5\.0 is installed/;
+
+test('pilot: the notice alone never makes a row safe; Amazon (ALAS) and the server at or above its version do', async ({
+  page,
+}) => {
+  // Rule: a fixed version from the notice alone is one source, so a person checks (second-source, alas). curl 8.5.0 is installed.
+  let drawer = await readExample(page);
+  await expect(NEEDS(drawer)).toContainText('3');
+  await expect(drawer).toContainText(ONE_SOURCE);
+
+  // Amazon names 8.4.0 for that CVE and the server has 8.5.0: two sources agree, the row is safe and says why.
+  plantAlas('8.4.0-1.amzn2023');
+  drawer = await readExample(page);
+  await expect(NEEDS(drawer)).toContainText('2');
+  await expect(drawer).toContainText(
+    'CVE-2023-38545: ALAS2023-2026-777 (Amazon) fixed in 8.4.0-1.amzn2023, installed 8.5.0',
+  );
+  await expect(drawer).not.toContainText('One source only. The notice says it is fixed in 8.4.0');
+});
+
+test('pilot: Amazon (ALAS) that disagrees, is silent or is too old leaves the row with a person', async ({
+  page,
+}) => {
+  // Rule: two sources that disagree, or a source that is missing or old, is never an all-clear (second-source, alas).
+  for (const [what, fixed, cve, daysOld] of [
+    ['Amazon names a higher version than the server has', '8.9.0-1.amzn2023', 'CVE-2023-38545', 0],
+    ['Amazon is silent about this CVE', '8.4.0-1.amzn2023', 'CVE-2020-0000', 0],
+    ['the Amazon cache is 10 days old', '8.4.0-1.amzn2023', 'CVE-2023-38545', 10],
+  ] as const) {
+    plantAlas(fixed, cve, daysOld);
+    const drawer = await readExample(page);
+    await expect(NEEDS(drawer), what).toContainText('3');
+    await expect(drawer, what).toContainText(ONE_SOURCE);
+    await expect(drawer, what).not.toContainText('ALAS2023-2026-777 (Amazon) fixed in');
   }
 });
