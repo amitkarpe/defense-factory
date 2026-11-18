@@ -3,7 +3,7 @@
 
 The policy simulator cannot see resource policies for a role, so a bucket policy that grants a reader role s3:PutObject
 would pass reader-role-denies.sh. This asks each bucket of the account (s3api list-buckets, then get-bucket-policy; a bucket
-with no policy is fine) and STOPS if an Allow statement with a write action (Put*, Delete* or *) names one of the reader roles,
+with no policy is fine) and STOPS if an Allow statement with an action that is not a read (anything but s3:Get*, s3:List*, s3:Describe*, s3:Head*; "s3:*" and "*" count) names one of the reader roles,
 "*" or the account root as principal. Deny statements are ignored. Conditions are ignored (a superset is stricter).
 A bucket policy that cannot be read for another reason than "no policy" is a STOP too (the claim is "every bucket").
 Not covered (said aloud by reader-role-denies.sh): other resource policies (KMS, SQS, SNS, DynamoDB, Lambda), SCPs and permission boundaries.
@@ -11,7 +11,9 @@ Usage: reader-bucket-policies.py <reader role ARN>...
 """
 import json, re, subprocess, sys
 
-WRITE = re.compile(r"^(s3:)?(put|delete)|^\*$|^s3:\*$", re.I)
+# An allow-list of reads: any action that is not s3:Get*, s3:List*, s3:Describe* or s3:Head* counts as a write (so s3:AbortMultipartUpload, s3:Restore*,
+# s3:Replicate*, "s3:*" and "*" all count).
+READ = re.compile(r"^s3:(get|list|describe|head)", re.I)
 
 
 def listed(value):
@@ -36,7 +38,7 @@ def risky(policy, roles, account):
         if st.get("Effect") != "Allow":
             continue
         # NotAction allows everything but what it names: a write unless it names all writes. Stricter: it counts.
-        writes = "NotAction" in st or any(WRITE.match(a) for a in listed(st.get("Action")))
+        writes = "NotAction" in st or any(not READ.match(a) for a in listed(st.get("Action")))
         who = [p for p in principals(st) if p in names]
         if writes and who:
             found.append((st.get("Sid") or "(no Sid)", who))

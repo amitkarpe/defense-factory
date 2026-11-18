@@ -56,8 +56,10 @@ ok "the Not covered line is printed"
 for extra in \
   '[{"Sid":"Writer","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:role/rtrole"},"Action":"s3:PutObject","Resource":"arn:aws:s3:::bkt-open/*"}]' \
   '[{"Sid":"Everybody","Effect":"Allow","Principal":"*","Action":["s3:GetObject","s3:Put*"],"Resource":"arn:aws:s3:::bkt-open/*"}]' \
-  '[{"Sid":"Root","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:DeleteObject","Resource":"arn:aws:s3:::bkt-open/*"}]'; do
+  '[{"Sid":"Root","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:DeleteObject","Resource":"arn:aws:s3:::bkt-open/*"}]' \
+  '[{"Sid":"Abort","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:role/rtrole"},"Action":"s3:AbortMultipartUpload","Resource":"arn:aws:s3:::bkt-open/*"}]' \
+  '[{"Sid":"AllS3","Effect":"Allow","Principal":"*","Action":"s3:*","Resource":"arn:aws:s3:::bkt-open/*"}]'; do
   if out="$(EXTRA="$extra" PATH="$T/bin:$PATH" sh "$HERE/reader-role-denies.sh" 2>&1)"; then echo "$out"; echo "not ok - a bucket policy that allows a write passed: $extra"; exit 1; fi
   echo "$out" | grep -q "bucket policies: NOT CLEAN: bkt-open: statement .* allows a write for" || { echo "$out"; echo "not ok - the failure does not name the bucket and statement"; exit 1; }
 done
-ok "a bucket policy that allows a write to a reader role, to everybody or to the account root is caught and named"
+ok "a bucket policy that allows a write (PutObject, s3:Put*, DeleteObject, AbortMultipartUpload, s3:*) to a reader role, to everybody or to the account root is caught and named"
