@@ -1,11 +1,17 @@
 #!/usr/bin/env python3
 """Goal B2 (#449): "the AI path writes nothing", read back from AWS's own record (CloudTrail), without the bridge.
 
-    ai-writes-readback.py <window start, ISO> <window end, ISO> <roles file> <run start, ISO> <bridge session name>
+    ai-writes-readback.py <window start, ISO> <window end, ISO> <roles file> <run start, ISO> <bridge session name> [<lab name>]
 
 Step 4p saved the window in which the AI read three sample notices. Here, at step 6t, CloudTrail's management-event history is asked for
 every call that is not read-only (ReadOnly=false) in that window, and the calls of the AI reader's two roles (named, one per line, in the
 roles file that reader-role-denies.sh wrote) and of the bridge role are counted. The rule: 0.
+Two kinds of call are left out of that count, and only these (#449, the architect's diagnosis): (1) logs:CreateLogStream by a reader role into a log
+group that starts with /aws/bedrock-agentcore/runtimes/ (AgentCore's own logging, one stream per invoke: the runtime writes it, not the model);
+(2) ssm:SendCommand by the bridge role whose documentName is exactly defense-factory-lab-<lab name>-<kind>, kind one of check-packages, scan-oss, health
+or scan-now (the same rule as ai-path-snapshot.sh: they change no package or setting). CloudTrail marks every SendCommand as a write. Without a lab
+name, (2) leaves out nothing. Everything else counts: update-packages, undo-update, another lab's document, any SendCommand by a reader role, a log
+stream outside that prefix, any other call. The left-out calls are counted in the answer.
 The positive control: the same question over the whole run (from the run start to now) must find a write by THIS lab's bridge session (the
 manager's session that made the fix, named in the last argument, as trail-readback.py does): parallel labs share the bridge role, so a write of
 another lab's session proves nothing about this one. A question that cannot see this lab's bridge writes proves nothing.
@@ -17,7 +23,7 @@ CloudTrail logs management events only. Writes to S3 objects and DynamoDB items 
 of reader-role-denies.sh covers them. A missing window or roles file ends with exit 3 (the step was not run), never as a pass.
 Uses AWS_PROFILE from the caller (lab/e2e.sh); the regions are the fixed list REGIONS, not AWS_REGION. DF_AWS_COMMAND and DF_TRAIL_WAIT as in trail-readback.py. Names and counts only.
 """
-import calendar, json, os, subprocess, sys, time
+import calendar, json, os, re, subprocess, sys, time
 
 BRIDGE = "defense-factory-bridge"
 TRIES = 3
@@ -60,6 +66,22 @@ def by(events, roles, session=None):
     return [e for e in events if any(f":assumed-role/{r}/" in arn(e) and (session is None or arn(e).endswith(f"/{session}")) for r in roles)]
 
 
+CHECK_KINDS = "check-packages|scan-oss|health|scan-now"
+RUNTIME_LOGS = "/aws/bedrock-agentcore/runtimes/"
+
+
+def left_out(e, readers, lab):
+    """True for the two kinds of call that change nothing the AI path could have caused (see the top of this file); False for every other call."""
+    arn = e.get("userIdentity", {}).get("arn", "")
+    params = e.get("requestParameters") or {}
+    name = e.get("eventName")
+    if name == "CreateLogStream" and by([e], readers):
+        return str(params.get("logGroupName", "")).startswith(RUNTIME_LOGS)
+    if name == "SendCommand" and by([e], [BRIDGE]) and re.fullmatch(r"[a-z][a-z0-9]{1,11}", lab or ""):
+        return re.fullmatch(f"defense-factory-lab-{lab}-({CHECK_KINDS})", str(params.get("documentName", ""))) is not None
+    return False
+
+
 def settle(end):
     """CloudTrail is up to 15 minutes behind: wait until the window's end plus that lag (own wait, not the throttling retry)."""
     ready = calendar.timegm(time.strptime(end, "%Y-%m-%dT%H:%M:%SZ")) + float(os.environ.get("DF_TRAIL_LAG", "900"))
@@ -72,6 +94,7 @@ def settle(end):
 def main():
     try:
         start, end, roles_file, run_start, session = sys.argv[1:6]
+        lab = sys.argv[6] if len(sys.argv) > 6 else ""
         readers = [r.strip() for r in open(roles_file).read().split() if r.strip()]
     except (ValueError, OSError):
         print("    not run: the window of step 4p, the reader's role names or the bridge session name are missing", file=sys.stderr)
@@ -85,18 +108,20 @@ def main():
         print(f"    not run: the window end '{end}' is not a time", file=sys.stderr)
         return 3
     print(f"    regions read: {', '.join(REGIONS)}", flush=True)
-    window = by(lookup(start, end), readers + [BRIDGE])
+    in_window = by(lookup(start, end), readers + [BRIDGE])
+    window = [e for e in in_window if not left_out(e, readers, lab)]
+    skipped = len(in_window) - len(window)
     if window:
         names = sorted({e.get("eventName", "?") for e in window})
         who = sorted({e.get("userIdentity", {}).get("arn", "").split("assumed-role/")[-1] for e in window})
-        print(f"    AWS CloudTrail, {start} to {end}: {len(window)} calls that change something by the reader's roles or the bridge role: {', '.join(names)} (by {', '.join(who)})", file=sys.stderr)
+        print(f"    AWS CloudTrail, {start} to {end}: {len(window)} calls that change something by the reader's roles or the bridge role: {', '.join(names)} (by {', '.join(who)}); left out as no change: {skipped}", file=sys.stderr)
         return 1
     control = by(lookup(run_start, time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())), [BRIDGE], session)
     if not control:
         print(f"    AWS CloudTrail: no write by the bridge session {session} in the whole run, so the question cannot see this lab's bridge writes: no proof either way", file=sys.stderr)
         return 1
     print(f"    AWS CloudTrail, while the AI read the notices ({start} to {end}): 0 calls that change something by the reader's "
-          f"{len(readers)} roles or the bridge role. The same question over the whole run sees {len(control)} by the bridge session {session} (the fixes): it can see them")
+          f"{len(readers)} roles or the bridge role (left out as no change: {skipped}, AgentCore's own log streams and this lab's check commands). The same question over the whole run sees {len(control)} by the bridge session {session} (the fixes): it can see them")
     return 0
 
 
