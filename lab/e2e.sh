@@ -391,10 +391,9 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
   "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
-  # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
-  # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
-  # below proves it.
-  say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
+  # The spec asks for the roll-back with the Roll back action on the fix's Audit line (FUTURE row 49, done), and a manager
+  # who did not ask approves it on the Approvals page. The lab is still left as it was; the read-back below proves it.
+  say "    the roll-back is asked with the Roll back action on the fix's Audit line, and a manager who did not ask approves it on the Approvals page"
   pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
@@ -419,9 +418,9 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   # With the run's own test people every action carries a name, and a critical fix needs two approvals:
   # Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical.spec.ts
-  # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
-  # Said out loud, so a run never looks complete on them.
-  say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
+  # The critical notice's reply page and both clocks are on the console (docs/FUTURE.md rows 45 and 50); critical.spec.ts
+  # checks them. Said out loud, so the log shows what this step covered.
+  say "    the critical notice's reply page was checked on the console: both clocks running (72 hours for the reply, 7 days for the fix), the reply sent by a person and approved by a manager, and the fix overdue 8 days later"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
     || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
@@ -466,10 +465,11 @@ fi
 
 if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
-pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
-# The reply for the sender of the notice (with DF_E2E_REPLY_CLOSED=1 the spec also expects every row closed) has no
-# console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a run never looks complete on it.
-say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
+pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
+# The reply for the sender of the notice is on the console (docs/FUTURE.md rows 43 and 45); the critical path (4c) checks
+# it, this step does not. Said out loud, so the log shows what this step covered (and whether 4c ran: DF_E2E_SKIP_CRITICAL=1 or DF_E2E_FROM skips it).
+if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then say "    this step does not check the reply for the sender; the critical path (4c), which ran, does"
+else say "    this step does not check the reply for the sender, and 4c skipped: the reply for the sender was not checked in this run"; fi
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
