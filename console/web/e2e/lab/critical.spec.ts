@@ -130,9 +130,9 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   // The clock of this notice (72 hours for the reply, 7 days for the fix) is checked on its reply page (2b). The
   // old waiting panel's why is still not on the console; the reply page says it while the notice is open.
 
-  // 4. The second approval cannot come from the first approver, and not from an ops engineer. The old page asked the
-  //    bridge with picked names; here the page is the guard: an ops person has no Approve button at all, and the
-  //    bridge refuses the manager who gave the first approval, in its own words.
+  // 4. The second approval cannot come from the first approver, and not from an ops engineer. An ops person has no
+  //    Approve button at all. The console refuses the manager who gave the first approval before anything is stored
+  //    (#454): the request stays asked, so the second manager can still decide it. The bridge is not asked.
   await ben.goto('/approvals');
   await expect(ben.locator('[data-action="approve"]')).toHaveCount(0);
   await askForSecondApproval(ben);
@@ -141,15 +141,14 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   const secondRequest = mei.locator('[role="row"][data-index="0"]');
   await expect(secondRequest).toContainText('Second approval of a critical fix');
   await secondRequest.getByRole('checkbox').check();
+  const sentBeforeRefusal = await commandsSent(mei);
   await mei.locator('[data-action="approve"]').click();
-  await expect(
-    note(mei, 'The second approval must come from another person than the first approval.'),
-  ).toBeVisible({ timeout: 60_000 });
-  // The Approvals list asks again every five seconds, so the new state can come a moment after the note.
-  await expect(secondRequest).toContainText('Did not start', { timeout: 30_000 });
-  // A refused approval decides that request, so the ops person asks again for the second manager.
-  await ben.goto('/approvals');
-  await askForSecondApproval(ben);
+  await expect(note(mei, 'The manager who gave the first approval cannot give the second one.')).toBeVisible({
+    timeout: 60_000,
+  });
+  // The refusal decides nothing: the request still waits, and nothing was sent to a server.
+  await expect(secondRequest).toContainText('Waits for a second person');
+  expect(await commandsSent(mei)).toBe(sentBeforeRefusal);
 
   // 5. The second manager approves. Only now the fix runs, and the page follows it to its end.
   const dev = await signedIn(browser, 'Dev Kumar');
