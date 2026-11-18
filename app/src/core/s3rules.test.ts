@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: a bucket of other work or of another lab is report only: no fix.
 // Goal 16 (Issue #46): the S3 rules of Prowler on this project's sample buckets. A bucket of other work is never offered a fix.
 import { test } from "node:test";
 import assert from "node:assert/strict";

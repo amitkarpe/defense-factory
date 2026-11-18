@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a failed scan on one server fails the whole answer; it is never "no finding".
 // Goal 29 (Issue #167): the open-source scanner (Trivy) behind the fixed command `scan-oss`.
 // Part 1 reads the answers of the command. Part 2 runs the bridge against a fake program in place of `aws` (no AWS call):
 // Amazon Inspector is "not subscribed" in that account, so the bridge picks Trivy, asks each server once per run, and never takes a failed run for "no finding".

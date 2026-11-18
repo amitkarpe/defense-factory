@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: only the person with their own passkey signs in; a wrong part, a replay or a forged answer is refused.
 // Goal 27 (Issue #151): the passkey check and the sign-in routes. A software passkey (P-256) stands in for the person's sensor.
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The parser refuses what it cannot read. Here: a damaged or foreign line is checked like any import; a promotion or a sample line is never taken in.
 // Team memory (Goal 31, Issue #168): what one lab confirmed reaches another lab through the shared table. No AWS here.
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,6 +1,6 @@
 // The Audit page, the first real module (docs/foundation/M1.md, section 5.1), on the page: the mock log on
 // screen in the server's order, a filter, the search, the detail, the export file (P6) and a log that cannot
-// be read (P4). The parity with the old page (P1, P2, P5) is proven on the server, in audit.test.ts.
+// be read (P4). The parity with the old page (P1, P2, P5) was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import type { APIRequestContext } from '@playwright/test';
 import {
   as,

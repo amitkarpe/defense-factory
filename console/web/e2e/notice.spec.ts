@@ -1,5 +1,5 @@
 // The Notice page (docs/foundation/M2.md, slice 4), on the mock server: the sample notices, the detail of one,
-// and a pasted notice read in the drawer. The equality with the old page is proven on the server, in notice.test.ts.
+// and a pasted notice read in the drawer. The equality with the old page was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import { readFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
 import { SERVER, as, expect, findings, note, open, row, shot, test, total } from './kit.ts';
@@ -38,7 +38,7 @@ test('Notice: the sample notices, the detail, and a pasted notice', async ({ pag
 });
 
 // Goal 41, slice 2.2: in LIVE the drawer shows the four answers, the rows handled before and the same notice, as the
-// old review card did. The server's mapping is proven in notice.test.ts; here the page's read is answered with the row
+// old review card did. The server's mapping was proven by a unit test that is deleted (docs/TESTING.md); here the page's read is answered with the row
 // that the server builds from the bridge's answer, so the drawer is read on this Mac with no bridge.
 test('Notice: the drawer shows the four answers, the handled rows and the same notice', async ({ page }) => {
   const answer = {
@@ -82,8 +82,8 @@ test('Notice: the drawer shows the four answers, the handled rows and the same n
 });
 
 // Goal 41, slice 2.2b: under the four answers, the drawer shows the hosted rows, the not-ours rows, the rows a second
-// source closed and the rows that could not be checked, as the old review card did. The server's mapping is proven in
-// notice.test.ts; here the read is answered with the row that the server builds from the bridge's answer.
+// source closed and the rows that could not be checked, as the old review card did. The server's mapping was proven by a
+// unit test that is deleted (docs/TESTING.md); here the read is answered with the row that the server builds from the bridge's answer.
 test('Notice: the drawer shows the hosted, not ours, second-source and unchecked rows', async ({ page }) => {
   const answer = {
     id: 'lab.csv',
@@ -688,8 +688,23 @@ test('Notice: a wait in the mail folder, and a chosen mail that gives its attach
   await shot(page, 'notice-mail-file');
 });
 
+// Rule: an Excel file over 1 MB is refused before its bytes are read (the old files.test). Written without a run.
+test('Notice: an Excel file over 1 MB is refused in the drawer', async ({ page }) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  await page
+    .getByRole('dialog')
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles({
+      name: 'big.xlsx',
+      mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      buffer: Buffer.alloc(1024 * 1024 + 1),
+    });
+  await expect(note(page, 'big.xlsx: the Excel file is larger than 1 MB.')).toBeVisible();
+});
+
 // Goal 41, slice 2.4c: a product we run at or above the fixed version needs nothing, as the old page's own box said.
-// The answer here is the row that the server builds from the bridge's answer (notice.test.ts proves the mapping).
+// The answer here is the row that the server builds from the bridge's answer (a deleted unit test proved the mapping: docs/TESTING.md).
 test('Notice: a product at or above the fixed version is shown as no action', async ({ page }) => {
   await page.route('**/v1/notice/read', (route) =>
     route.fulfill({

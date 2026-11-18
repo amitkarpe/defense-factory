@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: the bridge's S3 code touches only this lab's own buckets (tested on the local emulator, no AWS).
 // The bridge's own S3 code against the local Floci (Goal 21, Issue #127; Floci since Goal 22, Issue #138). Run by ./ci.sh with an emulator up (lab/tools/emulator.sh up).
 // Setup, shim and rules: emulator-env.ts.
 import test from "node:test";

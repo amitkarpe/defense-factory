@@ -1,5 +1,5 @@
 // The People page (docs/foundation/M2.md, slice 2), on the mock server: the sample people, a filter by role,
-// the search and the detail. The LIVE file read is proven on the server, in people.test.ts.
+// the search and the detail. The LIVE file read was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import { expect, findings, loaded, open, row, shot, test, tickFilter, total } from './kit.ts';
 
 test('People: the sample people, a filter by role, the search and the detail', async ({ page }) => {

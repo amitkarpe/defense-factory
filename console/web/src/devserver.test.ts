@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): File exposure: the development server keeps the rest of the repository out.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // The development server serves the page, the contract and the shared core, and nothing else of the repository:
 // also not after a request for an allowed file that imports from outside (Vite serves what an allowed file imports).
 import assert from 'node:assert/strict';
