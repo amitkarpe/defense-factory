@@ -1,0 +1,15 @@
+# The pictures of lab/try-proof.sh, in order. One source: the Playwright driver (console/web/e2e/lab/try-proof.spec.ts) names each
+# picture by the first column, and the script writes STEPS.txt from this table. Columns, tab-separated:
+#   picture file (without .png)    step of docs/foundation/B-try.md    what the picture shows
+# The guide's own button names are the ones used here.
+01-setup-ready	Setup	Amit signed in on the lab console: the LIVE mark is at the top, 2 lab servers, the scanner has looked
+02-notice-read	Part 1, step 1	Notice: "Read a notice", lab-advisory.csv read; "What the reader found" shows 2 servers that need a fix and "Nothing has been written."
+03-asked-2-groups	Part 1, step 2	Amit pressed "Record it to fix it", ticked curl-minimal and sudo, pressed "Ask to fix 2 groups": "Asked."
+04-approved-stopped	Part 1, step 2	Kishore approved in Approvals: "Approved. The fix runs", then the note that the run stopped
+05-audit-stopped-proof	Part 1, step 2	Audit line "Stopped. 0 of 2 servers fixed": server a "Changed and checked" and "Did not complete", server b "Not touched"
+06-rollback-asked	Part 1, step 3	Amit ticked the Stopped Audit line and pressed "Roll back": "Asked."
+07-rolled-back-proof	Part 1, step 3	Kishore approved the roll-back: "Rolled back and checked on 1 server", the proof names the package that went back
+08-clean-read	Part 2, step 4	The fault is cleared; Notice read again, 2 servers that need a fix
+09-clean-asked	Part 2, step 4	Amit pressed "Record it to fix it" and "Ask to fix": "Asked."
+10-clean-approved	Part 2, step 4	Kishore approved in Approvals: "Approved. The fix runs"
+11-audit-clean-proof	Part 2, step 5	Audit line "2 of 2 servers fixed and checked": Proof, Approval and Done by named; no Roll back offered

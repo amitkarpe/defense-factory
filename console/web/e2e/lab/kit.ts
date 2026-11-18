@@ -1,7 +1,7 @@
 // The lab kit of the console's real-lab tests (Goal 41, M2): the steps every lab spec shares. lab/e2e.sh starts the
 // bridge (test approvals, its own log), a fake Cognito, the console server in LIVE and the console page, and writes
 // the run's test people (names, roles, e-mails and test passwords) to DF_E2E_PEOPLE, in the run's evidence folder.
-// Ben (ops) asks; Mei (manager) decides; Dev (manager) gives a critical fix's second approval. The bridge still
+// Ben (ops) asks; Mei (manager) decides; Dev (manager) gives a critical fix's second approval. (The hand trial's people: lab/tools/test-people.ts --trial.) The bridge still
 // records "TEST approval by agent": a test approval is never counted as a human one (POLICY.md).
 import { readFileSync } from 'node:fs';
 import { expect, type Browser, type Locator, type Page } from '@playwright/test';
@@ -41,7 +41,8 @@ export interface TestPerson {
 }
 const people = (): TestPerson[] =>
   (JSON.parse(readFileSync(process.env.DF_E2E_PEOPLE ?? '', 'utf8')) as { people: TestPerson[] }).people;
-export type Who = 'Ben Tan' | 'Mei Lin' | 'Dev Kumar';
+/** A name in the run's test people: Ben Tan, Mei Lin or Dev Kumar in a lab run; Amit, Kishore and the others in the hand trial (lab/try-proof.sh). */
+export type Who = string;
 
 /** One of the run's test people, with the test password the fake Cognito knows (DF_E2E_PEOPLE). */
 export function testPerson(who: Who): TestPerson {
