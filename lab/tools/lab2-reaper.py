@@ -11,14 +11,16 @@ TTL=keep or cleanup=do-not-delete (listed as retain-protected). Lab 2 lives one 
 other host and unattached disk is a candidate. After the deletes it waits for the hosts, reads lab 2 back, and a candidate left makes the run fail.
 Like the aws-factory reaper: one failed delete does not stop the others, and a failed delete is not a green run (exit 1).
 
-Credentials come from the caller (the OIDC step of the workflow, lab/workflows/lab2-nightly-down.yml). There is no profile and no SSO.
-DF_LAB2_ACCOUNT names the account lab 2 may run in; the script stops when the caller is another account. It never prints either number.
-DF_LAB2_SAVE is where the definitions go before a delete: a folder, or an s3:// prefix. It is required for `delete`.
-The output has resource ids and names only: no account number, no ARN.
+It runs on the runner of aws-factory's aws.yml (started by lab/nightly-down.sh through `gh workflow run`). That workflow signs in with OIDC and
+stops unless STS shows its own DEV account, so this script has no profile, no SSO and no account number of its own.
+Where the definitions go before a delete: DF_LAB2_SAVE (a folder, or an s3:// prefix); by default the evidence bucket of the
+caller's own account (the name is built from the account at run time), under defense-factory/lab2/deleted/. When a definition cannot be
+saved, that item is not deleted and the run fails. The output has resource ids and names only: no account number, no ARN.
 """
 import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 
@@ -28,11 +30,17 @@ TODAY = datetime.datetime.now(datetime.timezone.utc).date()
 # The filters of this lab's own resources: the project tag and Lab=lab2 (both).
 OWN = [f'Name=tag:project,Values={PROJECT}', f'Name=tag:Lab,Values={LAB}']
 LIVE = 'pending,running,stopping,stopped'
+DEFAULT_SAVE_BUCKET = 's3://ami-factory-codebuild-evidence-dev-{account}-{region}'   # the evidence bucket aws-factory's reaper uses; built at run time
 
 
 def aws(*args):
     out = subprocess.run(['aws', *args, '--region', REGION, '--output', 'json'], check=True, capture_output=True, text=True).stdout
     return json.loads(out) if out.strip() else {}
+
+
+def clean(text):
+    """No account number and no ARN in anything printed (an AWS error can carry both)."""
+    return re.sub(r'arn:aws[a-z-]*:\S*', '<arn>', re.sub(r'\d{12}', '<account>', str(text)))
 
 
 def tags(item):
@@ -79,13 +87,13 @@ def save(definition, key):
     where = os.environ['DF_LAB2_SAVE'].rstrip('/')
     body = json.dumps(definition, default=str, indent=1)
     if where.startswith('s3://'):
-        subprocess.run(['aws', 's3', 'cp', '-', f'{where}/{TODAY}/{key}.json', '--only-show-errors', '--region', REGION], input=body.encode(), check=True, capture_output=True)
-        return f'{where}/{TODAY}/{key}.json'
+        subprocess.run(['aws', 's3', 'cp', '-', f'{where}/{TODAY}/{key}.json', '--only-show-errors', '--region', REGION], input=body, check=True, capture_output=True, text=True)
+        return f'{TODAY}/{key}.json'   # the bucket name holds the account number: only the key is printed
     os.makedirs(f'{where}/{TODAY}', exist_ok=True)
     path = f'{where}/{TODAY}/{key}.json'
     with open(path, 'w') as f:
         f.write(body)
-    return path
+    return f'{TODAY}/{key}.json'
 
 
 def delete(rows):
@@ -110,7 +118,7 @@ def delete(rows):
             done.append({'id': r['id'], 'kind': r['kind'], 'name': r['name'], 'definition': where})
         except Exception as e:   # one failure must not stop the others
             why = (e.stderr or '').strip() if isinstance(e, subprocess.CalledProcessError) else str(e)
-            done.append({'id': r['id'], 'kind': r['kind'], 'error': (why or str(e))[:200]})
+            done.append({'id': r['id'], 'kind': r['kind'], 'error': clean(why or e)[:200]})
     return done
 
 
@@ -131,14 +139,9 @@ def main(argv):
         instances = [i for r in json.load(open(f'{d}/instances.json'))['Reservations'] for i in r['Instances']]
         print(json.dumps({'date': str(TODAY), 'lab': LAB, 'rows': report(instances, json.load(open(f'{d}/volumes.json'))['Volumes'])}, indent=1))
         return 0
-    expected = os.environ.get('DF_LAB2_ACCOUNT', '').strip()
-    if not expected:
-        raise SystemExit('FAILED: DF_LAB2_ACCOUNT is not set. Nothing was read.')
-    who = subprocess.run(['aws', 'sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], check=True, capture_output=True, text=True).stdout.strip()
-    if who != expected:
-        raise SystemExit('FAILED: this is not the account of lab 2. Nothing was read or changed.')   # neither number is printed
     if argv[1] == 'delete' and not os.environ.get('DF_LAB2_SAVE'):
-        raise SystemExit('FAILED: DF_LAB2_SAVE is not set: a definition is saved before any delete. Nothing was changed.')
+        who = subprocess.run(['aws', 'sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], check=True, capture_output=True, text=True).stdout.strip()
+        os.environ['DF_LAB2_SAVE'] = f'{DEFAULT_SAVE_BUCKET.format(account=who, region=REGION)}/defense-factory/lab2/deleted'   # the number stays in memory
     rows = report(*read())
     deleted = None
     left = None
