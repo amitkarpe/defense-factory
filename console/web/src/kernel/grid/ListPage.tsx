@@ -121,9 +121,9 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
       setOpen(() => hit);
       return;
     }
-    const loaded =
-      cache.total <= 200 &&
-      Array.from({ length: cache.total }, (_, i) => cache.cell(i).state === 'ready').every(Boolean);
+    // Only the first 200 rows (the first page) are looked through; a longer list says so, it does not fetch by name.
+    const checked = Math.min(cache.total, 200);
+    const loaded = Array.from({ length: checked }, (_, i) => cache.cell(i).state === 'ready').every(Boolean);
     if (loaded) {
       opened.current = wanted;
       setMissing(wanted);
@@ -388,7 +388,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 
       {missing && (
         <p role="status" data-part="open-missing" className="rounded-lg border bg-card p-3 text-sm">
-          No {page.noun[0]} named “{missing}” was found in this list.
+          No {page.noun[0]} named “{missing}” was found{cache.total !== null && cache.total > 200 ? ' in the first 200 rows' : ' in this list'}.
         </p>
       )}
 
