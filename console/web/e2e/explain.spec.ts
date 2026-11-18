@@ -1,7 +1,7 @@
 // F-1: click a notice row and read a panel built only from that row (What, then Why when the row gives a reason,
 // then Next step). With the row closed the panel is not there. No model host is called. There is no route for the
 // reading: the builder is in contract/explain.ts and its text is proved in explain.test.ts.
-import { as, expect, findings, open, row, test, total } from './kit.ts';
+import { as, auditRev, expect, findings, open, row, test, total } from './kit.ts';
 
 const MODEL_HOST = /bedrock|openai\.com|anthropic\.com|generativelanguage|cohere\.ai|mistral\.ai/i;
 
@@ -97,4 +97,34 @@ test('Notice: ?open= opens that notice, and a name that is no notice says so', a
   await open(page, '/notice?open=not-a-notice.csv');
   await expect(page.locator('[data-part="open-missing"]')).toContainText('not-a-notice.csv');
   await expect(page.locator('[data-part="explain"]')).toHaveCount(0);
+});
+
+// Goal B2 (#468). Safety rule it guards: the AI path writes nothing. The page says what a fix would run (the fixed
+// command names and the server count, from the row and a fixed table: no instance id, no account), and that the
+// reading wrote nothing. The step proves it is true: the Audit list has the same revision before and after the read.
+test('Notice: "Read a notice" says what a fix would run and that nothing has been written, and the log is as it was', async ({
+  page,
+  request,
+}) => {
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  const before = await auditRev(request);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  const plan = found.locator('[data-part="explain-plan"]');
+  await expect(plan).toContainText('A fix would run the fixed command update-packages on');
+  await expect(plan).toContainText('then read each server back with check-packages');
+  await expect(plan).not.toContainText(/\bi-[0-9a-f]{8}|\d{12}/); // no instance id and no account number
+  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText('Nothing has been written.');
+  expect(await auditRev(request)).toBe(before);
+
+  // A text with no rows gives no plan, and still says that nothing was written.
+  await drawer.getByLabel('The notice').fill('Please patch curl on every server.');
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(found.locator('[data-part="explain-plan"]')).toHaveCount(0);
+  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText('Nothing has been written.');
+  expect(await auditRev(request)).toBe(before);
 });

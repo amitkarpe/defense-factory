@@ -280,7 +280,7 @@ export async function walkAsReader(
 }
 
 /** The revision of the audit list now: it moves with every change of the log, so it proves that a read changed nothing. */
-async function auditRev(request: APIRequestContext): Promise<string> {
+export async function auditRev(request: APIRequestContext): Promise<string> {
   const answer = await request.get(`${SERVER}/v1/audit/entries?limit=1`);
   expect(answer.status(), 'GET /v1/audit/entries').toBe(200);
   return ((await answer.json()) as { rev: string }).rev;

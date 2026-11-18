@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
-import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
+import { explainNotice, fixPlan, NOTHING_WRITTEN, viewerOf } from '../../../../contract/explain.ts';
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
@@ -766,10 +766,21 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
                     }
                   />
+                  {fixPlan(answer).map((line) => (
+                    <p key={line} data-part="explain-plan" className="mb-2 text-sm">
+                      {line}
+                    </p>
+                  ))}
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>
               ))}
+              {/* A reading only reads. Once a person records the notice, the record is a write, so the line goes. */}
+              {!recorded && (
+                <p data-part="explain-nothing-written" className="text-sm font-semibold">
+                  {NOTHING_WRITTEN}
+                </p>
+              )}
             </section>
           )}
           {/* One read, one record: several chosen files are recorded together, and a pasted text under its own name. */}
