@@ -50,7 +50,7 @@ ok "an s3:PutObject allowed on one bucket's objects (implicitDeny for *) is caug
 
 ok "bucket policies: no write for a reader, a Deny for everybody, a read for everybody, and no policy at all pass (3 buckets read)"
 echo "$out" | grep -q "none of 3 buckets allows a write" || { echo "$out"; echo "not ok - the bucket check did not say it read 3 buckets"; exit 1; }
-echo "$out" | grep -q "Not covered: other resource policies (KMS, SQS, SNS, DynamoDB, Lambda), SCPs and permission boundaries" || { echo "not ok - no Not covered line"; exit 1; }
+echo "$out" | grep -q "Not covered: write actions outside the 12 listed, allows that depend on a condition value" || { echo "not ok - no Not covered line"; exit 1; }
 ok "the Not covered line is printed"
 
 for extra in \

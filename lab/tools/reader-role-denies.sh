@@ -48,5 +48,5 @@ done
 # Bucket policies (resource policies): the simulator cannot see them for a role. Every bucket of the account is read; see reader-bucket-policies.py.
 # shellcheck disable=SC2086
 python3 -I "$HERE/reader-bucket-policies.py" $roles || bad=1
-echo "    Not covered: other resource policies (KMS, SQS, SNS, DynamoDB, Lambda), SCPs and permission boundaries"
+echo "    Not covered: write actions outside the 12 listed, allows that depend on a condition value (the simulator is given none), other resource policies (KMS, SQS, SNS, DynamoDB, Lambda), SCPs and permission boundaries"
 exit "$bad"
