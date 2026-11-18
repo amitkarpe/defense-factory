@@ -42,23 +42,27 @@ trap 'exit 130' INT TERM
 (umask 077 && node "$HERE/tools/test-people.ts" "$OUT" > "$OUT/fake-cognito.env") || die "could not make the test people."
 # shellcheck disable=SC1091
 . "$OUT/fake-cognito.env"
-(FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & STARTED+=($!)
+(FAKE_COGNITO_PORT="$COGNITO_PORT" exec node "$HERE/tools/fake-cognito.ts" >> "$OUT/fake-cognito.log" 2>&1) & COG_PID=$!; STARTED+=($COG_PID)
 export DF_COGNITO_ENDPOINT="http://127.0.0.1:$COGNITO_PORT/"
 # The passkeys and the log of this trial are its own: they never touch the owner's own files.
 export DF_PASSKEY_FILE="$OUT/passkeys.json"
 
 (cd "$ROOT/app" && DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" \
-  DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+  DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$OUT/cognito.json" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & BRIDGE_PID=$!; STARTED+=($BRIDGE_PID)
 (cd "$ROOT/console" && DF_APPROVER=test-agent DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" \
-  DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & STARTED+=($!)
+  DF_PEOPLE_FILE="$OUT/people.json" exec node server/index.ts >> "$OUT/console.log" 2>&1) & CONSOLE_PID=$!; STARTED+=($CONSOLE_PID)
 (cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 
+# Ready only when all four answer, and the three processes this script started are still alive. A listener of another kind on the
+# console server's port or the fake Cognito's port would fail the start of ours and still let the page and the bridge answer.
 up=""
 for _ in $(seq 1 60); do
-  curl -fs -o /dev/null "http://localhost:$PAGE_PORT/" && curl -fs "$API/api/health" > "$OUT/health.json" 2>/dev/null && { up=1; break; }
+  kill -0 "$COG_PID" 2>/dev/null && kill -0 "$BRIDGE_PID" 2>/dev/null && kill -0 "$CONSOLE_PID" 2>/dev/null \
+    && curl -fs -o /dev/null "http://localhost:$PAGE_PORT/" && curl -fs "$API/api/health" > "$OUT/health.json" 2>/dev/null \
+    && curl -fs -o /dev/null "http://localhost:$((PAGE_PORT + 8))/v1/meta" && curl -s -o /dev/null "$DF_COGNITO_ENDPOINT" && { up=1; break; }
   sleep 1
 done
-[ -n "$up" ] || die "the page or the bridge did not start in 60 s. See $OUT/bridge.log, console.log and page.log."
+[ -n "$up" ] || die "the page, the bridge, the console server or the fake Cognito did not start in 60 s (a port may be held by another program). See the logs in $OUT."
 grep -q '"approval":"TEST"' "$OUT/health.json" || die "the bridge is not in test-approval mode. Stopped."
 
 echo "$(sgt) SGT Lab $LAB: the console is up (LIVE, test approvals)."
