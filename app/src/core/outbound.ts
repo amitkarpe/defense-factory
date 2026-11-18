@@ -29,11 +29,17 @@ const PRIVATE_ADDRESS = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3
  * A clock (20:16:48), "std::vector" and "CVE-2024-6387: x" are not addresses and stay.
  */
 const IPV6 = /(?<![\w:.])(?:[0-9a-f:]*::[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?|(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}\d{1,3}(?:\.\d{1,3}){3})(?:%[^\s:]+)?(?![\w:])/gi;
-/** Resource ids that scrub() does not know: file systems, NAT and internet gateways, route tables, ACLs, elastic IPs, peering, transit gateways, endpoints, VPN … */
-const MORE_IDS = /\b(fsap|fs|nat|rtbassoc|rtb|igw|eigw|acl|eipalloc|eipassoc|pcx|tgw-attach|tgw-rtb|tgw|vpce-svc|vpce|vgw|cgw|vpn|dopt|sgr|fl|r)-[0-9a-f]{8,17}\b/g;
+/**
+ * Any resource id: letters (one or more words joined by "-"), then 8 to 17 hex characters: fsmt-…, pl-…, vpce-svc-…, tgw-attach-…, or a kind that does not exist yet.
+ * One rule, not a list of names (the list was one short in four review rounds). The kind stays, the hex goes. CVE ids, dates and versions have no 8-hex tail.
+ */
+const RESOURCE_ID = /\b([a-z]{1,12}(?:-[a-z]{1,12})*)-[0-9a-f]{8,17}\b/gi;
+/** What scrub() leaves of an ARN or an account number: an ARN of any partition and case (arn:aws-cn:, arn:aws-us-gov:, ARN:AWS:), an account written 1234-5678-9012. */
+const ARN = /\barn:[a-z0-9-]+:[^\s"'\\]*/gi;
+const DASHED_ACCOUNT = /(?<![\d-])\d{4}-\d{4}-\d{4}(?![\d-])/g;
 
-/** The text with account numbers, ARNs, resource identifiers (i-, ami-, snap-, vol-, fs-, nat-, rtb- …), private IPv4 addresses and every IPv6 address and key shapes replaced. Public CVE numbers stay. */
-export const maskOutbound = (text: string): string => scrub(text).replace(MORE_IDS, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(IPV6, "(address)");
+/** The text with account numbers, ARNs, resource identifiers (any kind-hex id: i-, vol-, fsmt-, pl-, nat- …), private IPv4 addresses and every IPv6 address and key shapes replaced. Public CVE numbers stay. */
+export const maskOutbound = (text: string): string => scrub(text).replace(ARN, "(resource)").replace(DASHED_ACCOUNT, "(account)").replace(RESOURCE_ID, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(IPV6, "(address)");
 
 export interface ProviderRequest { url: string; headers: (key: string) => Record<string, string>; body: Record<string, unknown> }
 
