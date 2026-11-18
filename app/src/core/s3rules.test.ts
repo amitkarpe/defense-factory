@@ -1,9 +1,10 @@
-// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: a bucket of other work or of another lab is report only: no fix.
+// Safety rule (docs/TESTING.md): own resource only: a bucket of other work or of another lab is report only; only PASS in the new check proves a bucket fix; the sample bucket prefix is this lab name.
+// Cut down from the full file: only the cases that no browser step or other test reaches.
 // Goal 16 (Issue #46): the S3 rules of Prowler on this project's sample buckets. A bucket of other work is never offered a fix.
-// Cut down in the test cleanup (docs/TESTING.md): the other four cases are shown by the lab step s3.spec (the three offers, the proof).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixTargets, readProwler } from "./rules.ts";
+import { fixTargets, readProwler, ruleOutcome, ruleProofOk, ruleRows, type FixTarget } from "./rules.ts";
+import { sampleBucketPrefix } from "./labname.ts";
 
 // The shape of Prowler's JSON-OCSF record for a bucket, as read from the lab account (names invented).
 const record = (rule: string, status: "PASS" | "FAIL", name: string, labels: string[]) => ({
@@ -34,4 +35,25 @@ test("a bucket of other work, or of another lab, is report only: no fix, not our
   assert.equal(other.length, 2);
   assert.ok(other.every((f) => !f.ours && !f.fix));
   assert.ok(!fixTargets(before).some((t) => t.ref === "someone-elses-bucket" || t.ref.includes("worker2")));
+});
+
+test("the proof: only PASS in the new check proves a bucket fix", () => {
+  const targets: FixTarget[] = fixTargets(before);
+  const pass = (rule: string, name: string) => record(rule, "PASS", name, OURS);
+  const after = readProwler([pass(RULES[0], A), pass(RULES[1], A), pass(RULES[2], A), pass(RULES[2], B)], "worker1");
+  const rows = ruleRows(before, after, targets);
+  const results = targets.map((t) => ({ fix: t.fix, resource: t.resource, status: "fixed" as const, note: "" }));
+  assert.equal(ruleProofOk({ results, rows }), true);
+  assert.match(ruleOutcome({ results, rows }), /4 of 4 approved findings pass now/);
+  // One bucket's versioning is not in the new check: that is not proof.
+  const unseen = ruleRows(before, readProwler([pass(RULES[0], A), pass(RULES[1], A), pass(RULES[2], A)], "worker1"), targets);
+  assert.equal(ruleProofOk({ results, rows: unseen }), false);
+  // No change was made at all: a proof of nothing is not a proof, even when no approved finding is listed.
+  assert.equal(ruleProofOk({ results: [], rows }), false);
+  assert.equal(ruleProofOk({ results: [], rows: [] }), false);
+});
+
+test("the sample bucket prefix is this lab's name", () => {
+  assert.equal(sampleBucketPrefix({ name: "worker1" }), "defense-factory-worker1-sample-");
+  assert.ok(A.startsWith(sampleBucketPrefix({ name: "worker1" })) && !A.startsWith(sampleBucketPrefix({ name: "worker2" })));
 });

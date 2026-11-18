@@ -117,6 +117,18 @@ stores_bad=$(
 )
 [ -z "$stores_bad" ] || { echo "A store is named outside its one owner (console/contract/stores.json):"; echo "$stores_bad"; exit 1; }
 say "    stores: one writer each"
+# The authority rules (console/server/kernel/authority.test.ts shows the requests; these greps replaced three rules of console/contract/rules.test.ts):
+# only the kernel learns who acts, a role is named in kernel/auth.ts and in a module's actions.ts only, and an actions.ts is a table, not code.
+auth_bad=$(
+  cd "$ROOT"
+  SRC=(-- 'console/*.ts' 'console/*.tsx' ':!console/contract' ':!console/server/test' ':!*.test.ts' ':!*.test.tsx')
+  git grep -niE 'x-df-person|x-df-session|\.req\.header\(|\.req\.raw\b|\bauthorization\b' -- 'console/server/*.ts' ':!console/server/kernel' ':!console/server/test' ':!*.test.ts'
+  git grep -nE "['\"\`](reader|ops|manager)['\"\`]" "${SRC[@]}" ':!console/server/kernel/auth.ts' ':!console/server/modules/*/actions.ts'
+  git grep -nP '=>|\bfunction\s*[\w$*(]|\bimport\s+(?!type\b)' -- 'console/server/modules/*/actions.ts'
+  true
+)
+[ -z "$auth_bad" ] || { echo "The authority rules are broken (who acts: kernel only; roles: auth.ts and actions.ts only; actions.ts: data only):"; echo "$auth_bad"; exit 1; }
+say "    authority: who acts, roles and actions.ts"
 # The console page (slice 3b): type check, the unit tests of the grid logic and the data seams, and the real build.
 (cd "$ROOT/console/web" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-web.log" 2>&1 || { tail -40 "$OUT/console-web.log"; exit 1; }
 say "    console page: $(grep -E '^ℹ (pass|fail)' "$OUT/console-web.log" | tr '\n' ' ')"
