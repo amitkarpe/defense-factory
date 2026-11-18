@@ -126,7 +126,7 @@ say "    stores: one writer each"
 auth_bad=$(
   cd "$ROOT"
   SRC=(-- 'console/*.ts' 'console/*.tsx' ':!console/contract' ':!console/server/test' ':!*.test.ts' ':!*.test.tsx')
-  git grep -niE 'x-df-person|x-df-session|\.req\.header\(|\.req\.raw\b|\bauthorization\b' -- 'console/server/*.ts' ':!console/server/kernel' ':!console/server/test' ':!*.test.ts'
+  git grep -niE 'x-df-person|x-df-session|\.req\.header\(|\.req\.raw|authorization' -- 'console/server/*.ts' ':!console/server/kernel' ':!console/server/test' ':!*.test.ts'
   git grep -nE "['\"\`](reader|ops|manager)['\"\`]" "${SRC[@]}" ':!console/server/kernel/auth.ts' ':!console/server/modules/*/actions.ts'
   git grep -nP '=>|\bfunction\s*[\w$*(]|\bimport\s+(?!type\b)' -- 'console/server/modules/*/actions.ts'
   true
