@@ -6,12 +6,14 @@
 # advisory Harness's role (used with DF_READER=harness or when the Runtime is not READY). All three are checked: a superset is stricter,
 # so no readiness logic is needed. The Runtime and the dfg38 Harness must exist; the older Harness is skipped (said aloud) when it is not deployed.
 # The names are looked up, not kept here.
-# The simulation asks about any resource (*). A role that allowed a write on one named resource would show as implicitDeny here, so the
-# role's real policy was also read once (iam get-role-policy) when this step was written: no ec2, ssm, s3 write, iam or dynamodb statement at all.
+# The simulator asks about "*" unless it is given resource ARNs, and a write allowed on ONE named resource (s3:PutObject on a bucket)
+# shows as implicitDeny for "*". So each role's own policies are read (reader-role-resources.py) and every write action is simulated on "*"
+# AND on every Resource ARN they name (a bucket ARN also gives bucket/*). Any allowed result is a STOP.
 # A check of the policy (identity policy only, static): it says what the policy denies, not what AWS did; step 6t reads that from CloudTrail.
 # Exit 0 only when every action is implicitDeny or explicitDeny on every role. Names and decisions only are printed (no account number).
 RUNTIME="${DF_READER_RUNTIME:-dfg38_default_reader_api}"; HARNESS="${DF_READER_HARNESS:-dfg38_default_reader}"; OLD_HARNESS="${DF_ADVISORY_HARNESS:-defense_factory_advisory_reader}"
 ACTIONS="ec2:RunInstances ec2:TerminateInstances ssm:SendCommand ssm:StartSession s3:PutObject iam:PutRolePolicy dynamodb:PutItem sts:AssumeRole lambda:UpdateFunctionCode lambda:InvokeFunction ecr:PutImage ecr:BatchDeleteImage"
+HERE="$(cd "$(dirname "$0")" && pwd)"
 ROLES_FILE="${1:-}"; [ -z "$ROLES_FILE" ] || : > "$ROLES_FILE"
 rt="$(aws bedrock-agentcore-control list-agent-runtimes --query "agentRuntimes[?agentRuntimeName=='$RUNTIME'].agentRuntimeId|[0]" --output text 2>/dev/null)"
 hn="$(aws bedrock-agentcore-control list-harnesses --query "harnesses[?harnessName=='$HARNESS'].harnessId|[0]" --output text 2>/dev/null)"
@@ -21,15 +23,24 @@ oh="$(aws bedrock-agentcore-control list-harnesses --query "harnesses[?harnessNa
 if [ -n "$oh" ] && [ "$oh" != "None" ]; then roles="$roles $(aws bedrock-agentcore-control get-harness --harness-id "$oh" --query harness.executionRoleArn --output text 2>/dev/null)"
 else echo "    older reader ($OLD_HARNESS): not deployed, no role to check"; fi
 bad=0
+set -f  # an ARN with a * is a literal here, never a file pattern
+NACT="$(echo $ACTIONS | wc -w | tr -d ' ')"
 for arn in $roles; do
   case "$arn" in arn:aws:iam::*:role/*) ;; *) echo "STOP: no role was found for the reader." >&2; exit 1;; esac
-  # shellcheck disable=SC2086
-  rows="$(aws iam simulate-principal-policy --policy-source-arn "$arn" --action-names $ACTIONS --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text 2>&1)" || { echo "STOP: the policy simulator did not answer: $(echo "$rows" | sed -E 's/[0-9]{12}/<acct>/g' | head -1)" >&2; exit 1; }
+  res="$(python3 -I "$HERE/reader-role-resources.py" "${arn##*/}")" || { echo "STOP: the role's own policies could not be read." >&2; exit 1; }
   short="$(echo "$arn" | sed -E 's/.*role\///' | cut -c1-56)"
   [ -z "$ROLES_FILE" ] || echo "${arn##*/}" >> "$ROLES_FILE"
-  allowed="$(echo "$rows" | grep -Ev '	(implicitDeny|explicitDeny)$' || true)"
-  n="$(echo "$rows" | grep -c .)"
-  if [ -n "$allowed" ] || [ "$n" -ne "$(echo $ACTIONS | wc -w | tr -d ' ')" ]; then echo "    reader role $short: NOT DENIED: $allowed" ; bad=1
-  else echo "    reader role $short: $n of $n write actions denied by the policy (ec2, ssm send and session, s3 put, iam put policy, dynamodb put, assume role, lambda, ecr)"; fi
+  # One simulation for each resource: with several ResourceArns in one call the overall decision could hide one allowed resource.
+  checked=0; allowed=""
+  # shellcheck disable=SC2086
+  for r in '*' $res; do
+    rows="$(aws iam simulate-principal-policy --policy-source-arn "$arn" --action-names $ACTIONS --resource-arns "$r" --query 'EvaluationResults[].[EvalActionName,EvalDecision]' --output text 2>&1)" || { echo "STOP: the policy simulator did not answer: $(echo "$rows" | sed -E 's/[0-9]{12}/<acct>/g' | head -1)" >&2; exit 1; }
+    checked=$((checked + 1))
+    [ "$(echo "$rows" | grep -c .)" -eq "$NACT" ] || allowed="$allowed (a short answer for $r);"
+    bad_rows="$(echo "$rows" | grep -Ev '	(implicitDeny|explicitDeny)$' || true)"
+    [ -z "$bad_rows" ] || allowed="$allowed $(echo "$bad_rows" | tr '\t' ' ' | sed -E "s#\$# on $(printf '%s' "$r" | sed -E 's/[0-9]{12}/<acct>/g');#" | tr '\n' ' ')"
+  done
+  if [ -n "$allowed" ]; then echo "    reader role $short: NOT DENIED:$allowed"; bad=1
+  else echo "    reader role $short: the policy denies all $NACT write actions (ec2, ssm send and session, s3 put, iam put policy, dynamodb put, assume role, lambda, ecr), checked on $checked resource ARNs (* and those its own policies name)"; fi
 done
 exit "$bad"
