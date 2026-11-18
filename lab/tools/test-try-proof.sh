@@ -170,8 +170,13 @@ fi
 # An --out folder with something in it (an old "Creating <stack>." line) is refused before any lab call.
 /bin/rm -rf "$T/out" "$T/ht"; : > "$T/lab.log"; echo NONE > "$T/stack"; mkdir -p "$T/out/logs"; echo "Creating defense-factory-lab-validator. old" > "$T/out/logs/lab-up.log"
 env -u BASH_ENV -u DF_TRIAL_PASSWORD PATH="$T/bin:$PATH" DF_FAKE="$T" HOME="$T/home" bash "$S/lab/try-proof.sh" --lab validator --run --out "$T/out" > "$T/run.out" 2>&1 && rc=0 || rc=$?
-[ "$rc" = 2 ] && grep -q 'is not empty' "$T/run.out" || fail "a --out folder with files was not refused (exit $rc): $(cat "$T/run.out")"
+[ "$rc" = 2 ] && grep -q 'already exists' "$T/run.out" || fail "a --out folder with files was not refused (exit $rc): $(cat "$T/run.out")"
 ! grep -q '^lab.sh' "$T/lab.log" || fail "a lab call was made with a used --out folder: $(cat "$T/lab.log")"
 ok "a --out folder that is not empty is refused before any lab call (no stale ownership line can make a teardown delete another run's stack)"
+# A second claim of the same folder (two runs started in the same second get the same default name) is refused, even when it is empty.
+/bin/rm -rf "$T/out"; : > "$T/lab.log"; mkdir "$T/out"
+env -u BASH_ENV -u DF_TRIAL_PASSWORD PATH="$T/bin:$PATH" DF_FAKE="$T" HOME="$T/home" bash "$S/lab/try-proof.sh" --lab validator --run --out "$T/out" > "$T/run.out" 2>&1 && rc=0 || rc=$?
+[ "$rc" = 2 ] && grep -q 'already exists' "$T/run.out" && ! grep -q '^lab.sh' "$T/lab.log" || fail "a second claim of an existing --out folder was not refused before any lab call (exit $rc): $(cat "$T/run.out")"
+ok "a folder that is already there (a second claim of the same run folder) is refused, empty or not, before any lab call"
 
 echo "lab/try-proof.sh with a fake lab, aws and browser test: all checks passed"
