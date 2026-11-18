@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: state is durable and a change applies once.
 // Durable state (docs/foundation/M1.md, section 4.4): the tests that need no second process.
 // D1, D2, D5, D6, D10, D11, and A6. The tests that kill a server are in ../durable.test.ts.
 import assert from 'node:assert/strict';

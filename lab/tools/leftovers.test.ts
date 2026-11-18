@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): No IDs or secrets in output. Here: output has no account number or identifier; a denied or partial read is never a false empty inventory.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {clean,computeCost,inventory,markdown,readArgs,readEnvironment,ReadError,verifyAccount,volumeCost,type Read} from './leftovers.ts';

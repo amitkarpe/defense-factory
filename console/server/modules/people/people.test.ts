@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): PII: no e-mail is shown.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // The People module (docs/foundation/M2.md, slice 2). The old side is the bridge's own `loadPeople`, on the same
 // file: no file, a good file, rows that are left out, files that are too large (also by one byte), and one that is not JSON.
 import assert from 'node:assert/strict';
@@ -86,31 +88,4 @@ test("the new list equals the bridge's people list, on seven files; no e-mail is
     ['Asha Rao'],
   );
   assert.equal(calls, 0, 'a reader asks no bridge');
-});
-
-test('the list follows the file without a restart; MOCK shows the sample people and reads no file', async () => {
-  writeFileSync(FILE, JSON.stringify({ people: [{ name: 'Ben Tan', role: 'ops' }] }));
-  const s = live();
-  assert.deepEqual(
-    (await rows(s)).map((r) => r.name),
-    ['Ben Tan'],
-  );
-  writeFileSync(
-    FILE,
-    JSON.stringify({
-      people: [
-        { name: 'Ben Tan', role: 'ops' },
-        { name: 'Mei Lin', role: 'manager' },
-      ],
-    }),
-  );
-  assert.deepEqual(
-    (await rows(s)).map((r) => r.name),
-    ['Ben Tan', 'Mei Lin'],
-  );
-  const mock = server('MOCK', undefined, undefined, [peopleModule({ DF_PEOPLE_FILE: FILE })]);
-  assert.deepEqual(
-    (await rows(mock)).map((r) => r.name),
-    ['Ben Tan', 'Asha Rao', 'Mei Lin', 'Dev Kumar'],
-  );
 });

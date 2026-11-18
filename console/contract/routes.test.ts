@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The AI path writes nothing. Here: the console door has the routes of routes.json and no others (0 AWS calls from the console).
 // One owner for each route (docs/foundation/M1.md, section 1). This test reads the old servers' source and
 // the console server's route table, and compares them with routes.json, in both directions. Run: node --test console/contract/*.test.ts
 import assert from 'node:assert/strict';

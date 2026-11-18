@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: an imported line is evidence only; a roll-back from it is refused before any lookup or provider call.
 // Issue 397: an imported memory line is evidence. A direct roll-back request must be refused
 // before any account lookup, server lookup, reservation, log line, or provider operation.
 // A matching local proof still rolls back through the fake provider. No AWS.

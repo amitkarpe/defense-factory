@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: the asker never decides; a refused request stays final; the log line is written before the work.
 // Commands and the journal (docs/foundation/M1.md, sections 3.4, 4.3 and 4.4), inside one process.
 // D7, A1, A9, A12, and the order of writes. The tests that kill a server are in ../durable.test.ts.
 import assert from 'node:assert/strict';

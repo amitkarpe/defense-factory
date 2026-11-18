@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The AI path writes nothing. Here: a reader module imports only what it may and writes no file.
 // The rules that read the source (docs/foundation/M1.md, section 2 and test A10).
 // Each rule is first shown a file that breaks it, so a rule that finds nothing is not a rule that sees nothing.
 import assert from 'node:assert/strict';

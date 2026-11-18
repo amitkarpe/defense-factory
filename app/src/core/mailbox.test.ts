@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): SSRF, redirect and size limits on the mailbox download link; the key never leaves.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // Goal 36 (Issue #173): the test mailbox. A fake AgentMail on a local port stands in for the real one.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -63,13 +65,6 @@ test("new mail is copied once as .eml; the sign-in code mail is skipped; the key
   assert.deepEqual(await pullMailbox(), { fetched: 0, seen: 2, skipped: 1 });
 });
 
-test("a mail that was read (moved to \"read\") is not copied again", async () => {
-  mkdirSync(join(folder, "read"), { recursive: true });
-  for (const f of readdirSync(folder).filter((n) => n.endsWith(".eml"))) renameSync(join(folder, f), join(folder, "read", `2026-11-12T12-00-00-000Z-${f}`));
-  assert.deepEqual(await pullMailbox(), { fetched: 0, seen: 2, skipped: 1 });
-  assert.equal(readdirSync(folder).filter((n) => n.endsWith(".eml")).length, 0);
-});
-
 // Codex on PR 177: the link is https (plain http only for the local test endpoint), no redirects, a size cap that stops the read, a write error that is not "seen".
 const only = async (id: string, m: { from: string; eml: string; mode?: string }) => { mails[id] = m; try { return await pullMailbox(); } finally { delete mails[id]; } };
 test("a link on another host or on another scheme is never fetched (skipped)", async () => {
@@ -82,13 +77,6 @@ test("a redirect on the download link is refused, not followed", async () => {
 
 test("a mail over 8 MB is skipped: by its length header, and when the body is longer than it says", async () => {
   for (const mode of ["bigheader", "bigchunked"]) assert.deepEqual(await only(`<${mode}@x>`, { from: "A <a@example.com>", eml: "x", mode }), { fetched: 0, seen: 2, skipped: 2 });
-});
-
-test("a write error is not counted as seen: the pull says so, with no path", async () => {
-  chmodSync(folder, 0o500);
-  try {
-    await assert.rejects(only("<w@x>", { from: "A <a@example.com>", eml: "fresh mail" }), (e: unknown) => e instanceof InboxRefusal && e.status === 500 && !e.message.includes(dir));
-  } finally { chmodSync(folder, 0o700); }
 });
 
 test("a wrong key gives a refusal that does not contain the key", async () => {

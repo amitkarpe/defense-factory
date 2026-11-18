@@ -1,5 +1,5 @@
 // The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
-// The equality with the old cards is proven on the server, in operations.test.ts.
+// The equality with the old cards was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { hh, WINDOW_CLOSED, windowText } from '../../../app/src/core/fleet.ts';
 import { as, expect, findings, note, row, SERVER, shot, test } from './kit.ts';

@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): No IDs or secrets in output. Here: a signed-out reader sees no path and no raw error on any GET route.
 // A signed-out reader sees no path and no raw error, on any GET route of the console (the same bug 4 times: #265,
 // #272, #276, #279). One test over the route list (contract/routes.json), in MOCK, twice: the plain sample, and pilot
 // mode on an inventory whose problem line carries a path. A route with an id gets an id that does not exist.

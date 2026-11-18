@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a re-check that is empty, partial or missing a resource never turns a rule card all-clear.
 // Validation cycle 8 (Issue #129): the rule card must never turn all-clear because a re-check was empty, partial or missing a resource.
 import { test } from "node:test";
 import assert from "node:assert/strict";

@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: an OSV record that is open, wrong or from the notice itself never closes a row.
 // OSV.dev as a source of the fixed version for npm, pip and maven parts (Goal 20 phase B M4, Issue #99). Invented names and numbers; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
