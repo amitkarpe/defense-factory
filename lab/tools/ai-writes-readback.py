@@ -15,18 +15,29 @@ seconds, default 900); a "0" read earlier would prove nothing. This wait is its 
 For the reader roles, 0 rests on the spec: AgentCore invokes are data events, not in CloudTrail.
 CloudTrail logs management events only. Writes to S3 objects and DynamoDB items are data events (not logged by default): the policy check
 of reader-role-denies.sh covers them. A missing window or roles file ends with exit 3 (the step was not run), never as a pass.
-Uses AWS_PROFILE and AWS_REGION from the caller (lab/e2e.sh). DF_AWS_COMMAND and DF_TRAIL_WAIT as in trail-readback.py. Names and counts only.
+Uses AWS_PROFILE from the caller (lab/e2e.sh); the regions are the fixed list REGIONS, not AWS_REGION. DF_AWS_COMMAND and DF_TRAIL_WAIT as in trail-readback.py. Names and counts only.
 """
 import calendar, json, os, subprocess, sys, time
 
 BRIDGE = "defense-factory-bridge"
 TRIES = 3
+# CloudTrail records a global service (IAM, STS) write in us-east-1, not in the lab's own region: both are read, a fixed list of two, no region scan.
+REGIONS = ("ap-southeast-1", "us-east-1")
 
 
 def lookup(start, end):
-    """Every management write (ReadOnly=false) between two times. A throttled call is tried again; anything else ends the run with AWS's words."""
+    """Every management write (ReadOnly=false) between two times, in each of REGIONS (an event seen in both is counted once)."""
+    seen = {}
+    for region in REGIONS:
+        for e in lookup_in(region, start, end):
+            seen[e.get("eventID") or id(e)] = e
+    return list(seen.values())
+
+
+def lookup_in(region, start, end):
+    """One region's writes. A throttled call is tried again; anything else ends the run with AWS's words."""
     wait = float(os.environ.get("DF_TRAIL_WAIT", "5"))
-    cmd = [os.environ.get("DF_AWS_COMMAND") or "aws", "cloudtrail", "lookup-events", "--lookup-attributes", "AttributeKey=ReadOnly,AttributeValue=false",
+    cmd = [os.environ.get("DF_AWS_COMMAND") or "aws", "cloudtrail", "lookup-events", "--region", region, "--lookup-attributes", "AttributeKey=ReadOnly,AttributeValue=false",
            "--start-time", start, "--end-time", end, "--max-items", "5000", "--output", "json"]
     for attempt in range(1, TRIES + 1):
         done = subprocess.run(cmd, capture_output=True, text=True)
@@ -34,11 +45,11 @@ def lookup(start, end):
             return [json.loads(e["CloudTrailEvent"]) for e in json.loads(done.stdout).get("Events", [])]
         said = (done.stderr or "").strip()
         if attempt < TRIES and ("Throttl" in said or "Rate exceeded" in said):
-            print(f"    CloudTrail refused the lookup (try {attempt} of {TRIES}); waiting {wait:g} s", flush=True)
+            print(f"    CloudTrail refused the lookup in {region} (try {attempt} of {TRIES}); waiting {wait:g} s", flush=True)
             time.sleep(wait)
             wait *= 3
             continue
-        print(f"    CloudTrail lookup failed (try {attempt} of {TRIES}): {said}", file=sys.stderr)
+        print(f"    CloudTrail lookup failed in {region} (try {attempt} of {TRIES}): {said}", file=sys.stderr)
         sys.exit(2)
 
 
@@ -73,6 +84,7 @@ def main():
     except ValueError:
         print(f"    not run: the window end '{end}' is not a time", file=sys.stderr)
         return 3
+    print(f"    regions read: {', '.join(REGIONS)}", flush=True)
     window = by(lookup(start, end), readers + [BRIDGE])
     if window:
         names = sorted({e.get("eventName", "?") for e in window})

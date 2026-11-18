@@ -84,6 +84,7 @@ bash "$ROOT/lab/tools/test-signin-move.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-trail-readback.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-s3-readback.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-reader-role-denies.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-ai-writes-readback.sh" | tee -a "$OUT/lab-sh.log"
 node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }
 
 [ -d "$ROOT/bridge/node_modules" ] || { say "    installing the bridge's packages (npm ci)"; (cd "$ROOT/bridge" && npm ci > "$OUT/npm-ci-bridge.log" 2>&1); }
