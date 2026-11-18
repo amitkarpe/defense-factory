@@ -2,11 +2,12 @@
 // outside AI provider, no tool is offered to the model, the key is only in a header, and the daily cap stops the calls (Issue #474).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { isNoUsableAnswer } from "./reader.ts";
 import { DEFAULT_MODEL, maskOutbound, providerAnswer, providerRequest, takeCall } from "./outbound.ts";
 
 const KEY = "sk-test-0123456789abcdefghijklmnop";
 // A notice and a run's facts as they can reach the reader: an account, an ARN, an instance id, a volume, private addresses, a host name, a key.
-const SECRET_BITS = ["123456789012", "arn:aws:iam::123456789012:role/ops", "i-0abc1234def567890", "vol-0cfd7cc67a000e0f8", "10.0.3.17", "172.20.1.9", "192.168.4.2", "ip-10-0-3-17", "fd12:3456:789a::7", "fe80::1", "fc00:abcd::2", "fd12:3456:789a:1::", "fe80::%en0", "::1", "fc00::", "2001:db8:85a3:0:0:8a2e:370:7334", "2001:db8::8a2e:370:7334", "fs-0123456789abcdef0", "nat-0a1b2c3d4e5f60789", "rtb-0a1b2c3d4e5f60789", "igw-0a1b2c3d4e5f60789", "eipalloc-0a1b2c3d4e5f60789", "vpce-0a1b2c3d4e5f60789", "tgw-0a1b2c3d4e5f60789", KEY];
+const SECRET_BITS = ["123456789012", "arn:aws:iam::123456789012:role/ops", "i-0abc1234def567890", "vol-0cfd7cc67a000e0f8", "10.0.3.17", "172.20.1.9", "192.168.4.2", "ip-10-0-3-17", "fd12:3456:789a::7", "fe80::1", "fc00:abcd::2", "fd12:3456:789a:1::", "fe80::%en0", "fe80::1%eth-0", "::1", "fc00::", "2001:db8:85a3:0:0:8a2e:370:7334", "2001:db8::8a2e:370:7334", "fs-0123456789abcdef0", "nat-0a1b2c3d4e5f60789", "rtb-0a1b2c3d4e5f60789", "igw-0a1b2c3d4e5f60789", "eipalloc-0a1b2c3d4e5f60789", "vpce-0a1b2c3d4e5f60789", "tgw-0a1b2c3d4e5f60789", KEY];
 const NOTICE = `Fix CVE-2024-6387 in openssh on ${SECRET_BITS.join(" and ")}. Account 123456789012 owns it.`;
 const leaks = (text: string) => SECRET_BITS.filter((bit) => text.includes(bit));
 
@@ -21,7 +22,7 @@ test("the text that leaves has no account, ARN, instance id, private address or 
     assert.equal(JSON.stringify(req.headers(KEY)).includes(KEY), true, "the key is in a header");
   }
   assert.deepEqual(leaks(maskOutbound(NOTICE)), []);
-  assert.ok(!maskOutbound("link fe80::%en0 up").includes("en0")); // the zone goes with the address
+  assert.ok(!/en0|eth|-0/.test(maskOutbound("link fe80::%en0 up and fe80::1%eth-0 up"))); // the zone goes with the address
   // Negative control: what only looks a little like an address stays (a clock, a C++ scope, a CVE line, a MAC address).
   const plain = "At 20:16:48 SGT the std::vector and Class::method for CVE-2024-6387: openssh, MAC aa:bb:cc:dd:ee:ff, at 02:00:00 on Mon.";
   assert.equal(maskOutbound(plain), plain);
@@ -50,4 +51,11 @@ test("the daily cap stops the calls and a new day starts again", () => {
   const noon = Date.UTC(2026, 10, 18, 12);
   assert.deepEqual([1, 2, 3].map(() => takeCall(state, 2, noon)), [true, true, false]);
   assert.equal(takeCall(state, 2, noon + 24 * 3600_000), true);
+});
+
+test("only a busy or broken provider is asked again: HTTP 5xx and 429 retry, 400 and 401 do not", () => {
+  const err = (status: number) => new Error(`The AI reader (openai) failed: HTTP ${status}.`);
+  assert.deepEqual([500, 502, 503, 429].map((c) => isNoUsableAnswer(err(c))), [true, true, true, true]);
+  assert.deepEqual([400, 401, 403, 404].map((c) => isNoUsableAnswer(err(c))), [false, false, false, false]);
+  assert.equal(isNoUsableAnswer(new Error("The AI reader (openai) could not be reached.")), false);
 });

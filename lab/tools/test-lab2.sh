@@ -61,6 +61,12 @@ res="$(cd "$ROOT" && env DF_LAB_NAME=worker1 DF_AI_PROVIDER=openai OPENAI_API_KE
 node -e 'const r = JSON.parse(process.argv[1]); if (r.fetches < 1 || r.problem !== "") { console.error(r); process.exit(1); }' "$res" || fail "worker1 with a key did not reach the provider call (the control): $res"
 res="$(cd "$ROOT" && env DF_LAB_NAME=worker1 DF_AI_PROVIDER=openai OPENAI_API_KEY=not-a-real-key DF_PROBE_FETCH=refusal DF_BRIDGE_ROLE=off node lab/tools/ai-off-direct-probe.ts 2>/dev/null)"
 node -e 'const r = JSON.parse(process.argv[1]); if (r.fetches !== 3 || r.use.tokensIn !== 2700 || r.use.tokensOut !== 90 || !/no usable answer/.test(r.error)) { console.error(r); process.exit(1); }' "$res" || fail "a refusal with usage (3 tries) was not counted in full, or was not rejected: $res"
+# contract: HTTP 5xx and 429 are asked 3 times in all; 400 and 401 once (a bad key must not spend the daily cap).
+for st in 500 429 401 400; do
+  res="$(cd "$ROOT" && env DF_LAB_NAME=worker1 DF_AI_PROVIDER=openai OPENAI_API_KEY=not-a-real-key DF_PROBE_FETCH=$st DF_BRIDGE_ROLE=off node lab/tools/ai-off-direct-probe.ts 2>/dev/null)"
+  want=1; case "$st" in 500|429) want=3;; esac
+  node -e 'const r = JSON.parse(process.argv[1]); if (r.fetches !== Number(process.argv[2])) { console.error(r); process.exit(1); }' "$res" "$want" || fail "a provider HTTP $st was asked $(node -pe 'JSON.parse(process.argv[1]).fetches' "$res") times, expected $want: $res"
+done
 ok "lab 2 makes no outbound call to a direct provider (a key is set); a lab with the AI on reaches it; a billed refusal still counts its tokens"
 
 # 3. The scripts that create or read the AI: agent.sh and kb.sh stop before the first call.
