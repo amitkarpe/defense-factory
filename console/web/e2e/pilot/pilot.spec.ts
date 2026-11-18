@@ -336,7 +336,7 @@ test('pilot: OSV closes an npm row only with a record that names a fix and the s
   }
 });
 
-test('pilot: an OSV cache whose own time is in the future is no source, although the file looks normal', async ({
+test('pilot: an OSV cache whose own time is in the future, or is 8 days old, is no source, although the file looks normal', async ({
   page,
 }) => {
   // Rule: the time inside the cache is the age of the data; a time ahead of the clock was not written by this code, so it is no source
@@ -351,6 +351,13 @@ test('pilot: an OSV cache whose own time is in the future is no source, although
     await expect(drawer).toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in 4.17.21, installed 4.17.21');
 
     plantOsv([{ fixed: '4.17.21' }], cve, '2099-01-01T00:00:00.000Z'); // the file's own time is now: only the payload says 2099
+    drawer = await readLodash(page, cve);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).toContainText('One source only');
+    await expect(drawer).not.toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in');
+
+    // Older than 7 days is no source either (the same rule as the Amazon cache above).
+    plantOsv([{ fixed: '4.17.21' }], cve, new Date(Date.now() - 8 * 86_400_000).toISOString());
     drawer = await readLodash(page, cve);
     await expect(NEEDS(drawer)).toContainText('1');
     await expect(drawer).toContainText('One source only');
@@ -392,6 +399,7 @@ test('the AI path writes nothing: in pilot mode a reader sees no path from the i
   writeFileSync(file, JSON.stringify(inv));
   const walked = await walkAsReader(request, 'pilot mode');
   expect(walked.gets).toBeGreaterThan(30);
+  expect(walked.readPosts).toBe(6);
   // The planted path is really there: a signed-in person reads it, so the walk above had something to miss.
   const mine = await request.get(`${SERVER}/v1/notice/pilot`, {
     headers: { 'x-df-person': encodeURIComponent('Ben Tan') },

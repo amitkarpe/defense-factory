@@ -224,18 +224,23 @@ const LEAKS = [
  * The AI path has no person, so it is the signed-out reader. Walks every route of the console (contract/routes.json)
  * as that reader: a GET shows no path and no raw error (the same bug 4 times: #265, #272, #276, #279), and no write
  * (a command, an approval or a read-back) is accepted. A route with an id gets an id that does not exist.
+ * The POSTs that only read (a notice read, a match, an export, a compare) get a small body, and show nothing either.
  * It returns the count of the routes walked, so a test can say that the list was read.
  */
 export async function walkAsReader(
   request: APIRequestContext,
   where: string,
-): Promise<{ gets: number; writes: number }> {
+): Promise<{ gets: number; writes: number; readPosts: number }> {
   const { routes } = JSON.parse(readFileSync('../contract/routes.json', 'utf8')) as {
     routes: { method: string; path: string; owner: string }[];
   };
   const mine = routes.filter((r) => r.owner === 'console');
   const gets = mine.filter((r) => r.method === 'GET');
   const writes = mine.filter((r) => r.method === 'POST' && /\/(commands|approvals|readbacks)\//.test(r.path));
+  // The POSTs that read by design (they carry a body, so they are not a GET). Sign-in is left out on purpose: signin*.spec shows it.
+  const readPosts = mine.filter(
+    (r) => r.method === 'POST' && !/\/(commands|approvals|readbacks|session)\//.test(r.path),
+  );
   for (const { path } of gets) {
     const answer = await request.get(`${SERVER}${path.replace(/:[a-z]+/g, 'no-such-id')}`);
     const body = await answer.text();
@@ -250,5 +255,33 @@ export async function walkAsReader(
     });
     expect([401, 403], `${where}: POST ${path} from a reader`).toContain(answer.status());
   }
-  return { gets: gets.length, writes: writes.length };
+  for (const { path } of readPosts) {
+    const data = READ_POST_BODIES[path];
+    expect(
+      data,
+      `${where}: POST ${path} is a read-only route: give it a small body in READ_POST_BODIES`,
+    ).toBeDefined();
+    const answer = await request.post(`${SERVER}${path}`, { headers: { 'x-df-console': 'page' }, data });
+    const body = await answer.text();
+    expect(answer.status(), `${where}: POST ${path}`).toBeLessThan(500);
+    for (const leak of LEAKS)
+      expect(body, `${where}: POST ${path} shows a signed-out reader ${leak}`).not.toMatch(leak);
+  }
+  return { gets: gets.length, writes: writes.length, readPosts: readPosts.length };
 }
+
+/** A small body for each POST that only reads. A new one with no entry here fails the walk, so none is skipped. */
+const READ_POST_BODIES: Record<string, unknown> = {
+  '/v1/audit/entries/export': { ids: [] },
+  '/v1/notice/read': {
+    name: 'notice.csv',
+    text: 'CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,exampled,2.4.1,High,x\n',
+  },
+  '/v1/notice/match': {
+    name: 'notice.csv',
+    text: 'CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,exampled,2.4.1,High,x\n',
+  },
+  '/v1/notice/mail/read': { name: 'notice.eml' },
+  '/v1/notice/scan': { name: 'scan.pdf', data: 'AAAA' },
+  '/v1/estate/compare': { csv: 'name\nexample\n' },
+};
