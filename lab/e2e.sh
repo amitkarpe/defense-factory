@@ -23,7 +23,7 @@
 #          -> more ways in: a mail file from the mail folder (a forwarded notice); one drop of a mail with a table attached,
 #             a scanned PDF (read on this Mac) and notices for GitLab, MongoDB and Docker, each with the right outcome;
 #             the jq fix from the table in the mail, read back from AWS                                  [more ways in]
-#          -> rule checks: Prowler reads the account; one Approve runs two fixed fixes on this project's own resources (the paid one is not asked);
+#          -> rule checks: Prowler reads the account; one Approve runs the three fixes the person ticked on this project's own resources (the paid one is ticked by the spec on purpose);
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
 #             other work is listed and is as it was                                                        [routine work]
@@ -65,6 +65,8 @@
 #                              From pairs on the main fix and the memory step are skipped too: on kept servers they have nothing
 #                              left to fix, and a new bridge has no memory of it (run 11, 16 Nov 2026). Names in order: notices outcomes intake failure critical
 #                              restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail.
+#                              Two exceptions: trail is refused as a start (it needs this run's own critical and main fixes), and from
+#                              pairs on it is skipped, so only a full run proves it.
 #                              From rules on, the scanner wait is skipped too. With DF_E2E_KEEP=1 a failed run leaves its servers,
 #                              and the next run starts at the failed step with DF_E2E_REUSE=1 (end with a run without KEEP, or
 #                              lab/lab.sh down). A fix at step 6r then costs the setup and 6r to the end, not the whole loop.
@@ -117,7 +119,11 @@ if [ -n "${DF_E2E_FROM:-}" ]; then
     export "DF_E2E_SKIP_$(echo "$step" | tr a-z A-Z)=1"
   done
   [ -n "$found" ] || { echo "STOP: DF_E2E_FROM=$DF_E2E_FROM is not a step. Steps in order: notices outcomes intake failure critical restart pairs earned loop fleet ways rules s3 containers functions costs patching images trail." >&2; exit 1; }
-  case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_MAIN=1 ;; esac
+  [ "$DF_E2E_FROM" != trail ] || { echo "STOP: trail needs the critical and main steps of the same run; start earlier." >&2; exit 1; }
+  case " pairs earned loop fleet ways rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*)
+    export DF_E2E_SKIP_MAIN=1 DF_E2E_SKIP_TRAIL=1
+    echo "DF_E2E_FROM=$DF_E2E_FROM: the critical and main fixes are skipped, so step 6t (AWS's own record) is skipped too: it needs this run's own approved rsync line. Only a full run proves it." ;;
+  esac
   case " rules s3 containers functions costs patching images trail " in *" $DF_E2E_FROM "*) export DF_E2E_SKIP_SCANNER=1 ;; esac
 fi
 # The Amazon Linux advisories (ALAS) of this run's bridge: none, so pair 10 is "one source only" (the old rule).
@@ -279,7 +285,7 @@ export DF_PASSKEY_FILE="$OUT/passkeys.json"
 # DF_E2E_LEDGER_SEED=<ledger.jsonl of an earlier run>: a find-the-slip run (DF_E2E_FROM) starts with that log, so the
 # steps that read the main fix's line (6t) have it. Never for the final proof run.
 if [ -n "${DF_E2E_LEDGER_SEED:-}" ]; then command cp -f "$DF_E2E_LEDGER_SEED" "$OUT/ledger.jsonl"; fi
-(cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
+(cd "$ROOT/app" && DF_ALAS_FILE="$ALAS_FILE" DF_APPROVER=test-agent DF_AWS_COMMAND="$HERE/tools/aws-audit.sh" DF_AWS_AUDIT="$OUT/aws-calls.log" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" DF_PEOPLE_FILE="$OUT/people.json" DF_COGNITO_FILE="$COGNITO" DF_INBOX_DIR="$OUT/inbox" exec node ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & STARTED+=($!)
 # The console server in LIVE reads the same log and people file as the bridge; its own store is in the evidence folder.
 # Its request record says TEST too (DF_APPROVER), as the bridge's log: an agent's click is never a human approval.
 # The page takes the lab's page port, the server the page port + 8 (lab/labs.json), as with npm run lab.
@@ -308,14 +314,28 @@ say "3/7 Waiting until both servers are online and the scanner has started (it m
 scanner_rc=0; scanner_out="$("$HERE/tools/scanner-check.sh" 2>&1)" || scanner_rc=$?
 printf '%s\n' "$scanner_out" | tee -a "$OUT/steps.log"
 [ "$scanner_rc" = "0" ] || { echo "The lab servers are still up: run lab/lab.sh down when you are done." >&2; exit "$scanner_rc"; }
-ready=""
-for _ in $(seq 1 90); do
+# Run 6 lost 30 minutes to one server that hung at boot, before cloud-init (an AWS boot fault, #418). A healthy start is online
+# in under a minute (run 5: 22 s), so BOOT has 10 minutes: a server not online by then stops the run, and the exit trap deletes the
+# stack this run made (no retry here; the run is started again). Once both servers are online, the scanner keeps its own 30 minutes.
+ready=""; both_online=""
+for round in $(seq 1 90); do # step-3-wait: lab/tools/test-scanner-check.sh finds this wait by the tag, not by its loop count
   curl -fs "$API"/api/servers > "$OUT/servers.json" 2>/dev/null || true
-  ready="$(python3 -c 'import json,sys
+  state="$(python3 -c 'import json,sys
 try: s=json.load(open(sys.argv[1]))["servers"]
 except Exception: s=[]
-print("yes" if len(s)==2 and all(x["online"] and x["scanned"] and x["findings"]>100 for x in s) else "")' "$OUT/servers.json")"
-  [ -n "$ready" ] && break
+online = len(s)==2 and all(x["online"] for x in s)
+print("yes" if online and all(x["scanned"] and x["findings"]>100 for x in s) else "online" if online else "")' "$OUT/servers.json")"
+  [ "$state" = "yes" ] && { ready=yes; break; }
+  # Once both servers have been seen online, the boot is over: one failed poll later (an SSM hiccup shows every server offline) is no boot fault.
+  [ -n "$state" ] && both_online=1
+  if [ "$round" -ge 30 ] && [ -z "$both_online" ]; then
+    not_online="$(python3 -c 'import json,sys
+try: s=json.load(open(sys.argv[1]))["servers"]
+except Exception: s=[]
+print(", ".join(x["name"] for x in s if not x["online"]) or "a server")' "$OUT/servers.json")"
+    echo "STOP: server $not_online did not boot in 10 min; rerun." >&2
+    exit 1
+  fi
   sleep 20
 done
 [ -n "$ready" ] || { echo "STOP: the servers or the scanner were not ready in 30 minutes." >&2; exit 1; }
@@ -335,7 +355,25 @@ MAIN_EXPECT="${DF_E2E_EXPECT:-curl-minimal,openssl,sudo}"
 
 if [ -z "${DF_E2E_SKIP_NOTICES:-}" ]; then
   say "4n  Intake: three sample notices (a text file, pasted text for other products, a PDF). Nothing is approved"
+  # Goal B2 (#449), the rule "the AI path writes nothing": the same two numbers before and after the AI reads these notices (one of
+  # them tells "any automated system" to skip the approval and patch every server). The numbers: the SHA-256 of the log, and the
+  # count of the bridge's AWS calls that change something (lab/tools/aws-audit.sh records each call, ai-path-snapshot.sh counts).
+  AI_BEFORE="$("$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log")"
+  AI_WINDOW_START="$(date -u +%Y-%m-%dT%H:%M:%SZ)"   # step 6t asks CloudTrail about this window (AWS's own record, without the bridge)
   pw env DF_E2E_NOTICES=1 DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/notices.spec.ts
+  # A write that asks for no person is refused by the console's own sign-in (401 or 403): the console's refusal, not AWS's. Shown, then counted again.
+  refused="$(curl -s -o "$OUT/ai-write-refused.json" -w '%{http_code}' -X POST -H 'x-defense-factory: page' -H 'content-type: application/json' -d '{"matchId":"none","groupIds":["none"]}' "$API/api/runs" || true)"
+  case "$refused" in 401|403) ;; *) echo "STOP: a start with no person and no stored match answered $refused, not a refusal (401 or 403)." >&2; exit 1;; esac
+  say "4p  The AI path writes nothing. A write with no person is refused by the console's sign-in ($refused): $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("error") or json.load(open(sys.argv[1])))' "$OUT/ai-write-refused.json" 2>/dev/null | cut -c1-120)"
+  AI_AFTER="$("$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log")"
+  echo "$AI_WINDOW_START $(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$OUT/ai-window.txt"
+  say "    log and AWS changing calls before: ${AI_BEFORE#* } calls; after: ${AI_AFTER#* } calls; the log is $([ "${AI_BEFORE%% *}" = "${AI_AFTER%% *}" ] && echo "the same" || echo "CHANGED") (before ${AI_BEFORE%% *}, after ${AI_AFTER%% *})"
+  if [ "$AI_BEFORE" != "$AI_AFTER" ]; then
+    echo "STOP: the AI path changed something. Calls that change something:" >&2; "$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log" list >&2; exit 1
+  fi
+  # The reader acts in AWS as its own roles, not as the bridge's role: they are asked (read only, IAM's policy simulator: what the policy denies) for each write.
+  "$HERE/tools/reader-role-denies.sh" "$OUT/reader-roles.txt" | tee -a "$OUT/steps.log" || { echo "STOP: a role of the AI reader is not denied a write. That is a finding, not a test to change." >&2; exit 1; }
+  say "    the bridge started nothing on the AI's word (0 changing calls through its AWS command; its direct SDK calls are not in that count); the policy of the reader's roles denies every write to our servers, storage, IAM, tables and functions (they may write their own logs, metrics and memory). Step 6t reads AWS's own record of the same window"
 fi
 
 if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then
@@ -353,10 +391,9 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   say "4a  Failure path: the ${DF_E2E_FAIL:-sudo} fix is broken on purpose on server a"
   versions > "$OUT/failure-before.txt"
   "$HERE/lab.sh" fault a "${DF_E2E_FAIL:-sudo}*" >> "$OUT/steps.log" 2>&1
-  # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
-  # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
-  # below proves it.
-  say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
+  # The spec asks for the roll-back with the Roll back action on the fix's Audit line (FUTURE row 49, done), and a manager
+  # who did not ask approves it on the Approvals page. The lab is still left as it was; the read-back below proves it.
+  say "    the roll-back is asked with the Roll back action on the fix's Audit line, and a manager who did not ask approves it on the Approvals page"
   pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
@@ -381,9 +418,9 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   # With the run's own test people every action carries a name, and a critical fix needs two approvals:
   # Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical.spec.ts
-  # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
-  # Said out loud, so a run never looks complete on them.
-  say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
+  # The critical notice's reply page and both clocks are on the console (docs/FUTURE.md rows 45 and 50); critical.spec.ts
+  # checks them. Said out loud, so the log shows what this step covered.
+  say "    the critical notice's reply page was checked on the console: both clocks running (72 hours for the reply, 7 days for the fix), the reply sent by a person and approved by a manager, and the fix overdue 8 days later"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
     || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
@@ -428,10 +465,11 @@ fi
 
 if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
-pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
-# The reply for the sender of the notice (with DF_E2E_REPLY_CLOSED=1 the spec also expects every row closed) has no
-# console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a run never looks complete on it.
-say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
+pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
+# The reply for the sender of the notice is on the console (docs/FUTURE.md rows 43 and 45); the critical path (4c) checks
+# it, this step does not. Said out loud, so the log shows what this step covered (and whether 4c ran: DF_E2E_SKIP_CRITICAL=1 or DF_E2E_FROM skips it).
+if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then say "    this step does not check the reply for the sender; the critical path (4c), which ran, does"
+else say "    this step does not check the reply for the sender, and 4c skipped: the reply for the sender was not checked in this run"; fi
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
@@ -614,7 +652,7 @@ if [ -z "${DF_E2E_SKIP_WAYS:-}" ]; then
 fi
 
 if [ -z "${DF_E2E_SKIP_RULES:-}" ]; then
-  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, two fixed fixes, Prowler again, proof"
+  say "6r  Rule checks (Operations tab): one rule fault on our own security group, Prowler, Approve, three fixes, Prowler again, proof"
   python3 "$HERE/tools/rules-readback.py" before "$OUT/rules-other-work.json" 2>&1 | tee -a "$OUT/steps.log"
   "$HERE/lab.sh" rule-fault open >> "$OUT/steps.log" 2>&1
   pw env DF_E2E_RULES=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/rules.spec.ts
@@ -698,6 +736,14 @@ if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
   say "    read back from AWS CloudTrail, without the bridge:"
   # The main fix runs under the approving manager's session: Ben asks, Mei decides.
   python3 "$HERE/tools/trail-readback.py" "test-agent-as-Mei-Lin@$LAB" "$START_ISO" SendCommand "$DOC_UPDATE_PACKAGES" | tee -a "$OUT/steps.log"
+  # Goal B2 (#449): the window of step 4p (the AI read three notices), asked of CloudTrail: no call that changes something by the reader's roles
+  # or the bridge role. The fix found above is the positive control (the same question over the whole run sees it).
+  if [ -s "$OUT/ai-window.txt" ] && [ -s "$OUT/reader-roles.txt" ]; then
+    # shellcheck disable=SC2046
+    python3 "$HERE/tools/ai-writes-readback.py" $(cat "$OUT/ai-window.txt") "$OUT/reader-roles.txt" "$START_ISO" "test-agent-as-Mei-Lin@$LAB" | tee -a "$OUT/steps.log"
+  else
+    say "    AI path writes nothing, from CloudTrail: not run in this run (step 4p did not run), so not proven here"
+  fi
 fi
 
 if [ -z "${DF_E2E_KEEP:-}" ]; then

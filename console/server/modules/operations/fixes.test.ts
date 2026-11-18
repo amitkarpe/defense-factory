@@ -140,10 +140,21 @@ test('MOCK: record a notice, then fix it with the second look; a critical fix ne
   const pendingId = String(waits.result!.pendingId);
   assert.ok(pendingId && !waits.result!.runId);
   // The bridge's rule, kept in MOCK too: the manager who gave the first approval cannot give the second one.
-  const same = await decide('fix-second', { pendingId });
-  assert.equal(same.state, 'failed');
-  assert.match(String(same.result!.error), /cannot give the second one/);
-  const done = await decide('fix-second', { pendingId }, 'Dev Kumar');
+  // It is refused before any change: the request stays asked, and the other manager can still decide it.
+  const askedSecond = await send('/v1/operations/commands/fix-second', 'Ben Tan', { input: { pendingId } });
+  assert.equal(askedSecond.command?.state, 'asked', JSON.stringify(askedSecond));
+  const refused = await send('/v1/operations/approvals/fix-second', 'Mei Lin', {
+    command: askedSecond.command!.id,
+  });
+  assert.equal(refused.status, 403);
+  const stillAsked = await send('/v1/operations/approvals/fix-second', 'Ben Tan', {
+    command: askedSecond.command!.id,
+  });
+  assert.equal(stillAsked.status, 403, 'the asker is still refused, and the request was not decided');
+  const done = (
+    await send('/v1/operations/approvals/fix-second', 'Dev Kumar', { command: askedSecond.command!.id })
+  ).command!;
+  assert.equal(done.state, 'done', JSON.stringify(done));
   const critical = await follow(String(done.result!.runId));
   assert.equal(critical.proof?.secondApprover, 'Dev Kumar', 'the manager who decided');
 });

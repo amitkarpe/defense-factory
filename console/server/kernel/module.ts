@@ -70,6 +70,9 @@ export interface OperationCommand<I = unknown> extends CommandBase<I> {
   /** What the person who approves adds at the approval, checked (M5: a manager's own reason to restart outside the
    * window). It goes to the provider only, never into the stored request. A command without it takes nothing. */
   decision?(raw: unknown): Record<string, unknown>;
+  /** A person who may not decide this request, refused before any change is stored (a throw of a Refusal). The
+   * second look beside "you asked for it": a refusal after the first move would make the request final. */
+  mayDecide?(tx: Tx, input: I, actor: Actor): void;
 }
 export type Command = ChangeCommand | OperationCommand;
 
