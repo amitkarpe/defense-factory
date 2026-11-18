@@ -5,7 +5,7 @@
 // MOCK: the old page's own sample backend, in this process.
 import { MAX_BYTES } from '../../../../app/src/core/advisory.ts';
 import type { FixGroup } from '../../../../app/src/core/match.ts';
-import type { Proof } from '../../../../app/src/core/ledger.ts';
+import { readLedger, type LedgerEntry, type Proof } from '../../../../app/src/core/ledger.ts';
 import type { TargetResult } from '../../../../app/src/core/run.ts';
 import { mockProvider } from '../../../../app/src/core/run.ts';
 import { SAMPLE_TEAM_LEADER } from '../../../../app/src/core/sample.ts';
@@ -192,11 +192,12 @@ const LAB_ONLY = 'Sample data: this is for the lab only. Nothing changed on a se
 /** MOCK: the old page's sample backend. It keeps the matches, the waiting critical fixes and the runs, as the bridge does. */
 export function fixSample() {
   const store = new Map<string, string>();
-  const backend = sampleBackend(SAMPLE_SERVERS, () => mockProvider(), {
-    getItem: (k) => store.get(k) ?? null,
-    setItem: (k, v) => void store.set(k, v),
-    removeItem: (k) => void store.delete(k),
-  });
+  const storage = {
+    getItem: (k: string) => store.get(k) ?? null,
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  const backend = sampleBackend(SAMPLE_SERVERS, () => mockProvider(), storage);
   const drops = new Map<string, DropAnswer>();
   /** A critical fix after its first approval, with the manager who gave it. */
   const waiting = new Map<string, PendingFix & { firstWho: string }>();
@@ -209,7 +210,9 @@ export function fixSample() {
     const run: Run = { state: 'running', results: [] };
     runs.set(runId, run);
     go((results) => void (run.results = results)).then(
-      (proof) => Object.assign(run, { state: 'done', proof: proof as Proof }),
+      (proof) => {
+        Object.assign(run, { state: 'done', proof: proof as Proof });
+      },
       (e: Error) => Object.assign(run, { state: 'done', error: e.message }),
     );
     return { runId };
@@ -258,7 +261,9 @@ export function fixSample() {
           waiting.set(pending.pendingId, { ...pending, firstWho: run.who ?? '' });
           return pending;
         }
-        return start((onUpdate) => backend.approve(answer, picked, onUpdate, windowReason));
+        return start((onUpdate) =>
+          backend.approve(answer, picked, onUpdate, windowReason, undefined, run.who),
+        );
       },
     },
     'fix-second': {
@@ -272,7 +277,7 @@ export function fixSample() {
         waiting.delete(p.pendingId);
         // The old sample backend names one second approver, the Team leader; the proof says who decided here.
         return start(async (onUpdate) => ({
-          ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, windowReason)),
+          ...(await backend.second!(p, SAMPLE_TEAM_LEADER, onUpdate, windowReason, undefined, run.who)),
           secondApprover: run.who!,
         }));
       },
@@ -302,6 +307,8 @@ export function fixSample() {
   };
   return {
     provider,
+    /** The sample log: what the sample fixes wrote. A read of a notice asks it for "handled before". */
+    ledger: (): LedgerEntry[] => readLedger(storage),
     run: (runId: string): Run => {
       const run = runs.get(runId);
       if (!run) throw new Error('Run not found.');

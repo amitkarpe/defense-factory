@@ -38,11 +38,13 @@ import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
+import { sampleHandled } from '../../../../app/src/core/memory.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
 import { splitEntry } from '../../../../app/src/core/register.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
+import { sampleLog } from '../operations/api.ts';
 import type { ServerModule } from '../../kernel/module.ts';
 import { logSource, type Source } from '../audit/api.ts';
 
@@ -137,6 +139,27 @@ const cveLine = (entry: string): string => {
   return `${plain(name, 'A row with no plain name')}${cve ? ` (${cve})` : ''}`;
 };
 
+/** One "handled before" line. Sample adds who gave the approval and what the fix ended in, from its log line. */
+const handledText = (name: string, cves: string[], on: string, day: string, by = '', result = ''): string =>
+  `${name}${cves.length ? ` (${cves.join(', ')})` : ''}${on}: handled before${day ? ` on ${day}` : ''}${by ? `, by ${plain(by, 'a person')}` : ''}${result ? `: ${plain(result, '')}` : ''}.`.replace(
+    /\.\.$/,
+    '.',
+  );
+
+/** Sample: the lines of what earlier sample fixes handled, from the sample log. */
+const sampleHandledLines = (handled: Handled[] | undefined): string[] =>
+  (handled ?? []).map((h) =>
+    handledText(
+      plain(h.pkg, 'A row with no plain name'),
+      h.cves.filter((c) => /^CVE-\d{4}-\d{4,}$/i.test(c)),
+      ` on ${h.servers.length} server${h.servers.length === 1 ? '' : 's'}`,
+      dayOf(h.at),
+      h.by,
+      // The first sentence only: the line of the run also names what was skipped, and that is not about this fix.
+      h.result?.split('. ')[0],
+    ),
+  );
+
 /** The rows that were handled before, one line each: the package, its CVE numbers, and the day of that proof. */
 const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): string[] => {
   const days = new Map<string, string>();
@@ -155,7 +178,7 @@ const handledLines = (answers: NoticeAnswer[], before: Handled[] | undefined): s
         // The servers of that fix, as the old review card counted them ("on 2 servers"), and the day of its proof.
         const servers = fixed(r)?.servers.length ?? 0;
         const on = servers ? ` on ${servers} server${servers === 1 ? '' : 's'}` : '';
-        return `${plain(r.name, 'A row with no plain name')}${cves.length ? ` (${cves.join(', ')})` : ''}${on}: handled before${day ? ` on ${day}` : ''}.`;
+        return handledText(plain(r.name, 'A row with no plain name'), cves, on, day);
       }),
   );
 };
@@ -259,12 +282,15 @@ const readTable = (name: string, text: string) =>
       : { items: [], problems: [`${name}: ${TEXT_IN_LAB}`] };
 
 /** One notice, as the old page reads one file on sample data. */
-export function readNotice(name: string, text: string, order = 0): NoticeRow {
+export function readNotice(name: string, text: string, order = 0, sampleLog: LedgerEntry[] = []): NoticeRow {
   const read = readTable(name, text);
   const result = mergeAdvisories([read]);
-  const found = matchAdvisory(result.items, SAMPLE_SERVERS);
+  // Memory (Goal 41 on sample data): what an earlier sample fix confirmed stays off the list, as in LIVE. The servers
+  // that are still open keep their group; what was handled shows as a line with its day, its approver and its end.
+  const found = sampleHandled(matchAdvisory(result.items, SAMPLE_SERVERS), sampleLog);
   const critical = criticalCves(result.items, new Map());
-  return rowOf(
+  const handled = sampleHandledLines(found.handled);
+  const row = rowOf(
     name,
     order,
     result.items.length,
@@ -274,6 +300,7 @@ export function readNotice(name: string, text: string, order = 0): NoticeRow {
     personOf(found),
     (g) => criticalWhy(g.cves, critical),
   );
+  return handled.length ? { ...row, handled } : row;
 }
 
 /**
@@ -478,7 +505,11 @@ export function noticeModule(source?: Source): ServerModule {
           const reader = c.var.actor.role === READER.role;
           const rows: NoticeRow[] = [];
           for (const [order, f] of files.entries())
-            rows.push(inv ? await readPilot(f.name, f.text, inv, reader) : readNotice(f.name, f.text, order));
+            rows.push(
+              inv
+                ? await readPilot(f.name, f.text, inv, reader)
+                : readNotice(f.name, f.text, order, sampleLog()),
+            );
           // The old one-file body still gives one row; the files body gives one row per file.
           return c.json(many ? rows : rows[0]);
         },

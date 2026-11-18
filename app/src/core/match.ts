@@ -62,7 +62,7 @@ export const personCovers = (p: PersonItem, item: { pkg: string; cve: string }):
   p.cves.includes(item.cve) && p.pkg.toLowerCase() === item.pkg.toLowerCase();
 
 /** An advisory item that an earlier approved fix already closed. Lab only. */
-export interface Handled { pkg: string; cves: string[]; servers: string[]; /** When that fix finished. */ at: string; /** The log line that holds its proof. */ entryId: string }
+export interface Handled { pkg: string; cves: string[]; servers: string[]; /** When that fix finished. */ at: string; /** The log line that holds its proof. */ entryId: string; /** Sample only: who gave the approval, and what that fix ended in (the log line's words). */ by?: string; result?: string }
 
 export interface MatchResult {
   groups: FixGroup[];
