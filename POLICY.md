@@ -30,7 +30,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Read-only AWS calls | The same account and Region. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
 | Branches, commits, pull requests and Issues | This repository. No force push |
-| Merge a pull request (Amit, 10 Nov 2026; gatekeeper since 18 Nov 2026) | The gatekeeper session only (the manager may also merge). Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
+| Merge a pull request (Amit, 10 Nov 2026; gatekeeper since 18 Nov 2026) | The gatekeeper session merges; the manager may also merge, under the same merge rule. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
 
 ## Needs Amit's word
 
@@ -71,7 +71,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## Manager
 
-[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). The current manager and merger is Claude, the "Chief of staff (manager)" session on Amit's Mac, effective 18 Nov 2026, about 02:15 SGT (Amit: "Yes, go ahead, update policy.md, and now you are the main manager or chief of staff"). It replaces Grok Bot (17 Nov 2026, 11:15 SGT to 18 Nov 2026, 01:50 SGT). In the lab only, the manager may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
+[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). The current manager is Claude, the "Chief of staff (manager)" session on Amit's Mac (the gatekeeper merges; the manager may also merge, see below), effective 18 Nov 2026, about 02:15 SGT (Amit: "Yes, go ahead, update policy.md, and now you are the main manager or chief of staff"). It replaces Grok Bot (17 Nov 2026, 11:15 SGT to 18 Nov 2026, 01:50 SGT). In the lab only, the manager may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
 
 The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
