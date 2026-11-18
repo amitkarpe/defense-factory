@@ -749,6 +749,10 @@ if [ -z "${DF_E2E_KEEP:-}" ]; then
   "$HERE/lab.sh" down >> "$OUT/lab-down.log" 2>&1
   TRIED_UP=""
   say "    stack: $(stack). $("$HERE/lab.sh" images | tr '\n' ' ')"
+  # Goal B5 (#450): the servers and disks of this lab, counted by state, read back from AWS without the bridge. A disk that
+  # is still "deleting" is waited for a few minutes (run 11 read one); the step fails when a server is not terminated or a disk is left.
+  say "    read back from AWS, without the bridge, for lab $LAB:"
+  python3 "$HERE/tools/teardown-readback.py" 2>&1 | tee -a "$OUT/steps.log"
 else
   say "7/7 Kept the servers. They delete themselves when idle."
 fi
