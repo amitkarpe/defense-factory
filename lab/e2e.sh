@@ -467,8 +467,9 @@ if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then
 say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-back, proof, audit"
 pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
 # The reply for the sender of the notice is on the console (docs/FUTURE.md rows 43 and 45); the critical path (4c) checks
-# it, this step does not. Said out loud, so the log shows what this step covered.
-say "    this step does not check the reply for the sender; the critical path (4c) does"
+# it, this step does not. Said out loud, so the log shows what this step covered (and whether 4c ran: DF_E2E_SKIP_CRITICAL=1 or DF_E2E_FROM skips it).
+if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then say "    this step does not check the reply for the sender; the critical path (4c), which ran, does"
+else say "    this step does not check the reply for the sender, and 4c skipped: the reply for the sender was not checked in this run"; fi
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
