@@ -45,6 +45,9 @@ if [ "${1:-}" = "node-check" ]; then exit 0; fi
 PORT="${DF_CI_PORT:-4490}"
 OUT="${DF_CI_OUT:-$HOME/.AGENTS-temp/defense-factory/ci/$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$OUT"
+# The commit this run tested, read before anything runs: "<sha>" or "<sha>-dirty" (tracked files changed or new files not ignored).
+COMMIT="$(git -C "$ROOT" rev-parse HEAD)$([ -z "$(git -C "$ROOT" status --porcelain)" ] || echo -dirty)"
+echo "$COMMIT" > "$OUT/commit.txt"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }
 SIGNIN_BRIDGE=""
 FAKE_COGNITO=""
@@ -164,4 +167,4 @@ say "7d/7 Browser tests of the console in pilot mode (page on $CP, console serve
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: pilot mode called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-pilot.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
-say "Done. Every check passed. Evidence: $OUT"
+say "Done. Every check passed. Commit: $COMMIT. Evidence: $OUT"
