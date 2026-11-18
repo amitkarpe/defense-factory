@@ -58,8 +58,8 @@ export DF_PASSKEY_FILE="$OUT/passkeys.json"
 up=""
 for _ in $(seq 1 60); do
   kill -0 "$COG_PID" 2>/dev/null && kill -0 "$BRIDGE_PID" 2>/dev/null && kill -0 "$CONSOLE_PID" 2>/dev/null \
-    && curl -fs -o /dev/null "http://localhost:$PAGE_PORT/" && curl -fs "$API/api/health" > "$OUT/health.json" 2>/dev/null \
-    && curl -fs -o /dev/null "http://localhost:$((PAGE_PORT + 8))/v1/meta" && curl -s -o /dev/null "$DF_COGNITO_ENDPOINT" && { up=1; break; }
+    && curl -fs --max-time 3 -o /dev/null "http://localhost:$PAGE_PORT/" && curl -fs --max-time 3 "$API/api/health" > "$OUT/health.json" 2>/dev/null \
+    && curl -fs --max-time 3 -o /dev/null "http://localhost:$((PAGE_PORT + 8))/v1/meta" && curl -s --max-time 3 -o /dev/null "$DF_COGNITO_ENDPOINT" && { up=1; break; }
   sleep 1
 done
 [ -n "$up" ] || die "the page, the bridge, the console server or the fake Cognito did not start in 60 s (a port may be held by another program). See the logs in $OUT."
@@ -95,8 +95,10 @@ if not s:
 else:
     online = [x for x in s if x.get("online")]
     scanned = [x for x in online if x.get("scanned") and x.get("findings", 0) > 100]
-    if len(online) == len(s) and len(scanned) == len(s):
-        print(f"ready: {len(s)} servers online and the scanner has looked. Plant the fault now: lab/lab.sh fault a \x27sudo*\x27")
+    if len(s) != 2:
+        print(f"waiting: the trial needs exactly 2 lab servers and this lab has {len(s)} (lab/lab.sh servers 2)")
+    elif len(online) == 2 and len(scanned) == 2:
+        print("ready: 2 servers online and the scanner has looked. Plant the fault now: lab/lab.sh fault a \x27sudo*\x27")
     else:
         print(f"waiting: {len(online)} of {len(s)} servers online, {len(scanned)} scanned")
 ' 2>/dev/null || echo "not readable yet")"
