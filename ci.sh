@@ -4,7 +4,7 @@
 #   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, Floci emulator tests (skipped with one line
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
 #   DF_CI_PORT=4490         the first port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4493 and 4494 are the bridge and the fake Cognito of the log test;
-#                           4497 and 4498 are the console page and the console server of Foundation M1)
+#                           4497 and 4498 are the console page and the console server of Foundation M1; 4499 and 4500 are the page and server of the second shard of those tests)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #   ./ci.sh node-check      stop after the runtime check. The node on PATH must be 24 or newer; this script does not look for another.
 #
@@ -45,6 +45,9 @@ if [ "${1:-}" = "node-check" ]; then exit 0; fi
 PORT="${DF_CI_PORT:-4490}"
 OUT="${DF_CI_OUT:-$HOME/.AGENTS-temp/defense-factory/ci/$(date -u +%Y%m%dT%H%M%SZ)}"
 mkdir -p "$OUT"
+# The commit this run tested, read before anything runs: "<sha>" or "<sha>-dirty" (tracked files changed or new files not ignored).
+COMMIT="$(git -C "$ROOT" rev-parse HEAD)$([ -z "$(git -C "$ROOT" status --porcelain)" ] || echo -dirty)"
+echo "$COMMIT" > "$OUT/commit.txt"
 say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | tee -a "$OUT/steps.log"; }
 SIGNIN_BRIDGE=""
 FAKE_COGNITO=""
@@ -118,7 +121,7 @@ else
   say "    $SKIP"
 fi
 
-if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "7/7 Skipped: browser tests"; say "Done. Evidence: $OUT"; exit 0; fi
+if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "7/7 Skipped: browser tests"; say "Done. Commit: $COMMIT. Evidence: $OUT"; exit 0; fi
 # The REAL bridge starts without AWS (the AWS profile points at nothing) for the log test (P3) below. The old page and its sign-in
 # test are gone (Goal 41: the console is the one page; its sign-in test runs in lab/e2e.sh, step 2d). The fake Cognito stays for
 # the bridge's own password route.
@@ -148,7 +151,15 @@ unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE DF_COGNITO_FILE DF_COGNITO_E
 # server, the page and the tests, and for the console server of P3 above, and it must count no call.
 say "7c/7 Browser tests of the console page (page on $CP, console server on $CS, mock only, a fake aws first on the path)"
 for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test) > "$OUT/browser-console.log" 2>&1 || { tail -60 "$OUT/browser-console.log"; exit 1; }
+# Two shards in parallel (each has its own ports, build folder and database, so nothing is shared): ports + 7/+8 and + 9/+10.
+C2="$((PORT + 9))"; S2="$((PORT + 10))"
+for p in "$C2" "$S2"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test --shard=1/2) > "$OUT/browser-console.log" 2>&1 & SHARD1=$!
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$C2" DF_CONSOLE_SERVER_PORT="$S2" DF_CONSOLE_DIR="$OUT/console-e2e-2" DF_CONSOLE_OUT="dist/demo-shard2" DF_E2E_OUT="$OUT/playwright-console-2" npx playwright test --shard=2/2) > "$OUT/browser-console-2.log" 2>&1 & SHARD2=$!
+RC1=0; RC2=0; wait "$SHARD1" || RC1=$?; wait "$SHARD2" || RC2=$?
+[ "$RC1" = 0 ] || { tail -60 "$OUT/browser-console.log"; exit 1; }
+[ "$RC2" = 0 ] || { tail -60 "$OUT/browser-console-2.log"; exit 1; }
+cat "$OUT/browser-console-2.log" >> "$OUT/browser-console.log"
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
 # Goal 41 M1: pilot mode moved from the old page to the console. The same ports, the example inventory, no bridge.
@@ -156,4 +167,4 @@ say "7d/7 Browser tests of the console in pilot mode (page on $CP, console serve
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: pilot mode called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
 say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-pilot.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
-say "Done. Every check passed. Evidence: $OUT"
+say "Done. Every check passed. Commit: $COMMIT. Evidence: $OUT"
