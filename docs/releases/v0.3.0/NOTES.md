@@ -1,6 +1,6 @@
 # v0.3.0: the console does what a person needs (Goal 42)
 
-Draft for the gatekeeper. The real-lab run of [#418](https://github.com/amitkarpe/defense-factory/issues/418) is **green: run 10**, a full run on main `364e250` (every step 1 to 7, 07:04 to 08:59 SGT; evidence `e2e-20261117T230410Z-38212` on the build Mac).
+Released 18 Nov 2026 at `0eb5221`. The real-lab run of [#418](https://github.com/amitkarpe/defense-factory/issues/418) is **green: run 10**, a full run on main `364e250` (every step 1 to 7, 07:04 to 08:59 SGT; evidence `e2e-20261117T230410Z-38212` on the build Mac).
 
 **Goal 42 is done: a person can drop files, record one notice, ask to fix, and read the reply, the proof and their profile on the console (the pictures show the first part).**
 
@@ -16,7 +16,7 @@ Draft for the gatekeeper. The real-lab run of [#418](https://github.com/amitkarp
 **Blast radius**
 - **Touched:** the console pages Notice, Reply, Audit, Fleet, Approvals and the new Profile; the notice drawer (several files, ticks); the bridge got one new refusal (#402: an imported proof cannot roll back) and a fix to the advisory cache (#421).
 - **Not touched:** the bridge as the only writer of the log and the only door to AWS; the fixed commands; no AWS calls from the console. Nothing of anyone else was deleted.
-- **Risk and proof:** run 10, torn down to stack NONE (monthly images 0, snapshots 0). Runs 3 to 9 stopped before it; no stop was a safety fault, and each cause and fix is on [#418](https://github.com/amitkarpe/defense-factory/issues/418). Still to do before the tag: `./ci.sh` green on the tag commit.
+- **Risk and proof:** run 10, torn down to stack NONE (monthly images 0, snapshots 0). Runs 3 to 9 stopped before it; no stop was a safety fault, and each cause and fix is on [#418](https://github.com/amitkarpe/defense-factory/issues/418). `./ci.sh` green on the tag commit `0eb5221` (18 Nov 2026, 11:03 SGT).
 
 **Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan. Taken on main `364e250`; the tag commit differs from it in `docs/` and `GOALS.md` only. The GIF has four stills: files chosen, read, recorded, asked)
 
