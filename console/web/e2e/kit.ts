@@ -2,7 +2,7 @@
 // to change the source through the server's own command (as a person of the mock mode).
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -208,3 +208,96 @@ export async function as(page: Page, name: string): Promise<void> {
   await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
   await expect(who).toContainText(name);
 }
+
+/** An absolute path (macOS, Linux, home, Windows) or the raw words of an error (a code, a stack line). */
+const LEAKS = [
+  // Any absolute path: a slash, a name, a slash again. The console's own links start with /v1/.
+  /(^|[\s"'(=:])\/(?!v1\/)[\w.-]+\/[\w.-]/,
+  /(^|[\s"'(=:])~\//,
+  /\b[A-Za-z]:\\\\/,
+  /\bE(ACCES|NOENT|PERM|ISDIR|NOTDIR|CONNREFUSED)\b/,
+  /\bat \S+ \(.*:\d+:\d+\)/,
+  /\b(Type|Syntax|Reference|Range)Error\b/,
+];
+
+/**
+ * The AI path has no person, so it is the signed-out reader. Walks every route of the console (contract/routes.json)
+ * as that reader: a GET shows no path and no raw error (the same bug 4 times: #265, #272, #276, #279), and no write
+ * (a command, an approval or a read-back) is accepted. A route with an id gets an id that does not exist.
+ * The POSTs that only read (a notice read, a match, an export, a compare) get a small body, and show nothing either.
+ * It returns the count of the routes walked, so a test can say that the list was read.
+ */
+export async function walkAsReader(
+  request: APIRequestContext,
+  where: string,
+): Promise<{ gets: number; writes: number; readPosts: number }> {
+  const { routes } = JSON.parse(readFileSync('../contract/routes.json', 'utf8')) as {
+    routes: { method: string; path: string; owner: string }[];
+  };
+  const mine = routes.filter((r) => r.owner === 'console');
+  const gets = mine.filter((r) => r.method === 'GET');
+  const writes = mine.filter((r) => r.method === 'POST' && /\/(commands|approvals|readbacks)\//.test(r.path));
+  // The POSTs that read by design (they carry a body, so they are not a GET). Sign-in is left out on purpose: signin*.spec shows it.
+  const readPosts = mine.filter(
+    (r) => r.method === 'POST' && !/\/(commands|approvals|readbacks|session)\//.test(r.path),
+  );
+  for (const { path } of gets) {
+    const answer = await request.get(`${SERVER}${path.replace(/:[a-z]+/g, 'no-such-id')}`);
+    const body = await answer.text();
+    expect(answer.status(), `${where}: GET ${path}`).toBeLessThan(500);
+    for (const leak of LEAKS)
+      expect(body, `${where}: GET ${path} shows a signed-out reader ${leak}`).not.toMatch(leak);
+  }
+  for (const { path } of writes) {
+    const answer = await request.post(`${SERVER}${path.replace(/:[a-z]+/g, 'no-such-id')}`, {
+      headers: { 'x-df-console': 'page', 'idempotency-key': randomUUID().replaceAll('-', '') },
+      data: { input: {}, rev: 'x' },
+    });
+    expect([401, 403], `${where}: POST ${path} from a reader`).toContain(answer.status());
+  }
+  for (const { path } of readPosts) {
+    let data = READ_POST_BODIES[path];
+    expect(
+      data,
+      `${where}: POST ${path} is a read-only route: give it a small body in READ_POST_BODIES`,
+    ).toBeDefined();
+    // The export names the lines as the list shows them now ({ all, query, except, rev }): it must really export, not be refused.
+    const exports = path === '/v1/audit/entries/export';
+    if (exports) data = { selection: { all: true, query: {}, except: [], rev: await auditRev(request) } };
+    const answer = await request.post(`${SERVER}${path}`, { headers: { 'x-df-console': 'page' }, data });
+    const body = await answer.text();
+    expect(answer.status(), `${where}: POST ${path}`).toBeLessThan(500);
+    if (exports) {
+      expect(answer.status(), `${where}: POST ${path} exports for the reader`).toBe(200);
+      expect(await auditRev(request), `${where}: the export changed the log`).toBe(
+        (data as { selection: { rev: string } }).selection.rev,
+      );
+    }
+    for (const leak of LEAKS)
+      expect(body, `${where}: POST ${path} shows a signed-out reader ${leak}`).not.toMatch(leak);
+  }
+  return { gets: gets.length, writes: writes.length, readPosts: readPosts.length };
+}
+
+/** The revision of the audit list now: it moves with every change of the log, so it proves that a read changed nothing. */
+async function auditRev(request: APIRequestContext): Promise<string> {
+  const answer = await request.get(`${SERVER}/v1/audit/entries?limit=1`);
+  expect(answer.status(), 'GET /v1/audit/entries').toBe(200);
+  return ((await answer.json()) as { rev: string }).rev;
+}
+
+/** A small body for each POST that only reads. A new one with no entry here fails the walk, so none is skipped. */
+const READ_POST_BODIES: Record<string, unknown> = {
+  '/v1/audit/entries/export': {}, // replaced in the walk by a selection of the whole list at its revision
+  '/v1/notice/read': {
+    name: 'notice.csv',
+    text: 'CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,exampled,2.4.1,High,x\n',
+  },
+  '/v1/notice/match': {
+    name: 'notice.csv',
+    text: 'CVE,Package,Fixed version,Severity,Title\nCVE-2026-1111,exampled,2.4.1,High,x\n',
+  },
+  '/v1/notice/mail/read': { name: 'notice.eml' },
+  '/v1/notice/scan': { name: 'scan.pdf', data: 'AAAA' },
+  '/v1/estate/compare': { csv: 'name\nexample\n' },
+};

@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { as, expect, findings, note, shot, test } from '../kit.ts';
+import { as, expect, findings, note, SERVER, shot, test, walkAsReader } from '../kit.ts';
 
 const NOTICE = readFileSync('../../lab/pilot/advisory-pilot-example.csv', 'utf8');
 const INVENTORY = readFileSync('../../lab/pilot/pilot-inventory.example.json', 'utf8');
@@ -160,12 +160,12 @@ function plantAlas(
   curlFixed: string | null,
   cve = 'CVE-2023-38545',
   fetchedDaysAgo = 0,
-  bad?: 'checksum' | 'truncated' | 'future' | 'quiet',
+  bad?: 'checksum' | 'truncated' | 'future' | 'quiet' | 'quiet8',
 ): void {
   const day = (n: number): string =>
     new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
   // Quiet: fetched now, and the note and the feed agree, but Amazon's newest advisory is 20 days old (feed trust: a feed that Amazon has not changed for over 14 days is old).
-  const newestAge = bad === 'quiet' ? 20 : fetchedDaysAgo + 1;
+  const newestAge = bad === 'quiet' ? 20 : bad === 'quiet8' ? 8 : fetchedDaysAgo + 1;
   const pkg = curlFixed
     ? `<package name="curl" version="${curlFixed.split('-')[0]}" release="${curlFixed.split('-')[1] ?? '1.amzn2023'}" epoch="0" arch="x86_64"><filename>x</filename></package>`
     : '';
@@ -254,6 +254,11 @@ test('pilot: an Amazon (ALAS) cache that fails its note, is cut short, is dated 
   plantAlas('8.4.0-1.amzn2023');
   let drawer = await readExample(page);
   await expect(NEEDS(drawer), 'control').toContainText('2');
+  // Control: a quiet feed is still a source until 14 days. Newest advisory 8 days old closes the row, so the limit lies between 8 and 20.
+  plantAlas('8.4.0-1.amzn2023', 'CVE-2023-38545', 0, 'quiet8');
+  drawer = await readExample(page);
+  await expect(NEEDS(drawer), 'the newest advisory is 8 days old').toContainText('2');
+  await expect(drawer).toContainText('ALAS2023-2026-777 (Amazon) fixed in 8.4.0-1.amzn2023, installed 8.5.0');
   for (const [what, bad] of [
     ["the checksum in the note is not the file's", 'checksum'],
     ['the feed is cut before its end', 'truncated'],
@@ -336,7 +341,7 @@ test('pilot: OSV closes an npm row only with a record that names a fix and the s
   }
 });
 
-test('pilot: an OSV cache whose own time is in the future is no source, although the file looks normal', async ({
+test('pilot: an OSV cache whose own time is in the future, or is 8 days old, is no source, although the file looks normal', async ({
   page,
 }) => {
   // Rule: the time inside the cache is the age of the data; a time ahead of the clock was not written by this code, so it is no source
@@ -355,7 +360,54 @@ test('pilot: an OSV cache whose own time is in the future is no source, although
     await expect(NEEDS(drawer)).toContainText('1');
     await expect(drawer).toContainText('One source only');
     await expect(drawer).not.toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in');
+
+    // Older than 7 days is no source either (the same rule as the Amazon cache above).
+    plantOsv([{ fixed: '4.17.21' }], cve, new Date(Date.now() - 8 * 86_400_000).toISOString());
+    drawer = await readLodash(page, cve);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).toContainText('One source only');
+    await expect(drawer).not.toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in');
   } finally {
     rmSync(`${osvDir}/${cve}.json`, { force: true });
   }
+});
+
+test('pilot: a product version that is not known, or is a prerelease, is never called current', async ({
+  page,
+}) => {
+  // Rule: a version that is not known is never current (release). GitLab: the notice says fixed in 16.7.2.
+  for (const [version, needs, said] of [
+    ['16.5.3', '3', 'We run GitLab 16.5.3. The fixed version is 16.7.2. An update is needed'],
+    ['16.7.2', '2', null],
+    ['16.9.0', '2', null],
+    [null, '3', 'We run GitLab, and there is no fixed command for it yet.'],
+    ['16.7.3-pre', '3', '16.7.3-pre is a prerelease; it can be older than the fixed version 16.7.2.'],
+  ] as const) {
+    const inv = JSON.parse(INVENTORY) as { register: { products: { name: string; version?: string }[] } };
+    const gitlab = inv.register.products.find((p) => p.name === 'GitLab')!;
+    if (version) gitlab.version = version;
+    else delete gitlab.version;
+    writeFileSync(file, JSON.stringify(inv));
+    const drawer = await readExample(page);
+    await expect(NEEDS(drawer), `GitLab ${version}`).toContainText(needs);
+    if (said) await expect(drawer, `GitLab ${version}`).toContainText(said);
+    else await expect(drawer, `GitLab ${version}`).not.toContainText('GitLab (CVE-2023-7028)');
+  }
+});
+
+test('the AI path writes nothing: in pilot mode a reader sees no path from the inventory on any route, and no write is accepted', async ({
+  request,
+}) => {
+  // A version that is a path: the inventory's problem line names it (#279).
+  const inv = JSON.parse(INVENTORY) as { register: { products: { version?: string }[] } };
+  inv.register.products[0].version = '/Users/example/private/product-build';
+  writeFileSync(file, JSON.stringify(inv));
+  const walked = await walkAsReader(request, 'pilot mode');
+  expect(walked.gets).toBeGreaterThan(30);
+  expect(walked.readPosts).toBe(6);
+  // The planted path is really there: a signed-in person reads it, so the walk above had something to miss.
+  const mine = await request.get(`${SERVER}/v1/notice/pilot`, {
+    headers: { 'x-df-person': encodeURIComponent('Ben Tan') },
+  });
+  expect(await mine.text()).toContain('/Users/example/private');
 });
