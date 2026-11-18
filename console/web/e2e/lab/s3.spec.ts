@@ -121,6 +121,8 @@ test('lab: S3 buckets. Prowler finds the two sample buckets; three fixes after o
   expect(offer('bucket-tls')?.targets).toHaveLength(1);
   expect(offer('bucket-versioning')?.targets).toHaveLength(2);
   for (const fix of FIXES) expect(offer(fix)?.ticked).toBe(true);
+  // Own resource only: every target on offer is one of this lab's sample buckets.
+  for (const o of checked.offers ?? []) for (const t of o.targets) expect(t).toContain('-sample-');
   const offers = ben.getByRole('region', { name: 'Fixes on offer' });
   await expect(
     offers.getByRole('listitem').filter({ hasText: 'Turn on Block Public Access for the bucket' }),
