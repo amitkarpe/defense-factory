@@ -54,8 +54,10 @@ ok "a state that cannot be read does not stop e2e; it says so and waits as befor
 
 # e2e.sh asks once, before its wait loop, and passes the exit code on.
 E2E="$(dirname "$HERE")/e2e.sh"
-a="$(grep -n 'tools/scanner-check.sh' "$E2E" | head -1 | cut -d: -f1)"; b="$(grep -n 'for _ in \$(seq 1 90)' "$E2E" | head -1 | cut -d: -f1)"
-[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "e2e.sh does not run the scanner check before the 90-round wait"
+# The first wait is found by its tag (step-3-wait in e2e.sh), not by its loop count: a later wait has loops of its own.
+a="$(grep -n 'tools/scanner-check.sh' "$E2E" | head -1 | cut -d: -f1)"; b="$(grep -n 'step-3-wait' "$E2E" | head -1 | cut -d: -f1)"
+[ "$(grep -c 'step-3-wait' "$E2E")" = 1 ] || fail "e2e.sh must have exactly one step-3-wait tag"
+[ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ] || fail "e2e.sh does not run the scanner check before the step 3 wait"
 grep -q 'exit "\$scanner_rc"' "$E2E" || fail "e2e.sh does not pass the exit code of the check on"
 ok "e2e.sh runs the check once before its wait and exits with its code"
 echo "scanner-check.sh with a fake aws: all checks passed"

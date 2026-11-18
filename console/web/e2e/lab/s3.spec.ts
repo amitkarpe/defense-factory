@@ -4,9 +4,9 @@
 // again, and the bridge reads AWS back. It needs Prowler on this Mac and the two sample buckets planted
 // (lab/lab.sh buckets plant), as lab/e2e.sh's step 6s sets them up, after its rule step (6r): the fixes that step
 // asked are gone, so the card's ticked set is exactly these three. DF_E2E_S3=1 runs it; DF_E2E_LAB=1 comes from
-// lab/e2e.sh. The old card's tick boxes, its per-fix result rows and its proof rows are not drawn on the console yet
-// (docs/FUTURE.md rows 41 and 57); this spec reads the same results, read-back notes and proof rows from the console's
-// own job answer, as the image port does, so every check is kept. The proof as a PDF is row 51.
+// lab/e2e.sh. The console draws the tick boxes since #407; the per-fix result rows and the proof rows are not drawn on
+// it yet (docs/FUTURE.md rows 41 and 57), so this spec reads the same results, read-back notes and proof rows from the
+// console's own job answer, as the image port does, so every check is kept. The proof as a PDF is row 51.
 import { writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import { approveNewest, auditLine, field, LAB, note, SERVER, SHOTS, signedIn, tile } from './kit.ts';

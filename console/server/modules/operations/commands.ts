@@ -236,10 +236,41 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
   return { restart: false };
 };
 
+/** The state of the decided second approval of each critical fix, by the fix's pending id. That fix's first row takes
+ * this state (and the words that go with it) from here and nowhere else. A fix that was started stays started: a later
+ * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it. */
+export const secondOutcomes = (requests: RequestView[]): Map<string, string> => {
+  const outcomes = new Map<string, string>();
+  for (const r of [...requests].reverse()) {
+    const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
+    if (typeof pendingId !== 'string' || r.state === 'asked') continue;
+    if (outcomes.get(pendingId) === 'done') continue;
+    outcomes.set(pendingId, r.state);
+  }
+  return outcomes;
+};
+
+const pendingOf = (r: RequestView): string | undefined => {
+  const id = (r.result as { pendingId?: unknown } | null)?.pendingId;
+  return typeof id === 'string' && id ? id : undefined;
+};
+
+/** The state and the words of a request's row: one rule, so the badge and the text cannot disagree. A critical fix's first
+ * row follows its second approval (done, failed, unknown ...) or waits for it ("asked"); every other row shows its own. */
+const rowState = (r: RequestView, seconds: Map<string, string>): { state: string; stateText: string } => {
+  const pending = pendingOf(r);
+  if (!pending) return { state: r.state, stateText: STATES[r.state] ?? r.state };
+  const second = seconds.get(pending);
+  return second
+    ? { state: second, stateText: STATES[second] ?? second }
+    : { state: 'asked', stateText: 'Waits for a second manager' };
+};
+
 export const operationRows = (
   action: string,
   requests: RequestView[],
   window: RestartWindow | null = null,
+  seconds: Map<string, string> = new Map(),
 ): OperationRow[] =>
   requests.map((r) => ({
     // The command's name and its journal id: the page's Approve needs both (`patch-install.<id>`).
@@ -250,13 +281,12 @@ export const operationRows = (
     target: r.target,
     askedBy: r.askedBy,
     askedAt: r.askedAt,
-    state: r.state,
     // A critical fix after its first approval waits for a second manager: nothing ran yet (slice 5).
-    stateText: (r.result as { pendingId?: unknown } | null)?.pendingId
-      ? 'Waits for a second manager'
-      : (STATES[r.state] ?? r.state),
+    ...rowState(r, seconds),
     decidedBy: r.decidedBy ?? '',
     window,
     ...restarts(action, r.input),
     ...outcome(r),
+    // A fix that was started waits for no one: its row offers no second approval again.
+    ...(pendingOf(r) && seconds.get(pendingOf(r)!) === 'done' ? { pendingId: undefined } : {}),
   }));

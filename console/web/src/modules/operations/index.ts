@@ -183,6 +183,8 @@ const approvals: ListPage<OperationRow> = {
       icon: FixIcon,
       action: 'operations.fix-second',
       one: true,
+      // The same rule as the row: a request with no waiting critical fix (none, or one already started) offers no ask.
+      shown: (row) => !!row.pendingId,
       run: async (selection, kit) => {
         const answer = await kit.post<Answered>('/v1/operations/commands/fix-second', {
           input: { pendingId: await waiting(selection, kit) },
