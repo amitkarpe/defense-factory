@@ -12,12 +12,15 @@ other host and unattached disk is a candidate. After the deletes it waits for th
 Like the aws-factory reaper: one failed delete does not stop the others, and a failed delete is not a green run (exit 1).
 
 It runs on the runner of aws-factory's aws.yml (started by lab/nightly-down.sh through `gh workflow run`). That workflow signs in with OIDC and
-stops unless STS shows its own DEV account, so this script has no profile, no SSO and no account number of its own.
+signs in to its own account, so this script binds the run to lab 2's account itself (review of #478): it reads the account from STS and
+needs DF_LAB2_ACCOUNT_SHA256, the sha256 of lab 2's account number, to match. A missing or different value stops the run before any
+read or delete. Only the hash is passed around (it comes from a private file on the Mac, outside Git); no account number is in this script.
 Where the definitions go before a delete: DF_LAB2_SAVE (a folder, or an s3:// prefix); by default the evidence bucket of the
 caller's own account (the name is built from the account at run time), under defense-factory/lab2/deleted/. When a definition cannot be
 saved, that item is not deleted and the run fails. The output has resource ids and names only: no account number, no ARN.
 """
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -139,8 +142,16 @@ def main(argv):
         instances = [i for r in json.load(open(f'{d}/instances.json'))['Reservations'] for i in r['Instances']]
         print(json.dumps({'date': str(TODAY), 'lab': LAB, 'rows': report(instances, json.load(open(f'{d}/volumes.json'))['Volumes'])}, indent=1))
         return 0
+    # Bind the run to lab 2's account before anything is read or deleted. The number stays in memory.
+    want = os.environ.get('DF_LAB2_ACCOUNT_SHA256', '').strip().lower()
+    if not re.fullmatch(r'[0-9a-f]{64}', want):
+        print('STOP: DF_LAB2_ACCOUNT_SHA256 is not set (the sha256 of the lab 2 account number). Nothing was read or changed.')
+        return 1
+    who = subprocess.run(['aws', 'sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], check=True, capture_output=True, text=True).stdout.strip()
+    if hashlib.sha256(who.encode()).hexdigest() != want:
+        print('STOP: this is not the lab 2 account (the account hash does not match). Nothing was read or changed.')
+        return 1
     if argv[1] == 'delete' and not os.environ.get('DF_LAB2_SAVE'):
-        who = subprocess.run(['aws', 'sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], check=True, capture_output=True, text=True).stdout.strip()
         os.environ['DF_LAB2_SAVE'] = f'{DEFAULT_SAVE_BUCKET.format(account=who, region=REGION)}/defense-factory/lab2/deleted'   # the number stays in memory
     rows = report(*read())
     deleted = None

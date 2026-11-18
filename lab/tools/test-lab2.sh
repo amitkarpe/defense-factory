@@ -24,7 +24,8 @@ echo "aws $*" >> "$DF_FAKE/calls.log"
 case "$*" in
   "sts get-caller-identity"*) echo "$DF_FAKE_ACCT" ;;
   "sts assume-role"*) echo AROAFAKE:defense-factory-check ;;
-  "cloudformation describe-stacks"*) exit 255 ;;
+  "cloudformation describe-stacks"*Parameters*) [ -n "${FAKE_STACK_DENY:-}" ] && echo "$FAKE_STACK_DENY" || exit 255 ;;
+  "cloudformation describe-stacks"*) [ -n "${FAKE_STACK_DENY:-}" ] && echo CREATE_COMPLETE || exit 255 ;;
   *) echo '[]' ;;
 esac
 FAKE
@@ -79,6 +80,24 @@ grep -q -- '--parameter-overrides DenyAi=yes' <<< "$d2" || fail "lab2's role dep
 grep -q -- '--parameter-overrides DenyAi=no' <<< "$d1" || fail "worker1's role deploy does not pass DenyAi=no: $d1"
 [ "$(grep -o 'template-hash=[0-9a-f]*' <<< "$d2")" != "$(grep -o 'template-hash=[0-9a-f]*' <<< "$d1")" ] || fail "the template hash does not follow DenyAi"
 ok "the role template denies bedrock:* and bedrock-agentcore:* only with DenyAi=yes; lab 2 deploys it with yes, another lab with no, and the hash follows the choice"
+# One account, one AI mode (review of #478): the stack and the role are shared by every lab in the account, so an up of the other mode stops.
+up_in() { # <lab> <deny of the existing stack>: bridge-role.sh up against a stack that already has that DenyAi; returns its exit code
+  reset; /bin/rm -rf "$T/locks"; echo "$DF_FAKE_ACCT" > "$T/account"
+  env -u BASH_ENV PATH="$T/bin:$PATH" DF_FAKE="$T" DF_FAKE_ACCT="$DF_FAKE_ACCT" FAKE_STACK_DENY="$2" DF_LAB_NAME="$1" DF_LAB_ACCOUNT_FILE="$T/account" DF_LAB_EVIDENCE_DIR="$T/evidence" \
+    DF_BRIDGE_LOCK="$T/locks/bridge-role.lock" bash "$LAB_DIR/bridge-role.sh" up > "$T/up.out" 2>&1
+}
+# contract: the refusal says "one account has one AI mode" (the words of lab/bridge-role.sh); the checks are the exit code and that no deploy call was made.
+set +e
+up_in lab2 no; rc=$?
+[ "$rc" = 1 ] && grep -q 'one account has one AI mode' "$T/up.out" && ! grep -q 'cloudformation deploy' "$T/calls.log" || fail "lab 2 (AI off) changed the role of an account whose role is made with DenyAi=no (exit $rc): $(cat "$T/up.out")"
+up_in worker1 yes; rc=$?
+[ "$rc" = 1 ] && grep -q 'one account has one AI mode' "$T/up.out" && ! grep -q 'cloudformation deploy' "$T/calls.log" || fail "a lab with the AI on changed the role of an account whose role is made with DenyAi=yes (exit $rc): $(cat "$T/up.out")"
+up_in lab2 yes; rc=$?
+[ "$rc" = 0 ] || fail "lab 2 up against a role that already denies the AI failed (exit $rc): $(cat "$T/up.out")"
+up_in worker1 no; rc=$?
+[ "$rc" = 0 ] || fail "worker1 up against a role with DenyAi=no failed (exit $rc): $(cat "$T/up.out")"
+set -e
+ok "an up of the other AI mode stops before any deploy (one account, one AI mode; the role is shared by every lab in it); the same mode goes on"
 
 
 # 5. The reaper (lab/tools/lab2-reaper.py), against a stateful fake aws. No AWS at all.
@@ -155,10 +174,12 @@ json.dump({"account": acct,
     vol("v-w1", 8, None, [{"Key": "project", "Value": "defense-factory"}, {"Key": "Lab", "Value": "worker1"}]),
     vol("v-plain", 8, None, [{"Key": "Name", "Value": "existing-disk"}])]}, open(sys.argv[1], "w"))
 PY
+# Lab 2's account is bound by the sha256 of its number (a private file on the Mac in real use). Here: the fake account.
+ACCT_SHA="$(printf '%s' "$DF_FAKE_ACCT" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)"
 fresh() { /bin/cp -f "$T/state.orig.json" "$T/state.json"; : > "$T/rcalls.log"; /bin/rm -rf "$T/save" "$T/s3"; mkdir -p "$T/s3"; }
 rr() { # <mode> [VAR=value]...: the reaper against the fake aws
   local mode="$1"; shift
-  env -u BASH_ENV PATH="$T/rbin:$PATH" DF_FAKE_STATE="$T/state.json" DF_FAKE_LOG="$T/rcalls.log" DF_FAKE_S3="$T/s3" DF_LAB2_SAVE="$T/save" "$@" python3 "$LAB_DIR/tools/lab2-reaper.py" "$mode"
+  env -u BASH_ENV PATH="$T/rbin:$PATH" DF_FAKE_STATE="$T/state.json" DF_FAKE_LOG="$T/rcalls.log" DF_FAKE_S3="$T/s3" DF_LAB2_SAVE="$T/save" DF_LAB2_ACCOUNT_SHA256="$ACCT_SHA" "$@" python3 "$LAB_DIR/tools/lab2-reaper.py" "$mode"
 }
 # 5a. report: lists lab 2 only, changes nothing, and never prints an account number or an ARN.
 fresh; rr report > "$T/r.out" 2>&1 || fail "report failed: $(cat "$T/r.out")"
@@ -211,6 +232,23 @@ set +e; python3 "$LAB_DIR/tools/lab2-reaper.py" delete --raw "$T/raw" > "$T/g.ou
 [ "$rc" != 0 ] && grep -q 'never works on saved files' "$T/g.out" || fail "delete --raw was not refused"
 ok "a delete that fails is reported, the other deletes go on, the run exits 1; delete never works on saved files"
 
+# 5e. the account is bound (review of #478): the run is for lab 2's account only. No hash, a bad one or the hash of another account:
+#     nothing is read, saved or deleted, in either mode, and the run fails with a STOP line.
+other="$(printf '%s' "not-lab-2" | { shasum -a 256 2>/dev/null || sha256sum; } | cut -d' ' -f1)"
+# contract: a refusal starts its line with STOP: (the reaper's own words); the checks that matter are the exit code and that no read or write call was made.
+set +e
+for m in report delete; do
+  for h in "" "abc" "$other"; do
+    fresh; rr "$m" DF_LAB2_ACCOUNT_SHA256="$h" > "$T/b.out" 2>&1; rc=$?
+    [ "$rc" = 1 ] && grep -q '^STOP:' "$T/b.out" || fail "$m with the account hash '${h:0:6}' did not stop (exit $rc): $(cat "$T/b.out")"
+    ! grep -qE 'describe-instances|describe-volumes|terminate-instances|delete-volume|s3 cp' "$T/rcalls.log" || fail "$m with the account hash '${h:0:6}' still touched the account: $(cat "$T/rcalls.log")"
+    cmp -s "$T/state.json" "$T/state.orig.json" || fail "$m with the account hash '${h:0:6}' changed the account"
+  done
+done
+set -e
+fresh; rr report > "$T/b.out" 2>&1 || fail "report with the right account hash failed: $(cat "$T/b.out")"
+ok "the reaper stops before any read or delete, in report and in delete, unless STS shows the account whose sha256 it was given (none, a bad one or another account's hash all stop); the right hash goes on"
+
 # 6. nightly-down.sh (the Mac side): AWS only by `gh workflow run aws.yml` with a fixed payload. A fake gh; nothing is run anywhere.
 mkdir -p "$T/gbin"
 cat > "$T/gbin/gh" <<'FAKE'
@@ -237,20 +275,21 @@ case "$1 $2" in
 esac
 FAKE
 chmod +x "$T/gbin/gh"
+printf '%s  -\n' "$ACCT_SHA" > "$T/acct.sha256"   # the format that `shasum -a 256` prints
 nd() { # <mode> [VAR=value]...: nightly-down.sh with the fake gh
   local mode="$1"; shift
   : > "$T/gh.log"
-  env -u BASH_ENV PATH="$T/gbin:$PATH" DF_FAKE_GH="$T" DF_FAKE_ACCT="$DF_FAKE_ACCT" DF_NIGHTLY_LOG_DIR="$T/nlogs" DF_NIGHTLY_POLL=0 "$@" bash "$LAB_DIR/nightly-down.sh" "$mode"
+  env -u BASH_ENV PATH="$T/gbin:$PATH" DF_FAKE_GH="$T" DF_FAKE_ACCT="$DF_FAKE_ACCT" DF_NIGHTLY_LOG_DIR="$T/nlogs" DF_NIGHTLY_POLL=0 DF_NIGHTLY_ACCOUNT_SHA_FILE="$T/acct.sha256" "$@" bash "$LAB_DIR/nightly-down.sh" "$mode"
 }
-payload_ok() { # <mode>: the payload is the fixed template: token echo, the real reaper (compressed), and the mode word
-  python3 - "$T/payload.txt" "$LAB_DIR/tools/lab2-reaper.py" "$1" <<'PY'
+payload_ok() { # <mode>: the payload is the fixed template: token echo, the real reaper (compressed), the account hash and the mode word
+  python3 - "$T/payload.txt" "$LAB_DIR/tools/lab2-reaper.py" "$1" "$ACCT_SHA" <<'PY'
 import base64, gzip, re, sys
 lines = open(sys.argv[1]).read().split("\n")
 assert lines[0] == "set -euo pipefail", lines[0]
 assert re.fullmatch(r"echo lab2-(report|delete)-[0-9TZ]+-[0-9]+", lines[1]), lines[1]
 m = re.fullmatch(r"echo ([A-Za-z0-9+/=]+) \| base64 -d \| gunzip > /tmp/lab2-reaper.py", lines[2]); assert m, lines[2]
 assert gzip.decompress(base64.b64decode(m.group(1))) == open(sys.argv[2], "rb").read(), "not the reaper of this repository"
-assert lines[3] == "python3 /tmp/lab2-reaper.py " + sys.argv[3], lines[3]
+assert lines[3] == "DF_LAB2_ACCOUNT_SHA256=" + sys.argv[4] + " python3 /tmp/lab2-reaper.py " + sys.argv[3], lines[3]
 assert [l for l in lines[4:] if l] == [], lines[4:]
 PY
 }
@@ -265,6 +304,15 @@ cat "$T"/nlogs/nightly-down-*.log "$T/n.out" "$T"/nlogs/*.run > "$T/all.txt"
 [ -s "$T/nlogs/last-good-delete" ] || fail "a good delete run did not write its stamp"
 set +e; nd 'delete; rm -rf /' > "$T/n.out" 2>&1; rc=$?; set -e
 [ "$rc" = 2 ] && [ ! -s "$T/gh.log" ] || fail "an unknown mode word must stop before any gh call (exit $rc)"
+# 6a. no bound account, no run (review of #478): without the hash file the delete would run in whatever account aws.yml signs in to.
+# contract: the refusal says "no lab 2 account hash on file" (the words of lab/nightly-down.sh); the checks are the exit code and that no workflow call was made.
+for bad in none short; do
+  /bin/rm -f "$T/acct.sha256"; [ "$bad" = short ] && echo "abc123" > "$T/acct.sha256"
+  set +e; nd delete > "$T/n.out" 2>&1; rc=$?; set -e
+  [ "$rc" = 1 ] && grep -q 'no lab 2 account hash on file' "$T/n.out" && ! grep -q '^gh workflow run' "$T/gh.log" || fail "a missing or bad account hash file ($bad) did not stop before the workflow call (exit $rc): $(cat "$T/n.out")"
+done
+printf '%s  -\n' "$ACCT_SHA" > "$T/acct.sha256"
+ok "nightly-down.sh stops before it asks the workflow when the lab 2 account hash file is missing or not 64 hex characters"
 ok "nightly-down.sh asks only aws.yml of aws-factory on main, with a payload that is exactly: a token, this repository's reaper (compressed) and the mode word report or delete; any other word stops; the log and screen hold no account number or ARN; only a good delete writes the stamp"
 # 6b. the run is checked, not assumed.
 set +e

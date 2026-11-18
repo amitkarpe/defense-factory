@@ -8,8 +8,12 @@
 # project=defense-factory and Lab=lab2; a protect tag keeps an item; the definition is saved first; one failed delete does not stop
 # the rest, and the run still exits 1. The rest of the account (existing images, servers, disks) is never listed or changed.
 # The only way to AWS is the chief's route: `gh workflow run aws.yml -R amitkarpe/aws-factory --ref main -f run='<bash>'`. The bash is a
-# fixed template: the reaper script (compressed) and one of two mode words. No text from outside goes into it. aws.yml signs in with
-# OIDC and stops unless STS shows its own account. No profile, no SSO, no account number in this file.
+# fixed template: the reaper script (compressed), the account hash and one of two mode words. No text from outside goes into it.
+# Which account: the delete runs in the account that aws.yml signs in to (OIDC). That must be lab 2's account, so the run is bound to it:
+# the Mac keeps the sha256 of lab 2's account number in a private file (DF_NIGHTLY_ACCOUNT_SHA_FILE, default
+# ~/.config/defense-factory/lab2-account.sha256, outside Git; make it with: printf %s <account number> | shasum -a 256), and the reaper
+# stops before any read or delete unless STS shows an account with that hash. No file: this script stops before it asks the workflow.
+# No profile, no SSO, no account number in this file.
 # The log (~/.AGENTS-temp/defense-factory/lab/lab2/nightly-down-*.log) has every step, with account numbers and ARNs replaced
 # (aws.yml prints the caller's ARN). A missed night is said loudly at the next delete run: "MISSED RUN".
 # Exit 0 only when the workflow run succeeded, i.e. the delete and the read-back passed.
@@ -20,6 +24,7 @@ mode="${1:-report}"
 case "$mode" in report | delete) ;; *) echo "STOP: say report (the default) or delete." >&2; exit 2 ;; esac
 REPO="${DF_NIGHTLY_AWS_REPO:-amitkarpe/aws-factory}"
 LOG_DIR="${DF_NIGHTLY_LOG_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/lab2}"
+ACCOUNT_SHA_FILE="${DF_NIGHTLY_ACCOUNT_SHA_FILE:-$HOME/.config/defense-factory/lab2-account.sha256}"
 POLL="${DF_NIGHTLY_POLL:-15}"            # seconds between looks at the run
 WAIT_MAX="${DF_NIGHTLY_WAIT_MAX:-2400}"  # give up after 40 minutes
 MISSED_AFTER="${DF_NIGHTLY_MISSED_AFTER:-93600}"  # 26 hours without a good delete run
@@ -33,6 +38,8 @@ say() { echo "$(TZ=Asia/Singapore date +%H:%M:%S) SGT $*" | redact | tee -a "$LO
 stop() { say "STOP: $*"; exit 1; }
 
 command -v gh > /dev/null || stop "gh is not installed. Nothing was run."
+account_sha="$(awk '{print tolower($1)}' "$ACCOUNT_SHA_FILE" 2> /dev/null | head -1)"
+[[ "$account_sha" =~ ^[0-9a-f]{64}$ ]] || stop "no lab 2 account hash on file ($ACCOUNT_SHA_FILE, 64 hex characters: the sha256 of the account number). The delete would run in whatever account aws.yml signs in to. Nothing was run."
 
 if [ "$mode" = delete ]; then
   if [ -f "$STAMP" ]; then
@@ -45,8 +52,8 @@ fi
 
 # The fixed template. The reaper is read from this repository; the token ties the run to this call.
 token="lab2-$mode-$(date -u +%Y%m%dT%H%M%SZ)-$$"
-payload="$(printf 'set -euo pipefail\necho %s\necho %s | base64 -d | gunzip > /tmp/lab2-reaper.py\npython3 /tmp/lab2-reaper.py %s\n' \
-  "$token" "$(gzip -9c "$HERE/tools/lab2-reaper.py" | base64 | tr -d '\n')" "$mode")"
+payload="$(printf 'set -euo pipefail\necho %s\necho %s | base64 -d | gunzip > /tmp/lab2-reaper.py\nDF_LAB2_ACCOUNT_SHA256=%s python3 /tmp/lab2-reaper.py %s\n' \
+  "$token" "$(gzip -9c "$HERE/tools/lab2-reaper.py" | base64 | tr -d '\n')" "$account_sha" "$mode")"
 say "Lab 2 nightly $mode: start. Asking $REPO (aws.yml, main). Token $token."
 out="$(gh workflow run aws.yml -R "$REPO" --ref main -f run="$payload" 2>&1)" || stop "gh could not start the workflow: $(echo "$out" | head -3)"
 echo "$out" | redact >> "$LOG"
