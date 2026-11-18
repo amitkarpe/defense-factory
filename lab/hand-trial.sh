@@ -85,27 +85,45 @@ echo "  Ctrl+C stops this console. It does not touch the lab servers: lab/lab.sh
 echo
 
 # Say when the servers can take the planted fault: both online in Systems Manager and the scanner has looked.
-# One line for each change, not one for each look.
-last=""
+# One line for each change, not one for each look. It waits at most DF_TRIAL_READY_MINUTES (default 20) for the first "ready". On the
+# deadline it names the part that is not ready, exits 1 and leaves the console running (it prints how to stop it).
+# After "ready" it goes on telling changes until Ctrl+C.
+DEADLINE=$((SECONDS + ${DF_TRIAL_READY_MINUTES:-20} * 60))
+last=""; ready=""
 while true; do
   state="$(curl -fs --max-time 20 "$API/api/servers" 2>/dev/null | python3 -c '
 import json, sys
 try:
     s = json.load(sys.stdin)["servers"]
 except Exception:
-    print("not readable yet"); sys.exit()
+    print("other|not readable yet"); sys.exit()
 if not s:
-    print("no lab servers (run lab/lab.sh up)")
+    print("other|no lab servers (run lab/lab.sh up)")
 else:
     online = [x for x in s if x.get("online")]
     scanned = [x for x in online if x.get("scanned") and x.get("findings", 0) > 100]
     if len(s) != 2:
-        print(f"waiting: the trial needs exactly 2 lab servers and this lab has {len(s)} (lab/lab.sh servers 2)")
+        print(f"other|waiting: the trial needs exactly 2 lab servers and this lab has {len(s)} (lab/lab.sh servers 2)")
     elif len(online) == 2 and len(scanned) == 2:
-        print("ready: 2 servers online and the scanner has looked. Plant the fault now: lab/lab.sh fault a \x27sudo*\x27")
+        print("ready|ready: 2 servers online and the scanner has looked. Plant the fault now: lab/lab.sh fault a \x27sudo*\x27")
+    elif len(online) < 2:
+        print(f"boot|waiting: {len(online)} of {len(s)} servers online, {len(scanned)} scanned")
     else:
-        print(f"waiting: {len(online)} of {len(s)} servers online, {len(scanned)} scanned")
-' 2>/dev/null || echo "not readable yet")"
+        print(f"scan|waiting: {len(online)} of {len(s)} servers online, {len(scanned)} scanned")
+' 2>/dev/null || echo "other|not readable yet")"
+  kind="${state%%|*}"; state="${state#*|}"
   if [ "$state" != "$last" ]; then echo "$(sgt) SGT $state"; last="$state"; fi
+  [ "$kind" = "ready" ] && ready=1
+  if [ -z "$ready" ] && [ "$SECONDS" -ge "$DEADLINE" ]; then
+    case "$kind" in
+      boot) why="a lab server is not online in Systems Manager (it is still booting, or its agent did not start)." ;;
+      scan) why="both servers are online, but the scanner has not looked at both (the scanner is the part that is not ready)." ;;
+      *)    why="$state" ;;
+    esac
+    echo "$(sgt) SGT STOP: not ready after ${DF_TRIAL_READY_MINUTES:-20} minutes: $why" >&2
+    echo "The console is left running (page $PAGE_PORT, logs in $OUT). Stop it with: kill ${STARTED[*]}" >&2
+    STARTED=()   # leave the console up, so the cause can be looked at
+    exit 1
+  fi
   sleep 20
 done
