@@ -150,7 +150,7 @@ export function operationsModule(): ServerModule {
         rev: (read) => {
           const window = windowNow(read);
           return `${asked(read, window)
-            .map((r) => `${r.id}.${r.state}`)
+            .map((r) => `${r.id}.${r.state}.${r.stateText}.${r.pendingId ?? ''}`)
             .join()}:${JSON.stringify(window)}`;
         },
         rows: (read) => asked(read),
