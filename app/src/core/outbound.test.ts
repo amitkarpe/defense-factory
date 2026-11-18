@@ -24,7 +24,7 @@ test("the text that leaves has no account, ARN, instance id, private address or 
   assert.deepEqual(leaks(maskOutbound(NOTICE)), []);
   assert.ok(!/en0|eth|-0/.test(maskOutbound("link fe80::%en0 up and fe80::1%eth-0 up"))); // the zone goes with the address
   // Negative control: what only looks a little like an address stays (a clock, a C++ scope, a CVE line, a MAC address).
-  const plain = "Fixed in openssl-3.0.8-1.el9 and kernel-5.10.0-1234, 2026-11-18 build 2024-6387, pre-release-1.2.3, x-df-console, a well-known-hyphenated-wordlike-thing. At 20:16:48 SGT the std::vector and Class::method for CVE-2024-6387: openssh, MAC aa:bb:cc:dd:ee:ff, at 02:00:00 on Mon.";
+  const plain = "Fixed in openssl-3.0.8-1.el9 and kernel-5.10.0-1234, 2026-11-18 build 2024-6387, pre-release-1.2.3, x-df-console, a well-known-hyphenated-wordlike-thing, python-internationalization, node-internationalization-support, Fixed-Internationalization. At 20:16:48 SGT the std::vector and Class::method for CVE-2024-6387: openssh, MAC aa:bb:cc:dd:ee:ff, at 02:00:00 on Mon.";
   assert.equal(maskOutbound(plain), plain);
 });
 
