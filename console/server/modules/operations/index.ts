@@ -139,11 +139,13 @@ export function operationsModule(): ServerModule {
       });
       // Every request of every Operations command, newest first: the second person decides in Requests.
       const windowNow = (read: Reader) => windowFor(read, live ? 'LAB' : 'MOCK');
+      // Approvals lists only requests that wait for a different person. A read-only command (a scan, a check, a
+      // record of a notice) runs at once for the one who asked, so there is nobody to approve it.
       const asked = (read: Reader, window = windowNow(read)) => {
         const seconds = secondOutcomes(kit.requests(read, 'operations.fix-second'));
-        return COMMANDS.flatMap((cmd) =>
-          operationRows(cmd.action, kit.requests(read, cmd.action), window, seconds),
-        ).sort((a, b) => b.askedAt.localeCompare(a.askedAt));
+        return COMMANDS.filter((cmd) => !('readOnly' in cmd && cmd.readOnly))
+          .flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action), window, seconds))
+          .sort((a, b) => b.askedAt.localeCompare(a.askedAt));
       };
       listRoutes(kit, '/v1/operations/requests', 'operations.read', {
         // The window is part of a row's words, so a changed window is a new list, even when no request changed.

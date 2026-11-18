@@ -289,7 +289,6 @@ export interface LabHealth { ok: boolean; approval: Approval; approver: string; 
 export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/health").then((h) => (h.ok ? h : null), () => null);
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
 export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
-export const labExample = (): Promise<FileInput> => call<FileInput>("/api/example");
 /** AWS's own record of one log line (Goal 15): CloudTrail event history. Read-only. */
 export const labTrail = (entryId: string): Promise<Trail> => call<Trail>(`/api/trail?entry=${encodeURIComponent(entryId)}`);
 /** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator.

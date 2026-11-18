@@ -34,8 +34,7 @@ const READS: Record<string, string> = {
   'GET /api/costs/jobs/:id': 'GET /v1/operations/costs/jobs/:id',
   'GET /api/runs/:id': 'GET /v1/operations/runs/:id',
   'GET /api/feeds': 'GET /v1/notice/sources',
-  // The notice's other inputs (slice 6): the example, the mail folder and a scanned PDF.
-  'GET /api/example': 'GET /v1/notice/example',
+  // The notice's other inputs (slice 6): the mail folder and a scanned PDF.
   'GET /api/inbox': 'GET /v1/notice/mail',
   'POST /api/inbox/read': 'POST /v1/notice/mail/read',
   'POST /api/scan': 'POST /v1/notice/scan',

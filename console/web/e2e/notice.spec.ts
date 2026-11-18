@@ -748,3 +748,40 @@ test('Notice: a product at or above the fixed version is shown as no action', as
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-at-or-above');
 });
+
+// Demo bugs. "Use the example" fills the box at once (the example is part of the page), so Read right after it works
+// at the first click, and the note "Recorded. ..." never covers the Ask button (it sits to the left of the drawer).
+test('Notice: Read right after the example works at the first click, and the note does not cover Ask', async ({
+  page,
+}) => {
+  await open(page, '/notice');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  const read = drawer.getByRole('button', { name: 'Read', exact: true });
+  await expect(read).toBeEnabled();
+  await read.click(); // one click, no second one
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toContainText('Fixes found');
+
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  const recorded = note(page, 'Recorded. Ask to fix it, or to decline it.');
+  await expect(recorded).toBeVisible();
+  const ask = drawer.getByRole('button', { name: /^Ask to fix/ });
+  await ask.scrollIntoViewIfNeeded();
+  const [a, n] = [await ask.boundingBox(), await recorded.boundingBox()];
+  expect(a && n).toBeTruthy();
+  expect(
+    n!.x + n!.width <= a!.x ||
+      n!.x >= a!.x + a!.width ||
+      n!.y + n!.height <= a!.y ||
+      n!.y >= a!.y + a!.height,
+  ).toBe(true);
+
+  // A record is not an approval: Ben asks to fix, and Approvals lists that ask, not the record before it.
+  await ask.click();
+  await expect(note(page, 'Asked. A manager')).toBeVisible(); // the ask is sent before the page moves on
+  await open(page, '/approvals');
+  await expect(page.getByText('Fix a notice').first()).toBeVisible();
+  await expect(page.getByText('Record and match a notice')).toHaveCount(0);
+});

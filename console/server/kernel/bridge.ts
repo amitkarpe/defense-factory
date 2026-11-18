@@ -19,7 +19,6 @@ export interface Bridge {
   /** A fix run of a notice (/api/runs/<id>, M5 slice 5). It changes nothing. */
   run(id: string): Promise<unknown>;
   /** The lab's example notice (M5 slice 6). */
-  example(): Promise<unknown>;
   /** The mail folder on the bridge's Mac: the mail files that wait. */
   inbox(): Promise<unknown>;
   /** One mail file of the mail folder, as base64. It changes nothing. */
@@ -60,7 +59,6 @@ export function bridgePort(options: {
       | `/api/${Card}`
       | `/api/${Card}/jobs/${string}`
       | `/api/runs/${string}`
-      | '/api/example'
       | '/api/inbox'
       | '/api/inbox/read'
       | '/api/scan'
@@ -115,7 +113,6 @@ export function bridgePort(options: {
       if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
       return call(`/api/runs/${id}`, undefined, token);
     },
-    example: () => call('/api/example', undefined, token),
     inbox: () => call('/api/inbox', undefined, token),
     inboxRead: (name) => call('/api/inbox/read', { name }, token),
     scan: (name, data) => call('/api/scan', { name, data }, token),

@@ -89,6 +89,30 @@
   animation: none !important;
   caret-color: transparent !important;
 }
+/* A note sits at the bottom right. With the drawer open (only the drawer: the command palette is a dialog too, and a note stays
+   where it is over it) it moves to the drawer's left, so it never covers the drawer's
+   buttons. Where the drawer fills the screen (a phone) it sits just under the drawer's header, so it never covers the
+   header's Close and Print buttons. */
+body:has([data-part='drawer']) [data-part='notes'] {
+  right: calc(var(--df-drawer) + 1rem);
+}
+/* 55rem = the drawer (30rem) + the gap (1rem) + a note (24rem): below it the note would start off the left edge. */
+@media (max-width: 55rem) {
+  body:has([data-part='drawer']) [data-part='notes'] {
+    top: 5rem;
+    right: 1rem;
+    bottom: auto;
+  }
+  /* The drawer's body scrolls under the note, so the note never takes a click: a button below it stays clickable.
+     The note leaves by itself after a few seconds. */
+  body:has([data-part='drawer']) [data-part='notes'] > * {
+    pointer-events: none;
+  }
+  /* Only the note's own Close button takes a tap. */
+  body:has([data-part='drawer']) [data-part='notes'] > * button {
+    pointer-events: auto;
+  }
+}
 /* A fix's proof prints on its own (Goal 42, M2 slice 2.3: FUTURE row 51): the drawer's title and fields on white,
    black text, one column. The sidebar, the list and the buttons do not print, and the print view is always light. */
 @media print {
