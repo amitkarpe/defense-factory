@@ -230,3 +230,70 @@ test('pilot: Amazon (ALAS) that disagrees, is silent or is too old leaves the ro
     await expect(drawer, what).not.toContainText('ALAS2023-2026-777 (Amazon) fixed in');
   }
 });
+
+// Second source OSV.dev (npm, pip and maven parts) on the pilot inventory: lodash 4.17.20 is installed with npm on pilot-app-1.
+// The cache is the file the bridge reads (DF_OSV_DIR/<CVE>.json); it is fresh, so the bridge never asks the network.
+const LODASH =
+  'cve,package,fixed_version,severity,title\nCVE-2021-23337,lodash,0.0.1,High,Command injection in template\n';
+function plantOsv(events: object[] | null): void {
+  mkdirSync(osvDir, { recursive: true });
+  const record = {
+    id: 'GHSA-35jh-r3h4-6jhm',
+    aliases: ['CVE-2021-23337'],
+    affected: [
+      {
+        package: { ecosystem: 'npm', name: 'lodash' },
+        ranges: [{ type: 'SEMVER', events: [{ introduced: '0' }, ...(events ?? [])] }],
+      },
+    ],
+  };
+  writeFileSync(
+    `${osvDir}/CVE-2021-23337.json`,
+    JSON.stringify({ fetchedAt: new Date().toISOString(), records: events ? [record] : [] }),
+  );
+}
+function setLodash(version: string): void {
+  const inv = JSON.parse(INVENTORY) as { servers: { packages: { name: string; version: string }[] }[] };
+  for (const s of inv.servers) for (const p of s.packages) if (p.name === 'lodash') p.version = version;
+  writeFileSync(file, JSON.stringify(inv));
+}
+async function readLodash(page: Page): Promise<Locator> {
+  await page.goto('/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByLabel('The notice').fill(LODASH);
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(drawer.getByRole('region', { name: 'What the reader found' })).toBeVisible();
+  return drawer;
+}
+
+test('pilot: OSV closes an npm row only with a record that names a fix and the server at or above it', async ({
+  page,
+}) => {
+  // Rule: an OSV record that is open, missing or silent never closes a row (osv).
+  try {
+    setLodash('4.17.21');
+    plantOsv([{ fixed: '4.17.21' }]);
+    let drawer = await readLodash(page);
+    await expect(NEEDS(drawer)).toContainText('0');
+    await expect(drawer).toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in 4.17.21, installed 4.17.21');
+
+    setLodash('4.17.20'); // below the fix
+    drawer = await readLodash(page);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).not.toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in');
+
+    setLodash('4.17.21');
+    plantOsv([]); // the record has no fix: an open range
+    drawer = await readLodash(page);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).toContainText('One source only');
+
+    plantOsv(null); // OSV is silent about this CVE
+    drawer = await readLodash(page);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).toContainText('One source only');
+  } finally {
+    rmSync(`${osvDir}/CVE-2021-23337.json`, { force: true });
+  }
+});
