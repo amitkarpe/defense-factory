@@ -30,16 +30,18 @@ const PRIVATE_ADDRESS = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3
  */
 const IPV6 = /(?<![\w:.])(?:[0-9a-f:]*::[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?|(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}\d{1,3}(?:\.\d{1,3}){3})(?:%[^\s:]+)?(?![\w:])/gi;
 /**
- * Any resource id: letters (one or more words joined by "-"), then one letters-and-digits token of 8 to 32 characters with at least one digit: fsmt-…, pl-…, vpce-svc-…,
- * tgw-attach-…, an RDS id (db-ABC1…, upper case, letters beyond f), or a kind that does not exist yet. One rule, not a list of names (the list was one short in five review
- * rounds). The kind stays, the tail goes. CVE ids, dates and versions have no such tail; a hyphenated word with no digit is not an id.
+ * BEST EFFORT, NOT A GUARANTEE. The mask removes the shapes it knows; an id shape that no rule here knows goes through. What it covers: account numbers, ARNs (any partition),
+ * keys and tokens (scrub), private IPv4, every IPv6 address, and resource ids by two tiers: (a) letters (words joined by "-"), then one letters-and-digits token of 8 to 32
+ * characters with at least one digit (fsmt-…, pl-…, vpce-svc-…, an RDS id db-ABC1…, a kind that does not exist yet); (b) the same letters, then 20 or more letters and no digit
+ * (cluster-ABCDEFGHIJKLMNOPQRSTUVWXYZ; no real word is 20 letters after a dash). The kind stays, the tail goes. CVE ids, dates and versions have no such tail.
+ * The real protections are elsewhere: the direct provider is off unless a person sets DF_AI_PROVIDER and a key, agentcore is the default, lab 2 never calls out, the daily cap holds.
  */
-const RESOURCE_ID = /\b([a-z]{1,12}(?:-[a-z]{1,12})*)-(?=[0-9a-z]*\d)[0-9a-z]{8,32}\b/gi;
+const RESOURCE_ID = /\b([a-z]{1,12}(?:-[a-z]{1,12})*)-(?:(?=[0-9a-z]*\d)[0-9a-z]{8,32}|[a-z]{20,})\b/gi;
 /** What scrub() leaves of an ARN or an account number: an ARN of any partition and case (arn:aws-cn:, arn:aws-us-gov:, ARN:AWS:), an account written 1234-5678-9012. */
 const ARN = /\barn:[a-z0-9-]+:[^\s"'\\]*/gi;
 const DASHED_ACCOUNT = /(?<![\d-])\d{4}-\d{4}-\d{4}(?![\d-])/g;
 
-/** The text with account numbers, ARNs, resource identifiers (any kind-hex id: i-, vol-, fsmt-, pl-, nat- …), private IPv4 addresses and every IPv6 address and key shapes replaced. Public CVE numbers stay. */
+/** The text with the shapes this file knows replaced (best effort, not a guarantee; see RESOURCE_ID): account numbers, ARNs, resource ids, private IPv4 addresses, every IPv6 address and key shapes. Public CVE numbers stay. */
 export const maskOutbound = (text: string): string => scrub(text).replace(ARN, "(resource)").replace(DASHED_ACCOUNT, "(account)").replace(RESOURCE_ID, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(IPV6, "(address)");
 
 export interface ProviderRequest { url: string; headers: (key: string) => Record<string, string>; body: Record<string, unknown> }
