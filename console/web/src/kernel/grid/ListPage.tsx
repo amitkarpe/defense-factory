@@ -388,7 +388,8 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
 
       {missing && (
         <p role="status" data-part="open-missing" className="rounded-lg border bg-card p-3 text-sm">
-          No {page.noun[0]} named “{missing}” was found{cache.total !== null && cache.total > 200 ? ' in the first 200 rows' : ' in this list'}.
+          No {page.noun[0]} named “{missing}” was found
+          {cache.total !== null && cache.total > 200 ? ' in the first 200 rows' : ' in this list'}.
         </p>
       )}
 

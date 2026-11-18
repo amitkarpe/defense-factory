@@ -357,7 +357,9 @@ test('G12: an empty list and a filter with no match say two different things', a
   await expect(total(page)).toHaveText('12,000 lines');
 });
 
-test('G14: ?open= names a line past the first 200 rows: the page says so, and opens nothing', async ({ page }) => {
+test('G14: ?open= names a line past the first 200 rows: the page says so, and opens nothing', async ({
+  page,
+}) => {
   // Only the first 200 rows are looked through. A deep link is not fetched by name (Codex P2 on #441).
   await open(page, '/lines?open=line-05000');
   await expect(page.locator('[data-part="open-missing"]')).toContainText('line-05000');
