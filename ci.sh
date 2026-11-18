@@ -121,7 +121,7 @@ else
   say "    $SKIP"
 fi
 
-if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "7/7 Skipped: browser tests"; say "Done. Evidence: $OUT"; exit 0; fi
+if [ -n "${DF_CI_SKIP_BROWSER:-}" ]; then say "7/7 Skipped: browser tests"; say "Done. Commit: $COMMIT. Evidence: $OUT"; exit 0; fi
 # The REAL bridge starts without AWS (the AWS profile points at nothing) for the log test (P3) below. The old page and its sign-in
 # test are gone (Goal 41: the console is the one page; its sign-in test runs in lab/e2e.sh, step 2d). The fake Cognito stays for
 # the bridge's own password route.
