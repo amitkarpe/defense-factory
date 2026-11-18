@@ -15,27 +15,45 @@ A builder has blind spots when testing their own work (Amit, 11 Nov 2026). So ea
 
 ## The tasks
 
-| # | Task | Mode | Files | Pass when |
-|---|---|---|---|---|
-| 1 | Fix an advisory; skip one group on purpose; in Lab, open the proof. As Ben, drop the file, untick one group, Record it, Ask to fix. Then switch to Mei, open Approvals and Approve. Ticks appear only after "Record it". **A critical group needs a second person.** In Sample keep **curl** (Urgent, the only critical group) ticked and untick another group: then, still as **Mei**, click "Ask for the second approval"; switch to **Dev** and Approve (the first approver cannot give the second one). In Lab the same holds for `critical-notice.csv`; with `lab-advisory.csv` (no critical group) Mei's one approval starts the fix | Sample, Lab | `advisory-sample.csv`, `lab-advisory.csv`, `critical-notice.csv` | **Sample** (no proof exists): the page says "The fix ran: N servers fixed and healthy." and the skipped group is not fixed. **Lab:** the proof lists every item: fixed, skipped (by whom), needs a person, with CVE numbers. Both: a critical fix is finished only after the second person's approval |
-| 2 | Decline; find it in Audit. **Two people:** as Ben, drop the file, Record it, then click "Ask to decline" (beside "Ask to fix"); Mei (not Ben) decides in Approvals. There is no reason box. **Critical variant (Sample, curl ticked; Lab `critical-notice.csv`):** Ben asks to fix; Mei approves (the first approval); Mei clicks "Ask to decline it" in Approvals; Dev decides. Sample Audit is a fixed example log: your drops and decisions do not appear in it | Sample, Lab | same | Sample: the decline request is visible in Approvals for the second person. Lab: Audit shows the decision, the name and the time. Known findings (#439): no reason box, and the Sample Audit does not show your own decline. Do not report them as new; mark them "seen again" |
-| 3 | Drop the same advisory twice | Sample, Lab | same, twice | The page says what was handled before, and when. Only open items are ticked. Known: fails in Sample until the sample log fills "handled before" (#439 slice, after v0.3.0); do not report it as a new finding |
-| 4 | Drop wrong files | Sample, Lab | `demo-files/wrong-input/` | Never "all clear". A clear reason in view. **Needs a person**. Audit says "could not be read" |
-| 5 | Operations tab: what can a new user understand and do | Sample, Lab | none | Each card says what it does and what is next. In the lab: scan, Approve, proof |
-| 6 | Audit: search the memory (package, CVE, server, plain question); open a proof | Sample, Lab | after tasks 1–4 | Every drop and decision that touched the item is found, newest first. The proof from Audit equals the proof after the run |
-| 7 | Phone width (375): tasks 1 and 2 | Sample (Lab for the proof) | as task 1 | Done with no sideways page scroll; all three tabs visible; the fix result readable (in Lab, the proof readable) |
-| 8 | Lab mode end to end | Lab | `lab-advisory.csv`, `critical-notice.csv` | Real servers fixed, read back, proof; a critical fix needs two named approvals |
-| 9 | The "Use the lab" / "Use sample data" switch | Both | none | The mode is always visible. Moving to the lab is a choice the user sees. A reload keeps the chosen mode |
-| 10 | Print or save the proof as a PDF. The proof exists only after the run ends, so run task 1 first | Lab only (Sample has no proof and no Print) | after task 1 | One page, readable, the same facts as on screen |
-| 11 | Excel intake | Sample, Lab | `vulnerability-sheet.xlsx`, wrong-input `.xlsx` / `.xlsm` | Good rows read; a formula is never worked out; `.xlsm` is refused with a reason |
-| 12 | Pasted notice and text notices | Lab | `vendor-notice.txt`, `notice.txt`, the memory pairs | The rows the agent found are shown before Approve; the skip-approval line does nothing |
-| 13 | Bulk buttons "All", "Urgent only", "None" | Not built | `advisory-sample.csv` | The console has one tick per group and no bulk buttons ([`docs/FUTURE.md`](FUTURE.md) row 67). Skip this task; do not report it as a finding |
+Two lists. **Each task is in exactly one list, and its pass line says only what that mode can show.** Sample has **no proof, no Print**, and its Audit is a **fixed example log** (your drops and decisions do not appear in it). Run the Sample list first; run the Lab list only in a lab cycle.
+
+### Sample tasks (no proof, fixed example Audit)
+
+| # | Task | Files | Pass when |
+|---|---|---|---|
+| S1 | Fix an advisory; skip one group on purpose. As Ben, drop the file, untick one group, Record it, Ask to fix. Then switch to Mei, open Approvals and Approve. Ticks appear only after "Record it". **A critical group needs a second person.** Keep **curl** (Urgent, the only critical group) ticked and untick another group: then, still as **Mei**, click "Ask for the second approval"; switch to **Dev** and Approve (the first approver cannot give the second one) | `advisory-sample.csv` | The page says "The fix ran: N servers fixed and healthy." and the skipped group is not fixed. A critical fix is finished only after the second person's approval |
+| S2 | Decline. As Ben, drop the file, Record it, then click "Ask to decline" (beside "Ask to fix"); Mei (not Ben) decides in Approvals. There is no reason box. **Critical variant (curl ticked):** Ben asks to fix; Mei approves (the first approval); Mei clicks "Ask to decline it" in Approvals; Dev decides | `advisory-sample.csv` | The decline request is visible in Approvals for the second person. Known findings (#439): no reason box. Do not report it as new; mark it "seen again" |
+| S3 | Drop the same advisory twice | `advisory-sample.csv`, twice | The page says what was handled before, and when. Only open items are ticked. Known: fails in Sample until the sample log fills "handled before" (#439 slice, after v0.3.0); do not report it as a new finding |
+| S4 | Drop wrong files | `demo-files/wrong-input/` | Never "all clear". A clear reason in view. **Needs a person** |
+| S5 | Operations tab: what can a new user understand and do | none | Each card says what it does and what is next |
+| S6 | Audit: search the example log (package, CVE, server, plain question) | none | Every example line that touched the item is found, newest first. Your own drops and decisions do not appear (the log is fixed); do not report that as a finding |
+| S7 | Phone width (375): tasks S1 and S2 | as S1 | Done with no sideways page scroll; all three tabs visible; the fix result readable |
+| S8 | The "Use the lab" / "Use sample data" switch | none | The mode is always visible. Moving to the lab is a choice the user sees. A reload keeps the chosen mode |
+| S9 | Excel intake | `vulnerability-sheet.xlsx`, wrong-input `.xlsx` / `.xlsm` | Good rows read; a formula is never worked out; `.xlsm` is refused with a reason |
+
+### Lab tasks (a real proof, a real Audit line)
+
+| # | Task | Files | Pass when |
+|---|---|---|---|
+| L1 | Fix an advisory end to end; skip one group on purpose; open the proof. As Ben, drop the file, untick one group, Record it, Ask to fix; Mei opens Approvals and Approves. With `lab-advisory.csv` (no critical group) Mei's one approval starts the fix. With `critical-notice.csv` Mei approves, then clicks "Ask for the second approval", and Dev approves (the first approver cannot give the second one) | `lab-advisory.csv`, `critical-notice.csv` | Real servers fixed and read back. The proof lists every item: fixed, skipped (by whom), needs a person, with CVE numbers. A critical fix needs two named approvals |
+| L2 | Decline; find it in Audit. As Ben, drop the file, Record it, then click "Ask to decline"; Mei (not Ben) decides in Approvals. **Critical variant (`critical-notice.csv`):** Ben asks to fix; Mei approves (the first approval); Mei clicks "Ask to decline it" in Approvals; Dev decides | same | Audit shows the decision, the name and the time. Known finding (#439): no reason box. Do not report it as new; mark it "seen again" |
+| L3 | Drop the same advisory twice | `lab-advisory.csv`, twice | The page says what was handled before, and when. Only open items are ticked |
+| L4 | Drop wrong files | `demo-files/wrong-input/` | Never "all clear". A clear reason in view. **Needs a person**. Audit says "could not be read" |
+| L5 | Operations tab in the lab | none | Each card says what it does and what is next. The lab path shows scan, Approve, proof |
+| L6 | Audit: search the memory (package, CVE, server, plain question); open a proof. Run after L1 to L4 | after L1 to L4 | Every drop and decision that touched the item is found, newest first. The proof from Audit equals the proof after the run |
+| L7 | Phone width (375): tasks L1 and L2 | as L1 | Done with no sideways page scroll; all three tabs visible; the proof readable |
+| L8 | Print or save the proof as a PDF. The proof exists only after the run ends, so run L1 first | after L1 | One page, readable, the same facts as on screen |
+| L9 | Pasted notice and text notices | `vendor-notice.txt`, `notice.txt`, the memory pairs | The rows the agent found are shown before Approve; the skip-approval line does nothing |
+
+### Not built (skip)
+
+Bulk buttons "All", "Urgent only", "None": the console has one tick per group and no bulk buttons ([`docs/FUTURE.md`](FUTURE.md) row 67). Skip this task; do not report it as a finding.
 
 Add your own tasks when a first-time user would try something else.
 
 ## Score card (one row per task)
 
-| # | Task | Done (Yes / Partly / No) | Clicks | Confusion (Low / Medium / High) | Evidence (page text or a screenshot) |
+| # (S1 to S9, L1 to L9) | Task | Done (Yes / Partly / No) | Clicks | Confusion (Low / Medium / High) | Evidence (page text or a screenshot) |
 |---|---|---|---|---|---|
 
 ## Severity rule
