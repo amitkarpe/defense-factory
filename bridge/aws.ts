@@ -757,17 +757,49 @@ async function snapshotsBefore(run: string): Promise<{ id: string; server: strin
   return (rows ?? []).map(([id, state, server]) => ({ id, state, server: server ?? "" }));
 }
 
+/** What deleteSnapshotsWith needs, so that a test can give it a fake AWS: the snapshots of the run, a delete, and a sleep. */
+export interface SnapshotDeps {
+  list: () => Promise<{ id: string; server: string; state: string }[]>;
+  remove: (id: string) => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+}
+
+/**
+ * Deletes the before-fix snapshots of one run (of one server, or of all), each one only when it is no longer "pending". A snapshot that is
+ * deleted while AWS is still copying the disk keeps that disk "deleting" for a long time after its server is gone (about 40 minutes: the
+ * try-proof teardown of #469), so the delete waits for "completed" (bounded: 40 reads, 10 s apart, as restoreBefore waits). A snapshot that
+ * is still pending after the tries, or whose state can no longer be read, is NOT deleted: it stays for the cost check and for "lab.sh down",
+ * which delete the snapshots of a lab. Returns how many deletes were accepted (a read that fails keeps the count of the deletes already made).
+ */
+export async function deleteSnapshotsWith(deps: SnapshotDeps, server?: string, tries = 40): Promise<number> {
+  let n = 0;
+  const mine = (all: { id: string; server: string; state: string }[]) => all.filter((x) => !server || x.server === server);
+  for (const first of mine(await deps.list())) {
+    let state = first.state;
+    for (let i = 0; state === "pending" && i < tries; i++) {
+      await deps.sleep(10_000);
+      try {
+        const now = mine(await deps.list()).find((x) => x.id === first.id);
+        if (!now) { state = "gone"; break; }     // deleted by someone else meanwhile: nothing to delete
+        state = now.state;
+      } catch { state = "unknown"; }              // the state cannot be read: it is not deleted (it may be pending)
+    }
+    if (state === "gone" || state === "pending" || state === "unknown") continue;
+    try { await deps.remove(first.id); n += 1; } catch { /* it stays; the cost check lists it */ }
+  }
+  return n;
+}
+
 /** Deletes the before-fix snapshots of one run (of one server, or of all). Only snapshots that carry this project's tags and the tag of this run. */
 export async function deleteSnapshotsBefore(run: string, server?: string): Promise<number> {
-  let n = 0;
   try {
     await checkAccount(true);
-    for (const s of (await snapshotsBefore(run)).filter((x) => !server || x.server === server)) {
-      sent += 1;
-      try { await aws(["ec2", "delete-snapshot", "--snapshot-id", s.id]); n += 1; } catch { /* it stays; the cost check lists it */ }
-    }
-  } catch { /* nothing deleted */ }
-  return n;
+    return await deleteSnapshotsWith({
+      list: () => snapshotsBefore(run),
+      remove: async (id) => { sent += 1; await aws(["ec2", "delete-snapshot", "--snapshot-id", id]); },
+      sleep,
+    }, server);
+  } catch { return 0; /* nothing deleted */ }
 }
 
 /**

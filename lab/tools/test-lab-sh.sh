@@ -68,6 +68,10 @@ case "$*" in
   "ec2 describe-images --owners self --include-disabled --filters"*"Name=name,Values=defense-factory-image-"*"ImageId"*) [ -z "${DF_FAKE_DISABLED-}" ] || echo ami-0fffffffffffffff0 ;;
   "ec2 describe-images --owners self --query"*) echo "${DF_FAKE_USED-}" ;;
   "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=monthly-image"*) echo "${DF_FAKE_SNAPS-}" ;;
+  # Snapshots from before a fix (#469): DF_FAKE_BF_PENDING reads still say "1 pending" (a counter file), then 0; the list answers DF_FAKE_BF.
+  "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=before-fix"*"State=='pending'"*)
+    n="$(cat "$DF_FAKE/bfp" 2>/dev/null || echo "${DF_FAKE_BF_PENDING:-0}")"; if [ "$n" -gt 0 ]; then echo 1; echo $((n-1)) > "$DF_FAKE/bfp"; else echo 0; fi ;;
+  "ec2 describe-snapshots --owner-ids self --filters"*"Name=tag:purpose,Values=before-fix"*"[?State!='pending']"*) echo "${DF_FAKE_BF-}" ;;
   "ec2 describe-images --owners amazon"*) echo ami-0aaaaaaaaaaaaaaa0 ;;
   "s3api list-buckets"*) printf 'defense-factory-fixer-sample-a-111111\tdefense-factory-fixer-sample-b-111111\n' ;;
   "s3api get-bucket-tagging --bucket defense-factory-fixer-sample-a-111111"*) echo 2 ;;
@@ -492,4 +496,21 @@ grep -q "ec2 deregister-image --image-id ami-0fffffffffffffff0" "$T/calls.log" |
 grep "length(Images" "$T/calls.log" | grep "defense-factory-image-" | grep -q -- "--include-disabled" || fail "the images count leaves out disabled images"
 ok "imagebuilder up needs the lab stack, tags the pipeline stack with the lab; down tags the snapshots, deletes the image and its snapshot (checked for this lab's tag), then the image record, then the stack, and reads back 0; lab down does the same"
 
+# #469: "down" waits (bounded) for a snapshot from before a fix to finish BEFORE it deletes the stack (the servers) and before it deletes the snapshot;
+# one that is still pending after the wait is left, and "down" still deletes the stack and succeeds.
+: > "$T/calls.log"; /bin/rm -f "$T/bfp"
+( export DF_FAKE_UP=1 DF_FAKE_BF_PENDING=3 DF_FAKE_BF=snap-0bbbbbbbbbbbbbbb0; run fixer down > "$T/bf.out" 2>&1 ) || fail "down failed with a pending snapshot: $(cat "$T/bf.out")"
+polls="$(grep -c "State=='pending'" "$T/calls.log")"; [ "$polls" -ge 4 ] || fail "down read the pending snapshot only $polls times, not until it finished"
+first_pending="$(grep -n "State=='pending'" "$T/calls.log" | head -1 | cut -d: -f1)"; stack_del="$(grep -n "cloudformation delete-stack --stack-name defense-factory-lab-fixer" "$T/calls.log" | head -1 | cut -d: -f1)"
+[ -n "$stack_del" ] && [ "$first_pending" -lt "$stack_del" ] || fail "down deleted the stack before it looked at the pending snapshot"
+grep -q "ec2 delete-snapshot --snapshot-id snap-0bbbbbbbbbbbbbbb0" "$T/calls.log" || fail "the finished snapshot was not deleted"
+last_pending="$(grep -n "State=='pending'" "$T/calls.log" | tail -1 | cut -d: -f1)"; snap_del="$(grep -n "ec2 delete-snapshot --snapshot-id snap-0bbbbbbbbbbbbbbb0" "$T/calls.log" | head -1 | cut -d: -f1)"
+[ "$last_pending" -lt "$snap_del" ] || fail "the snapshot was deleted before the last pending read"
+ok "down waits for a pending before-fix snapshot to finish, before the stack and before the delete"
+: > "$T/calls.log"; echo 1000 > "$T/bfp"
+( export DF_FAKE_UP=1 DF_FAKE_BF=""; run fixer down > "$T/bf.out" 2>&1 ) || fail "down failed when a snapshot stayed pending: $(cat "$T/bf.out")"
+/bin/rm -f "$T/bfp"
+! grep -q "ec2 delete-snapshot" "$T/calls.log" || fail "a snapshot that stayed pending was deleted"
+grep -q "still pending after the wait" "$T/bf.out" || fail "down did not say that a snapshot was left: $(cat "$T/bf.out")"
+ok "a before-fix snapshot still pending after the wait is left, and down goes on"
 echo "lab.sh with a fake aws: all checks passed"
