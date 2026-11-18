@@ -156,7 +156,12 @@ test('pilot Sources: a cache dated in the future is no source; a fresh one is us
 // Second source ALAS (Amazon's advisories) on the pilot inventory. The cache is the file the bridge reads: the packed feed and its
 // note (sha256 of the packed file, newest advisory date, fetch time), planted here and removed after each step.
 const alasFile = process.env.DF_PILOT_DIR ? `${process.env.DF_PILOT_DIR}/updateinfo.xml.gz` : '';
-function plantAlas(curlFixed: string | null, cve = 'CVE-2023-38545', fetchedDaysAgo = 0): void {
+function plantAlas(
+  curlFixed: string | null,
+  cve = 'CVE-2023-38545',
+  fetchedDaysAgo = 0,
+  bad?: 'checksum' | 'truncated' | 'future',
+): void {
   const day = (n: number): string =>
     new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
   const pkg = curlFixed
@@ -166,14 +171,22 @@ function plantAlas(curlFixed: string | null, cve = 'CVE-2023-38545', fetchedDays
 <references><reference href="http://x" title="" id="${cve}" type="cve" /></references>
 <pkglist><collection short="amazon-linux-2023"><name>Amazon Linux 2023</name>${pkg}</collection></pkglist></update>
 </updates>`;
-  const packed = gzipSync(Buffer.from(xml));
+  // Truncated: the feed is cut before </updates> and the note is made for the cut file, so only the whole-feed check can refuse it.
+  const packed = gzipSync(Buffer.from(bad === 'truncated' ? xml.slice(0, xml.indexOf('</updates>')) : xml));
   writeFileSync(alasFile, packed);
   writeFileSync(
     `${alasFile}.meta.json`,
     JSON.stringify({
-      sha256: createHash('sha256').update(packed).digest('hex'),
+      // Checksum: the note names another file's checksum.
+      sha256: createHash('sha256')
+        .update(bad === 'checksum' ? Buffer.from('another file') : packed)
+        .digest('hex'),
       newestUpdated: new Date(`${day(fetchedDaysAgo + 1).replace(' ', 'T')}Z`).toISOString(),
-      fetchedAt: new Date(Date.now() - fetchedDaysAgo * 86_400_000 - 3_600_000).toISOString(),
+      // Future: the note dates the fetch in 2099 (the file time is now, so only the date in the note shows it).
+      fetchedAt:
+        bad === 'future'
+          ? '2099-01-01T00:00:00.000Z'
+          : new Date(Date.now() - fetchedDaysAgo * 86_400_000 - 3_600_000).toISOString(),
     }),
   );
 }
@@ -231,15 +244,40 @@ test('pilot: Amazon (ALAS) that disagrees, is silent or is too old leaves the ro
   }
 });
 
+test('pilot: an Amazon (ALAS) cache that fails its note, is cut short or is dated in the future is no source', async ({
+  page,
+}) => {
+  // Rule: a cache is trusted by what it proves (checksum, a whole feed, a date that is not in the future), never by the file (the old validation119 test).
+  // Each cache below would close the row if it were trusted (Amazon names 8.4.0, the server has 8.5.0). Control first: the same cache, whole, closes it.
+  plantAlas('8.4.0-1.amzn2023');
+  let drawer = await readExample(page);
+  await expect(NEEDS(drawer), 'control').toContainText('2');
+  for (const [what, bad] of [
+    ["the checksum in the note is not the file's", 'checksum'],
+    ['the feed is cut before its end', 'truncated'],
+    ['the note dates the fetch in the future', 'future'],
+  ] as const) {
+    plantAlas('8.4.0-1.amzn2023', 'CVE-2023-38545', 0, bad);
+    drawer = await readExample(page);
+    await expect(NEEDS(drawer), what).toContainText('3');
+    await expect(drawer, what).toContainText(ONE_SOURCE);
+    await expect(drawer, what).not.toContainText('ALAS2023-2026-777 (Amazon) fixed in');
+  }
+});
+
 // Second source OSV.dev (npm, pip and maven parts) on the pilot inventory: lodash 4.17.20 is installed with npm on pilot-app-1.
 // The cache is the file the bridge reads (DF_OSV_DIR/<CVE>.json); it is fresh, so the bridge never asks the network.
-const LODASH =
-  'cve,package,fixed_version,severity,title\nCVE-2021-23337,lodash,0.0.1,High,Command injection in template\n';
-function plantOsv(events: object[] | null): void {
+const lodashNotice = (cve: string): string =>
+  `cve,package,fixed_version,severity,title\n${cve},lodash,0.0.1,High,Command injection in template\n`;
+function plantOsv(
+  events: object[] | null,
+  cve = 'CVE-2021-23337',
+  fetchedAt = new Date().toISOString(),
+): void {
   mkdirSync(osvDir, { recursive: true });
   const record = {
     id: 'GHSA-35jh-r3h4-6jhm',
-    aliases: ['CVE-2021-23337'],
+    aliases: [cve],
     affected: [
       {
         package: { ecosystem: 'npm', name: 'lodash' },
@@ -247,21 +285,18 @@ function plantOsv(events: object[] | null): void {
       },
     ],
   };
-  writeFileSync(
-    `${osvDir}/CVE-2021-23337.json`,
-    JSON.stringify({ fetchedAt: new Date().toISOString(), records: events ? [record] : [] }),
-  );
+  writeFileSync(`${osvDir}/${cve}.json`, JSON.stringify({ fetchedAt, records: events ? [record] : [] }));
 }
 function setLodash(version: string): void {
   const inv = JSON.parse(INVENTORY) as { servers: { packages: { name: string; version: string }[] }[] };
   for (const s of inv.servers) for (const p of s.packages) if (p.name === 'lodash') p.version = version;
   writeFileSync(file, JSON.stringify(inv));
 }
-async function readLodash(page: Page): Promise<Locator> {
+async function readLodash(page: Page, cve = 'CVE-2021-23337'): Promise<Locator> {
   await page.goto('/notice');
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
-  await drawer.getByLabel('The notice').fill(LODASH);
+  await drawer.getByLabel('The notice').fill(lodashNotice(cve));
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(drawer.getByRole('region', { name: 'What the reader found' })).toBeVisible();
   return drawer;
@@ -295,5 +330,29 @@ test('pilot: OSV closes an npm row only with a record that names a fix and the s
     await expect(drawer).toContainText('One source only');
   } finally {
     rmSync(`${osvDir}/CVE-2021-23337.json`, { force: true });
+  }
+});
+
+test('pilot: an OSV cache whose own time is in the future is no source, although the file looks normal', async ({
+  page,
+}) => {
+  // Rule: the time inside the cache is the age of the data; a time ahead of the clock was not written by this code, so it is no source
+  // (the old validation119 test moved only the file time; the code reads the time in the payload). CVE-2026-9201 is invented: OSV.dev has no
+  // record of it, so a cache that is refused leaves the row with one source, and the answer does not depend on the network.
+  const cve = 'CVE-2026-9201';
+  try {
+    setLodash('4.17.21');
+    plantOsv([{ fixed: '4.17.21' }], cve); // control: the same cache with a time of now closes the row
+    let drawer = await readLodash(page, cve);
+    await expect(NEEDS(drawer), 'control').toContainText('0');
+    await expect(drawer).toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in 4.17.21, installed 4.17.21');
+
+    plantOsv([{ fixed: '4.17.21' }], cve, '2099-01-01T00:00:00.000Z'); // the file's own time is now: only the payload says 2099
+    drawer = await readLodash(page, cve);
+    await expect(NEEDS(drawer)).toContainText('1');
+    await expect(drawer).toContainText('One source only');
+    await expect(drawer).not.toContainText('OSV.dev GHSA-35jh-r3h4-6jhm fixed in');
+  } finally {
+    rmSync(`${osvDir}/${cve}.json`, { force: true });
   }
 });
