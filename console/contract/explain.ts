@@ -81,6 +81,16 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   }
   if (row.items > 0 && (row.state === 'person' || row.person.length || row.problems.length))
     next.push('A person reads the rows marked for a person and decides. Nothing runs.');
+  // A hosted or not-ours row that no person confirmed yet is not "nothing": "Read a notice" asks for the confirmation
+  // before it records (ReadNotice `toAnswer`, the same test). Pilot mode records nothing, so it asks for none.
+  const unconfirmed =
+    viewer === 'pilot-reader'
+      ? []
+      : (row.register ?? []).filter((r) => (r.outcome === 'hosted' || r.outcome === 'not-ours') && !r.before);
+  if (unconfirmed.length)
+    next.push(
+      `A person confirms ${unconfirmed.map((r) => r.name).join(', ')} (hosted or not ours) before the notice is recorded.`,
+    );
   if (row.state === 'nothing' && !next.length) next.push('No action is needed.');
 
   const parts: Reading[] = [{ label: 'What', lines: what }];
