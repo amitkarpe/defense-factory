@@ -47,7 +47,7 @@ Two lists. **Each task is in exactly one list, and its pass line says only what 
 
 ### Not built (skip)
 
-Bulk buttons "All", "Urgent only", "None": the console has one tick per group and no bulk buttons ([`docs/FUTURE.md`](FUTURE.md) row 67). Skip this task; do not report it as a finding.
+Bulk buttons "All", "Urgent only", "None": the console has one tick per group and no bulk buttons ([`docs/FUTURE.md`](FUTURE.md) row 68). Skip this task; do not report it as a finding.
 
 Add your own tasks when a first-time user would try something else.
 
