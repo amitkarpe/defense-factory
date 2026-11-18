@@ -40,6 +40,10 @@ def risky(policy, roles, account):
         # NotAction allows everything but what it names: a write unless it names all writes. Stricter: it counts.
         writes = "NotAction" in st or any(not READ.match(a) for a in listed(st.get("Action")))
         who = [p for p in principals(st) if p in names]
+        # NotPrincipal on an Allow grants everybody except the ones it names. Stricter: a reader role not named there is a grant.
+        if "NotPrincipal" in st:
+            excluded = {a for a in listed((st["NotPrincipal"] if isinstance(st["NotPrincipal"], dict) else {}).get("AWS"))}
+            who = [r for r in roles if r not in excluded]
         if writes and who:
             found.append((st.get("Sid") or "(no Sid)", who))
     return found

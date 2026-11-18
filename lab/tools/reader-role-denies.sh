@@ -20,9 +20,13 @@ ROLES_FILE="${1:-}"; [ -z "$ROLES_FILE" ] || : > "$ROLES_FILE"
 rt="$(aws bedrock-agentcore-control list-agent-runtimes --query "agentRuntimes[?agentRuntimeName=='$RUNTIME'].agentRuntimeId|[0]" --output text 2>/dev/null)"
 hn="$(aws bedrock-agentcore-control list-harnesses --query "harnesses[?harnessName=='$HARNESS'].harnessId|[0]" --output text 2>/dev/null)"
 [ -n "$rt" ] && [ "$rt" != "None" ] && [ -n "$hn" ] && [ "$hn" != "None" ] || { echo "STOP: the reader's Runtime ($RUNTIME) or Harness ($HARNESS) was not found." >&2; exit 1; }
-roles="$(aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$rt" --query roleArn --output text 2>/dev/null) $(aws bedrock-agentcore-control get-harness --harness-id "$hn" --query harness.executionRoleArn --output text 2>/dev/null)"
+# Every role lookup must answer: an empty answer used to vanish in word-splitting, so a failed lookup skipped a role silently.
+role_of() { local r; r="$("$@" --output text 2>/dev/null)" || r=""; case "$r" in arn:aws:iam::*:role/*) echo "$r";; *) echo "STOP: the role of the reader ($LOOKUP) could not be read." >&2; return 1;; esac; }
+LOOKUP=runtime; r1="$(role_of aws bedrock-agentcore-control get-agent-runtime --agent-runtime-id "$rt" --query roleArn)" || exit 1
+LOOKUP=harness; r2="$(role_of aws bedrock-agentcore-control get-harness --harness-id "$hn" --query harness.executionRoleArn)" || exit 1
+roles="$r1 $r2"
 oh="$(aws bedrock-agentcore-control list-harnesses --query "harnesses[?harnessName=='$OLD_HARNESS'].harnessId|[0]" --output text 2>/dev/null)"
-if [ -n "$oh" ] && [ "$oh" != "None" ]; then roles="$roles $(aws bedrock-agentcore-control get-harness --harness-id "$oh" --query harness.executionRoleArn --output text 2>/dev/null)"
+if [ -n "$oh" ] && [ "$oh" != "None" ]; then LOOKUP="older harness"; r3="$(role_of aws bedrock-agentcore-control get-harness --harness-id "$oh" --query harness.executionRoleArn)" || exit 1; roles="$roles $r3"
 else echo "    older reader ($OLD_HARNESS): not deployed, no role to check"; fi
 bad=0
 set -f  # an ARN with a * is a literal here, never a file pattern

@@ -17,7 +17,7 @@ cat > "$T/bin/aws" <<'FAKE'
 #!/bin/sh
 case "$*" in
   *list-agent-runtimes*) echo rt1;;
-  *get-agent-runtime*) echo arn:aws:iam::123456789012:role/rtrole;;
+  *get-agent-runtime*) [ -n "${NO_RT_ROLE:-}" ] || echo arn:aws:iam::123456789012:role/rtrole;;
   *list-harnesses*dfg38*) echo hn1;;
   *list-harnesses*advisory*) echo None;;
   *get-harness*) echo arn:aws:iam::123456789012:role/dfgrole;;
@@ -58,8 +58,13 @@ for extra in \
   '[{"Sid":"Everybody","Effect":"Allow","Principal":"*","Action":["s3:GetObject","s3:Put*"],"Resource":"arn:aws:s3:::bkt-open/*"}]' \
   '[{"Sid":"Root","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:root"},"Action":"s3:DeleteObject","Resource":"arn:aws:s3:::bkt-open/*"}]' \
   '[{"Sid":"Abort","Effect":"Allow","Principal":{"AWS":"arn:aws:iam::123456789012:role/rtrole"},"Action":"s3:AbortMultipartUpload","Resource":"arn:aws:s3:::bkt-open/*"}]' \
-  '[{"Sid":"AllS3","Effect":"Allow","Principal":"*","Action":"s3:*","Resource":"arn:aws:s3:::bkt-open/*"}]'; do
+  '[{"Sid":"AllS3","Effect":"Allow","Principal":"*","Action":"s3:*","Resource":"arn:aws:s3:::bkt-open/*"}]' \
+  '[{"Sid":"NotMe","Effect":"Allow","NotPrincipal":{"AWS":"arn:aws:iam::123456789012:role/other"},"Action":"s3:PutObject","Resource":"arn:aws:s3:::bkt-open/*"}]'; do
   if out="$(EXTRA="$extra" PATH="$T/bin:$PATH" sh "$HERE/reader-role-denies.sh" 2>&1)"; then echo "$out"; echo "not ok - a bucket policy that allows a write passed: $extra"; exit 1; fi
   echo "$out" | grep -q "bucket policies: NOT CLEAN: bkt-open: statement .* allows a write for" || { echo "$out"; echo "not ok - the failure does not name the bucket and statement"; exit 1; }
 done
-ok "a bucket policy that allows a write (PutObject, s3:Put*, DeleteObject, AbortMultipartUpload, s3:*) to a reader role, to everybody or to the account root is caught and named"
+ok "a bucket policy that allows a write (PutObject, s3:Put*, DeleteObject, AbortMultipartUpload, s3:*, an Allow with NotPrincipal that does not name the reader) to a reader role, to everybody or to the account root is caught and named"
+
+if out="$(NO_RT_ROLE=1 PATH="$T/bin:$PATH" sh "$HERE/reader-role-denies.sh" 2>&1)"; then echo "$out"; echo "not ok - a failed role lookup was skipped and the check passed"; exit 1; fi
+echo "$out" | grep -q "STOP: the role of the reader (runtime) could not be read" || { echo "$out"; echo "not ok - the failure does not name the lookup"; exit 1; }
+ok "a role lookup that answers nothing stops the check (it is not skipped)"
