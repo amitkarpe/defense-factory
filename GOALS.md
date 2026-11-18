@@ -9,7 +9,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**Current: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 19 of the 27 gap rows stay (8 slices); 8 are not done, with reasons in `docs/FUTURE.md`.
+**Current: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 20 of the 27 gap rows stay (8 groups); 7 are not done, with reasons in `docs/FUTURE.md`.
 
 - [x] 1 Notices: the reply page, the 72-hour clock, several files in one record (PRs #364 to #433).
 - [x] 2 Fix runs: the failure page, Roll back, the PDF proof; ADR 0010 for a restart outside the window (#371 to #375).
@@ -23,7 +23,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 - [x] 1 Pilot mode · 2 The lab kit and the notice steps · 3 The routine work · 4 The whole loop on the console only (PRs #279 to #352).
 - [x] M3 proof: one full real-lab run from the start (run 11, 16 Nov 2026, 02:50 to 04:33 SGT): exit 0, 0 failed; teardown read back 0 / 0 / 0, stack NONE ([#325](https://github.com/amitkarpe/defense-factory/issues/325)).
 - [x] 5 The old page leaves (#353): 71 files, about 7,900 lines deleted. Learning pass: #354.
-- [x] v0.2.0: tagged and published (the tag exists; release "v0.2.0: one page, the console (Goal 41)"). Left for later: `docs/FUTURE.md` rows 44 to 66.
+- [x] v0.2.0: tagged and published (the tag exists; release "v0.2.0: one page, the console (Goal 41)"). Left for later then: `docs/FUTURE.md` rows 44 to 66; after Goal 42 only rows 44, 46, 48, 52 to 54 and 62, and the "Still open" parts of kept rows.
 
 **Done: Goal 40, M5 — the fixed commands, the switch, the old page as a test harness** — [#214](https://github.com/amitkarpe/defense-factory/issues/214). Plan and close-out: [`docs/foundation/M5.md`](docs/foundation/M5.md).
 
