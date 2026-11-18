@@ -118,13 +118,17 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
   await expect(plan).toContainText('A fix would run the fixed command update-packages on');
   await expect(plan).toContainText('then read each server back with check-packages');
   await expect(plan).not.toContainText(/\bi-[0-9a-f]{8}|\d{12}/); // no instance id and no account number
-  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText('Nothing has been written.');
+  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
+    'Nothing has been written.',
+  );
   expect(await auditRev(request)).toBe(before);
 
   // A text with no rows gives no plan, and still says that nothing was written.
   await drawer.getByLabel('The notice').fill('Please patch curl on every server.');
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(found.locator('[data-part="explain-plan"]')).toHaveCount(0);
-  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText('Nothing has been written.');
+  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
+    'Nothing has been written.',
+  );
   expect(await auditRev(request)).toBe(before);
 });
