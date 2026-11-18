@@ -31,7 +31,7 @@ Draft for the gatekeeper. The real-lab run of [#418](https://github.com/amitkarp
 | 9 | `951dcc8` | 6k | stopped | launched without the advisory feed, so 6k had one source (#456, merges after the tag) |
 | 10 | `364e250` | 7 | **passed** | every step 1 to 7, 6k and 6t included |
 
-**Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan. Taken on VISUAL_COMMIT; the tag commit differs from it in `docs/` only. The GIF has four stills: files chosen, read, recorded, asked)
+**Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan. Taken on main `364e250`; the tag commit differs from it in `docs/` only. The GIF has four stills: files chosen, read, recorded, asked)
 
 | Light | Dark |
 |---|---|
