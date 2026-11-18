@@ -105,6 +105,22 @@ say "    $(grep -E '^ℹ (pass|fail)' "$OUT/unit.log" | tr '\n' ' ')"
 # Its packages are installed again when package-lock.json is newer than the installed set (a slice may add one).
 (cd "$ROOT/console" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-unit.log" 2>&1 || { tail -40 "$OUT/console-unit.log"; exit 1; }
 say "    console: $(grep -E '^ℹ (pass|fail)' "$OUT/console-unit.log" | tr '\n' ' ')"
+# Each store has one writer (console/contract/stores.json; this grep replaced console/contract/stores.test.ts).
+# The console never names a store it must not open, only one module names the audit log and one the people file,
+# one file opens SQLite, and the bridge's ledger.ts alone writes the audit log.
+stores_bad=$(
+  cd "$ROOT"
+  SRC=(-- 'console/*.ts' 'console/*.tsx' ':!console/contract' ':!console/server/test' ':!*.test.ts' ':!*.test.tsx')
+  git grep -nE 'passkeys\.json|DF_PASSKEY_FILE' "${SRC[@]}"
+  git grep -nE 'ledger\.jsonl|DF_LEDGER_FILE' "${SRC[@]}" ':!console/server/modules/audit'
+  git grep -nE 'people\.json|DF_PEOPLE_FILE' "${SRC[@]}" ':!console/server/modules/people'
+  git grep -nE 'writeFile|appendFile|renameSync|unlinkSync|mkdirSync|rmSync' -- 'console/server/modules/people' ':!*.test.ts'
+  git grep -nE 'node:sqlite' "${SRC[@]}" ':!console/server/kernel/db.ts'
+  git grep -lE '(appendFile|writeFile)(Sync)?\([[:space:]]*LEDGER_FILE' -- bridge server console ':!bridge/ledger.ts' ':!*.test.ts'
+  true
+)
+[ -z "$stores_bad" ] || { echo "A store is named outside its one owner (console/contract/stores.json):"; echo "$stores_bad"; exit 1; }
+say "    stores: one writer each"
 # The console page (slice 3b): type check, the unit tests of the grid logic and the data seams, and the real build.
 (cd "$ROOT/console/web" && { [ node_modules/.package-lock.json -nt package-lock.json ] || npm ci; } && npm run ci) > "$OUT/console-web.log" 2>&1 || { tail -40 "$OUT/console-web.log"; exit 1; }
 say "    console page: $(grep -E '^ℹ (pass|fail)' "$OUT/console-web.log" | tr '\n' ' ')"
