@@ -271,6 +271,7 @@ export function createJournal(
         // (M5, decision 2) is the one exception: the kernel lets only the closed read-only list carry the flag.
         if (row.asked_by === request.actor.name && !command.readOnly)
           throw new Refusal(403, 'Another person must decide this request: you asked for it.');
+        command.mayDecide?.(tx, JSON.parse(row.input), request.actor);
         const mine = row.approved_by === request.actor.name;
         if (row.state !== 'asked' && !mine) throw new Refusal(409, 'This request is already decided.');
         // A request that ended as "Did not start" is final (ADR 0010): its own approver cannot approve it again.
