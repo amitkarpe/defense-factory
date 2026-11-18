@@ -1,0 +1,58 @@
+name: Lab 2 nightly down (23:00 SGT, project defense-factory, Lab=lab2 only)
+
+# Issue #475. NOT ACTIVE: this file sits in lab/workflows/, so GitHub does not run it. It is enabled later, in the M3 dry run, by
+# moving it to .github/workflows/ once the repository variables below are set. Nothing here names an account, a profile or an ARN:
+# they all come from repository variables.
+# The pattern is aws-factory's reaper (decision 0006): list, save each definition, delete, read back, report. Lab 2 only: a host or a
+# disk with BOTH tags project=defense-factory and Lab=lab2. Protect tags keep an item. Other servers and images are never touched.
+# Variables: LAB2_ROLE_ARN (the OIDC role of lab 2), LAB2_ACCOUNT (the account lab 2 may run in), LAB2_RUNNER (the runner label),
+# LAB2_SAVE_S3 (s3://<bucket>/<prefix> for the saved definitions and the list).
+on:
+  schedule:
+    - cron: "0 15 * * *"   # 15:00 UTC = 23:00 SGT
+  workflow_dispatch:
+
+concurrency:
+  group: lab2-nightly-down
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  down:
+    runs-on: ${{ vars.LAB2_RUNNER }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Get AWS access through OIDC
+        env:
+          ROLE_ARN: ${{ vars.LAB2_ROLE_ARN }}
+        run: |
+          set -euo pipefail
+          tok=$(curl -sSf -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
+            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          read -r ak sk st < <(aws sts assume-role-with-web-identity --region ap-southeast-1 \
+            --role-arn "$ROLE_ARN" --role-session-name "lab2-down-${GITHUB_RUN_ID}" --web-identity-token "$tok" \
+            --duration-seconds 3600 \
+            --query 'Credentials.[AccessKeyId,SecretAccessKey,SessionToken]' --output text)
+          echo "::add-mask::$sk"; echo "::add-mask::$st"
+          { echo "AWS_ACCESS_KEY_ID=$ak"; echo "AWS_SECRET_ACCESS_KEY=$sk"; echo "AWS_SESSION_TOKEN=$st"
+            echo "AWS_REGION=ap-southeast-1"; echo "AWS_DEFAULT_REGION=ap-southeast-1"; } >> "$GITHUB_ENV"
+
+      - name: Lab 2 down, list, save, delete, read back
+        env:
+          DF_LAB2_ACCOUNT: ${{ vars.LAB2_ACCOUNT }}
+          DF_LAB2_SAVE: ${{ vars.LAB2_SAVE_S3 }}
+        run: |
+          set -euo pipefail
+          d=$(date +%F)
+          rc=0
+          bash lab/nightly-down.sh delete > "lab2-down-$d.txt" || rc=$?   # rc 1 = a delete failed or something is left: keep the list, then fail the run
+          cat "lab2-down-$d.txt" >> "$GITHUB_STEP_SUMMARY"
+          aws s3 cp "lab2-down-$d.txt" "$DF_LAB2_SAVE/list/$d.txt" --no-progress
+          exit "$rc"

@@ -1,8 +1,8 @@
 #!/bin/bash
 # Lab 2, milestone 2 (Issue #475): the code side of "lab 2", against a fake `aws`. No AWS call. Part of ./ci.sh.
 # It proves: lab2 is a row in lab/labs.json (ports only, AI off, every other lab AI on); an AI-off lab makes no Bedrock or AgentCore
-# call (the bridge, agent.sh, kb.sh); its role template denies both; the nightly down runs for lab 2 only, from a private settings
-# file, and writes no account number or ARN; the launchd file names 23:00. No account, profile or ARN of lab 2 is in these files.
+# call (the bridge, agent.sh, kb.sh); its role template denies both; the nightly reaper (aws-factory pattern) deletes lab 2 only, saves first,
+# and prints no account number or ARN; the workflow file is kept out of .github/workflows and runs at 23:00 SGT. No account, profile or ARN is in these files.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -79,57 +79,147 @@ grep -q -- '--parameter-overrides DenyAi=no' <<< "$d1" || fail "worker1's role d
 [ "$(grep -o 'template-hash=[0-9a-f]*' <<< "$d2")" != "$(grep -o 'template-hash=[0-9a-f]*' <<< "$d1")" ] || fail "the template hash does not follow DenyAi"
 ok "the role template denies bedrock:* and bedrock-agentcore:* only with DenyAi=yes; lab 2 deploys it with yes, another lab with no, and the hash follows the choice"
 
-# 5. The nightly down, in a copy of the lab folder with a fake lab.sh and a fake read-back (no AWS at all).
-R="$T/repo"; mkdir -p "$R/lab/tools" "$R/app/src/core"
-cp "$LAB_DIR/nightly-down.sh" "$R/lab/"; cp "$LAB_DIR/labs.json" "$R/lab/"; cp "$LAB_DIR/tools/lab-name.ts" "$R/lab/tools/"; cp "$ROOT/app/src/core/labname.ts" "$R/app/src/core/"
-ACCT="$(printf '%s%s' 12345 6789012)"
-cat > "$R/lab/lab.sh" <<FAKE
-#!/bin/bash
-echo "lab.sh \$* lab=\$DF_LAB_NAME profile=\$DF_LAB_PROFILE" >> "$T/order.log"
-echo "Deleting stack in account $ACCT: arn:aws:iam::$ACCT:role/something"
-exit \${FAKE_DOWN_EXIT:-0}
-FAKE
-cat > "$R/lab/tools/teardown-readback.py" <<FAKE
-#!/usr/bin/env python3
-import os, sys
-open("$T/order.log", "a").write("readback lab=%s profile=%s\n" % (os.environ["DF_LAB_NAME"], os.environ["AWS_PROFILE"]))
-print("servers: 0 running; account $ACCT")
-sys.exit(int(os.environ.get("FAKE_READBACK_EXIT", "0")))
-FAKE
-chmod +x "$R/lab/lab.sh" "$R/lab/tools/teardown-readback.py"
-echo "$ACCT" > "$T/lab2-account"
-printf 'DF_LAB_PROFILE=lab2-test-profile\nDF_LAB_ACCOUNT_FILE=%s\n' "$T/lab2-account" > "$T/lab2.env"
-nightly() { env -u BASH_ENV HOME="$T/home" DF_LAB2_ENV="${ENVF:-$T/lab2.env}" DF_NIGHTLY_LOG_DIR="$T/nlogs" DF_LAB_NAME=worker1 "$@" bash "$R/lab/nightly-down.sh"; }
-rm -f "$T/order.log"; touch "$T/order.log"
-ENVF="$T/none.env"; set +e; nightly > "$T/n.out" 2>&1; rc=$?; set -e
-[ "$rc" = 1 ] && [ ! -s "$T/order.log" ] || fail "no settings file: exit $rc, ran: $(cat "$T/order.log")"
-printf 'DF_LAB_PROFILE=lab2-test-profile\n' > "$T/half.env"; ENVF="$T/half.env"; set +e; nightly > "$T/n.out" 2>&1; rc=$?; set -e
-[ "$rc" = 1 ] && [ ! -s "$T/order.log" ] || fail "a settings file with no account file: exit $rc, ran: $(cat "$T/order.log")"
-unset ENVF
-nightly > "$T/n.out" 2>&1 || fail "the nightly down failed: $(cat "$T/n.out")"
-[ "$(cut -d' ' -f1 "$T/order.log" | tr '\n' ' ')" = "lab.sh readback " ] && grep -q 'lab.sh down lab=lab2 profile=lab2-test-profile' "$T/order.log" && grep -q 'readback lab=lab2 profile=lab2-test-profile' "$T/order.log" \
-  || fail "the nightly down did not run down then the read-back for lab2 with the settings file's profile (the caller said worker1): $(cat "$T/order.log")"
-cat "$T"/nlogs/nightly-down-*.log "$T/n.out" > "$T/all.txt"
-! grep -qE '[0-9]{12}' "$T/all.txt" && ! grep -q 'arn:aws' "$T/all.txt" && grep -q '<account>' "$T/all.txt" && grep -q '<arn>' "$T/all.txt" || fail "the log or the screen shows an account number or an ARN: $(cat "$T/all.txt")"
-: > "$T/order.log"; set +e; FAKE_DOWN_EXIT=3 nightly > "$T/n.out" 2>&1; rc=$?; set -e
-[ "$rc" = 1 ] && ! grep -q readback "$T/order.log" || fail "a failed down must stop before the read-back (exit $rc): $(cat "$T/order.log")"
-: > "$T/order.log"; set +e; FAKE_READBACK_EXIT=1 nightly > "$T/n.out" 2>&1; rc=$?; set -e
-[ "$rc" = 1 ] && grep -q readback "$T/order.log" || fail "a failed read-back must fail the run (exit $rc)"
-ok "nightly-down.sh needs the private settings file (both names), runs lab 2 only (down, then the read-back), stops on a failed down or read-back, and logs no account number or ARN"
 
-# 6. The launchd file: 23:00, this script, and its two placeholders. Nothing here loads it.
-python3 - "$LAB_DIR/launchd/lab2-nightly-down.plist" <<'PY' || fail "the launchd file is not a 23:00 job for lab/nightly-down.sh"
-import plistlib, sys
-p = plistlib.load(open(sys.argv[1], "rb"))
-when = p["StartCalendarInterval"]
-assert (when["Hour"], when["Minute"]) == (23, 0) and set(when) == {"Hour", "Minute"}, when
-assert p["ProgramArguments"][-1].endswith("/lab/nightly-down.sh") and p["ProgramArguments"][-1].startswith("__REPO__/"), p["ProgramArguments"]
-assert "lab2" in p["Label"] and p["StandardOutPath"].startswith("__HOME__/"), p
+# 5. The nightly reaper (lab/tools/lab2-reaper.py, run by lab/nightly-down.sh), against a stateful fake aws. No AWS at all.
+# The fake answers EVERY host and disk of its "account" whatever the filter says, so the reaper's own tag check is what is tested.
+cat > "$T/rbin-aws.py" <<'FAKE'
+#!/usr/bin/env python3
+import json, os, sys
+st_file = os.environ["DF_FAKE_STATE"]
+st = json.load(open(st_file))
+a = sys.argv[1:]
+open(os.environ["DF_FAKE_LOG"], "a").write("aws " + " ".join(a) + "\n")
+def arg(name):
+    return a[a.index(name) + 1] if name in a else None
+def save():
+    json.dump(st, open(st_file, "w"))
+if a[:2] == ["sts", "get-caller-identity"]:
+    print(st["account"])
+elif a[:2] == ["ec2", "describe-instances"]:
+    ids = arg("--instance-ids")
+    items = [i for i in st["instances"] if ids is None or i["InstanceId"] == ids]
+    print(json.dumps({"Reservations": [{"Instances": items}]}))
+elif a[:2] == ["ec2", "describe-volumes"]:
+    ids = arg("--volume-ids")
+    print(json.dumps({"Volumes": [v for v in st["volumes"] if ids is None or v["VolumeId"] == ids]}))
+elif a[:2] == ["ec2", "terminate-instances"]:
+    iid = arg("--instance-ids")
+    if iid == os.environ.get("FAKE_FAIL_ID"):
+        print("An error occurred (UnauthorizedOperation): not allowed", file=sys.stderr); sys.exit(254)
+    for i in st["instances"]:
+        if i["InstanceId"] == iid:
+            i["State"]["Name"] = "terminated"
+            for v in st["volumes"]:
+                if v["Attachments"] and v["Attachments"][0]["InstanceId"] == iid: v["Attachments"] = []
+    save(); print("{}")
+elif a[:2] == ["ec2", "delete-volume"]:
+    vid = arg("--volume-id")
+    if vid == os.environ.get("FAKE_FAIL_ID"):
+        print("An error occurred (VolumeInUse)", file=sys.stderr); sys.exit(254)
+    st["volumes"] = [v for v in st["volumes"] if v["VolumeId"] != vid]
+    save(); print("{}")
+elif a[:2] == ["ec2", "wait"]:
+    pass
+else:
+    print("fake aws: unexpected call " + " ".join(a), file=sys.stderr); sys.exit(97)
+FAKE
+mkdir -p "$T/rbin"; cp "$T/rbin-aws.py" "$T/rbin/aws"; chmod +x "$T/rbin/aws"
+# The fixture: what is in the account. Ids are short on purpose (no 12-digit run). The profile ARN is built from the fake account.
+python3 - "$T/state.json" "$DF_FAKE_ACCT" <<'PY'
+import json, sys
+acct = sys.argv[2]
+def inst(i, state, tg): return {"InstanceId": i, "State": {"Name": state}, "Tags": tg, "IamInstanceProfile": {"Arn": f"arn:aws:iam::{acct}:instance-profile/x"}}
+own = {"project": "defense-factory", "Lab": "lab2"}
+def T(extra=None, **o): return [{"Key": k, "Value": v} for k, v in {**own, **o, **(extra or {})}.items()]
+def vol(i, size, attach, tg): return {"VolumeId": i, "State": "in-use" if attach else "available", "Size": size, "Attachments": [{"InstanceId": attach}] if attach else [], "Tags": tg}
+json.dump({"account": acct,
+  "instances": [
+    inst("i-cand1", "running", T(Name="lab2-a")), inst("i-cand2", "stopped", T(Name="lab2-b")),
+    inst("i-held", "running", T(Name="lab2-held")),
+    inst("i-prot1", "running", T(Name="lab2-keep", protect="yes")), inst("i-prot2", "running", T(Name="lab2-keep2", TTL="keep")),
+    inst("i-gone", "terminated", T(Name="lab2-old")),
+    inst("i-w1", "running", [{"Key": "project", "Value": "defense-factory"}, {"Key": "Lab", "Value": "worker1"}, {"Key": "Name", "Value": "worker1-a"}]),
+    inst("i-nolab", "running", [{"Key": "project", "Value": "defense-factory"}, {"Key": "Name", "Value": "old-no-lab-tag"}]),
+    inst("i-other", "running", [{"Key": "project", "Value": "aws-factory"}, {"Key": "Lab", "Value": "lab2"}, {"Key": "Name", "Value": "someone-elses"}]),
+    inst("i-image", "running", [{"Key": "Name", "Value": "existing-server"}])],
+  "volumes": [
+    vol("v-free", 8, None, T(Name="lab2-disk")), vol("v-prot", 8, None, T(Name="lab2-prot", **{"do-not-delete": "1"})),
+    vol("v-heldby", 8, "i-held", T(Name="lab2-held-disk")), vol("v-attached", 8, "i-prot1", T(Name="lab2-attached")),
+    vol("v-w1", 8, None, [{"Key": "project", "Value": "defense-factory"}, {"Key": "Lab", "Value": "worker1"}]),
+    vol("v-plain", 8, None, [{"Key": "Name", "Value": "existing-disk"}])]}, open(sys.argv[1], "w"))
 PY
-ok "the launchd file runs lab/nightly-down.sh at 23:00 and has only the two placeholders (nothing is installed by this check)"
+rr() { # <mode> [env]...: run the nightly wrapper against a fresh copy of the fixture
+  local mode="$1"; shift
+  env -u BASH_ENV PATH="$T/rbin:$PATH" DF_FAKE_STATE="$T/state.json" DF_FAKE_LOG="$T/rcalls.log" DF_LAB2_ACCOUNT="$DF_FAKE_ACCT" DF_LAB2_SAVE="$T/save" "$@" bash "$LAB_DIR/nightly-down.sh" "$mode"
+}
+fresh() { python3 - "$T" <<'PY'
+import json, sys
+t = sys.argv[1]
+json.dump(json.load(open(t + "/state.orig.json")), open(t + "/state.json", "w"))
+PY
+  : > "$T/rcalls.log"; /bin/rm -rf "$T/save"
+}
+cp "$T/state.json" "$T/state.orig.json"
+# 5a. report: lists lab 2 only, changes nothing, and never prints an account number or an ARN.
+fresh; rr report > "$T/r.out" 2>&1 || fail "report failed: $(cat "$T/r.out")"
+! grep -qE 'terminate-instances|delete-volume' "$T/rcalls.log" || fail "report changed something: $(cat "$T/rcalls.log")"
+grep -q 'Name=tag:project,Values=defense-factory' "$T/rcalls.log" && grep -q 'Name=tag:Lab,Values=lab2' "$T/rcalls.log" || fail "the reads do not filter on both tags: $(cat "$T/rcalls.log")"
+python3 - "$T/r.out" <<'PY' || fail "the report is not what lab 2 owns: $(cat "$T/r.out")"
+import json, sys
+t = open(sys.argv[1]).read()
+r = json.loads(t[t.index("{"):t.rindex("}") + 1])
+d = {x["id"]: x["decision"] for x in r["rows"]}
+assert d == {"i-cand1": "cleanup-candidate", "i-cand2": "cleanup-candidate", "i-held": "cleanup-candidate", "i-prot1": "retain-protected", "i-prot2": "retain-protected",
+             "v-free": "cleanup-candidate", "v-prot": "retain-protected"}, d   # not listed: terminated, another lab, no Lab tag, another project, an attached disk, a plain server or disk
+PY
+! grep -qE '[0-9]{12}|arn:' "$T/r.out" || fail "the report shows an account number or an ARN"
+ok "report lists only hosts and disks with both tags (protected ones retained; another lab, no Lab tag, another project and plain items left out), asks with both tag filters, changes nothing, prints no account number or ARN"
+# 5b. delete: the candidates go (a host first, then the disk it held), each saved first; protected and foreign items stay; the read-back is clean.
+fresh; rr delete > "$T/d.out" 2>&1 || fail "delete failed: $(cat "$T/d.out")"
+python3 - "$T/state.json" <<'PY' || fail "the state after delete is wrong: $(cat "$T/rcalls.log")"
+import json, sys
+s = json.load(open(sys.argv[1]))
+st = {i["InstanceId"]: i["State"]["Name"] for i in s["instances"]}
+assert [k for k, v in st.items() if v == "terminated"] == ["i-cand1", "i-cand2", "i-held", "i-gone"], st
+assert sorted(v["VolumeId"] for v in s["volumes"]) == ["v-attached", "v-plain", "v-prot", "v-w1"], s["volumes"]
+PY
+n=$(find "$T/save" -name '*.json' | wc -l | tr -d ' '); [ "$n" = 5 ] || fail "expected 5 saved definitions (3 hosts, 2 disks), found $n"
+first_save=$(grep -n 'terminate-instances --instance-ids i-cand1' "$T/rcalls.log" | head -1 | cut -d: -f1); [ -n "$first_save" ] && [ -f "$T/save/$(date -u +%F)/i-cand1.json" ] || fail "the definition of a deleted host was not saved"
+! grep -qE '[0-9]{12}|arn:' "$T/d.out" || fail "delete printed an account number or an ARN: $(cat "$T/d.out")"
+grep -q 'i-held' "$T/d.out" && grep -q 'v-heldby' "$T/d.out" || fail "the disk that the host held was not deleted in the second pass"
+ok "delete removes the 3 hosts and the 2 free disks of lab 2 (a held disk in a second pass), saves each definition first, keeps protected and foreign items, reads back clean, prints no account number or ARN"
+# 5c. one failed delete does not stop the others, and the run is not green.
+fresh; set +e; rr delete FAKE_FAIL_ID=i-cand1 > "$T/d.out" 2>&1; rc=$?; set -e
+[ "$rc" = 1 ] && grep -q 'UnauthorizedOperation' "$T/d.out" || fail "a failed delete: exit $rc, $(cat "$T/d.out")"
+python3 - "$T/state.json" <<'PY' || fail "a failed delete stopped the others"
+import json, sys
+s = json.load(open(sys.argv[1]))
+st = {i["InstanceId"]: i["State"]["Name"] for i in s["instances"]}
+assert st["i-cand1"] == "running" and st["i-cand2"] == "terminated" and st["i-held"] == "terminated", st
+PY
+ok "a delete that fails is reported, the other deletes go on, and the run exits 1"
+# 5d. the guards: wrong account, no account, no save place, and no delete on saved files. Each makes no change and prints no number.
+fresh; set +e; rr delete DF_LAB2_ACCOUNT="$(printf '%s%s' 11111 1111111)" > "$T/g.out" 2>&1; rc=$?; set -e
+[ "$rc" = 1 ] && grep -q 'not the account of lab 2' "$T/g.out" && ! grep -qE 'describe|terminate|delete-volume' "$T/rcalls.log" && ! grep -qE '[0-9]{12}' "$T/g.out" || fail "another account was not refused cleanly: exit $rc, $(cat "$T/g.out")"
+fresh; set +e; rr delete DF_LAB2_ACCOUNT= > "$T/g.out" 2>&1; rc=$?; set -e
+[ "$rc" = 1 ] && grep -q 'DF_LAB2_ACCOUNT is not set' "$T/g.out" && [ ! -s "$T/rcalls.log" ] || fail "no account was not refused: exit $rc, $(cat "$T/g.out")"
+fresh; set +e; rr delete DF_LAB2_SAVE= > "$T/g.out" 2>&1; rc=$?; set -e
+[ "$rc" = 1 ] && grep -q 'DF_LAB2_SAVE is not set' "$T/g.out" && ! grep -qE 'terminate|delete-volume' "$T/rcalls.log" || fail "no save place was not refused: exit $rc, $(cat "$T/g.out")"
+mkdir -p "$T/raw"; python3 -c 'import json,sys; s=json.load(open(sys.argv[1])); json.dump({"Reservations":[{"Instances":s["instances"]}]}, open(sys.argv[2]+"/instances.json","w")); json.dump({"Volumes":s["volumes"]}, open(sys.argv[2]+"/volumes.json","w"))' "$T/state.orig.json" "$T/raw"
+python3 "$LAB_DIR/tools/lab2-reaper.py" report --raw "$T/raw" | grep -q '"i-cand1"\|"id": "i-cand1"' || fail "report --raw does not read saved files"
+set +e; python3 "$LAB_DIR/tools/lab2-reaper.py" delete --raw "$T/raw" > "$T/g.out" 2>&1; rc=$?; set -e
+[ "$rc" != 0 ] && grep -q 'never works on saved files' "$T/g.out" || fail "delete --raw was not refused"
+ok "the reaper stops for another account, no account or no save place before any change, and never deletes from saved files"
+
+# 6. The workflow file is kept out of .github/workflows (so it cannot run), runs at 23:00 SGT, and takes everything private from variables.
+wf="$LAB_DIR/workflows/lab2-nightly-down.yml"
+[ ! -e "$ROOT/.github/workflows/lab2-nightly-down.yml" ] || fail "the lab 2 workflow is in .github/workflows: it would run"
+# contract: the cron line is the exact schedule, 15:00 UTC = 23:00 SGT, and the role, account and bucket come only from variables.
+grep -q 'cron: "0 15 \* \* \*"' "$wf" && grep -q 'vars.LAB2_ROLE_ARN' "$wf" && grep -q 'vars.LAB2_ACCOUNT' "$wf" && grep -q 'vars.LAB2_SAVE_S3' "$wf" && grep -q 'nightly-down.sh delete' "$wf" || fail "the workflow is not the 23:00 SGT job over variables"
+ok "the nightly workflow is a file outside .github/workflows (it cannot run), cron 15:00 UTC = 23:00 SGT, with role, account and save place from variables"
 
 # 7. The words of lab 2 stay generic: no account number (12 digits) and no ARN with an account in the files of this milestone.
-for f in labs.json nightly-down.sh launchd/lab2-nightly-down.plist bridge-role.yaml bridge-role.sh tools/ai-off-probe.ts; do
+for f in labs.json nightly-down.sh tools/lab2-reaper.py workflows/lab2-nightly-down.yml bridge-role.yaml bridge-role.sh tools/ai-off-probe.ts; do
   ! grep -qE '[0-9]{12}|arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:[0-9]' "$LAB_DIR/$f" || fail "$f has an account number or an ARN with an account"
 done
 ok "no account number or ARN with an account in the files of lab 2"
