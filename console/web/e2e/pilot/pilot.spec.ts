@@ -160,12 +160,12 @@ function plantAlas(
   curlFixed: string | null,
   cve = 'CVE-2023-38545',
   fetchedDaysAgo = 0,
-  bad?: 'checksum' | 'truncated' | 'future' | 'quiet',
+  bad?: 'checksum' | 'truncated' | 'future' | 'quiet' | 'quiet8',
 ): void {
   const day = (n: number): string =>
     new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
   // Quiet: fetched now, and the note and the feed agree, but Amazon's newest advisory is 20 days old (feed trust: a feed that Amazon has not changed for over 14 days is old).
-  const newestAge = bad === 'quiet' ? 20 : fetchedDaysAgo + 1;
+  const newestAge = bad === 'quiet' ? 20 : bad === 'quiet8' ? 8 : fetchedDaysAgo + 1;
   const pkg = curlFixed
     ? `<package name="curl" version="${curlFixed.split('-')[0]}" release="${curlFixed.split('-')[1] ?? '1.amzn2023'}" epoch="0" arch="x86_64"><filename>x</filename></package>`
     : '';
@@ -254,6 +254,11 @@ test('pilot: an Amazon (ALAS) cache that fails its note, is cut short, is dated 
   plantAlas('8.4.0-1.amzn2023');
   let drawer = await readExample(page);
   await expect(NEEDS(drawer), 'control').toContainText('2');
+  // Control: a quiet feed is still a source until 14 days. Newest advisory 8 days old closes the row, so the limit lies between 8 and 20.
+  plantAlas('8.4.0-1.amzn2023', 'CVE-2023-38545', 0, 'quiet8');
+  drawer = await readExample(page);
+  await expect(NEEDS(drawer), 'the newest advisory is 8 days old').toContainText('2');
+  await expect(drawer).toContainText('ALAS2023-2026-777 (Amazon) fixed in 8.4.0-1.amzn2023, installed 8.5.0');
   for (const [what, bad] of [
     ["the checksum in the note is not the file's", 'checksum'],
     ['the feed is cut before its end', 'truncated'],
