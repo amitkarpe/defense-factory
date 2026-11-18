@@ -4,7 +4,7 @@
 #   ./ci.sh                 shell syntax, lab names, lab.sh against a fake aws, tsc, unit tests, Floci emulator tests (skipped with one line
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
 #   DF_CI_PORT=4490         the first port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4493 and 4494 are the bridge and the fake Cognito of the log test;
-#                           4497 and 4498 are the console page and the console server of Foundation M1)
+#                           4497 and 4498 are the console page and the console server of Foundation M1; 4499 and 4500 are the page and server of the second shard of those tests)
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #   ./ci.sh node-check      stop after the runtime check. The node on PATH must be 24 or newer; this script does not look for another.
 #
