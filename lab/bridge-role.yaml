@@ -1,6 +1,17 @@
 AWSTemplateFormatVersion: "2010-09-09"
 Description: Defense Factory. The AWS role of the local bridge. Only this account can take it. No IAM user and no access key.
 
+Parameters:
+  # "yes" for an AI-off lab (lab 2, #475): the role then holds an explicit deny of Bedrock and AgentCore, which PowerUserAccess would allow.
+  # bridge-role.sh passes it from the lab's row in lab/labs.json. The default leaves the role as it was.
+  DenyAi:
+    Type: String
+    AllowedValues: ["yes", "no"]
+    Default: "no"
+
+Conditions:
+  AiOff: !Equals [!Ref DenyAi, "yes"]
+
 Resources:
   BridgeRole:
     Type: AWS::IAM::Role
@@ -30,6 +41,19 @@ Resources:
                 Condition:
                   StringEquals:
                     "iam:PassedToService": ec2.amazonaws.com
+        # An explicit deny wins over PowerUserAccess. Only a role made with DenyAi=yes has it.
+        - !If
+          - AiOff
+          - PolicyName: deny-bedrock-and-agentcore
+            PolicyDocument:
+              Version: "2012-10-17"
+              Statement:
+                - Effect: Deny
+                  Action:
+                    - "bedrock:*"
+                    - "bedrock-agentcore:*"
+                  Resource: "*"
+          - !Ref AWS::NoValue
       Tags:
         - { Key: project, Value: defense-factory }
         - { Key: owner, Value: amit }

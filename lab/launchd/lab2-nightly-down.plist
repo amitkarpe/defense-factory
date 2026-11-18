@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- Lab 2 nightly down (Issue #475). The file only: nothing is loaded or installed by Git or by CI.
+     Replace __REPO__ with the path of this repository and __HOME__ with the home folder, copy the result to
+     ~/Library/LaunchAgents/, then load it (lab/README.md, "Lab 2"). launchd reads StartCalendarInterval in the Mac's own
+     time zone: 23:00 is 23:00 SGT only while the Mac is set to Singapore time. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>defense-factory.lab2.nightly-down</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/lab/nightly-down.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>23</integer>
+    <key>Minute</key>
+    <integer>0</integer>
+  </dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/Library/Logs/defense-factory-lab2-nightly-down.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/Library/Logs/defense-factory-lab2-nightly-down.log</string>
+</dict>
+</plist>

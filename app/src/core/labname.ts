@@ -10,7 +10,7 @@ export const LEGACY_STACK = "defense-factory-lab";
 export const LAB_NAME = /^[a-z][a-z0-9]{1,11}$/;
 
 /** `console` and `consoleServer` are the ports of the new console (docs/foundation/M1.md). The old page and bridge do not use them; they are reserved. */
-export interface LabEntry { page: number; bridge: number; console?: number; consoleServer?: number }
+export interface LabEntry { page: number; bridge: number; console?: number; consoleServer?: number; ai?: "on" | "off" }
 /** Every port that a lab's row holds: page, bridge, spare (the bridge + 1), and the two console ports when the row has them. */
 export const portsOf = (e: LabEntry): number[] => [e.page, e.bridge, e.bridge + 1, e.console, e.consoleServer].filter((p): p is number => p !== undefined);
 export interface LabTable { default: string; maxStacks: number; ttlHours: number; labs: Record<string, LabEntry> }
@@ -32,6 +32,8 @@ export interface Lab {
   schedule: string;
   /** The tag Lab=<name> that each resource of this lab carries. */
   tag: { Key: "Lab"; Value: string };
+  /** "off": this lab never calls Bedrock or AgentCore (lab 2, #475). Only the row in lab/labs.json sets it; no variable turns it on or off. */
+  ai: "on" | "off";
 }
 
 const port = (v: string | undefined): number | undefined => {
@@ -62,8 +64,10 @@ export function labFor(table: LabTable, env: Record<string, string | undefined>)
     const taken = portsOf(e);
     if ([page, bridge, bridge + 1].some((p) => taken.includes(p))) throw new Error(`The ports of "${name}" clash with the lab "${other}" (${taken.join(", ")}).`);
   }
+  const ai = known?.ai ?? "on";
+  if (ai !== "on" && ai !== "off") throw new Error(`The row of "${name}" in lab/labs.json has ai "${String(ai)}". It is "on" or "off".`);
   const stack = `${STACK_PREFIX}${name}`;
-  return { name, stack, page, bridge, spare: bridge + 1, schedule: `${stack}-weekly-patch-scan`, tag: { Key: "Lab", Value: name } };
+  return { name, stack, page, bridge, spare: bridge + 1, schedule: `${stack}-weekly-patch-scan`, tag: { Key: "Lab", Value: name }, ai };
 }
 
 /**

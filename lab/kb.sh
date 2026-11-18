@@ -22,6 +22,8 @@ ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB="$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^LAB=//p')"
 [ -n "$LAB" ] || exit 1
+# Lab 2 (#475): a lab whose row in lab/labs.json says ai "off" makes no Bedrock or AgentCore call. This stops before the first one.
+[ "$(DF_LAB_NAME="$LAB" node "$HERE/tools/lab-name.ts" shell | sed -n 's/^AI=//p')" != "off" ] || { echo "STOP: the AI is switched off in lab $LAB (lab/labs.json). Nothing was run." >&2; exit 1; }
 EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
 SAMPLES="$HERE/scenarios"
 

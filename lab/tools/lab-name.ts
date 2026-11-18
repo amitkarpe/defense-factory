@@ -24,7 +24,7 @@ try {
   const cmd = process.argv[2];
   if (cmd === "shell") {
     // Every value is checked by labFor (a lab name, a stack name of it, numbers), so the lines are safe to eval.
-    const lines: [string, string | number][] = [["LAB", lab.name], ["STACK", lab.stack], ["LEGACY_STACK", LEGACY_STACK], ["PAGE_PORT", lab.page], ["BRIDGE_PORT", lab.bridge], ["SPARE_PORT", lab.spare],
+    const lines: [string, string | number][] = [["LAB", lab.name], ["STACK", lab.stack], ["LEGACY_STACK", LEGACY_STACK], ["PAGE_PORT", lab.page], ["BRIDGE_PORT", lab.bridge], ["SPARE_PORT", lab.spare], ["AI", lab.ai],
       ["SCHEDULE", lab.schedule], ["MAX_STACKS", table.maxStacks], ["TTL_HOURS", table.ttlHours],
       ...DOCUMENT_KINDS.map((k): [string, string] => [`DOC_${k.replace(/-/g, "_").toUpperCase()}`, documentName(lab, k)])];
     for (const [k, v] of lines) console.log(`${k}=${v}`);

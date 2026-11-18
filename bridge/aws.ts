@@ -37,7 +37,13 @@ const reviewDate = (days: number): string => new Date(Date.now() + days * 86_400
 /** Removes account numbers and resource identifiers from text before it can reach the page or a log (core/reader.ts). */
 export { clean };
 
+/** Lab 2 (#475): a lab whose row in lab/labs.json says ai "off" makes no Bedrock or AgentCore call, from any part of the bridge. */
+export const AI_OFF = LAB.ai === "off";
+export const AI_OFF_WHY = `The AI reader is switched off in this lab (lab/labs.json). Every notice goes to a person.`;
+
 export async function aws<T>(args: string[], timeoutMs = 60_000): Promise<T> {
+  // The one gate: the AWS service name is the first word. Every AI call (the CLI lookups here and in agent.ts) passes it.
+  if (AI_OFF && /^bedrock/.test(args[0] ?? "")) throw new Error(AI_OFF_WHY);
   // As the bridge role when the lab account has it (Goal 15), else as the lab profile.
   const id = await awsEnv();
   return new Promise((resolve, reject) => {

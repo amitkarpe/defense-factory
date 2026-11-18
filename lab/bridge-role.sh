@@ -20,6 +20,8 @@ ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB="$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^LAB=//p')"
 [ -n "$LAB" ] || exit 1
+# Lab 2 (#475): the role of an AI-off lab denies Bedrock and AgentCore. The row of the lab in lab/labs.json says so.
+DENY_AI="no"; [ "$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^AI=//p')" != "off" ] || DENY_AI="yes"
 EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -61,7 +63,8 @@ take_lock() {
   trap free_lock EXIT
 }
 free_lock() { /bin/rm -rf "$LOCK"; }
-template_hash() { { shasum -a 256 "$HERE/bridge-role.yaml" 2>/dev/null || sha256sum "$HERE/bridge-role.yaml"; } | cut -c1-16; }
+# The hash covers the template and DenyAi, so a change of either deploys again.
+template_hash() { { cat "$HERE/bridge-role.yaml"; echo "DenyAi=$DENY_AI"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-16; }
 
 cmd_up() {
   check_account
@@ -82,6 +85,7 @@ cmd_up() {
     record "up: stack $now_status with this template, deploy skipped"
   else
     aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+      --parameter-overrides DenyAi="$DENY_AI" \
       --tags project=defense-factory owner=amit environment=lab purpose=bridge-role \
         created="$created" TTL="$ttl" Name="$STACK" cleanup=review template-hash="$hash" > /dev/null
     record "up: stack $(stack_status)"
