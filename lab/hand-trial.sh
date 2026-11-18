@@ -20,12 +20,16 @@ eval "$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
 API="127.0.0.1:$BRIDGE_PORT"
 COGNITO_PORT="$((PAGE_PORT + 7))"
+CONSOLE_PORT="$((PAGE_PORT + 8))"
+# The console server and the page read their ports from the lab's row in lab/labs.json, or from these two. Set from the page port, so a
+# lab with no row, or a page port set by hand (DF_PAGE_PORT), starts on the same ports that the checks below look at (page + 7 and + 8).
+export DF_CONSOLE_PORT="$PAGE_PORT" DF_CONSOLE_SERVER_PORT="$CONSOLE_PORT"
 
 die() { echo "STOP: $*" >&2; exit 1; }
 sgt() { TZ=Asia/Singapore date +%H:%M:%S; }
 
 # A bridge or a page that already runs is not ours to stop. Say which port and stop.
-for port in "$PAGE_PORT" "$BRIDGE_PORT" "$COGNITO_PORT" "$((PAGE_PORT + 8))"; do
+for port in "$PAGE_PORT" "$BRIDGE_PORT" "$COGNITO_PORT" "$CONSOLE_PORT"; do
   if curl -s -o /dev/null --max-time 2 "http://127.0.0.1:$port/"; then die "port $port is already in use (lab $LAB). Stop what runs there (a MOCK console, an earlier run), then start again."; fi
 done
 
@@ -59,7 +63,7 @@ up=""
 for _ in $(seq 1 60); do
   kill -0 "$COG_PID" 2>/dev/null && kill -0 "$BRIDGE_PID" 2>/dev/null && kill -0 "$CONSOLE_PID" 2>/dev/null \
     && curl -fs --max-time 3 -o /dev/null "http://localhost:$PAGE_PORT/" && curl -fs --max-time 3 "$API/api/health" > "$OUT/health.json" 2>/dev/null \
-    && curl -fs --max-time 3 -o /dev/null "http://localhost:$((PAGE_PORT + 8))/v1/meta" && curl -s --max-time 3 -o /dev/null "$DF_COGNITO_ENDPOINT" && { up=1; break; }
+    && curl -fs --max-time 3 -o /dev/null "http://localhost:$CONSOLE_PORT/v1/meta" && curl -s --max-time 3 -o /dev/null "$DF_COGNITO_ENDPOINT" && { up=1; break; }
   sleep 1
 done
 [ -n "$up" ] || die "the page, the bridge, the console server or the fake Cognito did not start in 60 s (a port may be held by another program). See the logs in $OUT."
