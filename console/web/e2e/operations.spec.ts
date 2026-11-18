@@ -335,6 +335,96 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   await shot(page, 'functions-after-check-light');
 });
 
+// A second approval that fails turns the critical fix's first row into "Did not start", and its badge is red, not green
+// (Codex P2 on #454, second strike: one rule gives the row its words and its colour).
+// This test runs before the one that really fixes the example: that fix changes the sample servers for later tests.
+test('M5: a failed second approval turns the first row red: "Did not start", not "done"', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  const second = may('operations.decide').find((n) => n !== ops && n !== manager)!;
+  const send = async (path: string, name: string, body: unknown) => {
+    const answer = await request.post(`${SERVER}${path}`, {
+      headers: {
+        'x-df-console': 'page',
+        'x-df-person': encodeURIComponent(name),
+        'content-type': 'application/json',
+        'idempotency-key': randomUUID().replaceAll('-', ''),
+      },
+      data: body,
+    });
+    return {
+      status: answer.status(),
+      body: (await answer.json()) as { command?: { id: string; state: string } },
+    };
+  };
+
+  // A critical fix, asked and first-approved: its first row waits (warn), it does not look finished.
+  await page.goto('/notice');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer.getByRole('button', { name: 'Use the example' }).click();
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
+  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto('/approvals');
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(row(page, 0)).toContainText('Waits for a second manager');
+  await expect(row(page, 0).locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'warn');
+
+  // The pending approval is dropped (a declined critical fix), so a second approval of it cannot start anything.
+  const listed = (await (
+    await request.get(`${SERVER}/v1/operations/requests`, {
+      headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
+    })
+  ).json()) as { data: { id: string; pendingId?: string }[] };
+  const rows = listed.data;
+  const waiting = rows.find((r) => r.pendingId);
+  const pendingId = waiting?.pendingId;
+  expect(pendingId, 'the waiting fix has a pending id').toBeTruthy();
+  const decline = await send('/v1/operations/commands/fix-decline-second', ops, {
+    input: { pendingId, reason: 'The fix is not wanted' },
+  });
+  expect(decline.status).toBe(200);
+  expect(
+    (await send('/v1/operations/approvals/fix-decline-second', second, { command: decline.body.command!.id }))
+      .status,
+  ).toBe(200);
+  const asked = await send('/v1/operations/commands/fix-second', ops, { input: { pendingId } });
+  expect(asked.status).toBe(200);
+  const decided = await send('/v1/operations/approvals/fix-second', second, {
+    command: asked.body.command!.id,
+  });
+  expect(decided.body.command?.state, 'the second approval did not start the fix').toBe('failed');
+
+  // The first row follows: the words and the colour both say it did not start.
+  await page.reload();
+  await as(page, manager);
+  const failedRow = page.locator(`[data-row="${waiting!.id}"]`);
+  await expect(failedRow).toContainText('Did not start');
+  await expect(failedRow.locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'danger');
+  await expect(failedRow).not.toContainText('Started on the bridge');
+});
+
+// G42 slice 4.4 (Issue #406, ADR 0010): a restart approval outside the window says the window words, and its reason
+// is the manager's, written on the approval itself. The page reads the window and the request from the server.
+
 // Slice 5: a notice is fixed from the console. Its critical fix needs a second approval before anything runs.
 test('M5: a notice is recorded and fixed; the critical fix waits for a second approval, then runs', async ({
   page,
@@ -424,94 +514,6 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await shot(page, 'approvals-critical-light');
 });
 
-// A second approval that fails turns the critical fix's first row into "Did not start", and its badge is red, not green
-// (Codex P2 on #454, second strike: one rule gives the row its words and its colour).
-test('M5: a failed second approval turns the first row red: "Did not start", not "done"', async ({
-  page,
-  request,
-}) => {
-  test.setTimeout(90_000);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
-    people: { name: string; role: string }[];
-    policy: Record<string, string[]>;
-  };
-  const may = (action: string) =>
-    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
-  const ops = may('operations.fix-run').find((n) => !may('operations.decide').includes(n))!;
-  const manager = may('operations.decide').find((n) => n !== ops)!;
-  const second = may('operations.decide').find((n) => n !== ops && n !== manager)!;
-  const send = async (path: string, name: string, body: unknown) => {
-    const answer = await request.post(`${SERVER}${path}`, {
-      headers: {
-        'x-df-console': 'page',
-        'x-df-person': encodeURIComponent(name),
-        'content-type': 'application/json',
-        'idempotency-key': randomUUID().replaceAll('-', ''),
-      },
-      data: body,
-    });
-    return {
-      status: answer.status(),
-      body: (await answer.json()) as { command?: { id: string; state: string } },
-    };
-  };
-
-  // A critical fix, asked and first-approved: its first row waits (warn), it does not look finished.
-  await page.goto('/notice');
-  await as(page, ops);
-  await page.getByRole('button', { name: 'Read a notice' }).click();
-  const drawer = page.getByRole('dialog');
-  await drawer.getByRole('button', { name: 'Use the example' }).click();
-  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
-  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
-  await expect(note(page, 'Recorded.')).toBeVisible();
-  await drawer.getByRole('button', { name: 'Ask to fix 3 groups' }).click();
-  await expect(note(page, 'a critical fix then needs a second manager')).toBeVisible();
-  await page.keyboard.press('Escape');
-  await page.goto('/approvals');
-  await as(page, manager);
-  await row(page, 0).getByRole('checkbox').check();
-  await page.locator('[data-action="approve"]').click();
-  await expect(row(page, 0)).toContainText('Waits for a second manager');
-  await expect(row(page, 0).locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'warn');
-
-  // The pending approval is dropped (a declined critical fix), so a second approval of it cannot start anything.
-  const listed = (await (
-    await request.get(`${SERVER}/v1/operations/requests`, {
-      headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
-    })
-  ).json()) as { rows?: { id: string; pendingId?: string }[] } | { id: string; pendingId?: string }[];
-  const rows = Array.isArray(listed) ? listed : (listed.rows ?? []);
-  const waiting = rows.find((r) => r.pendingId);
-  const pendingId = waiting?.pendingId;
-  expect(pendingId, 'the waiting fix has a pending id').toBeTruthy();
-  const decline = await send('/v1/operations/commands/fix-decline-second', ops, {
-    input: { pendingId, reason: 'The fix is not wanted' },
-  });
-  expect(decline.status).toBe(200);
-  expect(
-    (await send('/v1/operations/approvals/fix-decline-second', second, { command: decline.body.command!.id }))
-      .status,
-  ).toBe(200);
-  const asked = await send('/v1/operations/commands/fix-second', ops, { input: { pendingId } });
-  expect(asked.status).toBe(200);
-  const decided = await send('/v1/operations/approvals/fix-second', second, {
-    command: asked.body.command!.id,
-  });
-  expect(decided.body.command?.state, 'the second approval did not start the fix').toBe('failed');
-
-  // The first row follows: the words and the colour both say it did not start.
-  await page.reload();
-  await as(page, manager);
-  const failedRow = page.locator(`[data-row="${waiting!.id}"]`);
-  await expect(failedRow).toContainText('Did not start');
-  await expect(failedRow.locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'danger');
-  await expect(failedRow).not.toContainText('Started on the bridge');
-});
-
-// G42 slice 4.4 (Issue #406, ADR 0010): a restart approval outside the window says the window words, and its reason
-// is the manager's, written on the approval itself. The page reads the window and the request from the server.
 test('MOCK: a restart approval outside the window says its words and needs the manager’s reason', async ({
   page,
   request,
