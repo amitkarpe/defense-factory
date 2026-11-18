@@ -4,7 +4,9 @@
 /** USD per 1,000 tokens. Amazon Nova 2 Lite, global inference profile, billed in ap-southeast-1, from the AWS Price List API (read 11 Nov 2026). */
 export const AGENT_PRICE: Record<string, { in: number; out: number; name: string }> = {
   "global.amazon.nova-2-lite-v1:0": { in: 0.00041, out: 0.00339, name: "Nova 2 Lite" },
-  // The direct providers (Issue #474), from their public price pages, read 18 Nov 2026: USD per million tokens 0.10 / 0.50 and 0.05 / 0.40.
+  // The direct providers (Issue #474), USD per million tokens in / out. Haiku 5.5 (prompts up to 100,000 tokens) 0.10 / 0.50: the table of
+  // platform.claude.com/docs/en/about-claude/pricing, read 18 Nov 2026. gpt-5-nano 0.05 / 0.40: developers.openai.com/api/docs/pricing, read
+  // 18 Nov 2026 through a page-fetch summary, not checked against a bill. List prices, an estimate.
   "claude-haiku-5-5": { in: 0.0001, out: 0.0005, name: "Claude Haiku 5.5" },
   "gpt-5-nano": { in: 0.00005, out: 0.0004, name: "GPT-5 nano" },
 };

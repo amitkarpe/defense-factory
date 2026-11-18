@@ -81,6 +81,11 @@ async function load(): Promise<boolean> {
 
 // ---------- a direct provider (Issue #474): DF_AI_PROVIDER=anthropic|openai. The default is agentcore. ----------
 // The key comes from the environment (the bridge start loads ../.env). Only the NAME of a missing key is ever shown.
+// The two keys are taken out of process.env at once: every child command of the bridge (aws, docker, trivy, prowler) copies process.env,
+// and none of them may get a key.
+const KEYS: Record<"anthropic" | "openai", string | undefined> = { anthropic: process.env[KEY_NAME.anthropic], openai: process.env[KEY_NAME.openai] };
+delete process.env[KEY_NAME.anthropic];
+delete process.env[KEY_NAME.openai];
 const calls = { day: "", n: 0 };
 const dailyCap = () => { const n = Number(process.env.DF_AI_DAILY_CALLS); return process.env.DF_AI_DAILY_CALLS && Number.isInteger(n) && n >= 0 ? n : DEFAULT_DAILY_CALLS; };
 const stopped = () => `The AI reader stopped: today's limit of ${dailyCap()} calls is reached.`;
@@ -88,14 +93,14 @@ let promptText: string | null = null;
 /** The same system prompt as the AgentCore harness. */
 const systemPrompt = () => promptText ??= readFileSync(new URL("../dfg38/app/reader/system-prompt.md", import.meta.url), "utf8");
 const directProblem = (p: "anthropic" | "openai"): string => {
-  if (!process.env[KEY_NAME[p]]) return `The AI reader has no key: ${KEY_NAME[p]} is not set.`;
+  if (!KEYS[p]) return `The AI reader has no key: ${KEY_NAME[p]} is not set.`;
   const day = new Date().toISOString().slice(0, 10);
   return calls.day === day && calls.n >= dailyCap() ? stopped() : "";
 };
 
 /** One question to the provider: plain fetch, no SDK, no tools. The key is in a header and nowhere else; no header and no body is logged. */
 async function askDirect(provider: "anthropic" | "openai", task: AgentTask, document: string, use: AgentUse, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
-  const key = process.env[KEY_NAME[provider]];
+  const key = KEYS[provider];
   if (!key) throw new Error(`The AI reader has no key: ${KEY_NAME[provider]} is not set.`);
   if (!takeCall(calls, dailyCap(), Date.now())) throw new Error(stopped());
   model = process.env.DF_AI_MODEL || DEFAULT_MODEL[provider];
