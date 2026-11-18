@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { gzipSync } from 'node:zlib';
 import { mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import type { Locator, Page } from '@playwright/test';
-import { as, expect, findings, note, shot, test } from '../kit.ts';
+import { as, expect, findings, note, SERVER, shot, test, walkAsReader } from '../kit.ts';
 
 const NOTICE = readFileSync('../../lab/pilot/advisory-pilot-example.csv', 'utf8');
 const INVENTORY = readFileSync('../../lab/pilot/pilot-inventory.example.json', 'utf8');
@@ -381,4 +381,20 @@ test('pilot: a product version that is not known, or is a prerelease, is never c
     if (said) await expect(drawer, `GitLab ${version}`).toContainText(said);
     else await expect(drawer, `GitLab ${version}`).not.toContainText('GitLab (CVE-2023-7028)');
   }
+});
+
+test('the AI path writes nothing: in pilot mode a reader sees no path from the inventory on any route, and no write is accepted', async ({
+  request,
+}) => {
+  // A version that is a path: the inventory's problem line names it (#279).
+  const inv = JSON.parse(INVENTORY) as { register: { products: { version?: string }[] } };
+  inv.register.products[0].version = '/Users/example/private/product-build';
+  writeFileSync(file, JSON.stringify(inv));
+  const walked = await walkAsReader(request, 'pilot mode');
+  expect(walked.gets).toBeGreaterThan(30);
+  // The planted path is really there: a signed-in person reads it, so the walk above had something to miss.
+  const mine = await request.get(`${SERVER}/v1/notice/pilot`, {
+    headers: { 'x-df-person': encodeURIComponent('Ben Tan') },
+  });
+  expect(await mine.text()).toContain('/Users/example/private');
 });

@@ -2,7 +2,7 @@
 // to change the source through the server's own command (as a person of the mock mode).
 import AxeBuilder from '@axe-core/playwright';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect, test as base, type APIRequestContext, type Page } from '@playwright/test';
 
@@ -207,4 +207,48 @@ export async function as(page: Page, name: string): Promise<void> {
   await who.click();
   await page.getByRole('menuitemradio', { name: new RegExp(`^${name}`) }).click();
   await expect(who).toContainText(name);
+}
+
+/** An absolute path (macOS, Linux, home, Windows) or the raw words of an error (a code, a stack line). */
+const LEAKS = [
+  // Any absolute path: a slash, a name, a slash again. The console's own links start with /v1/.
+  /(^|[\s"'(=:])\/(?!v1\/)[\w.-]+\/[\w.-]/,
+  /(^|[\s"'(=:])~\//,
+  /\b[A-Za-z]:\\\\/,
+  /\bE(ACCES|NOENT|PERM|ISDIR|NOTDIR|CONNREFUSED)\b/,
+  /\bat \S+ \(.*:\d+:\d+\)/,
+  /\b(Type|Syntax|Reference|Range)Error\b/,
+];
+
+/**
+ * The AI path has no person, so it is the signed-out reader. Walks every route of the console (contract/routes.json)
+ * as that reader: a GET shows no path and no raw error (the same bug 4 times: #265, #272, #276, #279), and no write
+ * (a command, an approval or a read-back) is accepted. A route with an id gets an id that does not exist.
+ * It returns the count of the routes walked, so a test can say that the list was read.
+ */
+export async function walkAsReader(
+  request: APIRequestContext,
+  where: string,
+): Promise<{ gets: number; writes: number }> {
+  const { routes } = JSON.parse(readFileSync('../contract/routes.json', 'utf8')) as {
+    routes: { method: string; path: string; owner: string }[];
+  };
+  const mine = routes.filter((r) => r.owner === 'console');
+  const gets = mine.filter((r) => r.method === 'GET');
+  const writes = mine.filter((r) => r.method === 'POST' && /\/(commands|approvals|readbacks)\//.test(r.path));
+  for (const { path } of gets) {
+    const answer = await request.get(`${SERVER}${path.replace(/:[a-z]+/g, 'no-such-id')}`);
+    const body = await answer.text();
+    expect(answer.status(), `${where}: GET ${path}`).toBeLessThan(500);
+    for (const leak of LEAKS)
+      expect(body, `${where}: GET ${path} shows a signed-out reader ${leak}`).not.toMatch(leak);
+  }
+  for (const { path } of writes) {
+    const answer = await request.post(`${SERVER}${path.replace(/:[a-z]+/g, 'no-such-id')}`, {
+      headers: { 'x-df-console': 'page', 'idempotency-key': randomUUID().replaceAll('-', '') },
+      data: { input: {}, rev: 'x' },
+    });
+    expect([401, 403], `${where}: POST ${path} from a reader`).toContain(answer.status());
+  }
+  return { gets: gets.length, writes: writes.length };
 }
