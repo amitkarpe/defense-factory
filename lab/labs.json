@@ -1,5 +1,5 @@
 {
-  "about": "Goal 19 (Issue #73): one lab stack per worker. DF_LAB_NAME picks a row; worker1 is the default. Read by lab/tools/lab-name.ts, the bridge and the page. consoleServer is the console server's port (page port + 8); since M5 slice 7 the console page takes the page port. console (+ 7) is no longer read; slice 8 removes it.",
+  "about": "Goal 19 (Issue #73): one lab stack per worker. DF_LAB_NAME picks a row; worker1 is the default. Read by lab/tools/lab-name.ts, the bridge and the page. ai is on unless a row says off: an AI-off lab never calls Bedrock or AgentCore (#475). consoleServer is the console server's port (page port + 8); since M5 slice 7 the console page takes the page port. console (+ 7) is no longer read; slice 8 removes it.",
   "default": "worker1",
   "maxStacks": 4,
   "ttlHours": 3,
@@ -7,6 +7,7 @@
     "worker1": { "page": 4400, "bridge": 4401, "console": 4407, "consoleServer": 4408 },
     "validator": { "page": 4410, "bridge": 4411, "console": 4417, "consoleServer": 4418 },
     "fixer": { "page": 4420, "bridge": 4421, "console": 4427, "consoleServer": 4428 },
-    "main": { "page": 4430, "bridge": 4431, "console": 4437, "consoleServer": 4438 }
+    "main": { "page": 4430, "bridge": 4431, "console": 4437, "consoleServer": 4438 },
+    "lab2": { "page": 4460, "bridge": 4461, "console": 4467, "consoleServer": 4468, "ai": "off" }
   }
 }

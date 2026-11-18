@@ -3,7 +3,8 @@
 # With it the bridge works as the role `defense-factory-bridge`, and AWS's own record (CloudTrail) shows the person
 # on the page as the name of the session. Only this account can take the role. No IAM user, no access key.
 #
-#   lab/bridge-role.sh up       Creates the role (one stack). Safe to run again, also by two labs at once.
+#   lab/bridge-role.sh up       Creates the role (one stack). Safe to run again, also by two labs at once. One account has one AI mode (DenyAi):
+#                               an up of the other mode stops before any deploy.
 #   lab/bridge-role.sh status   Read-only. Shows the stack, and whether the role can be taken.
 #   lab/bridge-role.sh down     Deletes the role. The bridge then works as the lab profile again.
 # Authority for these commands is in POLICY.md.
@@ -20,6 +21,8 @@ ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB="$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^LAB=//p')"
 [ -n "$LAB" ] || exit 1
+# Lab 2 (#475): the role of an AI-off lab denies Bedrock and AgentCore. The row of the lab in lab/labs.json says so.
+DENY_AI="no"; [ "$(node "$HERE/tools/lab-name.ts" shell | sed -n 's/^AI=//p')" != "off" ] || DENY_AI="yes"
 EVIDENCE_DIR="${DF_LAB_EVIDENCE_DIR:-$HOME/.AGENTS-temp/defense-factory/lab/$LAB}"
 
 die() { echo "STOP: $*" >&2; exit 1; }
@@ -61,11 +64,26 @@ take_lock() {
   trap free_lock EXIT
 }
 free_lock() { /bin/rm -rf "$LOCK"; }
-template_hash() { { shasum -a 256 "$HERE/bridge-role.yaml" 2>/dev/null || sha256sum "$HERE/bridge-role.yaml"; } | cut -c1-16; }
+# The hash covers the template and DenyAi, so a change of either deploys again.
+template_hash() { { cat "$HERE/bridge-role.yaml"; echo "DenyAi=$DENY_AI"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-16; }
+
+# One account, one AI mode (review of #478). The stack and the role are one per account, shared by every lab in it, so the deny of
+# Bedrock and AgentCore is a rule of the account: an `up` of the other mode would change it for every lab. It stops instead.
+# A stack made before the parameter existed counts as "no".
+stack_deny_ai() {
+  local v; v="$(aws cloudformation describe-stacks --stack-name "$STACK" --query "Stacks[0].Parameters[?ParameterKey=='DenyAi'].ParameterValue|[0]" --output text 2>/dev/null || true)"
+  case "$v" in "" | None) echo no ;; *) echo "$v" ;; esac
+}
+check_ai_mode() {
+  [ "$(stack_status)" = "NONE" ] && return 0
+  local have; have="$(stack_deny_ai)"
+  [ "$have" = "$DENY_AI" ] || die "This account's bridge role is already made with DenyAi=$have, and lab $LAB needs DenyAi=$DENY_AI. The role is shared by every lab in the account, so one account has one AI mode. Use another account for this lab, or take the role down first (lab/bridge-role.sh down) when no other lab uses it. Nothing was changed."
+}
 
 cmd_up() {
   check_account
   take_lock
+  check_ai_mode
   # Lifecycle tags (POLICY): the role is kept on purpose, so its end date is a review date, 90 days after the last "up".
   local created ttl hash soon now now_status now_hash now_ttl
   created="$(date -u +%F)"
@@ -82,6 +100,7 @@ cmd_up() {
     record "up: stack $now_status with this template, deploy skipped"
   else
     aws cloudformation deploy --stack-name "$STACK" --template-file "$HERE/bridge-role.yaml" --capabilities CAPABILITY_NAMED_IAM --no-fail-on-empty-changeset \
+      --parameter-overrides DenyAi="$DENY_AI" \
       --tags project=defense-factory owner=amit environment=lab purpose=bridge-role \
         created="$created" TTL="$ttl" Name="$STACK" cleanup=review template-hash="$hash" > /dev/null
     record "up: stack $(stack_status)"
@@ -93,6 +112,7 @@ cmd_up() {
 cmd_status() {
   check_account
   echo "Stack: $(stack_status)"
+  [ "$(stack_status)" = "NONE" ] || echo "AI deny (DenyAi): $(stack_deny_ai)"
   if can_take; then echo "The role can be taken: yes"; else echo "The role can be taken: no"; fi
 }
 

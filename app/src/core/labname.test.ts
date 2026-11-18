@@ -72,3 +72,12 @@ test("#73/1: the cost card and the rule card of one lab never offer to change an
 const tagged = (tags: Record<string, string>) => Object.entries(tags).map(([Key, Value]) => ({ Key, Value }));
 const row = (name: string, status = "CREATE_COMPLETE", tags: Record<string, string> = { project: "defense-factory", TTL: "2026-11-11T13:00:00Z" }): StackRow => ({ name, status, tags: tagged(tags) });
 
+
+test("#475: lab2 is a row with the AI off, no other lab is, and an ai value that is not on or off is refused", () => {
+  assert.equal(labFor(table, { DF_LAB_NAME: "lab2" }).ai, "off");
+  for (const name of Object.keys(table.labs).filter((n) => n !== "lab2")) assert.equal(labFor(table, { DF_LAB_NAME: name }).ai, "on", name);
+  // A lab that is not in the table, with its own ports, has the AI on: only a row can switch it off. No variable does.
+  assert.equal(labFor(table, { DF_LAB_NAME: "soak", DF_PAGE_PORT: "4480", DF_BRIDGE_PORT: "4481", DF_AI: "off" }).ai, "on");
+  const bad = { ...table, labs: { ...table.labs, soak: { page: 4480, bridge: 4481, ai: "maybe" as never } } };
+  assert.throws(() => labFor(bad, { DF_LAB_NAME: "soak" }), /ai/);
+});

@@ -43,7 +43,8 @@ reset() { /bin/rm -f "$T/stack.txt" "$T/deploys.log"; : > "$T/calls.log"; echo -
 deploys() { wc -l < "$T/deploys.log" | tr -d ' '; }
 fail() { echo "FAIL: $*" >&2; echo "--- calls:" >&2; cat "$T/calls.log" >&2; exit 1; }
 ok() { echo "ok - $*"; }
-HASH="$({ shasum -a 256 "$(dirname "$HERE")/bridge-role.yaml" 2>/dev/null || sha256sum "$(dirname "$HERE")/bridge-role.yaml"; } | cut -c1-16)"
+# The hash covers the template and DenyAi (lab/bridge-role.sh); these runs are a lab with the AI on, so DenyAi=no.
+HASH="$({ cat "$(dirname "$HERE")/bridge-role.yaml"; echo "DenyAi=no"; } | { shasum -a 256 2>/dev/null || sha256sum; } | cut -c1-16)"
 FAR="2099-01-01"
 
 # 1. Two runs in the same second, with no stack yet: both end well, one deploy, no AlreadyExistsException.

@@ -3,7 +3,7 @@
 // Its answer is data. The bridge checks every row again, and the scanner decides what is affected.
 // It never sees an account number or a resource identifier, and it cannot start anything.
 
-import { PROFILE, REGION, aws, clean } from "./aws.ts";
+import { AI_OFF, AI_OFF_WHY, PROFILE, REGION, aws, clean } from "./aws.ts";
 import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
 import { agentDollars, showAgentUse, showDollars } from "../app/src/core/agentcost.ts";
@@ -31,6 +31,7 @@ const RUNTIME_NAME = process.env.DF_READER_RUNTIME || "dfg38_default_reader_api"
 let runtimeCache: { value: string | null; at: number } | null = null;
 /** The Runtime adapter's ARN when it is READY. Null when it is not deployed or when DF_READER=harness asks for the old reader. */
 async function runtimeArn(): Promise<string | null> {
+  if (AI_OFF) return null;
   if (process.env.DF_READER === "harness") return null;
   if (runtimeCache && Date.now() - runtimeCache.at < 60_000) return runtimeCache.value;
   const rows = await aws<[string, string][]>(["bedrock-agentcore-control", "list-agent-runtimes", "--query", `agentRuntimes[?agentRuntimeName=='${RUNTIME_NAME}'].[agentRuntimeArn,status]`]).catch(() => []);
@@ -53,6 +54,7 @@ function threadOf(use: AgentUse): string {
 
 /** Finds the agent by name. Null when it was not created (lab/agent.sh up) or is not ready. */
 async function agentArn(): Promise<string | null> {
+  if (AI_OFF) return null;
   if (arn && Date.now() - arn.at < 60_000) return arn.value;
   const rows = await aws<[string, string, string][]>(["bedrock-agentcore-control", "list-harnesses", "--query", `harnesses[?harnessName=='${NAME}'].[arn,status,harnessId]`]).catch(() => []);
   const ready = rows?.[0]?.[1] === "READY";
@@ -63,6 +65,7 @@ async function agentArn(): Promise<string | null> {
 }
 
 async function load(): Promise<boolean> {
+  if (AI_OFF) return false; // lab 2: the AgentCore packages are not even loaded
   if (client && Invoke) return true;
   try {
     const sdk = await import("@aws-sdk/client-bedrock-agentcore");
@@ -76,12 +79,14 @@ async function load(): Promise<boolean> {
 
 /** Why the agent cannot be used right now, or "" when it can. */
 export async function agentProblem(): Promise<string> {
+  if (AI_OFF) return AI_OFF_WHY;
   if (!(await load())) return "The AI reader's packages are not installed. Run: npm install (in bridge/).";
   if (!(await runtimeArn()) && !(await agentArn())) return "The AI reader is not set up. Run: lab/agent.sh up";
   return "";
 }
 
 async function ask(task: AgentTask, document: string, use: AgentUse, what: string, runId: string, closes = true): Promise<Record<string, unknown>> {
+  if (AI_OFF) throw new Error(AI_OFF_WHY);
   const rt = await runtimeArn();
   const harnessArn = rt ?? await agentArn();
   if (!harnessArn || !(await load())) throw new Error("The AI reader is not available.");
