@@ -357,6 +357,8 @@ cmd_down() {
   local status; status="$(stack_status)"
   [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; ib_clear; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
   ib_clear
+  # A snapshot from before a fix that AWS has not finished must not lose its server or be deleted: its disk would stay "deleting" for about 40 minutes (#469).
+  wait_before_fix || echo "A snapshot from before a fix is still pending after the wait: the stack is deleted, the snapshot is left and listed below."
   # A rule fix from the page can turn on termination protection. "down" is the owner's own delete command, so it turns it off first.
   aws cloudformation update-termination-protection --no-enable-termination-protection --stack-name "$STACK" > /dev/null
   aws cloudformation delete-stack --stack-name "$STACK"
@@ -390,9 +392,23 @@ set_filters() {
   read -r -a LEFTOVER_FILTERS <<< "$(own_filters tidy-up-test)"
 }
 set_filters
+# Waits (bounded: 40 reads, 10 s apart) until no snapshot from before a fix is "pending". Returns 1 when one still is, or when AWS cannot be read.
+# A snapshot that is deleted while pending (or whose server is terminated then) keeps the server's disk "deleting" for about 40 minutes (#469).
+wait_before_fix() {
+  local n i
+  for i in $(seq 1 40); do
+    n="$(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query "Snapshots${PICK} | [?State=='pending'] | length(@)" --output text)" || return 1
+    [ "$n" = "0" ] && return 0
+    [ "$i" != 1 ] || echo "Waiting for $n snapshot(s) from before a fix to finish (one that is pending is not deleted)..."
+    sleep 10
+  done
+  return 1
+}
+# Deletes the snapshots from before a fix that AWS has finished. One that is still pending after the wait is left (and said): it is deleted by the next "down" or by the cost check.
 delete_before_fix() {
   local snap
-  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query "Snapshots${PICK}.SnapshotId" --output text); do
+  wait_before_fix || true
+  for snap in $(aws ec2 describe-snapshots --owner-ids self --filters "${BEFORE_FIX_FILTERS[@]}" --query "Snapshots${PICK} | [?State!='pending'].SnapshotId" --output text); do
     aws ec2 delete-snapshot --snapshot-id "$snap" || { sleep 10; aws ec2 delete-snapshot --snapshot-id "$snap"; }
     record "snapshot from before a fix deleted: $snap"
   done
