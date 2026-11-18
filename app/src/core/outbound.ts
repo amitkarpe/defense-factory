@@ -37,8 +37,14 @@ export const maskOutbound = (text: string): string => scrub(text).replace(MORE_I
 
 export interface ProviderRequest { url: string; headers: (key: string) => Record<string, string>; body: Record<string, unknown> }
 
-/** gpt-5 and o-models take "minimal"; gpt-6 models list "none" as their lowest effort ("minimal" is not listed for them). Other models: nothing. */
-const reasoningFor = (model: string): Record<string, string> => /^(gpt-5|o\d)/.test(model) ? { reasoning_effort: "minimal" } : /^gpt-6/.test(model) ? { reasoning_effort: "none" } : {};
+/**
+ * Effort is sent only for a model known to take it, else nothing (the model's own default: it works, it only thinks more inside the 1,500-token limit).
+ * Read 18 Nov 2026: developers.openai.com/api/docs/models/gpt-6-luna lists none, low, medium (default), high, xhigh, max, and not "minimal";
+ * the reasoning guide says gpt-6-astra rejects "none" (HTTP 400), so a family match like /^gpt-6/ would break a DF_AI_MODEL override.
+ * The gpt-5 line (gpt-5, -mini, -nano, with a dated snapshot) takes "minimal"; later gpt-5.x do not, so they are not matched.
+ */
+const reasoningFor = (model: string): Record<string, string> =>
+  model === "gpt-6-luna" ? { reasoning_effort: "none" } : /^gpt-5(-mini|-nano)?(-\d{4}-\d{2}-\d{2})?$/.test(model) ? { reasoning_effort: "minimal" } : {};
 
 /** The request for one question. `text` is the wrapped document (TASK line and <document>); it is masked here, once, so no caller can forget. */
 export function providerRequest(provider: "anthropic" | "openai", model: string, system: string, text: string): ProviderRequest {

@@ -30,7 +30,9 @@ test("the text that leaves has no account, ARN, instance id, private address or 
 test("the OpenAI default model is not gpt-5-nano (shut down 11 Dec 2026) and gets a valid effort", () => {
   assert.equal(DEFAULT_MODEL.openai, "gpt-6-luna");
   const eff = (model: string) => (providerRequest("openai", model, "S", "T").body as any).reasoning_effort;
-  assert.deepEqual([eff("gpt-6-luna"), eff("gpt-5-mini"), eff("some-other")], ["none", "minimal", undefined]);
+  assert.deepEqual([eff("gpt-6-luna"), eff("gpt-5-mini"), eff("gpt-5-nano-2025-08-07")], ["none", "minimal", "minimal"]);
+  // An override that is not known to take an effort gets none sent (gpt-6-astra rejects "none" with a 400; gpt-5.1 and o-models do not list "minimal").
+  for (const other of ["gpt-6-astra", "gpt-6.1-sol", "gpt-6.2-astra", "gpt-5.1", "o3", "some-other"]) assert.equal(eff(other), undefined, other);
 });
 
 test("the provider's answer is read; a wrong shape or a refusal has no text but keeps its tokens", () => {
