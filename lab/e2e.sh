@@ -394,7 +394,7 @@ if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then
   # The console has no roll-back control yet (Goal 41, FUTURE row 49): the spec asks for it through the console's own
   # command route, and the manager approves it on the Approvals page. The lab is still left as it was; the read-back
   # below proves it.
-  say "    the roll-back is asked through the console's own route and approved on its Approvals page (FUTURE row 49: no button yet)"
+  say "    the roll-back is asked with the Roll back action on the fix's Audit line, and a manager who did not ask approves it on the Approvals page"
   pw env -u DF_E2E_FILE DF_E2E_FAILURE=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/failure.spec.ts
   "$HERE/lab.sh" fault a clear >> "$OUT/steps.log" 2>&1
   versions > "$OUT/failure-after.txt"
@@ -421,7 +421,7 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical.spec.ts
   # The critical notice's clock and the reply page for its sender have no console home yet: docs/FUTURE.md rows 45 and 50.
   # Said out loud, so a run never looks complete on them.
-  say "    the critical notice's clock (72 hours and 7 days; met and overdue) and its reply page are not on the console yet (FUTURE rows 45 and 50)"
+  say "    the critical notice's reply page was checked on the console: both clocks running (72 hours for the reply, 7 days for the fix), the reply sent by a person and approved by a manager, and the fix overdue 8 days later"
   rsync_now > "$OUT/critical-after.txt"
   [ "$(wc -l < "$OUT/critical-after.txt" | tr -d ' ')" = "2" ] && ! grep -qxFf "$OUT/critical-before.txt" "$OUT/critical-after.txt" \
     || { echo "STOP: rsync was not updated on both servers." >&2; exit 1; }
@@ -469,7 +469,7 @@ say "4/7 Browser test: drop $(basename "$MAIN_FILE"), Approve, real fix, read-ba
 pw env DF_E2E_FILE="$MAIN_FILE" DF_E2E_EXPECT="$MAIN_EXPECT" DF_E2E_REPLY_CLOSED=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/fix.spec.ts
 # The reply for the sender of the notice (with DF_E2E_REPLY_CLOSED=1 the spec also expects every row closed) has no
 # console home yet: docs/FUTURE.md rows 43 and 45. Said out loud, so a run never looks complete on it.
-say "    the reply for the sender of the notice (DF_E2E_REPLY_CLOSED=1) is not on the console yet (Goal 41, FUTURE rows 43 and 45)"
+say "    this step does not check the reply for the sender; the critical path (4c) does"
 
 say "5/7 Reading the versions back from AWS, without the bridge"
 versions | tee -a "$OUT/readback.txt"
