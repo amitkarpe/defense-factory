@@ -10,6 +10,8 @@
 # shows as implicitDeny for "*". So each role's own policies are read (reader-role-resources.py) and every write action is simulated on "*"
 # AND on every Resource ARN they name (a bucket ARN also gives bucket/*). Any allowed result is a STOP.
 # A check of the policy (identity policy only, static): it says what the policy denies, not what AWS did; step 6t reads that from CloudTrail.
+# The claim is exactly three things: the roles' identity policies deny the listed writes on the named ARNs; no bucket policy of the account allows a
+# write to a reader role, to * or to the account root; and (step 6t) CloudTrail shows no write in the window. Everything else is on the Not covered line.
 # Exit 0 only when every action is implicitDeny or explicitDeny on every role. Names and decisions only are printed (no account number).
 RUNTIME="${DF_READER_RUNTIME:-dfg38_default_reader_api}"; HARNESS="${DF_READER_HARNESS:-dfg38_default_reader}"; OLD_HARNESS="${DF_ADVISORY_HARNESS:-defense_factory_advisory_reader}"
 ACTIONS="ec2:RunInstances ec2:TerminateInstances ssm:SendCommand ssm:StartSession s3:PutObject iam:PutRolePolicy dynamodb:PutItem sts:AssumeRole lambda:UpdateFunctionCode lambda:InvokeFunction ecr:PutImage ecr:BatchDeleteImage"
@@ -43,4 +45,8 @@ for arn in $roles; do
   if [ -n "$allowed" ]; then echo "    reader role $short: NOT DENIED:$allowed"; bad=1
   else echo "    reader role $short: the policy denies all $NACT write actions (ec2, ssm send and session, s3 put, iam put policy, dynamodb put, assume role, lambda, ecr), checked on $checked resource ARNs (* and those its own policies name)"; fi
 done
+# Bucket policies (resource policies): the simulator cannot see them for a role. Every bucket of the account is read; see reader-bucket-policies.py.
+# shellcheck disable=SC2086
+python3 -I "$HERE/reader-bucket-policies.py" $roles || bad=1
+echo "    Not covered: other resource policies (KMS, SQS, SNS, DynamoDB, Lambda), SCPs and permission boundaries"
 exit "$bad"
