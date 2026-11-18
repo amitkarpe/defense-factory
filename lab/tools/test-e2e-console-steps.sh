@@ -124,7 +124,7 @@ FAKE
 printf '#!/bin/bash\nexit 0\n' > "$T/lab/bridge-role.sh"
 printf '#!/bin/bash\necho "the scanner is there (Trivy, on each server)"\nexit 0\n' > "$T/lab/tools/scanner-check.sh"
 printf '#!/bin/bash\n[ -z "${1:-}" ] || echo fake-reader-role > "$1"\necho "    reader role fake: 12 of 12 write actions denied"\nexit 0\n' > "$T/lab/tools/reader-role-denies.sh"   # the real one asks IAM
-for t in patch-readback rules-readback s3-readback containers-readback functions-readback costs-readback image-readback trail-readback ai-writes-readback move-memory; do
+for t in patch-readback rules-readback s3-readback containers-readback functions-readback costs-readback image-readback trail-readback ai-writes-readback move-memory teardown-readback; do
   printf '#!/usr/bin/env python3\nprint("fake %s: ok")\n' "$t" > "$T/lab/tools/$t.py"
 done
 # Issue #417: the run asks the gate before any AWS call. This dry loop is not a stuck goal, so the fake says OK.
