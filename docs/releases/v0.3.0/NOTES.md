@@ -7,7 +7,7 @@ Draft for the gatekeeper. The real-lab run of [#418](https://github.com/amitkarp
 ![One drop of three files: read, recorded as one notice, then asked to fix](flow.gif)
 
 **A person can now** (where each is proven)
-- drop several files (or a mail folder) as one notice, record it once, tick the fixes and ask for them in one go. *Sample `/notice` (the pictures); run 10 steps 4x and 6r.*
+- drop several files as one notice, record it once, tick the fixes and ask for them in one go. *Sample `/notice` (the pictures); run 10 steps 4x (three files at once) and 6m (one drop of five files, then the jq fix on both servers, read back from AWS).* A mail saved in the mail folder is read too. *Run 10 step 6m (the mail is read and moved to the folder "read"; it is not recorded on its own).*
 - pick servers for a promotion and see whether the maintenance window is open, with a reason asked for a restart outside it. *Run 10 step 6f (six servers, batch size 4, a kernel fix refused by the closed window, then started with a reason).*
 - read a reply page for a notice's sender: its status, one block per row, and the 72-hour and 7-day clocks of a critical notice. *Run 10 step 4c (`critical.spec.ts`). Not in Sample.*
 - open the proof of a fix in rows, print it, and roll back a fix that stopped. *Run 10 steps 4c and 4a (the Print button asks the browser to print; no PDF file is checked). Not in Sample.*
