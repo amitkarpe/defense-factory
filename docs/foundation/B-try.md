@@ -16,15 +16,15 @@ flowchart LR
 
 ## Setup (before the clicks)
 
-Run every command from the repo root. The lab has **2 servers** (`a` and `b`), which is what `lab/lab.sh up` makes; the page does not use 3 or more. Two people are needed: one who asks and a **different** manager who approves (the lab run calls them Ben Tan and Mei Lin). A hand trial has no way to make those two yet: [#473](https://github.com/amitkarpe/defense-factory/issues/473). Until it lands, the hand trial needs your own two real sign-ins. Register a passkey for each person with `node bridge/enrol.ts "Name"` ("Real sign-in" in `lab/README.md`); a passkey works only on `localhost`, never `127.0.0.1`.
+Run every command from the repo root (after `npm ci` in `app`, `bridge`, `console` and `console/web`). The lab has **2 servers** (`a` and `b`), which is what `lab/lab.sh up` makes; the page does not use 3 or more. Two people are needed: one who asks and a **different** manager who approves. `lab/hand-trial.sh` makes them (Ben Tan asks, Mei Lin approves; Dev Kumar is the second manager) and prints their e-mail and password. They are test people on a fake sign-in, and every approval says "Test approval by agent".
 
 ```bash
 export DF_LAB_NAME=fixer
 lab/lab.sh up
-(cd console && npm run lab)     # in its own terminal; stop a MOCK console first (same ports)
+lab/hand-trial.sh               # in its own terminal; stop a MOCK console first (same ports); Ctrl+C stops it
 ```
 
-Open the page at `http://localhost:4420/` (the lab's page port: `node lab/tools/lab-name.ts shell` prints it); the **LIVE** mark shows at the top. Read the notice once (step 1) and **wait until "What the reader found" has no "The scanner" line**: until then the servers or the scanner are not ready (the lab run waits for both, up to 30 minutes). Only then plant the fault, in the first terminal:
+`lab/hand-trial.sh` prints the page address, `http://localhost:4420/` (open it as `localhost`), and the sign-ins. It then prints one line each time the servers change, and `ready: 2 servers online and the scanner has looked` when the fault can be planted; the **LIVE** mark shows at the top of the page. Wait for that line (the lab run waits up to 30 minutes), then plant the fault in the first terminal:
 
 ```bash
 lab/lab.sh fault a 'sudo*'
@@ -41,7 +41,7 @@ The notice is the file `lab/scenarios/lab-advisory.csv` (use it in both parts).
 | # | You do | You should see | Picture |
 |---|---|---|---|
 | 1 | Open **Notice**, press **Read a notice**, drop `lab-advisory.csv`, press **Read**. Read the plan under the fixes | "What the reader found": the fixes and **2** servers that need a fix (a CSV has no AI reader line; a text notice would show one with its trace id). The plan: "A fix would run the fixed command update-packages on N servers, then read each server back with check-packages." and **"Nothing has been written."** | _after the final lab run_ |
-| 2 | As the person who asks (Ben Tan in the lab run) press **Record it to fix it**. Untick every group, then tick **curl-minimal** and **sudo** (the drawer lists curl-minimal before sudo; it must, or nothing would change before the failure), press **Ask to fix 2 groups**. Sign in as a different manager (Mei Lin in the lab run), open **Approvals**, tick the request, press **Approve** | "Approved. The fix runs…", then a note that the run **stopped**. In **Audit** the line says "Stopped. 0 of 2 servers fixed"; its proof says server `a` "Changed and checked" for curl-minimal and "Did not complete" for sudo, and server `b` **"Not touched"** (no command was sent to it) | _after the final lab run_ |
+| 2 | As the person who asks (Ben Tan) press **Record it to fix it**. Untick every group, then tick **curl-minimal** and **sudo** (the drawer lists curl-minimal before sudo; it must, or nothing would change before the failure), press **Ask to fix 2 groups**. Sign in as a different manager (Mei Lin), open **Approvals**, tick the request, press **Approve** | "Approved. The fix runs…", then a note that the run **stopped**. In **Audit** the line says "Stopped. 0 of 2 servers fixed"; its proof says server `a` "Changed and checked" for curl-minimal and "Did not complete" for sudo, and server `b` **"Not touched"** (no command was sent to it) | _after the final lab run_ |
 | 3 | On that **Stopped** Audit line, as Ben tick it and press **Roll back**; as Mei approve it in **Approvals** | "Rolled back and checked on 1 server": the curl-minimal change on `a` goes back and its old version is read back. Only a fix that stopped, or a server that was not healthy, offers Roll back; a fix that finished does not | _after the final lab run_ |
 
 Now remove the fault, so the same notice can be fixed cleanly:
