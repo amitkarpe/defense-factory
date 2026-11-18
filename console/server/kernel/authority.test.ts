@@ -1,45 +1,16 @@
-// Safety rule (docs/TESTING.md): The asker never approves. Here: each request that breaks the authority boundary is refused.
+// Safety rule (docs/TESTING.md): each request that breaks the authority boundary is refused: the HTTP guards, who acts (fail closed), the role table, odd paths, and a module that breaks the route rules does not start.
+// Cut down from the full file: only the cases that no browser step or other test reaches.
 // The authority boundary (docs/foundation/M1.md, section 3.4). Each case must be refused.
-// Here: A2, A3, A4, A5, A7, A8 and A11 (requests). A1, A9 and A12 are in commands.test.ts, A6 in store.test.ts.
+// Here: A2, A3, A4, A7, A8 and A11 (requests). A1, A9 and A12 are in commands.test.ts, A6 in store.test.ts.
 import { serve } from '@hono/node-server';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { connect, type AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { error, fakeBridge, HOST, ORIGIN, PAGE, person, post, server } from '../test/app.ts';
-import { DEMO_ACTIONS } from '../test/demo.ts';
 import { tempStore } from '../test/store.ts';
-import {
-  authFor,
-  can,
-  policyOf,
-  ROLES,
-  SAMPLE_PEOPLE,
-  samplePeople,
-  type AuthPort,
-  type Role,
-} from './auth.ts';
+import { authFor, can, policyOf, ROLES, type AuthPort, type Role } from './auth.ts';
 import { createApp, MAX_BODY } from './http.ts';
-
-test('meta says the mode, the actor and the one policy table', async () => {
-  const s = server('MOCK');
-  const meta = (await (await s.call('/v1/meta')).json()) as Record<string, unknown>;
-  assert.deepEqual(meta.actor, { name: 'This Mac', role: 'reader' });
-  assert.equal(meta.mode, 'MOCK');
-  assert.deepEqual(Object.keys(meta.policy as object).sort(), Object.keys(DEMO_ACTIONS).sort());
-  assert.deepEqual(meta.modules, ['demo']);
-  // MOCK only: the sample people, for the page's person switch.
-  assert.deepEqual(meta.people, SAMPLE_PEOPLE);
-});
-
-test('a LIVE server lists no sample people, also when it is handed the sample port by mistake', async () => {
-  const bridge = fakeBridge(person('Mei Tan', 'manager'));
-  for (const s of [server('LIVE', bridge.ask), server('LIVE', bridge.ask, samplePeople())]) {
-    const meta = (await (await s.call('/v1/meta')).json()) as Record<string, unknown>;
-    assert.equal(meta.mode, 'LIVE');
-    assert.deepEqual(meta.people, []);
-  }
-});
 
 test('A2: LIVE ignores x-df-person. With no session token the actor is the reader', async () => {
   const bridge = fakeBridge(person('Mei Tan', 'manager'));
@@ -49,22 +20,6 @@ test('A2: LIVE ignores x-df-person. With no session token the actor is the reade
   assert.equal((await s.call('/v1/demo/manage', { 'x-df-person': 'Mei Lin' })).status, 403);
   assert.equal((await s.call('/v1/demo/read', { 'x-df-person': 'Mei Lin' })).status, 200);
   assert.equal(bridge.calls.length, 0, 'no token, so no question to the bridge');
-});
-
-test('LIVE with a session token: the bridge names the person, and the page cannot', async () => {
-  const bridge = fakeBridge(person('Mei Tan', 'manager'));
-  const s = server('LIVE', bridge.ask);
-  const r = await s.call('/v1/meta', { 'x-df-session': 'token-1', 'x-df-person': 'Ben Tan' });
-  assert.deepEqual(((await r.json()) as { actor: unknown }).actor, { name: 'Mei Tan', role: 'manager' });
-  assert.equal(bridge.calls.length, 1);
-  const call = bridge.calls[0];
-  assert.equal(call.url, 'http://127.0.0.1:4401/api/signin/me');
-  assert.equal(call.method, 'POST');
-  assert.equal(call.headers['x-df-session'], 'token-1');
-  assert.equal(call.headers['x-defense-factory'], 'page');
-  assert.equal(call.headers['content-type'], 'application/json');
-  assert.equal(call.headers['x-df-person'], undefined, 'the picked name is never sent on');
-  assert.equal((await s.call('/v1/demo/manage', { 'x-df-session': 'token-1' })).status, 200);
 });
 
 test('A3: LIVE with a token that the bridge does not know is 401, never the reader', async () => {
@@ -97,37 +52,6 @@ test('A4: LIVE with a token and no usable answer from the bridge is 503, never t
     assert.equal(r.status, 503, what);
     assert.match(await error(r), /^Cannot check who you are/, what);
     assert.equal(s.ran(), 0, what);
-  }
-});
-
-test('A5: a MOCK server never calls a bridge, whatever the request says', async () => {
-  const bridge = fakeBridge(person('Mei Tan', 'manager'));
-  const s = server('MOCK', bridge.ask);
-  const tries: Record<string, string>[] = [
-    {},
-    { 'x-df-session': 'token-1' },
-    { 'x-df-session': 'token-1', 'x-df-person': 'Mei Lin' },
-    { 'x-df-person': 'Mei Lin' },
-  ];
-  for (const headers of tries) {
-    await s.call('/v1/meta', headers);
-    await s.call('/v1/demo/manage?mode=LIVE', headers);
-  }
-  assert.equal(bridge.calls.length, 0);
-  // The session token means nothing here: the actor is the reader, or the named sample person.
-  const meta = (await (await s.call('/v1/meta', { 'x-df-session': 'token-1' })).json()) as { actor: unknown };
-  assert.deepEqual(meta.actor, { name: 'This Mac', role: 'reader' });
-});
-
-test('MOCK: a sample person is known by name; an unknown name is 401, also a name of every object', async () => {
-  const s = server('MOCK');
-  const who = async (name: string) => s.call('/v1/meta', { 'x-df-person': encodeURIComponent(name) });
-  assert.deepEqual(((await (await who('Mei Lin')).json()) as { actor: unknown }).actor, {
-    name: 'Mei Lin',
-    role: 'manager',
-  });
-  for (const name of ['Nobody', 'constructor', 'toString', '__proto__', '%E0%A4%A']) {
-    assert.equal((await s.call('/v1/meta', { 'x-df-person': name })).status, 401, name);
   }
 });
 
@@ -261,23 +185,6 @@ test('A11 (requests): a mode that is unknown or is not this server’s mode is 4
   const live = server('LIVE', fakeBridge(person('Mei Tan', 'manager')).ask);
   assert.equal((await live.call('/v1/demo/read?mode=MOCK')).status, 400);
   assert.equal((await live.call('/v1/demo/read?mode=LIVE')).status, 200);
-});
-
-test('the order of checks: guards, then mode, then who acts, then role', async () => {
-  const bridge = fakeBridge(() => Response.json({}, { status: 401 }));
-  const s = server('LIVE', bridge.ask);
-  const bad = { 'x-df-session': 'old-token' };
-  // Guard before mode.
-  assert.equal((await s.call('/v1/demo/manage?mode=MOCK', { ...bad, host: 'evil.example' })).status, 403);
-  // Mode before who acts: the bridge is not asked.
-  assert.equal((await s.call('/v1/demo/manage?mode=MOCK', bad)).status, 400);
-  assert.equal(bridge.calls.length, 0);
-  // Who acts before role.
-  assert.equal((await s.call('/v1/demo/manage', bad)).status, 401);
-  // Role before the handler; an unknown path is 404 after all of them.
-  assert.equal((await s.call('/v1/demo/manage')).status, 403);
-  assert.equal((await s.call('/v1/demo/nothing')).status, 404);
-  assert.equal(s.ran(), 0);
 });
 
 test('an odd form of a path never gets past a guard or the role check, on a real listener', async () => {

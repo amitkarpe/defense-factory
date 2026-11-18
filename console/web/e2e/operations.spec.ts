@@ -2,7 +2,7 @@
 // The equality with the old cards was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import { randomUUID } from 'node:crypto';
 import { hh, WINDOW_CLOSED, windowText } from '../../../app/src/core/fleet.ts';
-import { as, expect, findings, note, row, SERVER, shot, test } from './kit.ts';
+import { as, expect, findings, LIST, note, row, SERVER, shot, test, walkAsReader } from './kit.ts';
 
 for (const look of ['light', 'dark'] as const) {
   test(`Patching: tiles, servers and missing patches, ${look}`, async ({ page }) => {
@@ -661,4 +661,23 @@ test('MOCK: a restart approval outside the window says its words and needs the m
   await expect(page.locator('[data-action="approve-window"]')).toHaveCount(0);
   await expect(page.locator('[data-action="approve-outside"]')).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
+});
+
+test('the AI path writes nothing: a reader on every console route sees no path, no raw error, and no write is accepted', async ({
+  request,
+}) => {
+  const before = (await (await request.get(`${LIST}?limit=1`)).json()) as { total: number; rev: string };
+  const audit = async () =>
+    ((await (await request.get(`${SERVER}/v1/audit/entries?limit=1`)).json()) as { total: number }).total;
+  const lines = await audit();
+  const walked = await walkAsReader(request, 'the sample');
+  // The route list is read: 41 GET and 86 writes today; a list that shrinks to nothing proves nothing.
+  expect(walked.gets).toBeGreaterThan(30);
+  expect(walked.writes).toBeGreaterThan(80);
+  // The six POSTs that only read (a notice read, match, mail read and scan, an audit export, an estate compare) are walked too.
+  expect(walked.readPosts).toBe(6);
+  // Nothing was written: the lines and the audit are as they were.
+  const after = (await (await request.get(`${LIST}?limit=1`)).json()) as { total: number; rev: string };
+  expect({ total: after.total, rev: after.rev }).toEqual({ total: before.total, rev: before.rev });
+  expect(await audit()).toBe(lines);
 });

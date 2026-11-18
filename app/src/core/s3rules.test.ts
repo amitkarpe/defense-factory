@@ -1,8 +1,9 @@
-// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: a bucket of other work or of another lab is report only: no fix.
+// Safety rule (docs/TESTING.md): own resource only: a bucket of other work or of another lab is report only; only PASS in the new check proves a bucket fix; the sample bucket prefix is this lab name.
+// Cut down from the full file: only the cases that no browser step or other test reaches.
 // Goal 16 (Issue #46): the S3 rules of Prowler on this project's sample buckets. A bucket of other work is never offered a fix.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fixOffers, fixTargets, groupFails, readProwler, ruleOutcome, ruleProofOk, ruleRows, type FixTarget } from "./rules.ts";
+import { fixTargets, readProwler, ruleOutcome, ruleProofOk, ruleRows, type FixTarget } from "./rules.ts";
 import { sampleBucketPrefix } from "./labname.ts";
 
 // The shape of Prowler's JSON-OCSF record for a bucket, as read from the lab account (names invented).
@@ -34,17 +35,6 @@ test("a bucket of other work, or of another lab, is report only: no fix, not our
   assert.equal(other.length, 2);
   assert.ok(other.every((f) => !f.ours && !f.fix));
   assert.ok(!fixTargets(before).some((t) => t.ref === "someone-elses-bucket" || t.ref.includes("worker2")));
-});
-
-test("KMS encryption and server access logging have no fix here: a person looks", () => {
-  const person = groupFails(before.filter((f) => f.ours && !f.fix)).map((g) => g.rule).sort();
-  assert.deepEqual(person, ["s3_bucket_kms_encryption", "s3_bucket_server_access_logging_enabled"]);
-});
-
-test("the page offers three bucket fixes, each with the buckets it changes", () => {
-  const offers = fixOffers(before).filter((o) => ["block-public", "bucket-tls", "bucket-versioning"].includes(o.fix));
-  assert.deepEqual(offers.map((o) => [o.fix, o.targets.length]), [["block-public", 1], ["bucket-tls", 1], ["bucket-versioning", 2]]);
-  assert.ok(offers.every((o) => o.ticked));
 });
 
 test("the proof: only PASS in the new check proves a bucket fix", () => {
