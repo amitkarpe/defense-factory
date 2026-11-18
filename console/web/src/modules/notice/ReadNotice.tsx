@@ -767,7 +767,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                     }
                   />
                   {fixPlan(answer).map((line) => (
-                    <p key={line} data-part="explain-plan" className="mb-2 text-sm">
+                    <p key={line} data-part="explain-plan">
                       {line}
                     </p>
                   ))}
@@ -777,8 +777,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
               ))}
               {/* A reading only reads. Once a person records the notice, the record is a write, so the line goes. */}
               {!recorded && (
-                <p data-part="explain-nothing-written" className="text-sm font-semibold">
-                  {NOTHING_WRITTEN}
+                <p data-part="explain-nothing-written">
+                  <b>{NOTHING_WRITTEN}</b>
                 </p>
               )}
             </section>
