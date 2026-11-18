@@ -118,9 +118,11 @@ async function askDirect(provider: "anthropic" | "openai", task: AgentTask, docu
   }
   let answer: ReturnType<typeof providerAnswer>;
   try { answer = providerAnswer(provider, JSON.parse(raw)); } catch { throw new Error("The AI reader gave no usable answer."); }
+  // The tokens are counted first: a refusal or an empty answer was billed too, and the retry will bill again.
   use.tokensIn += answer.tokensIn; use.tokensOut += answer.tokensOut;
   const usd = agentDollars(model, answer.tokensIn, answer.tokensOut);
   emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn: answer.tokensIn, tokensOut: answer.tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
+  if (answer.out === null) throw new Error("The AI reader gave no usable answer.");
   return answerObject(answer.out);
 }
 

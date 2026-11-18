@@ -2,8 +2,11 @@
 // fetch is replaced by a counter that answers HTTP 500, so nothing leaves the machine. Prints one JSON line.
 import { agentProblem, extract } from "../../bridge/agent.ts";
 
+// DF_PROBE_FETCH=refusal: the provider answers 200 with no text (an OpenAI refusal, content null) but with usage; the billed tokens must still be counted.
 let fetches = 0;
-globalThis.fetch = (async () => { fetches += 1; return new Response("{}", { status: 500 }); }) as typeof fetch;
+const refusal = process.env.DF_PROBE_FETCH === "refusal";
+globalThis.fetch = (async () => { fetches += 1; return refusal ? new Response(JSON.stringify({ choices: [{ message: { content: null, refusal: "no" } }], usage: { prompt_tokens: 900, completion_tokens: 30 } })) : new Response("{}", { status: 500 }); }) as typeof fetch;
+const use = { calls: 0, tokensIn: 0, tokensOut: 0 };
 let error = "";
-try { await extract("a notice", { calls: 0, tokensIn: 0, tokensOut: 0 }); } catch (e) { error = (e as Error).message; }
-console.log(JSON.stringify({ fetches, error, problem: await agentProblem() }));
+try { await extract("a notice", use); } catch (e) { error = (e as Error).message; }
+console.log(JSON.stringify({ fetches, error, problem: await agentProblem(), use }));

@@ -29,11 +29,14 @@ test("the OpenAI default model is not gpt-5-nano (shut down 11 Dec 2026) and get
   assert.deepEqual([eff("gpt-6-luna"), eff("gpt-5-mini"), eff("some-other")], ["none", "minimal", undefined]);
 });
 
-test("the provider's answer is read; a wrong shape is no usable answer", () => {
+test("the provider's answer is read; a wrong shape or a refusal has no text but keeps its tokens", () => {
   assert.deepEqual(providerAnswer("anthropic", { content: [{ type: "text", text: '{"a":1}' }], usage: { input_tokens: 5, output_tokens: 2 } }), { out: '{"a":1}', tokensIn: 5, tokensOut: 2 });
   assert.deepEqual(providerAnswer("openai", { choices: [{ message: { content: '{"a":1}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }), { out: '{"a":1}', tokensIn: 5, tokensOut: 2 });
-  assert.throws(() => providerAnswer("openai", { choices: [] }), /no usable answer/);
-  assert.throws(() => providerAnswer("anthropic", {}), /no usable answer/);
+  // A refusal (content null) or an answer with no text was billed: the tokens are read, the text is null, and the bridge counts them, then rejects it.
+  assert.deepEqual(providerAnswer("openai", { choices: [{ message: { content: null, refusal: "no" } }], usage: { prompt_tokens: 900, completion_tokens: 30 } }), { out: null, tokensIn: 900, tokensOut: 30 });
+  assert.deepEqual(providerAnswer("anthropic", { content: [], stop_reason: "refusal", usage: { input_tokens: 800, output_tokens: 20 } }), { out: "", tokensIn: 800, tokensOut: 20 });
+  assert.deepEqual(providerAnswer("openai", { choices: [] }), { out: null, tokensIn: 0, tokensOut: 0 });
+  assert.deepEqual(providerAnswer("anthropic", {}), { out: null, tokensIn: 0, tokensOut: 0 });
 });
 
 test("the daily cap stops the calls and a new day starts again", () => {

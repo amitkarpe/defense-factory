@@ -58,17 +58,15 @@ export function providerRequest(provider: "anthropic" | "openai", model: string,
   };
 }
 
-/** The text and the token counts of a provider's answer. Throws "no usable answer" when the shape is not the expected one. */
-export function providerAnswer(provider: "anthropic" | "openai", json: any): { out: string; tokensIn: number; tokensOut: number } {
-  const bad = () => new Error("The AI reader gave no usable answer.");
+/** The token counts first, then the text. `out` is null when the answer has no usable text (a refusal, a cut answer, another shape): the call was still billed, so the caller adds the tokens and then rejects it. */
+export function providerAnswer(provider: "anthropic" | "openai", json: any): { out: string | null; tokensIn: number; tokensOut: number } {
+  const n = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
   if (provider === "anthropic") {
-    if (!Array.isArray(json?.content)) throw bad();
-    const out = json.content.map((b: any) => (b?.type === "text" && typeof b.text === "string" ? b.text : "")).join("");
-    return { out, tokensIn: Number(json.usage?.input_tokens ?? 0), tokensOut: Number(json.usage?.output_tokens ?? 0) };
+    const out = Array.isArray(json?.content) ? json.content.map((b: any) => (b?.type === "text" && typeof b.text === "string" ? b.text : "")).join("") : null;
+    return { out, tokensIn: n(json?.usage?.input_tokens), tokensOut: n(json?.usage?.output_tokens) };
   }
   const out = json?.choices?.[0]?.message?.content;
-  if (typeof out !== "string") throw bad();
-  return { out, tokensIn: Number(json.usage?.prompt_tokens ?? 0), tokensOut: Number(json.usage?.completion_tokens ?? 0) };
+  return { out: typeof out === "string" ? out : null, tokensIn: n(json?.usage?.prompt_tokens), tokensOut: n(json?.usage?.completion_tokens) };
 }
 
 /** The daily cap: counts a call and says whether it may go. The day is UTC. A new day starts at zero. */
