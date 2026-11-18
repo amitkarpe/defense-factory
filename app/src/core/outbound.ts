@@ -23,13 +23,17 @@ export const DEFAULT_DAILY_CALLS = 200;
 
 const PRIVATE_ADDRESS = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b|\bip-\d{1,3}-\d{1,3}-\d{1,3}-\d{1,3}\b/g;
 
-/** Private IPv6: unique-local (fc00::/7: fc.., fd..) and link-local (fe80::/10), compressed or not, with an optional %zone. */
-const PRIVATE_IPV6 = /(?<![\w:])(?:f[cd][0-9a-f]{2}|fe[89ab][0-9a-f])(?::{1,2}[0-9a-f]{1,4}){1,7}(?:%[\w.]+)?(?![\w:])/gi;
+/**
+ * Every IPv6 address, public or private (one simple rule: no list of ranges to get wrong). An address has either a "::" (any hex around it,
+ * so fd12:3456:789a:1:: , fe80::%en0 , ::1 , fc00:: ) or all 8 groups (or 6 groups and an IPv4 tail); a zone (%en0) goes with it.
+ * A clock (20:16:48), "std::vector" and "CVE-2024-6387: x" are not addresses and stay.
+ */
+const IPV6 = /(?<![\w:.])(?:[0-9a-f:]*::[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?|(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}\d{1,3}(?:\.\d{1,3}){3})(?:%[\w.]+)?(?![\w:])/gi;
 /** Resource ids that scrub() does not know: file systems, NAT and internet gateways, route tables, ACLs, elastic IPs, peering, transit gateways, endpoints, VPN … */
 const MORE_IDS = /\b(fsap|fs|nat|rtbassoc|rtb|igw|eigw|acl|eipalloc|eipassoc|pcx|tgw-attach|tgw-rtb|tgw|vpce-svc|vpce|vgw|cgw|vpn|dopt|sgr|fl|r)-[0-9a-f]{8,17}\b/g;
 
-/** The text with account numbers, ARNs, resource identifiers (i-, ami-, snap-, vol-, fs-, nat-, rtb- …), private addresses (IPv4 and IPv6) and key shapes replaced. Public CVE numbers stay. */
-export const maskOutbound = (text: string): string => scrub(text).replace(MORE_IDS, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(PRIVATE_IPV6, "(address)");
+/** The text with account numbers, ARNs, resource identifiers (i-, ami-, snap-, vol-, fs-, nat-, rtb- …), private IPv4 addresses and every IPv6 address and key shapes replaced. Public CVE numbers stay. */
+export const maskOutbound = (text: string): string => scrub(text).replace(MORE_IDS, "($1)").replace(PRIVATE_ADDRESS, "(address)").replace(IPV6, "(address)");
 
 export interface ProviderRequest { url: string; headers: (key: string) => Record<string, string>; body: Record<string, unknown> }
 
