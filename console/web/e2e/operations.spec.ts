@@ -426,7 +426,10 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
 
 // A second approval that fails turns the critical fix's first row into "Did not start", and its badge is red, not green
 // (Codex P2 on #454, second strike: one rule gives the row its words and its colour).
-test('M5: a failed second approval turns the first row red: "Did not start", not "done"', async ({ page, request }) => {
+test('M5: a failed second approval turns the first row red: "Did not start", not "done"', async ({
+  page,
+  request,
+}) => {
   test.setTimeout(90_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
@@ -448,7 +451,10 @@ test('M5: a failed second approval turns the first row red: "Did not start", not
       },
       data: body,
     });
-    return { status: answer.status(), body: (await answer.json()) as { command?: { id: string; state: string } } };
+    return {
+      status: answer.status(),
+      body: (await answer.json()) as { command?: { id: string; state: string } },
+    };
   };
 
   // A critical fix, asked and first-approved: its first row waits (warn), it does not look finished.
@@ -471,9 +477,11 @@ test('M5: a failed second approval turns the first row red: "Did not start", not
   await expect(row(page, 0).locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'warn');
 
   // The pending approval is dropped (a declined critical fix), so a second approval of it cannot start anything.
-  const listed = (await (await request.get(`${SERVER}/v1/operations/requests`, {
-    headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
-  })).json()) as { rows?: { id: string; pendingId?: string }[] } | { id: string; pendingId?: string }[];
+  const listed = (await (
+    await request.get(`${SERVER}/v1/operations/requests`, {
+      headers: { 'x-df-console': 'page', 'x-df-person': encodeURIComponent(manager) },
+    })
+  ).json()) as { rows?: { id: string; pendingId?: string }[] } | { id: string; pendingId?: string }[];
   const rows = Array.isArray(listed) ? listed : (listed.rows ?? []);
   const waiting = rows.find((r) => r.pendingId);
   const pendingId = waiting?.pendingId;
@@ -482,10 +490,15 @@ test('M5: a failed second approval turns the first row red: "Did not start", not
     input: { pendingId, reason: 'The fix is not wanted' },
   });
   expect(decline.status).toBe(200);
-  expect((await send('/v1/operations/approvals/fix-decline-second', second, { command: decline.body.command!.id })).status).toBe(200);
+  expect(
+    (await send('/v1/operations/approvals/fix-decline-second', second, { command: decline.body.command!.id }))
+      .status,
+  ).toBe(200);
   const asked = await send('/v1/operations/commands/fix-second', ops, { input: { pendingId } });
   expect(asked.status).toBe(200);
-  const decided = await send('/v1/operations/approvals/fix-second', second, { command: asked.body.command!.id });
+  const decided = await send('/v1/operations/approvals/fix-second', second, {
+    command: asked.body.command!.id,
+  });
   expect(decided.body.command?.state, 'the second approval did not start the fix').toBe('failed');
 
   // The first row follows: the words and the colour both say it did not start.
