@@ -160,14 +160,16 @@ function plantAlas(
   curlFixed: string | null,
   cve = 'CVE-2023-38545',
   fetchedDaysAgo = 0,
-  bad?: 'checksum' | 'truncated' | 'future',
+  bad?: 'checksum' | 'truncated' | 'future' | 'quiet',
 ): void {
   const day = (n: number): string =>
     new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 19).replace('T', ' ');
+  // Quiet: fetched now, and the note and the feed agree, but Amazon's newest advisory is 20 days old (feed trust: a feed that Amazon has not changed for over 14 days is old).
+  const newestAge = bad === 'quiet' ? 20 : fetchedDaysAgo + 1;
   const pkg = curlFixed
     ? `<package name="curl" version="${curlFixed.split('-')[0]}" release="${curlFixed.split('-')[1] ?? '1.amzn2023'}" epoch="0" arch="x86_64"><filename>x</filename></package>`
     : '';
-  const xml = `<?xml version="1.0" ?>\n<updates>\n<update status="final" type="security"><id>ALAS2023-2026-777</id><updated date="${day(fetchedDaysAgo + 1)}"/>
+  const xml = `<?xml version="1.0" ?>\n<updates>\n<update status="final" type="security"><id>ALAS2023-2026-777</id><updated date="${day(newestAge)}"/>
 <references><reference href="http://x" title="" id="${cve}" type="cve" /></references>
 <pkglist><collection short="amazon-linux-2023"><name>Amazon Linux 2023</name>${pkg}</collection></pkglist></update>
 </updates>`;
@@ -181,7 +183,7 @@ function plantAlas(
       sha256: createHash('sha256')
         .update(bad === 'checksum' ? Buffer.from('another file') : packed)
         .digest('hex'),
-      newestUpdated: new Date(`${day(fetchedDaysAgo + 1).replace(' ', 'T')}Z`).toISOString(),
+      newestUpdated: new Date(`${day(newestAge).replace(' ', 'T')}Z`).toISOString(),
       // Future: the note dates the fetch in 2099 (the file time is now, so only the date in the note shows it).
       fetchedAt:
         bad === 'future'
@@ -244,10 +246,10 @@ test('pilot: Amazon (ALAS) that disagrees, is silent or is too old leaves the ro
   }
 });
 
-test('pilot: an Amazon (ALAS) cache that fails its note, is cut short or is dated in the future is no source', async ({
+test('pilot: an Amazon (ALAS) cache that fails its note, is cut short, is dated in the future or has been quiet for 20 days is no source', async ({
   page,
 }) => {
-  // Rule: a cache is trusted by what it proves (checksum, a whole feed, a date that is not in the future), never by the file (the old validation119 test).
+  // Rule: a cache is trusted by what it proves (checksum, a whole feed, a date that is not in the future, an advisory newer than 14 days), never by the file (the old validation119 and feedage tests).
   // Each cache below would close the row if it were trusted (Amazon names 8.4.0, the server has 8.5.0). Control first: the same cache, whole, closes it.
   plantAlas('8.4.0-1.amzn2023');
   let drawer = await readExample(page);
@@ -256,6 +258,7 @@ test('pilot: an Amazon (ALAS) cache that fails its note, is cut short or is date
     ["the checksum in the note is not the file's", 'checksum'],
     ['the feed is cut before its end', 'truncated'],
     ['the note dates the fetch in the future', 'future'],
+    ['fetched today, but the newest Amazon advisory in it is 20 days old', 'quiet'],
   ] as const) {
     plantAlas('8.4.0-1.amzn2023', 'CVE-2023-38545', 0, bad);
     drawer = await readExample(page);

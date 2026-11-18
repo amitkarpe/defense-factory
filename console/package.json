@@ -6,7 +6,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "check": "tsc --noEmit",
-    "test": "node --test contract/*.test.ts server/*.test.ts server/kernel/*.test.ts",
+    "test": "node --test contract/*.test.ts server/*.test.ts server/kernel/*.test.ts server/modules/*/*.test.ts",
     "ci": "npm run format:check && npm run check && npm test",
     "dev": "sh -c 'node server/index.ts & S=$!; trap \"kill $S\" EXIT INT TERM; cd web && npx vite'",
     "pilot": "sh -c 'test -n \"$DF_PILOT_INVENTORY\" || { echo \"Set DF_PILOT_INVENTORY to your inventory file (lab/pilot/README.md).\" >&2; exit 1; }; DF_CONSOLE_MODE=MOCK node server/index.ts & S=$!; trap \"kill $S\" EXIT INT TERM; cd web && npx vite'",

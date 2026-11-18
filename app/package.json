@@ -6,7 +6,7 @@
     "dev": "npm --prefix ../console run dev",
     "bridge": "node ../bridge/server.ts",
     "lab": "npm --prefix ../console run lab",
-    "test": "node --test src/core/*.test.ts",
+    "test": "node --test src/core/*.test.ts ../dfg38/app/reader_api/*.test.ts",
     "ci": "sh ../ci.sh"
   },
   "dependencies": {

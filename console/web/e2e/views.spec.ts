@@ -1,5 +1,18 @@
 // A real person saves the Audit grid, comes back, uses it, and deletes only the saved view.
-import { expect, findings, loaded, open, personFor, row, selection, shot, test, tickFilter } from './kit.ts';
+// Own resource only (the old views unit test, deleted in the test cleanup, docs/TESTING.md): a second person sees none of it.
+import {
+  expect,
+  findings,
+  loaded,
+  open,
+  personFor,
+  row,
+  SERVER,
+  selection,
+  shot,
+  test,
+  tickFilter,
+} from './kit.ts';
 
 test('saved views: filters, comma names, sort and columns survive reload; use and delete in both themes', async ({
   page,
@@ -90,4 +103,67 @@ test('saved views: with only the Time column in the address, Time can still be h
   await expect(page.getByRole('columnheader', { name: /Time/ })).toBeHidden();
   await expect(page.getByRole('columnheader', { name: /What/ })).toBeVisible();
   expect(new URL(page.url()).searchParams.get('columns')).toBe('what');
+});
+
+test('saved views: another person sees none of my saved views and cannot delete one by its id', async ({
+  page,
+  browser,
+  request,
+}) => {
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    policy: Record<string, string[]>;
+    people: { name: string; role: string }[];
+  };
+  const [first, second] = meta.people
+    .filter((p) => meta.policy['views.save'].includes(p.role))
+    .map((p) => p.name);
+  expect(second, 'two sample people may save a view').toBeTruthy();
+  await page.addInitScript((name) => sessionStorage.setItem('df-console-person', name), first);
+  await open(page, '/audit');
+  await tickFilter(page, 'kind', 'patch-scan');
+  await page.getByRole('button', { name: 'Save view', exact: true }).click();
+  const drawer = page.getByRole('dialog', { name: 'Save this grid view' });
+  await drawer.getByRole('textbox', { name: 'View name' }).fill('Mine only');
+  await drawer.getByRole('button', { name: 'Save view', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Saved views: Mine only', exact: true })).toBeVisible();
+
+  // The same server, the other person: the list is empty, and the first person's view id is not found for a delete.
+  const mine = (await (
+    await request.get(`${SERVER}/v1/views/items?list=%2Fv1%2Faudit%2Fentries`, {
+      headers: { 'x-df-person': first },
+    })
+  ).json()) as { data: { id: string; name: string; revision: number }[] };
+  const own = mine.data.find((v) => v.name === 'Mine only');
+  expect(own, "the saved view is in the first person's list").toBeTruthy();
+  const theirs = await request.get(`${SERVER}/v1/views/items?list=%2Fv1%2Faudit%2Fentries`, {
+    headers: { 'x-df-person': second },
+  });
+  expect(await theirs.json()).toEqual({ data: [], total: 0 });
+  const refused = await request.post(`${SERVER}/v1/views/commands/delete`, {
+    headers: {
+      'x-df-person': second,
+      'x-df-console': 'page',
+      'idempotency-key': 'e2e-views-other-delete-01',
+    },
+    data: { input: { id: own!.id }, rev: own!.revision },
+  });
+  expect(refused.status()).toBe(404);
+
+  const other = await browser.newPage();
+  try {
+    await other.addInitScript((name) => sessionStorage.setItem('df-console-person', name), second);
+    await open(other, '/audit');
+    await other.getByRole('button', { name: 'Saved views', exact: true }).click();
+    await expect(other.getByText('No saved views yet. Set a filter, then save this view.')).toBeVisible();
+    await expect(other.getByRole('menuitemradio', { name: 'Mine only' })).toHaveCount(0);
+  } finally {
+    await other.close();
+  }
+  // The first person still has it, and deletes it.
+  await page.reload();
+  await loaded(page, 5000);
+  await page.getByRole('button', { name: 'Saved views', exact: true }).click();
+  await page.getByRole('menuitemradio', { name: 'Mine only', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete view', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Delete view', exact: true })).toHaveCount(0);
 });
