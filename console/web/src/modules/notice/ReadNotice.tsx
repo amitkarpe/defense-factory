@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
-import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
+import { explainNotice, fixPlan, NOTHING_WRITTEN, viewerOf } from '../../../../contract/explain.ts';
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
@@ -766,10 +766,23 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
                     }
                   />
+                  {/* Pilot mode only reads: nothing runs there, so it shows no plan of a fix. */}
+                  {(pilot ? [] : fixPlan(answer)).map((line) => (
+                    <p key={line} data-part="explain-plan">
+                      {line}
+                    </p>
+                  ))}
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>
               ))}
+              {/* A reading only reads. The line goes once a person records the notice (a record is a write) and when a
+                  mail of the mail folder was read: `read` then moves that mail into "read" (a write), so the page must not deny it. */}
+              {!recorded && !(mail && live) && (
+                <p data-part="explain-nothing-written">
+                  <b>{NOTHING_WRITTEN}</b>
+                </p>
+              )}
             </section>
           )}
           {/* One read, one record: several chosen files are recorded together, and a pasted text under its own name. */}

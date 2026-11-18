@@ -37,6 +37,9 @@ test('pilot: the four answers come from the inventory, never an invented server,
   );
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   const found = drawer.getByRole('region', { name: 'What the reader found' });
+  // Pilot mode only reads: nothing runs, so the page shows no plan of a fix, and still says nothing was written (#468).
+  await expect(found.locator('[data-part="explain-plan"]')).toHaveCount(0);
+  await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveCount(1);
   // Needs a person is 3, on purpose: curl is installed and the scanner is silent, and the notice is the only source.
   for (const [label, n] of [
     ['🩹 Fix', '1'],

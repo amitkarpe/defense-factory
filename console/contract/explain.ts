@@ -31,6 +31,23 @@ const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' :
 /** Said of a file that gave no rows at all (a text or a picture that nothing can read as a table). */
 export const NO_ROWS = 'No rows were read from this file. Drop it again as CSV, Excel or JSON.';
 
+/** The fixed Systems Manager commands of a fix, by their short names (lab/servers.yaml; the bridge runs the first, then the second).
+ * A fixed table: the page never takes a command name from a notice or from the reader's words (ADR 0008). */
+export const FIX_COMMAND = 'update-packages';
+export const READ_BACK_COMMAND = 'check-packages';
+
+/** The one line that says what a fix would run: the fixed commands and the server count. Nothing of the notice's
+ * own words, no instance id, no account. Empty when the notice offers no fix (Goal B2, #468). */
+export function fixPlan(row: NoticeRow): string[] {
+  if (row.state !== 'fixes' || row.fixes.length === 0) return [];
+  return [
+    `A fix would run the fixed command ${FIX_COMMAND} on ${count(row.servers, 'server')}, then read each server back with ${READ_BACK_COMMAND}.`,
+  ];
+}
+
+/** What the reading did to the system: the same fixed words every time. It is true because a reading only reads. */
+export const NOTHING_WRITTEN = 'Nothing has been written.';
+
 /** The parts of one reading. Every word is a field that the row already holds, or a fixed phrase of this page. */
 export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   const critical = row.fixes.filter((fix) => fix.critical);
