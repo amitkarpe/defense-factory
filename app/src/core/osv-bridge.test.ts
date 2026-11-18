@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): URL: only a valid id goes into the OSV.dev address; a day-old cache is not fetched again.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // The OSV.dev reader of the bridge (bridge/osv.ts): read-only GETs, a cache of a day, the stale cache as a fallback. A fake fetch; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -34,11 +36,3 @@ test("osvFor reads the alias records, only valid ids, caches them, and a cache o
   assert.deepEqual(again, []);
 });
 
-test("osvFor with no network: an older cache still answers (with its own date, so the page can call it old); no cache is no source", async () => {
-  const dir = mkdtempSync(join(tmpdir(), "df-osv-"));
-  writeFileSync(join(dir, "CVE-2026-1111.json"), JSON.stringify({ fetchedAt: "2026-11-01T00:00:00.000Z", records: [record] }));
-  const feed = await osvFor(["CVE-2026-1111"], { fetcher: fake([], true), dir, now: Date.parse("2026-11-12T00:00:00Z") });
-  assert.equal(feed?.fetchedAt, "2026-11-01T00:00:00.000Z");
-  assert.equal(feed?.index["npm|examplejs|CVE-2026-1111"]?.length, 1);
-  assert.equal(await osvFor(["CVE-2026-1111"], { fetcher: fake([], true), dir: mkdtempSync(join(tmpdir(), "df-osv-")) }), null);
-});

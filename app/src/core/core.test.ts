@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The parser refuses what it cannot read. Here: CSV and JSON junk is refused; an unknown fix result goes to a person and is never retried.
 import { test } from "node:test";
 import { readEvents, trailSummary, trailWindow } from "./trail.ts";
 import { findPerson, managersFor, readPeople, secondProblem, showPerson } from "./people.ts";

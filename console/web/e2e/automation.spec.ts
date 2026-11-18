@@ -1,6 +1,6 @@
 // The Automation and Fleet pages (docs/foundation/M2.md, slice 1), on the mock server: the old card's sample
 // record, a filter by state, the detail, and the fleet settings. Parity with the old routes is proven on the
-// server, in automation.test.ts.
+// server in a unit test that is deleted (docs/TESTING.md).
 import {
   as,
   expect,

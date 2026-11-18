@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: each request that breaks the authority boundary is refused.
 // The authority boundary (docs/foundation/M1.md, section 3.4). Each case must be refused.
 // Here: A2, A3, A4, A5, A7, A8 and A11 (requests). A1, A9 and A12 are in commands.test.ts, A6 in store.test.ts.
 import { serve } from '@hono/node-server';

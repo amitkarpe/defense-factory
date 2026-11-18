@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a vulnerability with no fix is a finding; a function that cannot be read is never an all-clear.
 // Validation cycle 10 (Issue #144): the Functions card. One test per rule. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";

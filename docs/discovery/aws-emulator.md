@@ -1,7 +1,7 @@
 # Floci: a local fake AWS for the bridge's tests (Goal 22, Issue #138; Goal 21, Issue #127 first used the AWS Emulator)
 
-**TL;DR.** Floci runs on this Mac in one Docker container, with IAM checks on. The bridge's own S3, EC2 and CloudFormation code, and Amit's
-lesson set (S3, SQS, IAM deny, KMS, Lambda, EC2, ECR push), run against it in `./ci.sh` step 6: no real AWS call, no real credentials.
+**TL;DR.** Floci runs on this Mac in one Docker container, with IAM checks on. The bridge's own S3, EC2 and CloudFormation code runs against it in `./ci.sh` step 6: no real AWS call, no real credentials.
+Amit's lesson set (SQS, IAM deny, KMS, Lambda, EC2, ECR push) was seen to work on Floci, but its test file was deleted in the test cleanup, so nothing re-checks it now (the table below says which rows).
 It skips with one line when there is no image. It **finds bugs in our code early. It proves nothing about real AWS.**
 
 ```
@@ -59,32 +59,31 @@ Three things were found by trying, and `emulator.sh` does them on purpose:
 
 ## Fidelity: works / differs / 501
 
-**works** = answered as the lesson or the bridge needs. **differs** = a different answer from real AWS. **501** = Floci says it is not supported. Rows are tested in the file named, except "not tested".
+**works** = answered as the lesson or the bridge needs. **differs** = a different answer from real AWS. **501** = Floci says it is not supported. Rows are tested in the file named, except "not tested" and "not tested now" (seen once, no test left).
 
 | Check | Result | What we saw |
 |---|---|---|
 | S3 object put/get, versioning, tags, Block Public Access, HTTPS-only policy | **works** | `emulator-s3.test.ts`, through the bridge's own code |
 | S3 bucket policy `Deny` on `s3:GetObject` | **differs** (not tested) | stored and returned, but **not enforced**: the read still works (worker2's run). The bridge only writes and reads the policy, which works; nothing here may rely on a Deny being enforced |
-| SQS send / receive | **works** | `emulator-lessons.test.ts`. Queue URL host is `localhost:<port>` |
-| KMS encrypt / decrypt | **works** | `emulator-lessons.test.ts` |
-| IAM Deny * on a user | **works** | enforced by S3, SQS, KMS, EC2, DynamoDB, SSM. The caller `test`/`test` is the account's root and is never denied; an IAM user with its own key is |
-| Lambda (Python) | **works** | a real container ran the code twice with different input. The first run pulls the runtime image (needs the network); later runs are fast |
-| EC2 `run-instances` | **works** | a real Linux container starts (needs the Docker socket); `describe-instances` says `running` |
+| SQS send / receive | **works** (not tested now) | seen with the `aws` CLI; the lesson test was deleted. Queue URL host is `localhost:<port>` |
+| KMS encrypt / decrypt | **works** (not tested now) | seen with the `aws` CLI; the lesson test was deleted |
+| IAM Deny * on a user | **works** (not tested now) | enforced by S3, SQS, KMS, EC2, DynamoDB, SSM. The caller `test`/`test` is the account's root and is never denied; an IAM user with its own key is |
+| Lambda (Python) | **works** (not tested now) | a real container ran the code twice with different input. The first run pulls the runtime image (needs the network); later runs are fast |
+| EC2 `run-instances` | **works** (not tested now) | a real Linux container starts (needs the Docker socket); `describe-instances` says `running` |
 | EC2 volumes, security groups, `closeInbound` | **works** | `emulator-ec2.test.ts` |
 | CloudFormation stack, termination protection | **works** | `emulator-ec2.test.ts` |
-| ECR `docker push` / `pull`, `list-images` | **works** | `emulator-lessons.test.ts`: path-style name, private network (above). No `docker login` is needed |
+| ECR `docker push` / `pull`, `list-images` | **works** (not tested now) | seen with `docker`; the lesson test was deleted. Path-style name, private network (above). No `docker login` is needed |
 | EC2 `create-snapshot` | **501** | `UnsupportedOperation`. A snapshot cannot be planted, so `deleteLeftoverSnapshot` has **no emulator test now** (the AWS Emulator had one). It is still covered by the lab |
 | `create-image`, `monitor-instances`, Systems Manager, the not-found error codes of `deregister-image` | **not checked on Floci** | the AWS Emulator results (501 or differs) are not carried over |
 
 Not covered at all: real IAM policy evaluation beyond a plain Deny, the timing of AWS, quotas, and anything about a real account's state.
 
-## What `./ci.sh` step 6 runs (16 tests)
+## What `./ci.sh` step 6 runs (10 tests)
 
 | Test file | What it proves |
 |---|---|
 | `emulator-s3.test.ts` (6) | The bucket guard refuses a bucket without our name prefix, and one with the prefix but without our tags, and sends nothing. A fix is sent once and **read again**: Block Public Access, versioning, HTTPS-only policy. A bucket that already has a policy is **never overwritten** (byte for byte). Plant and clear leaves zero buckets |
 | `emulator-ec2.test.ts` (4) | A disk and a security group without our tags are refused and stay; ours are deleted or cleaned and the emulator shows the result. `closeInbound` removes only the rules open to `0.0.0.0/0`. Termination protection only on this lab's own stack and only with our tag. Nothing is left behind |
-| `emulator-lessons.test.ts` (6) | The lesson set above: SQS, KMS, IAM deny, Lambda, EC2, ECR push. These check the emulator itself with the `aws` CLI and `docker`, not our code |
 
 ## How to use it
 

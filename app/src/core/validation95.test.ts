@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: every word of the Packages parameter starts with a letter or a digit, so no option reaches dnf or rpm.
 // Issue #95 (threat model R7): every word of the Packages parameter of the two package documents
 // must start with a letter or digit, so no option such as --allowerasing reaches dnf or rpm.
 // The test reads the pattern from lab/servers.yaml, so the file stays the one source.

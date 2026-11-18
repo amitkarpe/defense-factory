@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a notice never decides alone; a row is safe only when ALAS and the read-back agree.
 // Amazon Linux advisories (ALAS) as the second source of a fixed version (Goal 20 phase B, Issue #99, FUTURE row 32).
 // A small INVENTED updateinfo sample: the package names, numbers and advisory ids are made up. No network, no file, no AWS.
 import test from "node:test";

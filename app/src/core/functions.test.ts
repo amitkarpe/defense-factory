@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: an unknown runtime is never current; a function that could not be scanned is never clean.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { isPlainRelease, functionOutcome, functionProofOk, functionSummary, libRows, osvFixedFor, readFunction, runtimeRow, runtimeStatus, type FnScan, type TrivyFs } from "./functions.ts";

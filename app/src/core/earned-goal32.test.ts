@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: a fix type runs with no Approve only after a clean record that a person promoted; a bad run ends it.
 // Goal 32 (Issue #170): weekly patches, the monthly image and rule fixes are fix types with a record, and can be promoted and stopped.
 // Every name and time is invented. No network, no AWS.
 import { test } from "node:test";

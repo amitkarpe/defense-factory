@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Nothing that is not ours is touched, a change applies once, and only a plain name reaches a command. Here: each store has one writer.
 // One writer for each store, and the console's ports (docs/foundation/M1.md, section 1).
 // These tests read the source. They hold from the first console file on.
 import assert from 'node:assert/strict';

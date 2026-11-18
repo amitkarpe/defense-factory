@@ -59,7 +59,7 @@ Expected output (verified): `Database: 7 new steps applied.` (first start only),
 | **4408** | The console server (API) | `DF_CONSOLE_SERVER_PORT` | `worker1` `consoleServer` |
 | 4401 | The bridge (LIVE only, not started in MOCK) | the lab row | `worker1` `bridge` |
 | 4410, 4420, 4430 (+1, +8) | Other lab names `validator`, `fixer`, `main`: **reserved**; do not use | `DF_LAB_NAME` | — |
-| 4490 to 4498 | `./ci.sh` browser tests (4497 console page, 4498 console server) | `DF_CI_PORT` | 4490 |
+| 4490 to 4500 | `./ci.sh` browser tests (4497 console page, 4498 console server; the second shard of the console tests: 4499 page, 4500 server) | `DF_CI_PORT` | 4490 |
 
 The two ports must differ and must not collide with a lab or the bridge: the server refuses to start and says so. Only the default ports (4400 and 4408) were run by me. Run **one** console per port pair: a second server on the same database stops at start.
 
@@ -80,7 +80,7 @@ Adding `DF_CONSOLE_NAME=df.localhost` to the same fully isolated launch above (a
 | Data answers | `curl -fsS --noproxy "*" "http://127.0.0.1:${DF_TASK_API_PORT}/v1/overview/summary"` | JSON (`lines` 12000 in MOCK) |
 | Console checks | `cd console && npm run ci` (format, `tsc`, tests) | **Historical baseline:205 tests,205 pass,0 fail** (after the four installs; without `bridge` `npm ci` one LIVE test fails with "Run npm ci in bridge/ first") |
 | Page checks | `cd console/web && npm run ci` (types, tests, build) | passes; build prints a chunk-size warning only |
-| Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Use the actual exit status, check summaries and explicit skips; a partial/skipped run is not full coverage. It uses ports 4490 to 4498 |
+| Whole lane | `./ci.sh` (shell syntax, lab names, `tsc`, tests, emulator tests when docker, build, browser tests; needs Google Chrome; `DF_CI_SKIP_BROWSER=1` skips the browser) | **Not run by me.** Use the actual exit status, check summaries and explicit skips; a partial/skipped run is not full coverage. It uses ports 4490 to 4500 |
 
 ## 5. What is NOT the console (the confusion)
 

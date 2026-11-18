@@ -24,6 +24,8 @@ mkdir -p "$T/lab/tools" "$T/lab/scenarios" "$T/app/src/core" "$T/bin" "$T/consol
 cp "$LAB_DIR/e2e.sh" "$T/lab/e2e.sh"; cp "$LAB_DIR/labs.json" "$T/lab/labs.json"
 cp "$HERE/lab-name.ts" "$T/lab/tools/lab-name.ts"; cp "$REPO/app/src/core/labname.ts" "$T/app/src/core/labname.ts"
 cp "$HERE/test-people.ts" "$T/lab/tools/test-people.ts"
+cp "$HERE/ai-path-snapshot.sh" "$HERE/aws-audit.sh" "$T/lab/tools/"   # step 4p counts the bridge's AWS calls with these (the real ones)
+printf '#!/bin/bash\nexit 0\n' > "$T/lab/tools/alas-refresh.sh"; chmod +x "$T/lab/tools/alas-refresh.sh"   # step 6k reads the Amazon feed; nothing is downloaded here
 cp "$LAB_DIR/scenarios/forwarded-notice.eml" "$T/lab/scenarios/"
 cp -R "$WEB/e2e" "$T/console/web/e2e"
 
@@ -81,6 +83,8 @@ for a in "$@"; do
       printf '{"servers":['; i=0
       for s in a b c d e f; do [ "$i" -lt "$count" ] || break; [ "$i" = 0 ] || printf ','; printf '{"name":"srv-%s","online":true,"scanned":true,"findings":500}' "$s"; i=$((i + 1)); done
       printf ']}\n'; exit 0 ;;
+    # A write with no person is refused (step 4p): the fake answers 403 and writes the body to the -o file.
+    */api/runs*) o=""; p=""; for b in "$@"; do [ "$p" = -o ] && o="$b"; p="$b"; done; [ -n "$o" ] && echo '{"error":"Sign in first"}' > "$o"; echo 403; exit 0 ;;
     */api/ledger*) echo '{"entries":[{"kind":"approved","proof":{"scanner":{"state":"agreed","seconds":12}}}]}'; exit 0 ;;
   esac
 done
@@ -93,7 +97,9 @@ cat > "$T/bin/npx" <<'FAKE'
 echo "npx $*" >> "$DF_FAKE/npx.log"
 [ "${1:-}" = "vite" ] && touch "$DF_FAKE/page-up"   # the console page is up from here
 if [ -n "${DF_E2E_SHOTS:-}" ]; then
-  : >> "$DF_E2E_SHOTS/bridge.log"; : >> "$DF_E2E_SHOTS/ledger.jsonl"
+  : >> "$DF_E2E_SHOTS/bridge.log"
+  # Reading notices writes nothing: the log is not made here (step 4p takes its hash before and after).
+  case "$*" in *notices.spec.ts*) ;; *) : >> "$DF_E2E_SHOTS/ledger.jsonl" ;; esac
   case "${DF_E2E_WAYS:-}" in folder) mkdir -p "$DF_E2E_SHOTS/inbox/read"; mv "$DF_E2E_SHOTS/inbox/"*.eml "$DF_E2E_SHOTS/inbox/read/" 2>/dev/null || true ;; esac
   case "$*" in *pairs.spec.ts*) echo '{"summary":{"repeatsRecognised":7,"lookAlikesKeptApart":3}}' > "$DF_E2E_SHOTS/pairs-result.json" ;; esac
 fi
@@ -117,7 +123,8 @@ exit 0
 FAKE
 printf '#!/bin/bash\nexit 0\n' > "$T/lab/bridge-role.sh"
 printf '#!/bin/bash\necho "the scanner is there (Trivy, on each server)"\nexit 0\n' > "$T/lab/tools/scanner-check.sh"
-for t in patch-readback rules-readback s3-readback containers-readback functions-readback costs-readback image-readback trail-readback move-memory; do
+printf '#!/bin/bash\n[ -z "${1:-}" ] || echo fake-reader-role > "$1"\necho "    reader role fake: 12 of 12 write actions denied"\nexit 0\n' > "$T/lab/tools/reader-role-denies.sh"   # the real one asks IAM
+for t in patch-readback rules-readback s3-readback containers-readback functions-readback costs-readback image-readback trail-readback ai-writes-readback move-memory; do
   printf '#!/usr/bin/env python3\nprint("fake %s: ok")\n' "$t" > "$T/lab/tools/$t.py"
 done
 # Issue #417: the run asks the gate before any AWS call. This dry loop is not a stuck goal, so the fake says OK.
@@ -126,7 +133,7 @@ cat > "$T/gate.sh" <<'FAKE'
 echo "OK: no stuck pattern for goal ${2:-}"
 exit 0
 FAKE
-chmod +x "$T/bin/"* "$T/lab/lab.sh" "$T/lab/bridge-role.sh" "$T/lab/tools/scanner-check.sh" "$T/gate.sh"
+chmod +x "$T/bin/"* "$T/lab/lab.sh" "$T/lab/bridge-role.sh" "$T/lab/tools/scanner-check.sh" "$T/lab/tools/reader-role-denies.sh" "$T/gate.sh"
 
 # One run of the whole loop. No DF_E2E_SKIP_* is set: every step is switched on, so a step that the script drops would
 # show as a missing spec below. BASH_ENV is cleared, so PATH is the one with the fakes in it (LEARNINGS.md: a dry run
@@ -176,15 +183,15 @@ ok "a step left on the skip list, with its spec still there, stops the check"
 grep -q "not on the console yet: " "$T/run.out" && fail "the run still skips a step: $(grep "not on the console yet: " "$T/run.out")"
 ok "no step was skipped with a 'not on the console yet' line"
 
-# DF_E2E_FROM starts at a named step: the setup still runs, from pairs on the main fix and the memory step are skipped too (kept servers have nothing left to fix), every step before it is skipped, and a name that is
+# DF_E2E_FROM starts at a named step: the setup still runs, from pairs on the main fix, the memory step and the trail step are skipped too (kept servers have nothing left to fix; the trail needs this run's own rsync line), every step before it is skipped, and a name that is
 # not a step stops the run with one line (a fix at step 6r costs 6r to the end, not the whole loop).
 DF_E2E_FROM=s3 run
 [ "$rc" = 0 ] || fail "a run from s3 did not finish (exit $rc): $(tail -5 "$T/run.out")"
 from="$(grep "^npx playwright test" "$T/npx.log" | grep "e2e/lab/" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
-[ "$from" = "people s3 containers-lab functions-lab costs patching images images trail" ] || fail "DF_E2E_FROM=s3 ran the wrong steps: $from"
+[ "$from" = "people s3 containers-lab functions-lab costs patching images images" ] || fail "DF_E2E_FROM=s3 ran the wrong steps: $from"
 DF_E2E_FROM=nope run
 [ "$rc" = 1 ] && grep -q "STOP: DF_E2E_FROM=nope is not a step" "$T/run.out" || fail "a wrong DF_E2E_FROM did not stop the run: $(tail -3 "$T/run.out")"
-ok "DF_E2E_FROM=s3 skips every step before s3 and keeps the setup but not the main fix; a wrong name stops the run"
+ok "DF_E2E_FROM=s3 skips every step before s3 and keeps the setup but not the main fix or the trail step; a wrong name stops the run"
 
 # The one mode: the old page's start, its specs and its skip are gone from the script itself.
 grep -qE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh" && fail "lab/e2e.sh still names the old page: $(grep -nE "app/e2e/|DF_OLD_PAGE|VITE_DF_MODE|--console-spec" "$LAB_DIR/e2e.sh")"

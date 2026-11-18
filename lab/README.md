@@ -230,7 +230,7 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 ## A local fake AWS for the tests (Goal 22, Floci)
 
-`lab/tools/emulator.sh` runs Floci (a local fake AWS, MIT, pinned by digest) in one Docker container: about 1 s to start, in memory, no cost, IAM checks on. `./ci.sh` step 6 runs the bridge's own S3, EC2 and CloudFormation code and the lesson set (S3, SQS, IAM deny, KMS, Lambda, EC2, ECR push) against it (`lab/tools/emulator-*.test.ts`) and skips with one line when there is no image, no `docker` or no `aws` CLI.
+`lab/tools/emulator.sh` runs Floci (a local fake AWS, MIT, pinned by digest) in one Docker container: about 1 s to start, in memory, no cost, IAM checks on. `./ci.sh` step 6 runs the bridge's own S3, EC2 and CloudFormation code against it (`lab/tools/emulator-*.test.ts`) and skips with one line when there is no image, no `docker` or no `aws` CLI.
 
 | Command | What |
 |---|---|

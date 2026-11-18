@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a fixed version from the notice alone never makes a row safe; it needs a second source and the read-back.
 // A row that the scanner is silent about needs a second source before the page calls it safe (Issue #99, R5, manager 12 Nov 2026):
 // a fixed version that the notice did not write (scanner finding, register, release-line data) AND the version read back from the server at or above it.
 // A fixed version from the notice alone never makes a row safe, even when the read-back is above it. Then a person checks, and the reason says why.
