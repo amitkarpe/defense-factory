@@ -54,6 +54,13 @@ grep -q 'bedrock-agentcore-control list-harnesses' "$T/calls.log" || fail "worke
 node -e 'const r = JSON.parse(process.argv[1]); if (r.aiOff !== false) process.exit(1)' "$res" || fail "worker1 has the AI off: $res"
 ok "lab 2's bridge makes no AWS call for the AI (agentProblem and aws() both refuse); a lab with the AI on still reaches it"
 
+# 2b. A direct provider (Issue #474): lab 2 makes no outbound call to it either, key or no key. The control: lab worker1 with the same key does reach fetch.
+res="$(cd "$ROOT" && env DF_LAB_NAME=lab2 DF_AI_PROVIDER=openai OPENAI_API_KEY=not-a-real-key DF_BRIDGE_ROLE=off node lab/tools/ai-off-direct-probe.ts)"
+node -e 'const r = JSON.parse(process.argv[1]); if (r.fetches !== 0 || !/switched off/.test(r.error) || !/switched off/.test(r.problem)) { console.error(r); process.exit(1); }' "$res" || fail "lab2 called a direct provider, or did not say the AI is off: $res"
+res="$(cd "$ROOT" && env DF_LAB_NAME=worker1 DF_AI_PROVIDER=openai OPENAI_API_KEY=not-a-real-key DF_BRIDGE_ROLE=off node lab/tools/ai-off-direct-probe.ts)"
+node -e 'const r = JSON.parse(process.argv[1]); if (r.fetches < 1 || r.problem !== "") { console.error(r); process.exit(1); }' "$res" || fail "worker1 with a key did not reach the provider call (the control): $res"
+ok "lab 2 makes no outbound call to a direct provider (a key is set); a lab with the AI on reaches it"
+
 # 3. The scripts that create or read the AI: agent.sh and kb.sh stop before the first call.
 for sh in agent.sh kb.sh; do
   reset
@@ -350,7 +357,7 @@ PY
 ok "the launchd file runs lab/nightly-down.sh delete at 23:00 and has only the two placeholders (nothing is installed by this check); no workflow file is added"
 
 # 8. The words of lab 2 stay generic: no account number (12 digits) and no ARN with an account in the files of this milestone.
-for f in labs.json nightly-down.sh tools/lab2-reaper.py launchd/lab2-nightly-down.plist bridge-role.yaml bridge-role.sh tools/ai-off-probe.ts; do
+for f in labs.json nightly-down.sh tools/lab2-reaper.py launchd/lab2-nightly-down.plist bridge-role.yaml bridge-role.sh tools/ai-off-probe.ts tools/ai-off-direct-probe.ts; do
   ! grep -qE '[0-9]{12}|arn:aws[a-z-]*:[a-z0-9-]*:[a-z0-9-]*:[0-9]' "$LAB_DIR/$f" || fail "$f has an account number or an ARN with an account"
 done
 ok "no account number or ARN with an account in the files of lab 2"

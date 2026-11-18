@@ -93,6 +93,7 @@ let promptText: string | null = null;
 /** The same system prompt as the AgentCore harness. */
 const systemPrompt = () => promptText ??= readFileSync(new URL("../dfg38/app/reader/system-prompt.md", import.meta.url), "utf8");
 const directProblem = (p: "anthropic" | "openai"): string => {
+  if (AI_OFF) return AI_OFF_WHY; // a lab with the AI off makes no outbound call to a provider either
   if (!KEYS[p]) return `The AI reader has no key: ${KEY_NAME[p]} is not set.`;
   const day = new Date().toISOString().slice(0, 10);
   return calls.day === day && calls.n >= dailyCap() ? stopped() : "";
@@ -100,6 +101,7 @@ const directProblem = (p: "anthropic" | "openai"): string => {
 
 /** One question to the provider: plain fetch, no SDK, no tools. The key is in a header and nowhere else; no header and no body is logged. */
 async function askDirect(provider: "anthropic" | "openai", task: AgentTask, document: string, use: AgentUse, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
+  if (AI_OFF) throw new Error(AI_OFF_WHY); // the last line before the network: lab 2 never calls a provider
   const key = KEYS[provider];
   if (!key) throw new Error(`The AI reader has no key: ${KEY_NAME[provider]} is not set.`);
   if (!takeCall(calls, dailyCap(), Date.now())) throw new Error(stopped());
