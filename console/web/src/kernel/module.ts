@@ -156,10 +156,15 @@ export interface ListPage<T> {
   /** The words in the empty search field. Without it the list has no search. */
   search?: string;
   /** The read-only detail of one row. */
-  detail(row: T): {
+  detail(
+    row: T,
+    viewer: { mode: string; may(action: string): boolean },
+  ): {
     title: string;
     about?: string;
     fields: readonly { label: string; value: string; code?: boolean }[];
+    /** A short reading of this row (What, Why, Next step), from its own fields. Shown only while the row is open. */
+    panel?: readonly { label: string; lines: readonly string[] }[];
     /** Offers "Print or save as PDF", and prints only this detail, always light. */
     print?: boolean;
   };

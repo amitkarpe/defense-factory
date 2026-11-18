@@ -1,0 +1,102 @@
+// Plain words for one notice, from the fields already on its row. No network, no model, no new fact.
+// One builder: the drawer of the list and the result of "Read a notice" both call `explainNotice`, so there is one text
+// and one place to read it. There is no route for it: the console never calls AWS (ADR 0007).
+//
+// Seam for the AgentCore reader (Goal F, ADR 0008). Nothing of it is built here; this is the rule it must follow:
+//  1. The answer says who wrote it: `by: 'fields'` (this file) or `by: 'reader'`.
+//  2. A reader answer is accepted only with the same three labels (What, Why, Next step), built from the row's fields only.
+//  3. The bridge calls the reader, never the browser. When the reader is off or fails, `by: 'fields'` is the fallback.
+import type { NoticeRow } from './notice.ts';
+
+/** One labelled part of a reading: What it is, Why (only a real reason), Next step. Each line is one fact or one step. */
+export interface Reading {
+  label: 'What' | 'Why' | 'Next step';
+  lines: string[];
+}
+
+/** A reading and who wrote it. */
+export interface Explanation {
+  by: 'fields' | 'reader';
+  parts: Reading[];
+}
+
+/** Who reads: a person who may ask to fix, a signed-out reader in Sample, a signed-out reader in LIVE, or anyone in pilot mode (read only). */
+export type Viewer = 'asks' | 'sample-reader' | 'live-reader' | 'pilot-reader';
+
+export const viewerOf = (mayAsk: boolean, live: boolean, pilot = false): Viewer =>
+  pilot ? 'pilot-reader' : mayAsk ? 'asks' : live ? 'live-reader' : 'sample-reader';
+
+const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+/** Said of a file that gave no rows at all (a text or a picture that nothing can read as a table). */
+export const NO_ROWS = 'No rows were read from this file. Drop it again as CSV, Excel or JSON.';
+
+/** The parts of one reading. Every word is a field that the row already holds, or a fixed phrase of this page. */
+export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
+  const critical = row.fixes.filter((fix) => fix.critical);
+
+  // What: facts of the row. One line each.
+  const what: string[] = [`${row.id}: ${row.stateText}.`];
+  if (row.items === 0) what.push('0 rows read.');
+  else
+    what.push(
+      `${count(row.items, 'row')} read; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
+    );
+  for (const fix of row.fixes)
+    what.push(`${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}.`);
+  if (row.notHere.length) what.push(`No server has ${row.notHere.join(', ')}.`);
+  if (row.answers)
+    what.push(
+      `The four answers: fix ${row.answers.fix}, hosted ${row.answers.hosted}, not ours ${row.answers.notOurs}, needs a person ${row.answers.person}.`,
+    );
+  for (const line of row.handled ?? []) what.push(line);
+  if (row.sameAs) what.push(row.sameAs);
+  for (const line of row.safe ?? []) what.push(`Closed by a second source: ${line}`);
+
+  // Why: only a real reason. A critical fix, a row for a person, a problem with the file.
+  const why: string[] = [];
+  for (const fix of critical) why.push(`${fix.pkg}: ${fix.critical} A critical fix needs two approvals.`);
+  for (const line of row.person) why.push(`A person checks: ${line}`);
+  for (const line of row.problems) why.push(line);
+
+  // Next step: it fits the reader. A reader who cannot ask is told how to ask.
+  const next: string[] = [];
+  if (row.behind)
+    next.push('Read the notice again in a few minutes: the scanner may not be finished with these servers.');
+  if (row.items === 0) next.push(NO_ROWS);
+  if (row.state === 'fixes') {
+    // Pilot mode is read only: nothing is recorded, so no fix is offered there.
+    if (viewer === 'pilot-reader') next.push('Pilot mode only reads: nothing is recorded and nothing runs.');
+    else {
+      const who =
+        viewer === 'asks'
+          ? 'Ask'
+          : viewer === 'live-reader'
+            ? 'Sign in to ask'
+            : 'Pick a person in the header to ask';
+      next.push(
+        `${who} to fix. A manager decides in Approvals${critical.length ? ', and a critical fix then needs a second manager' : ''}.`,
+      );
+    }
+  }
+  if (row.items > 0 && (row.state === 'person' || row.person.length || row.problems.length))
+    next.push('A person reads the rows marked for a person and decides. Nothing runs.');
+  // No rows, but the reader left the notice to a person (the LIVE AI reader returned an unread answer): say so too.
+  if (row.items === 0 && row.person.length) next.push('A person reads the notice and decides. Nothing runs.');
+  // A hosted or not-ours row that no person confirmed yet is not "nothing": "Read a notice" asks for the confirmation
+  // before it records (ReadNotice `toAnswer`, the same test). Pilot mode records nothing, so it asks for none.
+  const unconfirmed =
+    viewer === 'pilot-reader'
+      ? []
+      : (row.register ?? []).filter((r) => (r.outcome === 'hosted' || r.outcome === 'not-ours') && !r.before);
+  if (unconfirmed.length)
+    next.push(
+      `A person confirms ${unconfirmed.map((r) => r.name).join(', ')} (hosted or not ours) before the notice is recorded.`,
+    );
+  if (row.state === 'nothing' && !next.length) next.push('No action is needed.');
+
+  const parts: Reading[] = [{ label: 'What', lines: what }];
+  if (why.length) parts.push({ label: 'Why', lines: why });
+  if (next.length) parts.push({ label: 'Next step', lines: next });
+  return { by: 'fields', parts };
+}

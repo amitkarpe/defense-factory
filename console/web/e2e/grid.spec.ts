@@ -1,4 +1,4 @@
-// The grid contract (docs/foundation/M1.md, section 5.3): G1 to G9, G12 and G13, on 12,000 mock lines.
+// The grid contract (docs/foundation/M1.md, section 5.3): G1 to G9 and G12 to G14, on 12,000 mock lines.
 // The page is a production build. The server is the real console server in MOCK, with the test module.
 import type { Route } from '@playwright/test';
 import {
@@ -355,6 +355,16 @@ test('G12: an empty list and a filter with no match say two different things', a
   await nothing.getByRole('button', { name: 'Clear the filter' }).click();
   await loaded(page, 5000);
   await expect(total(page)).toHaveText('12,000 lines');
+});
+
+test('G14: ?open= names a line past the first 200 rows: the page says so, and opens nothing', async ({
+  page,
+}) => {
+  // Only the first 200 rows are looked through. A deep link is not fetched by name (Codex P2 on #441).
+  await open(page, '/lines?open=line-05000');
+  await expect(page.locator('[data-part="open-missing"]')).toContainText('line-05000');
+  await expect(page.locator('[data-part="open-missing"]')).toContainText('in the first 200 rows');
+  await expect(page.locator('[data-part="explain"]')).toHaveCount(0);
 });
 
 test('G13: the same count and other lines: the export is refused', async ({ page, request }) => {

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
+import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
@@ -22,6 +23,7 @@ import {
   More,
   OutLink,
   PageLink,
+  ReadingPanel,
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
@@ -759,6 +761,11 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       <b>{answer.id}</b>
                     </p>
                   )}
+                  <ReadingPanel
+                    parts={
+                      explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
+                    }
+                  />
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>

@@ -304,6 +304,17 @@ export function readNotice(name: string, text: string, order = 0, sampleLog: Led
 }
 
 /**
+ * MOCK: two sample rows carry what only pilot mode and LIVE fill, so the list shows those lines in Sample too: one
+ * "handled before" line and the four answers. Fixed sample facts; they are not read from the file.
+ */
+const SAMPLE_EXTRAS: Record<string, Partial<NoticeRow>> = {
+  'earned-vim-notice.csv': {
+    handled: ['vim-minimal (CVE-2026-73077): handled before on 2026-11-10.'], // no server count: no sample server has vim-minimal now
+  },
+  'fleet-batches-notice.csv': { answers: { fix: 0, hosted: 0, notOurs: 1, person: 0 } },
+};
+
+/**
  * Pilot mode (Goal 41): one notice on the person's inventory, as the old pilot page read it (backend.ts, sampleBackend
  * with a pilot): the inventory is the one source of what is installed and of the register; a row that nothing can
  * answer goes to a person. Every row gets one of the four answers. An inventory that cannot be read refuses the notice.
@@ -472,7 +483,13 @@ export function noticeModule(source?: Source): ServerModule {
       const log = source ?? logSource(kit.mode);
       // Pilot mode (MOCK only): the person brings the notices, so the invented sample notices are not listed.
       const pilot = !live && !!process.env.DF_PILOT_INVENTORY;
-      const rows = live || pilot ? [] : sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
+      const rows =
+        live || pilot
+          ? []
+          : sampleNotices().map((f, order) => ({
+              ...readNotice(f.name, f.text, order),
+              ...SAMPLE_EXTRAS[f.name],
+            }));
       const list: ListDef<NoticeRow> = {
         rev: () => 'sample',
         rows: () => rows,

@@ -70,3 +70,23 @@ export function Fields(props: { fields: readonly { label: string; value: string;
     </dl>
   );
 }
+
+/** A short reading of one thing (What, Why, Next step): a label and its lines, one fact or one step each. */
+export function ReadingPanel(props: { parts: readonly { label: string; lines: readonly string[] }[] }) {
+  return (
+    <section aria-label="In plain words" data-part="explain" className="mb-4 space-y-2 text-sm">
+      {props.parts.map((part) => (
+        <div key={part.label} data-part={`explain-${part.label.toLowerCase().replace(' ', '-')}`}>
+          <p>
+            <strong>{part.label}.</strong>
+          </p>
+          <ul className="list-disc pl-5">
+            {part.lines.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        </div>
+      ))}
+    </section>
+  );
+}
