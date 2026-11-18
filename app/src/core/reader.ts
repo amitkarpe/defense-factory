@@ -157,8 +157,8 @@ export function readerRows(answer: Record<string, unknown>, text: string): { row
 /** How many times one question is asked when the model gives no usable answer. */
 export const READ_TRIES = 3;
 
-/** The Runtime answers 500 when the model gives no usable answer; a direct provider says "HTTP 500." or "HTTP 429." (busy). Only these are worth asking again; a refusal, a tool request, and a 400 or 401 (a bad request or key: it would fail again and spend the daily cap) are not. */
-export const isNoUsableAnswer = (e: unknown): boolean => /no usable answer|\(500\)|failed: HTTP (?:5\d\d|429)\b/.test(e instanceof Error ? e.message : String(e));
+/** The Runtime answers 500 when the model gives no usable answer; a direct provider says "HTTP 500.". Only these are worth asking again; a refusal, a tool request, a 429 (it asked us to wait: three tries at once would all fall inside the throttle window and spend three of the daily calls) and a 400 or 401 (a bad request or key) are not. */
+export const isNoUsableAnswer = (e: unknown): boolean => /no usable answer|\(500\)|failed: HTTP 5\d\d\b/.test(e instanceof Error ? e.message : String(e));
 
 /** The one JSON object in a model's text, or an error "no usable answer". */
 export function answerObject(out: string): Record<string, unknown> {

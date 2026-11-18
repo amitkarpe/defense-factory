@@ -111,6 +111,7 @@ async function askDirect(provider: "anthropic" | "openai", task: AgentTask, docu
   let raw: string;
   try {
     const res = await fetch(req.url, { method: "POST", headers: req.headers(key), body: JSON.stringify(req.body), signal: AbortSignal.timeout(60_000) });
+    if (res.status === 429) throw new Error(`The AI reader (${provider}) is rate limiting: try again in a minute.`); // not asked again at once: it would fall inside the same window
     if (!res.ok) throw new Error(`The AI reader (${provider}) failed: HTTP ${res.status}.`);
     raw = await res.text();
   } catch (e) {

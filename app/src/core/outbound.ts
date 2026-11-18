@@ -30,10 +30,11 @@ const PRIVATE_ADDRESS = /\b(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3
  */
 const IPV6 = /(?<![\w:.])(?:[0-9a-f:]*::[0-9a-f:]*(?:\d{1,3}(?:\.\d{1,3}){3})?|(?:[0-9a-f]{1,4}:){7}[0-9a-f]{1,4}|(?:[0-9a-f]{1,4}:){6}\d{1,3}(?:\.\d{1,3}){3})(?:%[^\s:]+)?(?![\w:])/gi;
 /**
- * Any resource id: letters (one or more words joined by "-"), then 8 to 17 hex characters: fsmt-…, pl-…, vpce-svc-…, tgw-attach-…, or a kind that does not exist yet.
- * One rule, not a list of names (the list was one short in four review rounds). The kind stays, the hex goes. CVE ids, dates and versions have no 8-hex tail.
+ * Any resource id: letters (one or more words joined by "-"), then one letters-and-digits token of 8 to 32 characters with at least one digit: fsmt-…, pl-…, vpce-svc-…,
+ * tgw-attach-…, an RDS id (db-ABC1…, upper case, letters beyond f), or a kind that does not exist yet. One rule, not a list of names (the list was one short in five review
+ * rounds). The kind stays, the tail goes. CVE ids, dates and versions have no such tail; a hyphenated word with no digit is not an id.
  */
-const RESOURCE_ID = /\b([a-z]{1,12}(?:-[a-z]{1,12})*)-[0-9a-f]{8,17}\b/gi;
+const RESOURCE_ID = /\b([a-z]{1,12}(?:-[a-z]{1,12})*)-(?=[0-9a-z]*\d)[0-9a-z]{8,32}\b/gi;
 /** What scrub() leaves of an ARN or an account number: an ARN of any partition and case (arn:aws-cn:, arn:aws-us-gov:, ARN:AWS:), an account written 1234-5678-9012. */
 const ARN = /\barn:[a-z0-9-]+:[^\s"'\\]*/gi;
 const DASHED_ACCOUNT = /(?<![\d-])\d{4}-\d{4}-\d{4}(?![\d-])/g;
