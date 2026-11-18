@@ -16,13 +16,13 @@ Use Amazon Bedrock AgentCore, deployed from code in `dfg38/` (agentcore-cli 1.0.
 | Part | What |
 |---|---|
 | Runtime and Harness | The reader (`reader_api`, `reader`) |
-| Gateway, Cedar policy, a Lambda | One read tool; default deny |
+| Gateway, Cedar policy, a Lambda | Two read-only tools: lab status (task `LABSTATUS`) and knowledge-base search (task `DOCS`); default deny |
 | Memory | `advisor` harness memory |
 | Managed knowledge base | Over `kb/corpus` |
 | Guardrail | Fails closed |
 | Trace | One per decision |
 
-All five milestones were proven live in the lab (12 Nov 2026). The **product** path uses only the reader Runtime tasks **EXTRACT, COMPARE and SUMMARIZE** (`bridge/agent.ts`), with a fallback to the old harness. The bridge calls it; the console does not. Memory, the knowledge base and the Gateway tool are proven but not yet called by the product.
+All five milestones were proven live in the lab (12 Nov 2026). The **product** path uses only the reader Runtime tasks **EXTRACT, COMPARE and SUMMARIZE** (`bridge/agent.ts`), with a fallback to the old harness. The bridge calls it; the console does not. Memory, the knowledge base and the two Gateway tools are proven but not yet called by the product: the bridge sends no tools.
 
 ## Consequences
 
