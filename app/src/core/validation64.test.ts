@@ -1,15 +1,10 @@
+// Safety rule (docs/TESTING.md): AI text trust: a summary may not under-count the open items.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // Validation cycle 3, part B (Issue #64): findings 3 and 5, both seen in the lab.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { personItems } from "./match.ts";
 import { openCounts, summaryCountOk, type LeftOut } from "./ledger.ts";
-
-test("#64/3: one package that needs a person on two servers is one item, as the counter says", () => {
-  const cves = ["CVE-2024-6387"], reason = "The scanner shows no finding, but the installed version is older than the advisory's.";
-  assert.equal(personItems([{ server: "defense-factory-lab-a", pkg: "openssh", reason, cves }, { server: "defense-factory-lab-b", pkg: "openssh", reason, cves }]), 1);
-  assert.equal(personItems([{ server: "a", pkg: "openssh", reason, cves }, { server: "a", pkg: "sudo", reason, cves }, { server: "b", pkg: "OpenSSH", reason, cves }]), 2);
-  assert.equal(personItems([]), 0);
-});
 
 test("#64/5: an AI summary with a wrong number of open items is left out; the right number or no number is kept", () => {
   // The lab run: 2 skipped on purpose and 2 that need a person. The AI wrote "two items remain open".

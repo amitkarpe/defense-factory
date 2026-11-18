@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: promotion rules: never critical, never a restart; a bad run resets the record.
 // Earned automation (Goal 11): the record of a fix type, the promotion, and what may start with no Approve.
 import { test } from "node:test";
 import assert from "node:assert/strict";

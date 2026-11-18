@@ -13,6 +13,7 @@ import { SAMPLE_SERVERS } from '../../../../app/src/core/samplenotice.ts';
 import { sampleBackend, type DropAnswer, type PendingFix } from '../../../../app/src/backend.ts';
 import { Refusal } from '../../kernel/auth.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
+import type { OperationCommand } from '../../kernel/module.ts';
 import type { Provider } from '../../kernel/module.ts';
 import {
   FILES_TOO_LARGE,
@@ -94,12 +95,24 @@ export const fixRun = change(
   (input) => `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}`,
   windowOf,
 );
-export const fixSecond = change(
-  'fix-second',
-  (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
-  () => 'notice:the second approval of a critical fix',
-  windowOf,
-);
+export const fixSecond = {
+  ...change(
+    'fix-second',
+    (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
+    () => 'notice:the second approval of a critical fix',
+    windowOf,
+  ),
+  // The manager who gave the first approval is refused here, before anything is stored: after the first move the
+  // request would be final ("Did not start"), and the other manager could no longer give the second approval.
+  mayDecide: (tx, input, actor) => {
+    const first = tx.get<{ approved_by: string | null }>(
+      "SELECT approved_by FROM commands WHERE action = 'operations.fix-run' AND json_extract(result, '$.pendingId') = ?",
+      input.pendingId,
+    );
+    if (first?.approved_by === actor.name)
+      throw new Refusal(403, 'The manager who gave the first approval cannot give the second one.');
+  },
+} satisfies OperationCommand<{ pendingId: string }>;
 export const fixDeclineSecond = change(
   'fix-decline-second',
   (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), reason: reason(fields(raw).reason) }),

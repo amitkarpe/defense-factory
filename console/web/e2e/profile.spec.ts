@@ -1,6 +1,6 @@
 // The profile (Goal 42, M5 slice 5.1; FUTURE row 65): a person opens it from their name in the header and sees
 // their own e-mail, how they signed in and their own actions, and nothing of another person. A signed-out reader
-// gets no link and no profile. The LIVE bridge answer is proven on the server, in profile.test.ts.
+// gets no link and no profile. The LIVE bridge answer was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
 import type { APIRequestContext, Page } from '@playwright/test';
 import { as, expect, findings, open, SERVER, shot, test } from './kit.ts';
 

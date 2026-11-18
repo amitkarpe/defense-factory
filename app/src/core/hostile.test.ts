@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a fooled AI reader cannot turn a real finding into safe; its rows are cut to a name and a version.
 // Threat model R5 and R2, steps 1 and 4 (Issue #99, Goal 20, milestone 2). Sample data only: no lab, no AWS, no AI reader.
 // The reader is replaced by the answer of a fooled reader; the deterministic side is real.
 import test from "node:test";

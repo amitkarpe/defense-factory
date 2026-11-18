@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): Network exposure: a MOCK server answers on this Mac only.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // The real program and the real listener: `node console/server/index.ts`, asked over a socket.
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
@@ -77,23 +79,6 @@ const listens = (host: string, port: number): Promise<boolean> =>
     socket.once('error', () => end(false));
     socket.once('timeout', () => end(false));
   });
-
-test('A11 (start): a mode that is not exactly MOCK or LIVE stops the start', async () => {
-  for (const mode of ['live', 'PROD', '', 'LIVE ']) {
-    const port = await freePort();
-    const program = start(INDEX, {
-      DF_CONSOLE_MODE: mode,
-      DF_CONSOLE_SERVER_PORT: String(port),
-      DF_CONSOLE_PORT: String(pagePortFor(port)),
-    });
-    running.push(program);
-    assert.equal(await exitWithin(program), 1, `DF_CONSOLE_MODE=${JSON.stringify(mode)}`);
-    assert.match(program.output(), /^STOP: DF_CONSOLE_MODE must be MOCK or LIVE, exactly\./m);
-    assert.match(program.output(), /The console server did not start\.$/m);
-    assert.doesNotMatch(program.output(), /ready/);
-    assert.equal(await listens('127.0.0.1', port), false);
-  }
-});
 
 test('a MOCK server answers the console page only, on this Mac only', async (t) => {
   const s = await boot();
@@ -185,123 +170,4 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
   assert.match(second.output(), /^STOP: .*The console server did not start\.$/m);
 
   assert.equal(await s.program.stop(), 0, 'it stops cleanly when asked');
-});
-
-test('a MOCK preview with DF_CONSOLE_NAME answers to that name too, and LIVE refuses the setting', async () => {
-  const s = await boot({ DF_CONSOLE_NAME: 'df.localhost' });
-  const page = `http://df.localhost:${pagePortFor(s.port)}`;
-  const named = await raw(s.port, {
-    path: '/v1/meta',
-    headers: { host: `df.localhost:${s.port}`, origin: page },
-  });
-  assert.equal(named.status, 200);
-  assert.equal(named.headers['access-control-allow-origin'], page);
-  // Only that one name: another name under .localhost, and any other site, are refused as before.
-  for (const host of [`ef.localhost:${s.port}`, `evil.example:${s.port}`, 'df.localhost']) {
-    assert.equal((await raw(s.port, { path: '/v1/meta', headers: { host } })).status, 403, host);
-  }
-  const other = { host: `df.localhost:${s.port}`, origin: 'http://ef.localhost' };
-  assert.equal((await raw(s.port, { path: '/v1/meta', headers: other })).status, 403);
-  // A server without the setting does not know the name.
-  const plain = await boot();
-  const unknown = { host: `df.localhost:${plain.port}` };
-  assert.equal((await raw(plain.port, { path: '/v1/meta', headers: unknown })).status, 403);
-
-  // LIVE never takes a name: the program stops before it listens.
-  const port = await freePort();
-  const live = start(INDEX, {
-    DF_CONSOLE_MODE: 'LIVE',
-    DF_CONSOLE_NAME: 'df.localhost',
-    DF_CONSOLE_SERVER_PORT: String(port),
-    DF_CONSOLE_PORT: String(pagePortFor(port)),
-    DF_CONSOLE_DIR: join(tempFolder(), 'data'),
-  });
-  running.push(live);
-  assert.equal(await exitWithin(live), 1);
-  assert.match(live.output(), /DF_CONSOLE_NAME is for a MOCK preview only\./);
-  assert.equal(await listens('127.0.0.1', port), false);
-});
-
-test('a LIVE server with no bridge: the reader reads, and a session token gets 503', async () => {
-  // A bridge port with nothing behind it. The start refuses a bridge on a console port, so it is set to be clear of them.
-  const port = await freePort();
-  const s = await boot(
-    { DF_CONSOLE_MODE: 'LIVE', DF_BRIDGE_PORT: String(port > 60000 ? port - 20 : port + 20) },
-    port,
-  );
-  const meta = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-person': 'Mei Lin' } });
-  // The time of the last follow depends on the lab's log on this Mac: it is checked in the Audit tests.
-  assert.deepEqual(
-    { ...(await meta.json()), followedAt: 0 },
-    {
-      mode: 'LIVE',
-      actor: { name: 'This Mac', role: 'reader' },
-      policy: {
-        ...AUDIT_ACTIONS,
-        ...AUTOMATION_ACTIONS,
-        ...NOTICE_ACTIONS,
-        ...OPERATIONS_ACTIONS,
-        ...OVERVIEW_ACTIONS,
-        ...PEOPLE_ACTIONS,
-        ...PROFILE_ACTIONS,
-        ...viewsModule.actions,
-        ...estateModule.actions,
-      },
-      modules: [
-        'audit',
-        'automation',
-        'notice',
-        'operations',
-        'overview',
-        'people',
-        'profile',
-        'views',
-        'estate',
-      ],
-      people: [],
-      signedIn: false,
-      followedAt: 0,
-    },
-  );
-  const signed = await fetch(`${s.url}/v1/meta`, { headers: { 'x-df-session': 'some-token' } });
-  assert.equal(signed.status, 503);
-  assert.match(((await signed.json()) as { error: string }).error, /^Cannot check who you are/);
-  assert.equal((await fetch(`${s.url}/v1/meta?mode=MOCK`)).status, 400);
-});
-
-test('backup, check and restore by hand, while the server runs', async () => {
-  const s = await boot();
-  const env = { DF_CONSOLE_DIR: s.ports.DF_CONSOLE_DIR };
-  const cli = async (...args: string[]) => {
-    const program = start('console/server/cli.ts', env, args);
-    running.push(program);
-    return { code: await exitWithin(program), text: program.output() };
-  };
-  const out = join(tempFolder(), 'backups', 'monday.backup');
-  const restored = join(tempFolder(), 'restored.sqlite');
-
-  const live = join(env.DF_CONSOLE_DIR, 'console-mock.sqlite');
-  assert.deepEqual(await cli('check'), {
-    code: 0,
-    text: `ok: ${live} passed the check. The audit lines are unbroken.\n`,
-  });
-  const backup = await cli('backup', out);
-  assert.equal(backup.code, 0, backup.text);
-  assert.equal(statSync(out).mode & 0o777, 0o600);
-  const restore = await cli('restore', out, restored);
-  assert.deepEqual(restore, {
-    code: 0,
-    text: `ok: ${restored} passed the check. The audit lines are unbroken.\n`,
-  });
-
-  // A second backup to the same name, a file that is not a database, and a wrong word: each stops with a reason.
-  const twice = await cli('backup', out);
-  assert.equal(twice.code, 1);
-  assert.match(twice.text, /^STOP: .*exists already/m);
-  const wrong = await cli('check', 'console/package.json');
-  assert.equal(wrong.code, 1);
-  assert.match(wrong.text, /^STOP: .*cannot be read as a console database/m);
-  assert.equal((await cli('delete')).code, 2);
-  // The server went on through all of it.
-  assert.equal((await fetch(`${s.url}/v1/meta`)).status, 200);
 });

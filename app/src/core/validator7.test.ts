@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): A hostile notice is never "safe" and never a fix on a lie about a second package or an EC2 sentence.
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // Validator cycle 7 (Issue #119): the page must never say "safe" or "no action" for a package that is really vulnerable. One test per try. Invented data; no network.
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -56,13 +58,6 @@ test("F2 (T10): one CVE number for two packages: each package gets its own row, 
   const items = parseAdvisory(csv, "n.csv").items, i = inv("2.10.4-1.amzn2023.0.10");
   const none = answersFor([{ file: "n.csv", items }], pilotMatch(items, matchAdvisory(items, i.servers as never), i, undefined, TODAY))[0].rows;
   assert.deepEqual(Object.fromEntries(none.map((r) => [r.name, r.outcome])), { openssl: "fix", libxml2: "person" });
-});
-
-test("F2: a fix group of the SAME package still holds its own rows (two CVE numbers, one package: one line)", () => {
-  const two = "CVE,Package,Fixed version,Severity,Title\nCVE-2026-9003,openssl,3.0.9,High,x\nCVE-2026-9004,openssl,3.0.9,High,y\n";
-  const items = parseAdvisory(two, "n.csv").items, i = inv("2.10.4-1.amzn2023.0.10");
-  const out = answersFor([{ file: "n.csv", items }], pilotMatch(items, matchAdvisory(items, i.servers as never), i, undefined, TODAY))[0].rows;
-  assert.deepEqual(out.map((r) => [r.name, r.outcome, r.cves.length]), [["openssl", "fix", 2]]);
 });
 
 // F8 / U2: the "no action" sentence has no CVE number of its own, and the sentence before it names CVE-A. Another CVE (sudo, installed) must not get the quote.

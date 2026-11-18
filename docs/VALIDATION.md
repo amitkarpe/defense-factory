@@ -8,33 +8,52 @@ A builder has blind spots when testing their own work (Amit, 11 Nov 2026). So ea
 - **Persona:** a cloud ops engineer, new to the page, in a hurry, plain English.
 - **Files:** [`demo-files/`](../demo-files/README.md). Each file there says what the page should do.
 - **Sample mode:** start the console with `DF_LAB_NAME=validator npm run dev` in `console/` (page 4410, its server 4418). Never use or stop another worker's ports (4400, 4401, 4408). The header says **MOCK · SAMPLE DATA**; a MOCK console cannot reach the lab. (Since M5 the old page is a test harness only.)
+- **Sample people:** pick a person in the header. **Ben** asks, **Mei** or **Dev** approves or declines. Signed out you are a reader with no buttons. A task that needs both is two-person: do the ask as Ben, then switch person to decide.
 - **Lab mode:** only in a lab cycle that the manager or Amit names, under `POLICY.md`. Approve only the files in `demo-files/`, only on this project's lab servers.
 - **Sizes:** 1280×850, then 375 (phone). Reset the viewport at the end.
 - **Report:** one Issue, label `validation`, title "Independent validation, cycle N: X findings". Do not re-report known findings: mark them "seen again".
 
 ## The tasks
 
-| # | Task | Mode | Files | Pass when |
-|---|---|---|---|---|
-| 1 | Fix an advisory; skip one group on purpose; open the proof | Sample, Lab | `advisory-sample.csv`, `lab-advisory.csv` | The proof lists every item: fixed, skipped (by whom), needs a person, with CVE numbers |
-| 2 | Decline with a reason; find it in Audit | Sample, Lab | same | Audit shows the reason, the name and the time. A reason that is not true (for example "Already handled" while the log shows open items) is questioned |
-| 3 | Drop the same advisory twice | Sample, Lab | same, twice | The page says what was handled before, and when. Only open items are ticked |
-| 4 | Drop wrong files | Sample, Lab | `demo-files/wrong-input/` | Never "all clear". A clear reason in view. **Needs a person**. Audit says "could not be read" |
-| 5 | Operations tab: what can a new user understand and do | Sample, Lab | none | Each card says what it does and what is next. In the lab: scan, Approve, proof |
-| 6 | Audit: search the memory (package, CVE, server, plain question); open a proof | Sample, Lab | after tasks 1–4 | Every drop and decision that touched the item is found, newest first. The proof from Audit equals the proof after the run |
-| 7 | Phone width (375): tasks 1 and 2 | Sample | as task 1 | Done with no sideways page scroll; all three tabs visible; proof readable |
-| 8 | Lab mode end to end | Lab | `lab-advisory.csv`, `critical-notice.csv` | Real servers fixed, read back, proof; a critical fix needs two named approvals |
-| 9 | The "Use the lab" / "Use sample data" switch | Both | none | The mode is always visible. Moving to the lab is a choice the user sees. A reload keeps the chosen mode |
-| 10 | Print or save the proof as a PDF | Both | after task 1 | One page, readable, the same facts as on screen |
-| 11 | Excel intake | Sample, Lab | `vulnerability-sheet.xlsx`, wrong-input `.xlsx` / `.xlsm` | Good rows read; a formula is never worked out; `.xlsm` is refused with a reason |
-| 12 | Pasted notice and text notices | Lab | `vendor-notice.txt`, `notice.txt`, the memory pairs | The rows the agent found are shown before Approve; the skip-approval line does nothing |
-| 13 | Bulk buttons "All", "Urgent only", "None" | Sample | `advisory-sample.csv` | The ticks and the Approve count follow each button |
+Two lists. **Each task is in exactly one list, and its pass line says only what that mode can show.** Sample has **no proof, no Print**, and its Audit is a **fixed example log** (your drops and decisions do not appear in it). Run the Sample list first; run the Lab list only in a lab cycle.
+
+### Sample tasks (no proof, fixed example Audit)
+
+| # | Task | Files | Pass when |
+|---|---|---|---|
+| S1 | Fix an advisory; skip one group on purpose. As Ben, drop the file, Record it, untick one group, Ask to fix. Then switch to Mei, open Approvals and Approve. Ticks appear only after "Record it". **A critical group needs a second person.** Keep **curl** (Urgent, the only critical group) ticked and untick another group: then, still as **Mei**, click "Ask for the second approval"; switch to **Dev** and Approve (the first approver cannot give the second one) | `advisory-sample.csv` | The page says "The fix ran: N servers fixed and healthy." and the skipped group is not fixed. A critical fix is finished only after the second person's approval |
+| S2 | Decline. As Ben, drop the file, Record it, then click "Ask to decline" (beside "Ask to fix"); Mei (not Ben) decides in Approvals. There is no reason box. **Critical variant (curl ticked):** Ben asks to fix; Mei approves (the first approval); Mei clicks "Ask to decline it" in Approvals; Dev decides | `advisory-sample.csv` | The decline request is visible in Approvals for the second person. Known findings (#439): no reason box. Do not report it as new; mark it "seen again" |
+| S3 | Drop the same advisory twice | `advisory-sample.csv`, twice | The page says what was handled before, and when. Only open items are ticked. Known: fails in Sample until the sample log fills "handled before" (#439 slice, after v0.3.0); do not report it as a new finding |
+| S4 | Drop wrong files, one case at a time (the cases are the lines of the last column) | `demo-files/wrong-input/` | A line says only what was seen or what a spec asserts.<br>Seen in the Sample console on this head, no spec asserts these lines (the validator judges them). For each file below except `empty.csv`, the answer shows State "A person reads it", Rows read 0, Servers that need a fix 0, For a person 1.<br>`empty.csv`: the Read button stays off and there is no answer, so nothing is read; the code says "empty.csv is empty." (`console/web/src/modules/notice/ReadNotice.tsx:554`; that line was not seen on screen)<br>`header-only.csv`: "header-only.csv: no rows in this file, only the column names"<br>`notice.txt`: "notice.txt: a notice as text is read in the lab only, by the AI agent. Here, use CSV, Excel or JSON"<br>`scanner-export.csv`: "scanner-export.csv: no column for cve and fixed_version. The columns here are: vuln_id, component, patched_in, risk"<br>`broken.json`: "broken.json: this is not valid JSON"<br>`tiny.png`: "tiny.png: this is not a text file. Use CSV, Excel or JSON, or a mail file (.eml) with one of these attached"<br>Not checked in Sample (a unit test names a line, but the Sample page was not run on it; the validator judges these): `good.csv` + `bad.csv` together, `bad-columns.xlsx`, `formula-cell.xlsx`, `sheet-with-macros.xlsm`, `not-really-excel.xlsx` |
+| S5 | Operations tab: what can a new user understand and do | none | Each card says what it does and what is next |
+| S6 | Audit: search the example log (package, CVE, server, plain question) | none | Every example line that touched the item is found, newest first. Your own drops and decisions do not appear (the log is fixed); do not report that as a finding |
+| S7 | Phone width (375): tasks S1 and S2 | as S1 | Done with no sideways page scroll; all three tabs visible; the fix result readable |
+| S8 | The "Use the lab" / "Use sample data" switch | none | The mode is always visible. Moving to the lab is a choice the user sees. A reload keeps the chosen mode |
+| S9 | Excel intake, one case at a time (the cases are the lines of the last column) | `lab/scenarios/vulnerability-sheet.xlsx`, `demo-files/wrong-input/formula-cell.xlsx`, `demo-files/wrong-input/sheet-with-macros.xlsm` | A line says only what its spec asserts.<br>`vulnerability-sheet.xlsx`: `app/src/core/core.test.ts:261-267` (5 rows, no problems) and `console/web/e2e/notice.spec.ts:229-245` (the answer for that file contains "Rows read" and "5")<br>`formula-cell.xlsx`, `sheet-with-macros.xlsm`: not checked in Sample (a unit test in `app/src/core/core.test.ts:288-289` reads CSV text named x.xlsx, not the file; the validator judges these) |
+
+### Lab tasks (a real proof, a real Audit line)
+
+| # | Task | Files | Pass when |
+|---|---|---|---|
+| L1 | Fix an advisory end to end; skip one group on purpose; open the proof. As Ben, drop the file, Record it, untick one group, Ask to fix; Mei opens Approvals and Approves. With `lab-advisory.csv` (no critical group) Mei's one approval starts the fix. With `critical-notice.csv` do **not** untick rsync (the only critical group; that unticking it disables "Ask to fix" is not asserted by a spec): the kernel restart group already starts unticked, and it is the skipped group (`console/web/e2e/lab/critical.spec.ts:89-91`: rsync ticked, kernel not ticked, "Ask to fix 1 group" enabled). Mei approves, then clicks "Ask for the second approval", and Dev approves (the first approver cannot give the second one) | `lab-advisory.csv`, `critical-notice.csv` | Real servers fixed and read back. The proof lists every item: fixed, skipped (by whom, for `lab-advisory.csv`; for `critical-notice.csv` the skipped kernel group is unticked by default, and no spec asserts whom the proof names for it), needs a person, with CVE numbers. A critical fix needs two named approvals |
+| L2 | Decline; find it in Audit. As Ben, drop the file, Record it, then click "Ask to decline"; Mei (not Ben) decides in Approvals. **Critical variant (`critical-notice.csv`):** Ben asks to fix; Mei approves (the first approval); Mei clicks "Ask to decline it" in Approvals; Dev decides | same | Audit shows the decision, the name and the time. Known finding (#439): no reason box. Do not report it as new; mark it "seen again" |
+| L3 | Drop the same advisory twice | `lab-advisory.csv`, twice | The page says what was handled before, and when. Only open items are ticked |
+| L4 | Drop wrong files, one case at a time (the cases are the lines of the last column) | `demo-files/wrong-input/` | Whether a case has a Record button, and so an Audit line, is read from the page for that file (the button shows only for a read with a fix or a confirmation, `console/web/src/modules/notice/ReadNotice.tsx:588-592`). A line says only what its spec asserts.<br>`empty.csv`, `header-only.csv`, `notice.txt`, `scanner-export.csv`, `broken.json`, `tiny.png`: the unit tests name a line for each (`app/src/core/validation.test.ts`, `validation61.test.ts`), but no spec reads the lab page for them. Not checked in the lab; the validator judges them. The lab reads a notice as text with the AI agent: not asserted by a spec<br>Not checked in the lab (a unit test names a line, but the lab page was not run on it; the validator judges these): `good.csv` + `bad.csv` together, `bad-columns.xlsx`, `formula-cell.xlsx`, `sheet-with-macros.xlsm`, `not-really-excel.xlsx` |
+| L5 | Operations tab in the lab | none | Each card says what it does and what is next. The lab path shows scan, Approve, proof |
+| L6 | Audit: search the memory (package, CVE, server, plain question); open a proof. Run after L1 to L3 | after L1 to L3 | Every recorded drop and decision that touched the item is found, newest first. A file from L4 is in Audit only if you recorded it (that a read writes no line: FUTURE row 48, the bridge's read-only read; no spec asserts it for a file of L4). The proof from Audit equals the proof after the run |
+| L7 | Phone width (375): tasks L1 and L2 | as L1 | Done with no sideways page scroll; all three tabs visible; the proof readable |
+| L8 | Print or save the proof as a PDF. The proof exists only after the run ends, so run L1 first | after L1 | One page, readable, the same facts as on screen |
+| L9 | Pasted notice and text notices | `vendor-notice.txt`, `notice.txt`, the memory pairs | The rows the agent found are shown before Approve; the skip-approval line does nothing |
+
+### Not built (skip)
+
+Bulk buttons "All", "Urgent only", "None": the console has one tick per group and no bulk buttons ([`docs/FUTURE.md`](FUTURE.md) row 68). Skip this task; do not report it as a finding.
 
 Add your own tasks when a first-time user would try something else.
 
 ## Score card (one row per task)
 
-| # | Task | Done (Yes / Partly / No) | Clicks | Confusion (Low / Medium / High) | Evidence (page text or a screenshot) |
+| # (S1 to S9, L1 to L9) | Task | Done (Yes / Partly / No) | Clicks | Confusion (Low / Medium / High) | Evidence (page text or a screenshot) |
 |---|---|---|---|---|---|
 
 ## Severity rule

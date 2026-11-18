@@ -151,16 +151,17 @@ test('lab: rule checks. Prowler reads the account; the fixed fixes on our own re
   const proof = mei.getByRole('dialog');
   await expect(proof).toContainText(fixes);
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
-  // One field for each finding of the proof, and the count of the rows that the approved fixes were picked for.
+  // One field for each finding of the proof. "Picked" counts findings, not fixes: one open security group rule fails two
+  // Prowler rules, so it is two findings and one fix (run 7, 6r: 5 findings picked for 4 fixes).
   const findings = proof.locator('dt', { hasText: /^Finding \d+$/ });
   expect(await findings.count()).toBeGreaterThanOrEqual(changes);
-  await expect(field(proof, 'Picked')).toHaveText(
-    new RegExp(`^${changes} of \\d+ findings? picked for a fix$`),
-  );
-  // No picked row still fails, and the open ingress rule on 3389 is one of them, PASS after the fix.
   const picked = proof.locator('dd', { hasText: /Picked for a fix\.$/ });
   const pickedCount = await picked.count();
   expect(pickedCount).toBeGreaterThanOrEqual(changes);
+  await expect(field(proof, 'Picked')).toHaveText(
+    new RegExp(`^${pickedCount} of \\d+ findings? picked for a fix$`),
+  );
+  // No picked row still fails, and the open ingress rule on 3389 is one of them, PASS after the fix.
   for (const one of await picked.all()) await expect(one).not.toHaveText(/FAIL after\. Picked/);
   await expect(
     proof.locator('dd', { hasText: 'ec2_securitygroup_allow_ingress_from_internet_to_tcp_port_3389' }),

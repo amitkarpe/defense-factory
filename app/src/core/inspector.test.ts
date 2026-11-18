@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: a closed finding alone never closes a row.
 // Amazon Inspector's closed findings as a source of the fixed version (Goal 20 phase B step 3, Issue #99). Invented names and numbers; no network, no AWS.
 import test from "node:test";
 import assert from "node:assert/strict";

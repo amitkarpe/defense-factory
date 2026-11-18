@@ -1,3 +1,4 @@
+// Safety rule (docs/TESTING.md): The asker never approves. Here: a test confirmation counts only in test mode, and unchecked data never starts a fix by itself.
 // The Codex P1 findings on earlier pull requests (triage on Issue #66) that live in the shared core.
 import { test } from "node:test";
 import assert from "node:assert/strict";

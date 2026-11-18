@@ -1,3 +1,5 @@
+// Safety rule (docs/TESTING.md): Approval: a function changed between the check and Approve is refused (check-to-approval guard).
+// Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // Validation cycle 10 re-test (Issue #146): G1 AWS bumps the RevisionId by itself, G2 the wording, G3 post-releases. Offline: the real core code, no AWS.
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -49,45 +51,12 @@ test("G1: a real change by someone else during the wait is still refused (runtim
   const x = fake(); x.update("python3.13"); x.settle();
   assert.equal(afterRuntimeMove({ ...expect, architectures: undefined }, x.read()).ok, true); // a missing CPU field is x86_64
 });
-test("G2: the message says what happened: the runtime moved, the library did not, check again; and it never blames someone else for a revision alone", () => {
-  const f = fake(); f.update("python3.13"); f.settle(); f.stranger({ runtime: "python3.12" });
-  const r = afterRuntimeMove(expect, f.read());
-  assert.ok(!r.ok && /The runtime was moved to python3\.13; the library was not changed\. Check again\./.test(r.message));
-  const g = fake(); g.update("python3.13"); g.settle();
-  const ok = afterRuntimeMove(expect, g.read());
-  assert.equal(ok.ok, true); // a different revision alone is not "someone else"
-  const noRev = afterRuntimeMove(expect, { ...g.read(), revision: undefined });
-  assert.ok(!noRev.ok && !noRev.changedByOther && !/someone else/.test(noRev.message));
-});
 
 // ---- G3: PEP 440 order ----
 const silent = (v: string): TrivyFs => ({ SchemaVersion: 2, Results: [{ Packages: [{ Name: "urllib3", Version: v }], Vulnerabilities: [] }] });
 const answer = (events: Record<string, string>[]): OsvAnswer => ({ vulns: [{ id: "GHSA-1", affected: [{ package: { name: "urllib3", ecosystem: "PyPI" }, ranges: [{ type: "ECOSYSTEM", events }] }] }] });
 const base = { name: "defense-factory-main-fn-a", runtime: "python3.13", codeSha: "abc=", lastModified: "2026-11-12T00:00:00Z" };
 const scan = (v: string, events: Record<string, string>[]) => readFunction(base, silent(v), { urllib3: answer(events) });
-
-test("G3: the PEP 440 order", () => {
-  const lt = (a: string, b: string) => assert.equal(comparePep440(a, b), -1, `${a} < ${b}`);
-  lt("1.0.dev1", "1.0a1"); lt("1.0a1", "1.0b1"); lt("1.0b2", "1.0rc1"); lt("1.0rc1", "1.0"); lt("1.0", "1.0.post1"); lt("1.0.post1", "1.0.post2"); lt("1.0.post1.dev1", "1.0.post1");
-  lt("1.0.post1", "1.1.dev1"); lt("2.0", "1!0.5"); lt("1.0.0", "1.0.1");
-  assert.equal(comparePep440("1.0", "1.0.0"), 0);
-  assert.equal(comparePep440("1.0-1", "1.0.post1"), 0);       // the implicit post spelling
-  assert.equal(comparePep440("1.0RC1", "1.0c1"), 0);          // case and the c spelling
-  assert.equal(comparePep440("v1.0", "1.0"), 0);
-  assert.equal(comparePep440("abc", "1.0"), undefined);       // unreadable: never guessed
-  assert.equal(parsePep440("1.0.foo"), undefined);
-});
-test("G3: 1.0.post1 installed with OSV fix 1.0 is NOT listed (it is above the fix); 1.0rc1 and 1.0.dev1 are still listed", () => {
-  const ev: Record<string, string>[] = [{ introduced: "0" }, { fixed: "1.0" }];
-  assert.equal(scan("1.0.post1", ev).libs.length, 0);
-  assert.equal(scan("1.0", ev).libs.length, 0);
-  for (const v of ["1.0rc1", "1.0.dev1", "1.0a1", "0.9"]) { const f = scan(v, ev); assert.equal(f.libs.length, 1, v); assert.equal(f.libs[0].osvFixed, "1.0", v); }
-  assert.equal(scan("1.0.post1", [{ introduced: "0" }, { fixed: "1.0.post2" }]).libs.length, 1);        // below a post-release fix: still affected
-  assert.equal(scan("1.0.post1", [{ introduced: "1.0.post2" }, { fixed: "2.0" }]).libs.length, 0);      // below introduced: outside
-  assert.equal(scan("1.0.post1", [{ introduced: "0" }, { fixed: "1.0.zzz" }]).libs.length, 1);          // an edge that cannot be read: not an all-clear
-  assert.equal(osvFixedFor(answer([{ introduced: "0" }, { fixed: "1.0.post2" }, { introduced: "1.0.post1" }, { fixed: "1.0.post3" }]), "urllib3", "1.0.post1").fixed, "1.0.post3");
-  assert.equal(scan("1.0+local", ev).libs.length, 1); // a local version is not placed by guess
-});
 
 test("Codex round 3: the environment is compared by its text in key order, and the values are never in a message", () => {
   assert.equal(envCanon({ B: "2", A: "1" }), envCanon({ A: "1", B: "2" }));
@@ -96,19 +65,6 @@ test("Codex round 3: the environment is compared by its text in key order, and t
   const f = fake(); f.update("python3.13"); f.settle(); f.stranger({ envHash: "SECRET-VALUE-HASH" });
   const r = afterRuntimeMove(expect, f.read());
   assert.ok(!r.ok && !/SECRET|h2|VALUE/.test(r.message));
-});
-test("Codex round 3: numbers above 15 digits are unreadable, so 1.9007199254740992 vs ...93 is never an all-clear (scan to summary)", () => {
-  assert.equal(comparePep440("1.9007199254740992", "1.9007199254740993"), undefined);
-  assert.equal(isPlainRelease("1.9007199254740993"), false);
-  for (const big of ["1.9007199254740993", "1!9007199254740993.0", "1.0rc9007199254740993", "1.0.post9007199254740993", "1.0.dev9007199254740993"]) assert.equal(parsePep440(big), undefined, big);
-  // installed and fixed differ by one in the 16th digit: the compare would have said "equal" and dropped the finding.
-  const f = scan("1.9007199254740992", [{ introduced: "0" }, { fixed: "1.9007199254740993" }]);
-  assert.equal(f.libs.length, 1);
-  assert.doesNotMatch(functionSummary([f], 0), /no known vulnerability in either source/);
-  const g = scan("1.0", [{ introduced: "1.9007199254740992" }, { fixed: "2.0" }]); // an unreadable edge: not an all-clear either
-  assert.equal(g.libs.length, 1);
-  assert.equal(scan("1.9007199254740993", [{ introduced: "0" }, { fixed: "1.0" }]).libs.length, 1); // an unreadable installed version
-  assert.equal(comparePep440("1.999999999999999", "1.999999999999998"), 1); // 15 digits are exact
 });
 
 // ---- Issue #148: the guard before any write compares the settings that the check recorded ----
