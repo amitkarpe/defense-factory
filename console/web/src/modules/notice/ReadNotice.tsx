@@ -775,8 +775,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>
               ))}
-              {/* A reading only reads. Once a person records the notice, the record is a write, so the line goes. */}
-              {!recorded && (
+              {/* A reading only reads. The line goes once a person records the notice (a record is a write) and when a
+                  mail of the mail folder was read: `read` then moves that mail into "read" (a write), so the page must not deny it. */}
+              {!recorded && !(mail && live) && (
                 <p data-part="explain-nothing-written">
                   <b>{NOTHING_WRITTEN}</b>
                 </p>

@@ -55,6 +55,8 @@ test.describe('lab: the test mailbox', () => {
     await expect(field(found, 'Rows read')).not.toHaveText('0', { timeout: 2 * 60_000 });
     // A table needs no AI reader, as on the old page.
     await expect(field(found, 'AI reader')).toHaveCount(0);
+    // Reading a mail of the folder moves it into "read" (a write), so the page does not say "Nothing has been written." (#468).
+    await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveCount(0);
     await ben.screenshot({ path: `${SHOTS}/c-mb3-read.png`, fullPage: true });
   });
 });
