@@ -105,7 +105,12 @@ test('lab: an Excel file gives the right list; three files at once give one list
   );
   await expect(field(found, 'Servers that need a fix')).toHaveText('2');
   // A fix in two files is one row, not two: each CVE number is read once (the old page counted one box per fix).
-  for (const name of expected) await expect(found.getByText(new RegExp(`${name} → `))).toHaveCount(1);
+  // The check is on the Fix field only (its dd lines). The reading in plain words repeats "pkg → version" in its What
+  // line, and that is a list item, not a Fix line, so it must not be counted here.
+  // contract: the Fix field's dd text starts with "<package> → " (ReadNotice.tsx noticeFields).
+  for (const name of expected) {
+    await expect(found.locator('dd', { hasText: new RegExp(`^${name} → `) })).toHaveCount(1);
+  }
   // Only the CSV names the kernel, so it joins the list: one fix more than the sheet alone offered.
   await expect(found).toContainText(/kernel → /);
   await expect(field(found, '🩹 Fix')).toHaveText(String(expected.length + 1));
