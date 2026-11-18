@@ -1,15 +1,17 @@
-// The AI agent: a reader on Amazon Bedrock AgentCore with no tools.
+// The AI agent: a reader on Amazon Bedrock AgentCore with no tools, or (DF_AI_PROVIDER=anthropic|openai) a direct provider with no tools.
 // It turns a free-text notice into rows, and writes a short summary of a finished run.
 // Its answer is data. The bridge checks every row again, and the scanner decides what is affected.
 // It never sees an account number or a resource identifier, and it cannot start anything.
 
+import { readFileSync } from "node:fs";
 import { AI_OFF, AI_OFF_WHY, PROFILE, REGION, aws, clean } from "./aws.ts";
 import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
 import { agentDollars, showAgentUse, showDollars } from "../app/src/core/agentcost.ts";
 import { createFeed } from "../app/src/core/agentfeed.ts";
 import type { AgentTask } from "../app/src/core/agentsteps.ts";
-import { AGENT_TEXT_LIMIT, askAgain, compareDocument, readerRows, wrapDocument, type ReaderRow } from "../app/src/core/reader.ts";
+import { AGENT_TEXT_LIMIT, answerObject, askAgain, compareDocument, readerRows, wrapDocument, type ReaderRow } from "../app/src/core/reader.ts";
+import { DEFAULT_DAILY_CALLS, DEFAULT_MODEL, KEY_NAME, providerAnswer, providerOf, providerRequest, takeCall, type Provider } from "../app/src/core/outbound.ts";
 
 export { AGENT_TEXT_LIMIT };
 
@@ -77,9 +79,50 @@ async function load(): Promise<boolean> {
   } catch { return false; }
 }
 
+// ---------- a direct provider (Issue #474): DF_AI_PROVIDER=anthropic|openai. The default is agentcore. ----------
+// The key comes from the environment (the bridge start loads ../.env). Only the NAME of a missing key is ever shown.
+const calls = { day: "", n: 0 };
+const dailyCap = () => { const n = Number(process.env.DF_AI_DAILY_CALLS); return process.env.DF_AI_DAILY_CALLS && Number.isInteger(n) && n >= 0 ? n : DEFAULT_DAILY_CALLS; };
+const stopped = () => `The AI reader stopped: today's limit of ${dailyCap()} calls is reached.`;
+let promptText: string | null = null;
+/** The same system prompt as the AgentCore harness. */
+const systemPrompt = () => promptText ??= readFileSync(new URL("../dfg38/app/reader/system-prompt.md", import.meta.url), "utf8");
+const directProblem = (p: "anthropic" | "openai"): string => {
+  if (!process.env[KEY_NAME[p]]) return `The AI reader has no key: ${KEY_NAME[p]} is not set.`;
+  const day = new Date().toISOString().slice(0, 10);
+  return calls.day === day && calls.n >= dailyCap() ? stopped() : "";
+};
+
+/** One question to the provider: plain fetch, no SDK, no tools. The key is in a header and nowhere else; no header and no body is logged. */
+async function askDirect(provider: "anthropic" | "openai", task: AgentTask, document: string, use: AgentUse, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
+  const key = process.env[KEY_NAME[provider]];
+  if (!key) throw new Error(`The AI reader has no key: ${KEY_NAME[provider]} is not set.`);
+  if (!takeCall(calls, dailyCap(), Date.now())) throw new Error(stopped());
+  model = process.env.DF_AI_MODEL || DEFAULT_MODEL[provider];
+  const req = providerRequest(provider, model, systemPrompt(), wrapDocument(task, document));
+  use.calls += 1;
+  let raw: string;
+  try {
+    const res = await fetch(req.url, { method: "POST", headers: req.headers(key), body: JSON.stringify(req.body), signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`The AI reader (${provider}) failed: HTTP ${res.status}.`);
+    raw = await res.text();
+  } catch (e) {
+    throw new Error(/^The AI reader \(/.test((e as Error).message) ? (e as Error).message : `The AI reader (${provider}) could not be reached.`);
+  }
+  let answer: ReturnType<typeof providerAnswer>;
+  try { answer = providerAnswer(provider, JSON.parse(raw)); } catch { throw new Error("The AI reader gave no usable answer."); }
+  use.tokensIn += answer.tokensIn; use.tokensOut += answer.tokensOut;
+  const usd = agentDollars(model, answer.tokensIn, answer.tokensOut);
+  emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn: answer.tokensIn, tokensOut: answer.tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
+  return answerObject(answer.out);
+}
+
 /** Why the agent cannot be used right now, or "" when it can. */
 export async function agentProblem(): Promise<string> {
   if (AI_OFF) return AI_OFF_WHY;
+  const provider = providerOf(process.env.DF_AI_PROVIDER);
+  if (!provider) return "DF_AI_PROVIDER must be agentcore, anthropic or openai.";
+  if (provider !== "agentcore") return directProblem(provider);
   if (!(await load())) return "The AI reader's packages are not installed. Run: npm install (in bridge/).";
   if (!(await runtimeArn()) && !(await agentArn())) return "The AI reader is not set up. Run: lab/agent.sh up";
   return "";
@@ -87,9 +130,12 @@ export async function agentProblem(): Promise<string> {
 
 async function ask(task: AgentTask, document: string, use: AgentUse, what: string, runId: string, closes = true): Promise<Record<string, unknown>> {
   if (AI_OFF) throw new Error(AI_OFF_WHY);
-  const rt = await runtimeArn();
-  const harnessArn = rt ?? await agentArn();
-  if (!harnessArn || !(await load())) throw new Error("The AI reader is not available.");
+  const provider: Provider | null = providerOf(process.env.DF_AI_PROVIDER);
+  if (!provider) throw new Error("DF_AI_PROVIDER must be agentcore, anthropic or openai.");
+  const direct = provider === "agentcore" ? null : provider;
+  const rt = direct ? null : await runtimeArn();
+  const harnessArn = direct ? "" : (rt ?? await agentArn()) ?? "";
+  if (!direct && (!harnessArn || !(await load()))) throw new Error("The AI reader is not available.");
   const ids = { threadId: threadOf(use), runId };
   emit({ type: "RUN_STARTED", ...ids, timestamp: Date.now(), what: clean(what).slice(0, 120) });
   emit({ type: "STEP_STARTED", ...ids, timestamp: Date.now(), stepName: task });
@@ -97,7 +143,7 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
     // The model sometimes gives no usable answer and the Runtime then answers 500: the lab found it in two runs in a row (a notice
     // came back as "A person reads it"). The same question is asked again, three times in all; each retry shows in the sidebar.
     const answer = await askAgain(
-      () => rt ? askRuntime(task, document, use, rt, ids) : askOnce(task, document, use, harnessArn, ids),
+      () => direct ? askDirect(direct, task, document, use, ids) : rt ? askRuntime(task, document, use, rt, ids) : askOnce(task, document, use, harnessArn, ids),
       (attempt, of) => {
         console.warn(`[agent] ${task}: no usable answer, asking again (try ${attempt + 1} of ${of})`);
         emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "retry", value: { attempt, of } });
@@ -154,9 +200,7 @@ async function askOnce(task: AgentTask, document: string, use: AgentUse, harness
   }
   const usd = agentDollars(model, tokensIn, tokensOut);
   emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn, tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
-  const start = out.indexOf("{"), end = out.lastIndexOf("}");
-  if (start < 0 || end <= start) throw new Error("The AI reader gave no usable answer.");
-  try { return JSON.parse(out.slice(start, end + 1)) as Record<string, unknown>; } catch { throw new Error("The AI reader gave no usable answer."); }
+  return answerObject(out);
 }
 
 const short = (value: unknown, max: number) => clean(String(value ?? "")).slice(0, max);

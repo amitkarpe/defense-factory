@@ -4,6 +4,9 @@
 /** USD per 1,000 tokens. Amazon Nova 2 Lite, global inference profile, billed in ap-southeast-1, from the AWS Price List API (read 11 Nov 2026). */
 export const AGENT_PRICE: Record<string, { in: number; out: number; name: string }> = {
   "global.amazon.nova-2-lite-v1:0": { in: 0.00041, out: 0.00339, name: "Nova 2 Lite" },
+  // The direct providers (Issue #474), from their public price pages, read 18 Nov 2026: USD per million tokens 0.10 / 0.50 and 0.05 / 0.40.
+  "claude-haiku-5-5": { in: 0.0001, out: 0.0005, name: "Claude Haiku 5.5" },
+  "gpt-5-nano": { in: 0.00005, out: 0.0004, name: "GPT-5 nano" },
 };
 /** The model that lab/agent.sh creates when DF_AGENT_MODEL is not set. */
 export const DEFAULT_AGENT_MODEL = "global.amazon.nova-2-lite-v1:0";

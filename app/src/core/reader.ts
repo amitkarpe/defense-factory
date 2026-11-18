@@ -160,6 +160,13 @@ export const READ_TRIES = 3;
 /** The Runtime answers 500 when the model gives no usable answer. Only that is worth asking again; a refusal or a tool request is not. */
 export const isNoUsableAnswer = (e: unknown): boolean => /no usable answer|\(500\)/.test(e instanceof Error ? e.message : String(e));
 
+/** The one JSON object in a model's text, or an error "no usable answer". */
+export function answerObject(out: string): Record<string, unknown> {
+  const start = out.indexOf("{"), end = out.lastIndexOf("}");
+  if (start < 0 || end <= start) throw new Error("The AI reader gave no usable answer.");
+  try { return JSON.parse(out.slice(start, end + 1)) as Record<string, unknown>; } catch { throw new Error("The AI reader gave no usable answer."); }
+}
+
 /** Asks again (up to `tries` in all) while the answer is "no usable answer"; any other error, or the last failure, is thrown as it is. `onRetry` is told each time. */
 export async function askAgain<T>(once: () => Promise<T>, onRetry: (attempt: number, tries: number) => void, tries = READ_TRIES): Promise<T> {
   for (let attempt = 1; ; attempt++) {

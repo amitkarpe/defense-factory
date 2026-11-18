@@ -1,0 +1,38 @@
+// Safety rule (docs/TESTING.md): no account numbers, resource identifiers or secrets in output. Here: nothing of the kind leaves for an
+// outside AI provider, no tool is offered to the model, the key is only in a header, and the daily cap stops the calls (Issue #474).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { DEFAULT_MODEL, maskOutbound, providerAnswer, providerRequest, takeCall } from "./outbound.ts";
+
+const KEY = "sk-test-0123456789abcdefghijklmnop";
+// A notice and a run's facts as they can reach the reader: an account, an ARN, an instance id, a volume, private addresses, a host name, a key.
+const SECRET_BITS = ["123456789012", "arn:aws:iam::123456789012:role/ops", "i-0abc1234def567890", "vol-0cfd7cc67a000e0f8", "10.0.3.17", "172.20.1.9", "192.168.4.2", "ip-10-0-3-17", KEY];
+const NOTICE = `Fix CVE-2024-6387 in openssh on ${SECRET_BITS.join(" and ")}. Account 123456789012 owns it.`;
+const leaks = (text: string) => SECRET_BITS.filter((bit) => text.includes(bit));
+
+test("the text that leaves has no account, ARN, instance id, private address or key; the CVE stays", () => {
+  assert.deepEqual(leaks(NOTICE).sort(), [...SECRET_BITS].sort()); // positive control: the sample really holds every one of them
+  for (const provider of ["anthropic", "openai"] as const) {
+    const req = providerRequest(provider, DEFAULT_MODEL[provider], "SYSTEM", `TASK: EXTRACT\n<document>\n${NOTICE}\n</document>`);
+    const sent = JSON.stringify(req.body);
+    assert.deepEqual(leaks(sent), [], `${provider} request still holds a secret`);
+    assert.match(sent, /CVE-2024-6387/);
+    assert.equal("tools" in req.body, false, "no tool is offered");
+    assert.equal(JSON.stringify(req.headers(KEY)).includes(KEY), true, "the key is in a header");
+  }
+  assert.deepEqual(leaks(maskOutbound(NOTICE)), []);
+});
+
+test("the provider's answer is read; a wrong shape is no usable answer", () => {
+  assert.deepEqual(providerAnswer("anthropic", { content: [{ type: "text", text: '{"a":1}' }], usage: { input_tokens: 5, output_tokens: 2 } }), { out: '{"a":1}', tokensIn: 5, tokensOut: 2 });
+  assert.deepEqual(providerAnswer("openai", { choices: [{ message: { content: '{"a":1}' } }], usage: { prompt_tokens: 5, completion_tokens: 2 } }), { out: '{"a":1}', tokensIn: 5, tokensOut: 2 });
+  assert.throws(() => providerAnswer("openai", { choices: [] }), /no usable answer/);
+  assert.throws(() => providerAnswer("anthropic", {}), /no usable answer/);
+});
+
+test("the daily cap stops the calls and a new day starts again", () => {
+  const state = { day: "", n: 0 };
+  const noon = Date.UTC(2026, 10, 18, 12);
+  assert.deepEqual([1, 2, 3].map(() => takeCall(state, 2, noon)), [true, true, false]);
+  assert.equal(takeCall(state, 2, noon + 24 * 3600_000), true);
+});
