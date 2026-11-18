@@ -16,7 +16,7 @@ flowchart LR
 
 ## Setup (before the clicks)
 
-Run every command from the repo root. The lab has **2 servers** (`a` and `b`), which is what `lab/lab.sh up` makes; the page does not use 3 or more. Two people are needed: one who asks and a **different** manager who approves (the lab run calls them Ben Tan and Mei Lin). A hand trial has no way to make those two yet: [#473](https://github.com/amitkarpe/defense-factory/issues/473). Until it lands, the hand trial needs your own two real sign-ins.
+Run every command from the repo root. The lab has **2 servers** (`a` and `b`), which is what `lab/lab.sh up` makes; the page does not use 3 or more. Two people are needed: one who asks and a **different** manager who approves (the lab run calls them Ben Tan and Mei Lin). A hand trial has no way to make those two yet: [#473](https://github.com/amitkarpe/defense-factory/issues/473). Until it lands, the hand trial needs your own two real sign-ins. Register a passkey for each person with `node bridge/enrol.ts "Name"` ("Real sign-in" in `lab/README.md`); a passkey works only on `localhost`, never `127.0.0.1`.
 
 ```bash
 export DF_LAB_NAME=fixer
@@ -24,7 +24,7 @@ lab/lab.sh up
 (cd console && npm run lab)     # in its own terminal; stop a MOCK console first (same ports)
 ```
 
-Open the page at `http://127.0.0.1:4420/` (the lab's page port: `node lab/tools/lab-name.ts shell` prints it); the **LIVE** mark shows at the top. Read the notice once (step 1) and **wait until "What the reader found" has no "The scanner" line**: until then the servers or the scanner are not ready (the lab run waits for both, up to 30 minutes). Only then plant the fault, in the first terminal:
+Open the page at `http://localhost:4420/` (the lab's page port: `node lab/tools/lab-name.ts shell` prints it); the **LIVE** mark shows at the top. Read the notice once (step 1) and **wait until "What the reader found" has no "The scanner" line**: until then the servers or the scanner are not ready (the lab run waits for both, up to 30 minutes). Only then plant the fault, in the first terminal:
 
 ```bash
 lab/lab.sh fault a 'sudo*'
