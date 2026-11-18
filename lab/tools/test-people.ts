@@ -45,6 +45,11 @@ function trialPassword(): string {
   return `Trial-${randomBytes(6).toString('hex')}`;
 }
 const TRIAL_PASSWORD = TRIAL ? trialPassword() : '';
+// The people go into a single-quoted line that hand-trial.sh sources: a quote or a line break in the password would break it.
+if (/['\r\n]/.test(TRIAL_PASSWORD)) {
+  console.error("STOP: the test password (DF_TRIAL_PASSWORD) must not contain a single quote ' or a line break.");
+  process.exit(2);
+}
 const TRIAL_PEOPLE = [
   { name: 'Amit', role: 'ops', email: 'amit@example.test' },
   { name: 'Deepika', role: 'ops', email: 'deepika@example.test' },

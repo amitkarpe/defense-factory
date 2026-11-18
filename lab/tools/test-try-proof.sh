@@ -52,6 +52,11 @@ pw1="$(printf '%s\n' "$plan1" | sed -n 's/^  Amit .*password //p')"; pw2="$(prin
 people_ok "$plan1" "$pw1"
 if grep -Eq 'Ben Tan|Mei Lin|Dev Kumar' "$LAB_DIR/hand-trial.sh" "$LAB_DIR/try-proof.sh" "$SPEC" "$ROOT/docs/foundation/B-try.md"; then fail "an old test person is still named in the trial"; fi
 ok "the plan lists Amit, Deepika, Derek (ops) and Kishore, Jeremy, Sarwanand (managers) with one test password: from the environment, else the private file, else a random one; none is in the repository"
+# A quote or a line break in the password would break the sourced single-quoted people line of hand-trial.sh: refused, with a reason.
+q="$(gen)'$(gen)"
+if bad="$(plan_with "$T/h-env" "$q" 2>&1)"; then fail "a password with a single quote was accepted: $bad"; fi
+printf '%s' "$bad" | grep -q 'must not contain a single quote' || fail "a password with a single quote was refused without the reason: $bad"
+ok "a test password with a single quote is refused, with the reason"
 
 # 3. The arguments: a lab is required; fixer and an unknown lab are refused; the plan starts nothing.
 rc=0; "$LAB_DIR/try-proof.sh" > "$T/a.out" 2>&1 || rc=$?; [ "$rc" = 2 ] && grep -q 'name the lab' "$T/a.out" || fail "no --lab was not refused (exit $rc)"
@@ -89,7 +94,7 @@ cat > "$T/bin/aws" <<'FAKE'
 echo "aws $*" >> "$DF_FAKE/aws.log"
 case "$*" in *describe-stacks*) cat "$DF_FAKE/stack" ;; *) exit 255 ;; esac
 FAKE
-# The fake browser test: it makes the pictures of the part it is asked for (1: 01-07, 2: 08-11), or fails that part.
+# The fake browser test: it makes the pictures of the part it is asked for (1: 01-07, 2: 08-12), or fails that part.
 cat > "$T/bin/npx" <<'FAKE'
 #!/bin/bash
 echo "npx $* | part=$DF_TRY_PART lab=$DF_E2E_LAB port=$DF_CONSOLE_PORT people=$DF_E2E_PEOPLE out=$DF_TRY_OUT" >> "$DF_FAKE/npx.log"
@@ -147,5 +152,12 @@ run CREATE_COMPLETE
 ! grep -q '^lab.sh' "$T/lab.log" || fail "a stack this run did not make was touched: $(cat "$T/lab.log")"
 ! grep -q 'part=' "$T/npx.log" || fail "the browser test ran on a stack this run did not make"
 ok "a lab stack that already exists is refused and never deleted"
+
+# An --out folder with something in it (an old "Creating <stack>." line) is refused before any lab call.
+/bin/rm -rf "$T/out" "$T/ht"; : > "$T/lab.log"; echo NONE > "$T/stack"; mkdir -p "$T/out/logs"; echo "Creating defense-factory-lab-validator. old" > "$T/out/logs/lab-up.log"
+env -u BASH_ENV -u DF_TRIAL_PASSWORD PATH="$T/bin:$PATH" DF_FAKE="$T" HOME="$T/home" bash "$S/lab/try-proof.sh" --lab validator --run --out "$T/out" > "$T/run.out" 2>&1 && rc=0 || rc=$?
+[ "$rc" = 2 ] && grep -q 'is not empty' "$T/run.out" || fail "a --out folder with files was not refused (exit $rc): $(cat "$T/run.out")"
+! grep -q '^lab.sh' "$T/lab.log" || fail "a lab call was made with a used --out folder: $(cat "$T/lab.log")"
+ok "a --out folder that is not empty is refused before any lab call (no stale ownership line can make a teardown delete another run's stack)"
 
 echo "lab/try-proof.sh with a fake lab, aws and browser test: all checks passed"

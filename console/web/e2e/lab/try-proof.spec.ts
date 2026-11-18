@@ -65,7 +65,7 @@ test('try, Part 1: a fix stops on the planted fault, and its roll-back', async (
   test.setTimeout(60 * 60_000);
   const amit = await signedIn(browser, ASKER);
 
-  // Setup: the LIVE console, signed in.
+  // Setup: the LIVE console, signed in (the servers and the scanner were checked by hand-trial.sh before this).
   await amit.goto('/');
   await expect(amit.getByText('LIVE', { exact: true }).first()).toBeVisible();
   await shot(amit, '01-setup-ready');
@@ -184,4 +184,5 @@ test('try, Part 2: one clean fix, and its Audit line', async ({ browser }) => {
   await expect(kishore.getByRole('dialog')).toBeHidden();
   await kishore.locator(`[role="row"][data-row="${entryId}"]`).getByRole('checkbox').check();
   await expect(kishore.locator('[data-action="rollback"]')).toHaveCount(0);
+  await shot(kishore, '12-audit-clean-no-rollback');
 });

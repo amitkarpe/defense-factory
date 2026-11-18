@@ -2,7 +2,7 @@
 # picture by the first column, and the script writes STEPS.txt from this table. Columns, tab-separated:
 #   picture file (without .png)    step of docs/foundation/B-try.md    what the picture shows
 # The guide's own button names are the ones used here.
-01-setup-ready	Setup	Amit signed in on the lab console: the LIVE mark is at the top, 2 lab servers, the scanner has looked
+01-setup-ready	Setup	Amit signed in on the lab console: the LIVE mark is at the top (the two servers and the scanner were checked before this, see logs/hand-trial.log)
 02-notice-read	Part 1, step 1	Notice: "Read a notice", lab-advisory.csv read; "What the reader found" shows 2 servers that need a fix and "Nothing has been written."
 03-asked-2-groups	Part 1, step 2	Amit pressed "Record it to fix it", ticked curl-minimal and sudo, pressed "Ask to fix 2 groups": "Asked."
 04-approved-stopped	Part 1, step 2	Kishore approved in Approvals: "Approved. The fix runs", then the note that the run stopped
@@ -12,4 +12,5 @@
 08-clean-read	Part 2, step 4	The fault is cleared; Notice read again, 2 servers that need a fix
 09-clean-asked	Part 2, step 4	Amit pressed "Record it to fix it" and "Ask to fix": "Asked."
 10-clean-approved	Part 2, step 4	Kishore approved in Approvals: "Approved. The fix runs"
-11-audit-clean-proof	Part 2, step 5	Audit line "2 of 2 servers fixed and checked": Proof, Approval and Done by named; no Roll back offered
+11-audit-clean-proof	Part 2, step 5	Audit line "2 of 2 servers fixed and checked": its proof names Proof, Approval and Done by
+12-audit-clean-no-rollback	Part 2, step 5	The same Audit line ticked: no Roll back is offered

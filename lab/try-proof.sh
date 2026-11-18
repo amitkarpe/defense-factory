@@ -6,9 +6,9 @@
 #   lab/try-proof.sh --lab validator                 Prints the test people and the steps, and starts nothing (exit 0).
 #   lab/try-proof.sh --lab validator --run           The real run: it makes and deletes lab servers in the personal lab (profile lab).
 #     --headed        Show the Chrome window (default: headless).
-#     --out DIR       Where the pictures go (default ~/Desktop/DF-Goal-B-try/<lab>-<time SGT>/).
+#     --out DIR       Where the pictures go: a new or empty folder (default ~/Desktop/DF-Goal-B-try/<lab>-<time SGT>/).
 #
-# Result: <out>/01-setup-ready.png ... 11-audit-clean-proof.png, STEPS.txt (each picture, its guide step, ok or MISSING; the readback;
+# Result: <out>/01-setup-ready.png ... 12-audit-clean-no-rollback.png, STEPS.txt (each picture, its guide step, ok or MISSING; the readback;
 # PASS or FAIL) and logs/. Exit 0 only when every picture is there and the readback says 0 servers and 0 disks.
 # The lab name is required. "fixer" is refused (it is Amit's own lab for his own try).
 # It only reads or stops what it started: its own console processes (by pid) and the lab stack that this run's own "lab.sh up" made. The
@@ -70,6 +70,9 @@ fi
 
 RUN_ID="$LAB-$(TZ=Asia/Singapore date +%Y%m%d-%H%M%S)"
 [ -n "$OUT" ] || OUT="$HOME/Desktop/DF-Goal-B-try/$RUN_ID"
+# A folder with something in it could hold the logs and pictures of an earlier run (a stale "Creating <stack>." line would make teardown
+# delete a stack this run did not make), so a run starts in an empty folder.
+if [ -d "$OUT" ] && [ -n "$(ls -A "$OUT" 2>/dev/null)" ]; then die "$OUT is not empty. Use a new folder (or leave --out out)."; fi
 mkdir -p "$OUT/logs" || die "cannot make $OUT."
 LOGS="$OUT/logs"
 
