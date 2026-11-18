@@ -6,7 +6,7 @@
 
 **Goal B ([#443](https://github.com/amitkarpe/defense-factory/issues/443)) adds: a person drops an advisory, reads the plan the AI prepared (it wrote nothing), approves once, and one real server in the personal lab is fixed and checked.**
 
-![The notice is dropped, read with its plan, and recorded](flow.gif)
+![The read only: the example loaded, read with its plan, recorded (not the whole flow)](flow.gif)
 
 **A person can now** (each with where it is proven; a line that is not posted yet is a TODO with its issue, not a result)
 - Drop an advisory and read the plan the AI prepared: what a fix would run, on which servers, and the check that reads each one back. The page says nothing has been written. *Sample `/notice` (the pictures; wording [#470](https://github.com/amitkarpe/defense-factory/pull/470) from [#468](https://github.com/amitkarpe/defense-factory/issues/468)). In the lab: TODO, the green full run on [#418](https://github.com/amitkarpe/defense-factory/issues/418) and [#449](https://github.com/amitkarpe/defense-factory/issues/449).*
@@ -20,7 +20,7 @@
 - **Not touched:** the console makes 0 AWS calls; the bridge stays the only writer of the log and the only door to AWS; the AI reader only reads (its write is refused with 401: run 11 step 4p, 0 changing calls before and after); no new IAM role or resource; the lab account only; the default AI provider stays `agentcore`.
 - **Risk and proof:** TODO, one line from the green full run on #418 and #449 and from `./ci.sh` on the tag commit. Posted so far: run 10 (18 Nov 2026, 07:04 to 08:59 SGT) exit 0, before the changes in this release; run 11 passed step 4p and stopped at 4x on a stale spec that [#481](https://github.com/amitkarpe/defense-factory/pull/481) fixed.
 
-**Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan, taken on main `57945a2`; TODO: retake them on the tag commit if the page differs there, as `docs/RELEASES.md` asks. The GIF has three stills: the example loaded, the read with its plan, recorded)
+**Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan, taken on main `57945a2`. **TODO: retake the stills and the GIF on the tag commit before the tag**, as `docs/RELEASES.md` "Before a tag" asks. **The GIF shows the read only** (three stills: the example loaded, the read with its plan, recorded). It does not show the approval, the real-server fix or the check. **TODO: the GIF of the whole flow, recorded on the tag commit with ffmpeg from the real console in the lab.** This GIF is not the headline flow)
 
 | Light | Dark |
 |---|---|
