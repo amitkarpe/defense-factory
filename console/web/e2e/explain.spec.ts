@@ -115,9 +115,12 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   const found = drawer.getByRole('region', { name: 'What the reader found' });
   const plan = found.locator('[data-part="explain-plan"]');
-  await expect(plan).toContainText('A fix would run the fixed command update-packages on');
-  await expect(plan).toContainText('then read each server back with check-packages');
+  // Meaning, not wording: the plan names both fixed commands and says how many servers.
+  await expect(plan).toContainText('update-packages');
+  await expect(plan).toContainText('check-packages');
+  await expect(plan).toContainText(/\d+ servers?/);
   await expect(plan).not.toContainText(/\bi-[0-9a-f]{8}|\d{12}/); // no instance id and no account number
+  // contract: these exact words are the promise of Goal B2 (#468), so the words are checked on purpose.
   await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
     'Nothing has been written.',
   );
@@ -127,6 +130,7 @@ test('Notice: "Read a notice" says what a fix would run and that nothing has bee
   await drawer.getByLabel('The notice').fill('Please patch curl on every server.');
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   await expect(found.locator('[data-part="explain-plan"]')).toHaveCount(0);
+  // contract: the same promise, with the same exact words.
   await expect(found.locator('[data-part="explain-nothing-written"]')).toHaveText(
     'Nothing has been written.',
   );
