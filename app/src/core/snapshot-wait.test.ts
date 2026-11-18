@@ -39,11 +39,20 @@ test("a completed snapshot is deleted at once, with no wait", async () => {
   assert.ok(!f.calls.some((c) => c.startsWith("sleep")), f.calls.join(", "));
 });
 
-test("the wait is bounded: a snapshot still pending after the tries is deleted anyway, as before", async () => {
+test("the wait is bounded: a snapshot still pending after the tries is NOT deleted (it stays for the cost check and lab down)", async () => {
   const f = fake({ "snap-1": ["pending"] });
-  assert.equal(await deleteSnapshotsWith(f.deps, undefined, 3), 1);
+  assert.equal(await deleteSnapshotsWith(f.deps, undefined, 3), 0);
   assert.equal(f.calls.filter((c) => c === "sleep 10000").length, 3);
-  assert.equal(f.calls.at(-1), "delete snap-1");
+  assert.ok(!f.calls.some((c) => c.startsWith("delete")), f.calls.join(", "));
+});
+
+test("a poll that fails keeps the deletes already made, and the snapshot it could not read is not deleted", async () => {
+  const f = fake({ "snap-1": ["completed"], "snap-2": ["pending"] });
+  const list = f.deps.list;
+  let reads = 0;
+  f.deps.list = async () => { if (reads++ >= 1) throw new Error("throttled"); return list(); };   // the first read lists both; every later read fails
+  assert.equal(await deleteSnapshotsWith(f.deps), 1);
+  assert.deepEqual(f.calls.filter((c) => c.startsWith("delete")), ["delete snap-1"]);
 });
 
 test("a snapshot that is gone while waiting is not deleted again; one server's snapshots only when a server is named", async () => {

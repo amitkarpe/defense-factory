@@ -768,7 +768,8 @@ export interface SnapshotDeps {
  * Deletes the before-fix snapshots of one run (of one server, or of all), each one only when it is no longer "pending". A snapshot that is
  * deleted while AWS is still copying the disk keeps that disk "deleting" for a long time after its server is gone (about 40 minutes: the
  * try-proof teardown of #469), so the delete waits for "completed" (bounded: 40 reads, 10 s apart, as restoreBefore waits). A snapshot that
- * is still pending at the end is deleted anyway, as before. Returns how many deletes were accepted.
+ * is still pending after the tries, or whose state can no longer be read, is NOT deleted: it stays for the cost check and for "lab.sh down",
+ * which delete the snapshots of a lab. Returns how many deletes were accepted (a read that fails keeps the count of the deletes already made).
  */
 export async function deleteSnapshotsWith(deps: SnapshotDeps, server?: string, tries = 40): Promise<number> {
   let n = 0;
@@ -777,11 +778,13 @@ export async function deleteSnapshotsWith(deps: SnapshotDeps, server?: string, t
     let state = first.state;
     for (let i = 0; state === "pending" && i < tries; i++) {
       await deps.sleep(10_000);
-      const now = mine(await deps.list()).find((x) => x.id === first.id);
-      if (!now) { state = "gone"; break; }     // deleted by someone else meanwhile: nothing to delete
-      state = now.state;
+      try {
+        const now = mine(await deps.list()).find((x) => x.id === first.id);
+        if (!now) { state = "gone"; break; }     // deleted by someone else meanwhile: nothing to delete
+        state = now.state;
+      } catch { state = "unknown"; }              // the state cannot be read: it is not deleted (it may be pending)
     }
-    if (state === "gone") continue;
+    if (state === "gone" || state === "pending" || state === "unknown") continue;
     try { await deps.remove(first.id); n += 1; } catch { /* it stays; the cost check lists it */ }
   }
   return n;
