@@ -25,6 +25,7 @@ cp "$LAB_DIR/e2e.sh" "$T/lab/e2e.sh"; cp "$LAB_DIR/labs.json" "$T/lab/labs.json"
 cp "$HERE/lab-name.ts" "$T/lab/tools/lab-name.ts"; cp "$REPO/app/src/core/labname.ts" "$T/app/src/core/labname.ts"
 cp "$HERE/test-people.ts" "$T/lab/tools/test-people.ts"
 cp "$HERE/ai-path-snapshot.sh" "$HERE/aws-audit.sh" "$T/lab/tools/"   # step 4p counts the bridge's AWS calls with these (the real ones)
+printf '#!/bin/bash\nexit 0\n' > "$T/lab/tools/alas-refresh.sh"; chmod +x "$T/lab/tools/alas-refresh.sh"   # step 6k reads the Amazon feed; nothing is downloaded here
 cp "$LAB_DIR/scenarios/forwarded-notice.eml" "$T/lab/scenarios/"
 cp -R "$WEB/e2e" "$T/console/web/e2e"
 
