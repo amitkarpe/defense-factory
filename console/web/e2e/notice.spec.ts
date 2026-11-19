@@ -703,6 +703,28 @@ test('Notice: an Excel file over 1 MB is refused in the drawer', async ({ page }
   await expect(note(page, 'big.xlsx: the Excel file is larger than 1 MB.')).toBeVisible();
 });
 
+// Issue #494, item 1, and #502 (Codex P2): the picker names .xlsm, so a person can choose such a file, and the drawer
+// refuses it in one plain line. The browser hides a file type the picker does not accept, so both parts are checked.
+test('Notice: a picked .xlsm file is refused with the macros line', async ({ page }) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const picker = page
+    .getByRole('dialog')
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)');
+  await expect(picker).toHaveAttribute('accept', /\.xlsm/);
+  await picker.setInputFiles({
+    name: 'report.xlsm',
+    mimeType: 'application/vnd.ms-excel.sheet.macroEnabled.12',
+    buffer: Buffer.from('not a workbook: the file is refused before it is read'),
+  });
+  await expect(
+    note(
+      page,
+      'report.xlsm: .xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.',
+    ),
+  ).toBeVisible();
+});
+
 // Goal 41, slice 2.4c: a product we run at or above the fixed version needs nothing, as the old page's own box said.
 // The answer here is the row that the server builds from the bridge's answer (a deleted unit test proved the mapping: docs/TESTING.md).
 test('Notice: a product at or above the fixed version is shown as no action', async ({ page }) => {
