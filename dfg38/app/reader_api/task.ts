@@ -141,5 +141,6 @@ export function checkCitation(answer: Record<string, unknown>, passages: Passage
   if (answer.found !== true || letters(quote) < 10) return none;
   const hit = passages.find((p) => p.file && squash(p.text).includes(quote));
   if (!hit) return none;
-  return { found: true, answer: String(answer.answer ?? "").slice(0, 400), source: hit.file, quote };
+  // The words shown are the passage's own: the model's own sentence ("answer") is never shown, only the quote that was found in the passage.
+  return { found: true, answer: quote.slice(0, 400), source: hit.file, quote };
 }

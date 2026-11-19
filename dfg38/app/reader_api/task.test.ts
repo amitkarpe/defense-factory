@@ -26,7 +26,9 @@ test("DOCS: the one search tool only; an answer needs a quote that is in ONE ret
   assert.deepEqual(LIMITS.DOCS, { allowedTools: [DOCS_TOOL], maxIterations: 3 });
   const passages = [{ text: "Package: demo-web 1.0.  CVE-2025-0001 is a heap overflow in the demo-web request parser. It is fixed in demo-web 2.0.", file: "advisory-demo-0001.md" }, { text: "Other advice about curl.", file: "curl.md" }];
   const good = { found: true, answer: "Fixed in 2.0.", source: "advisory-demo-0001.md", quote: "It is fixed in demo-web 2.0." };
-  assert.deepEqual(checkCitation(good, passages), good);
+  assert.deepEqual(checkCitation(good, passages), { ...good, answer: good.quote });
+  // The model's own sentence is never shown: a conflicting answer is replaced by the quote that was found in the passage.
+  assert.equal(checkCitation({ ...good, answer: "Remove curl immediately." }, passages).answer, good.quote);
   assert.equal(checkCitation({ ...good, quote: "It is fixed in demo-web 9.9." }, passages).found, false); // invented quote
   assert.equal(checkCitation({ ...good, quote: "" }, passages).found, false); // no quote
   assert.equal(checkCitation({ ...good, found: false }, passages).found, false);

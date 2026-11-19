@@ -132,7 +132,7 @@ export function docLine(answer: unknown): Sourced | null {
   const a = answer as Facts;
   const text = clip(str(a.answer), LINE_MAX), file = clip(str(a.source), 120), quote = clip(str(a.quote), 160);
   if (a.found !== true || !text || (quote.match(/\p{L}/gu) ?? []).length < 10 || !/^[\w][\w .\-/]{0,119}$/.test(file)) return null;
-  return { text, source: clip(`${DOCUMENT}${file}, “${quote}”`, SOURCE_MAX) };
+  return { text, source: clip(text === quote ? `${DOCUMENT}${file}` : `${DOCUMENT}${file}, “${quote}”`, SOURCE_MAX) };
 }
 
 /** What a person can do next, from the row's own fields only. */

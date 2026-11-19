@@ -52,6 +52,7 @@ test("sentences split on a full stop, not inside a version", () => {
 test("Why: a document sentence needs found, an answer, a quote and a file name; its source is the file and the quote", () => {
   const ok = { found: true, answer: "Update curl to the fixed version.", source: "curl-advice.md", quote: "Update curl-minimal to the fixed version at once." };
   assert.deepEqual(docLine(ok), { text: "Update curl to the fixed version.", source: "document: curl-advice.md, “Update curl-minimal to the fixed version at once.”" });
+  assert.deepEqual(docLine({ ...ok, answer: ok.quote }), { text: ok.quote, source: "document: curl-advice.md" }, "the words are the quote itself: the source is the file only");
   for (const bad of [undefined, null, [], "x", { ...ok, found: false }, { ...ok, answer: "" }, { ...ok, quote: "short" }, { ...ok, quote: "" }, { ...ok, source: "" }, { ...ok, source: "<script>.md" }]) assert.equal(docLine(bad), null, JSON.stringify(bad));
 });
 
