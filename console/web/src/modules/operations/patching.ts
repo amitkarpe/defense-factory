@@ -105,7 +105,7 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
     explain: serverRow(s),
   }));
   const patches: Row[] = p.missing.map((m) => ({
-    id: m.name,
+    id: `${m.name} ${m.version}`,
     title: `${m.name} ${m.version}`,
     text: [m.servers.join(', '), m.cves.join(', ')].filter(Boolean).join(' · '),
     badge: { text: m.severity || (m.security ? 'Security' : 'Other'), tone: SEVERITY[m.severity] ?? 'plain' },

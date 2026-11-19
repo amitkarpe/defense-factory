@@ -40,6 +40,14 @@ const PATCHING = {
       servers: ['sample-server-a'],
     },
     {
+      name: 'sample-openssl',
+      version: '3.0.10-1',
+      severity: 'Important',
+      security: true,
+      cves: ['CVE-2026-0002'],
+      servers: ['sample-server-b'],
+    },
+    {
       name: 'sample-curl',
       version: '8.4.0-1',
       severity: '',
@@ -48,7 +56,7 @@ const PATCHING = {
       servers: ['sample-server-a'],
     },
   ],
-  patches: 2,
+  patches: 3,
   set: 'sample-set',
   summary: 'Sample.',
   schedule: null,
@@ -173,4 +181,29 @@ test('Patching explain, LIVE: a reader that cannot answer says "Not the AI" and 
   await drawer.getByRole('button', { name: 'Explain with AI' }).click();
   await expect(drawer.locator('[data-part="ai-not"]')).toContainText('Not the AI');
   await expect(drawer.getByRole('region', { name: 'In plain words' })).toBeVisible();
+});
+
+test('Patching explain: two versions of one package are two rows, and each Explain sends its own version', async ({
+  page,
+}) => {
+  await page.route(`${SERVER}/v1/meta`, async (route) => {
+    const response = await route.fetch();
+    const meta = (await response.json()) as { mode: string };
+    meta.mode = 'LIVE';
+    await route.fulfill({ response, json: meta });
+  });
+  let sent: { facts?: { name?: string } } = {};
+  await page.route('**/v1/notice/explain', (route) => {
+    sent = route.request().postDataJSON() as typeof sent;
+    return route.fulfill({ status: 503, json: { error: 'The AI reader gave no usable answer.' } });
+  });
+  await fixed(page);
+  await page.goto('/patching');
+  await as(page, 'Ben Tan');
+  await page.getByRole('button', { name: 'Explain sample-openssl 3.0.10-1' }).click();
+  const drawer = page.getByRole('dialog');
+  await expect(drawer.getByRole('heading', { name: 'sample-openssl 3.0.10-1' })).toBeVisible();
+  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await expect(drawer.locator('[data-part="ai-not"]')).toBeVisible();
+  expect(sent.facts?.name).toBe('sample-openssl 3.0.10-1');
 });
