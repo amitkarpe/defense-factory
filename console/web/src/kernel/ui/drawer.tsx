@@ -97,7 +97,7 @@ export function ReadingPanel(props: { parts: readonly { label: string; lines: re
  */
 export function AiPanel(props: {
   busy: boolean;
-  answer: { text: string; trace: string } | null;
+  answer: { parts: { label: string; lines: { text: string; source: string }[] }[]; trace: string } | null;
   why: string;
   onAsk(): void;
 }) {
@@ -119,7 +119,21 @@ export function AiPanel(props: {
               </>
             )}
           </p>
-          <p data-part="ai-text">{props.answer.text}</p>
+          {props.answer.parts.map((part) => (
+            <div key={part.label} data-part="ai-part">
+              <p className="font-medium">{part.label}</p>
+              <ul className="list-disc pl-5">
+                {part.lines.map((line) => (
+                  <li key={line.text} data-part="ai-line">
+                    {line.text}{' '}
+                    <span data-part="ai-source" className="text-xs text-muted-foreground">
+                      Source: {line.source}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
         </div>
       )}
       {props.why && (

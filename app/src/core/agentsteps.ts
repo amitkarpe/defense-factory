@@ -2,7 +2,7 @@
 // The bridge sends AG-UI-shaped events (https://docs.ag-ui.com: RUN_STARTED, STEP_STARTED, STEP_FINISHED, RUN_FINISHED, RUN_ERROR, CUSTOM).
 // No chat, no tool call, no text from the notice: only the step names, the name of the dropped file, counts, tokens and dollars.
 
-export type AgentTask = "EXTRACT" | "COMPARE" | "SUMMARIZE";
+export type AgentTask = "EXTRACT" | "COMPARE" | "SUMMARIZE" | "DOCS";
 
 export type AgentEvent =
   | { type: "RUN_STARTED"; threadId: string; runId: string; timestamp: number; what: string }
@@ -19,6 +19,7 @@ export const STEP_TEXT: Record<AgentTask, string> = {
   EXTRACT: "Reading the notice",
   COMPARE: "Comparing with earlier notices in memory",
   SUMMARIZE: "Writing the two-sentence summary",
+  DOCS: "Searching the documents",
 };
 
 /** One line of the sidebar: a step of the agent, with its state and what it used. */

@@ -4,10 +4,12 @@
 //
 // The AgentCore reader (Goal F, #467, milestone 2; ADR 0008). The rule it follows:
 //  1. The answer says who wrote it: `by: 'fields'` (this file) or `by: 'reader'` (`AiExplanation`, below).
-//  2. The reader gets only the row's own fields (`aiFacts`): a fixed shape, no question, no tool. It is told two plain sentences.
+//  2. The reader gets only the row's own fields (`aiFacts`): a fixed shape, no free question, no tool. Its two sentences are kept only
+//     with a source (milestone 3: What / Why / Next step, each line with the field or the document line it comes from).
 //  3. The bridge calls the reader, never the browser or the console server. The console asks the bridge (`notice-explain`).
 //     When the reader is off or fails, the `by: 'fields'` text above stays and the page says it was not the AI.
 //  4. The reply carries the trace id of the reader's call, so a person can find it. The page shows it as plain text.
+import type { SourcedPart } from '../../app/src/core/sources.ts';
 import type { NoticeRow } from './notice.ts';
 
 /** One labelled part of a reading: What it is, Why (only a real reason), Next step. Each line is one fact or one step. */
@@ -124,13 +126,17 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   return { by: 'fields', parts };
 }
 
-/** The AI reader's answer for one row: two plain sentences, and the trace id of its call ('' when the route has none). */
 /** Who wrote an AI explanation (the one word, so no module spells it). */
 export const BY_AI = 'reader' as const;
 
+/**
+ * The AI reader's answer for one row (milestone 3): What, Why and Next step, and the trace id of its call ('' when the route has none).
+ * Every line has a source: a field of the row, or a line of the documents with its file and quote (app/src/core/sources.ts).
+ * A sentence with no source never gets here: the bridge does not build it, and the console route drops it again.
+ */
 export interface AiExplanation {
   by: typeof BY_AI;
-  text: string;
+  parts: SourcedPart[];
   trace: string;
 }
 

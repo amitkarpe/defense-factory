@@ -243,4 +243,14 @@ export async function summarize(facts: unknown, use: AgentUse, what = "the proof
   return short(answer.summary, 400);
 }
 
+/**
+ * One question to the document search (task DOCS, Goal F #467 M3): the reader has one read-only search tool of the knowledge base, and
+ * its answer counts only with a quote found word for word in the passage it retrieved (dfg38 reader_api). Only the AgentCore reader has
+ * that tool; a direct provider gives none, so it returns undefined and the panel simply has no Why line.
+ */
+export async function docs(question: string, use: AgentUse): Promise<Record<string, unknown> | undefined> {
+  if (providerOf(process.env.DF_AI_PROVIDER) !== "agentcore") return undefined;
+  return ask("DOCS", question, use, "a search of the documents", crypto.randomUUID());
+}
+
 export const showUse = (u: AgentUse) => showAgentUse(u, model) + (u.trace ? `. Trace ${u.trace}` : "");

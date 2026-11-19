@@ -1,6 +1,7 @@
 // Goal F, milestone 2 (#467): "Explain with AI" on a row of "Read a notice" in LIVE. The page is made LIVE here (its meta says
 // LIVE) and the two answers are given by the test, so no bridge, no AWS and no model runs. The panel says "AI" and shows the
-// trace id; a reply with markup is shown as text; a reader that cannot answer leaves the fields' own reading and says so.
+// trace id; What / Why / Next step, each line with its source (milestone 3); a reply with markup is shown as text; a reader that
+// cannot answer leaves the fields' own reading and says so.
 import { BY_AI } from '../../contract/explain.ts';
 import { expect, as, open, test, SERVER } from './kit.ts';
 
@@ -45,14 +46,38 @@ async function liveRead(page: import('@playwright/test').Page) {
   return drawer;
 }
 
-test('AI explain: the panel says AI and shows the trace id; markup in the answer stays text; only the row’s own fields were sent', async ({
+test('AI explain: the panel says AI, shows the trace id, and every line names its source; markup stays text; only the row’s own fields were sent', async ({
   page,
 }) => {
   let sent: { facts?: Record<string, unknown> } = {};
   await page.route('**/v1/notice/explain', (route) => {
     sent = route.request().postDataJSON() as typeof sent;
     return route.fulfill({
-      json: { by: BY_AI, text: 'Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.', trace: TRACE },
+      json: {
+        by: BY_AI,
+        trace: TRACE,
+        parts: [
+          {
+            label: 'What',
+            lines: [
+              { text: 'Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.', source: 'row field: packages' },
+            ],
+          },
+          {
+            label: 'Why',
+            lines: [
+              {
+                text: 'Update curl to the fixed version.',
+                source: 'document: curl-advice.md, “Update curl to the fixed version at once.”',
+              },
+            ],
+          },
+          {
+            label: 'Next step',
+            lines: [{ text: 'Update curl to 8.4.0 on 2 servers.', source: 'row field: packages' }],
+          },
+        ],
+      },
     });
   });
   const drawer = await liveRead(page);
@@ -66,9 +91,17 @@ test('AI explain: the panel says AI and shows the trace id; markup in the answer
   );
   await expect(panel.locator('[data-part="ai-by"]')).toHaveText('AI');
   await expect(panel.locator('[data-part="ai-trace"]')).toHaveText(`Trace ${TRACE}`);
-  await expect(panel.locator('[data-part="ai-text"]')).toHaveText(
-    'Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.',
-  );
+  await expect(panel.locator('[data-part="ai-part"] > p')).toHaveText(['What', 'Why', 'Next step']);
+  const lines = panel.locator('[data-part="ai-line"]');
+  await expect(lines).toHaveCount(3);
+  await expect(lines.first()).toContainText('Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.');
+  // Every line shows where it comes from: the field of the row, or the file and the quote of the document.
+  const sources = panel.locator('[data-part="ai-source"]');
+  await expect(sources).toHaveText([
+    'Source: row field: packages',
+    'Source: document: curl-advice.md, “Update curl to the fixed version at once.”',
+    'Source: row field: packages',
+  ]);
   await expect(panel.locator('b')).toHaveCount(0);
   expect(Object.keys(sent)).toEqual(['facts']);
   expect(sent.facts).toMatchObject({
