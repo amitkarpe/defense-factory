@@ -7,9 +7,11 @@ This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less
 
 ## Manager
 
-- Manager: the "Chief of staff (manager)" session in `amitkarpe/manager`, Amit's single contact
-  for all projects. It is NOT in the routine loop: it handles stop gates and stuck workers only.
-- Owner: Amit. Stop gates go to Amit as one question, through the manager.
+- Manager: the "manager — defense-factory" session (`local_4311f2f6-2c86-4123-9214-e37c7a7178e9`, also
+  lane 1 builder; Amit, 19 Nov 2026). It keeps the lanes stocked, merges with `gate.sh`, and
+  brings stop gates as one question to the "Chief of staff — Amit" session (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`),
+  which is Amit's single contact and is not in this loop.
+- Owner: Amit. Stop gates go to Amit as one question, through the Chief of staff.
 
 ## Self-driving team (Amit, 19 Nov 2026)
 
@@ -35,7 +37,7 @@ directly (a session message to the id in `factory/sessions.tsv`):
 
 | Role | Who (tool, model) |
 |---|---|
-| manager | Chief of staff session in amitkarpe/manager (stop gates, stuck workers) |
+| manager | `manager — defense-factory` session (lanes, merges, stuck work); stop gates go to the Chief of staff |
 | architect | Claude Opus, high effort |
 | builder | Claude Sonnet (lane 1); OpenCode `deepseek-v4.1-flash#max` (lane 2, `oc-builder`) |
 | Codex review | `@codex review` on the PR |
