@@ -18,7 +18,7 @@ Tag candidate: the merge of this close-out. The tag waits for Amit's look at the
   - **Mac `./ci.sh` green** at each merged head (M2 to M6).
   - **Not proven:** a Why line on the M5 and M6 lab rows (the knowledge base has no advice for those packages, so the reader honestly gave none; the live Why was proven once in M3 with a sample file); the direct AI provider (#474) in the lab.
 
-**Visual.** Release stills: the real console in MOCK with sample data. The AI's answer in these stills is given by the test, so no model ran.
+**Visual.** Release stills: the real console in MOCK with sample data. The AI's answer in these stills is given by the test, so no model ran. In every picture the trace id is hidden by a grey box (an identifier stays out of Git); "AI · Trace" stays visible.
 
 | Light | Dark |
 |---|---|
