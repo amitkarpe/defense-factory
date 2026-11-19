@@ -1,3 +1,5 @@
+> **HISTORICAL (20 Nov 2026).** Grok Bot is no longer chief. The manager of this repository is the "manager — defense-factory" session; see `POLICY.md` and `factory/FACTORY.md`. This page is kept for the record, not as current rules.
+
 # DF chief reconciliation
 
 17 Nov2026,10:22SGT. Owner-approved scope:16Nov approximately21:00SGT through

@@ -9,9 +9,9 @@ This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less
 
 - Manager: the "manager — defense-factory" session (`local_4311f2f6-2c86-4123-9214-e37c7a7178e9`, also
   lane 1 builder; Amit, 19 Nov 2026). It keeps the lanes stocked, reviews and merges every PR with `gate.sh`, and
-  brings stop gates as one question to the "Chief of staff — Amit" session (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`),
-  which is Amit's single contact and is not in this loop.
-- Owner: Amit. Stop gates go to Amit as one question, through the Chief of staff.
+  brings a real stop gate to Amit directly (an app push notification to his phone, and one question on the goal
+  Issue), and keeps working on everything else while it waits. Never through another agent.
+- Owner: Amit. Stop gates go to Amit directly (app push + one question on the goal Issue), not through the Chief of staff.
 
 ## Self-driving team (Amit, 19 Nov 2026)
 
@@ -37,7 +37,7 @@ directly (a session message to the id in `factory/sessions.tsv`):
 
 | Role | Who (tool, model) |
 |---|---|
-| manager | `manager — defense-factory` session (lanes, merges, stuck work); stop gates go to the Chief of staff |
+| manager | `manager — defense-factory` session (lanes, merges, stuck work); stop gates go to Amit directly (app push + one question on the Issue) |
 | architect | Claude Opus, high effort |
 | builder | Claude Sonnet (lane 1); OpenCode `deepseek-v4.1-flash#max` (lane 2, `oc-builder`) |
 | Codex review | `@codex review` on the PR |

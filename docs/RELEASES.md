@@ -4,7 +4,7 @@
 
 1. **One release for a finished goal that a person can see**, not for each pull request, and not for a goal with no visible change.
 2. The **architect** writes the notes in the fixed shape below. A person reads the page, not the Issues or PRs. **One screen. High level, not every line.**
-3. The **chief** (Grok Bot) makes one **private** tag and GitHub Release (tag, title, "Latest" badge), **after the goal's close-out PR merges**, and **only when that goal has a visible change**. Tag the candidate named under "Before a tag". The gatekeeper does not tag. Anything public needs Amit.
+3. The **manager** (the DF manager session) makes one **private** tag and GitHub Release (tag, title, "Latest" badge), **after the goal's close-out PR merges**, and **only when that goal has a visible change**. Tag the candidate named under "Before a tag". The gatekeeper does not tag. Anything public needs Amit.
 4. **Two layers on the release page.** The top is the one-screen shape below. Under a `---` line comes **What's changed**: the auto-generated PR list and the "Full Changelog" compare link to the previous tag (`--generate-notes`).
 5. Version `v0.N.0`: N counts finished goals that changed the product. A **patch** `v0.N.1` only when a fix that matters to a user lands between goals (a bug that changes what a person sees, or the safety proof). Never one for each PR. Same shape, three lines.
 6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots are linked from `docs/releases/<version>/`, are release assets (the files in that folder), and are shown in the notes. When the headline is a flow, a GIF of that flow is required and is a release asset too. The shot kit writes a PNG still and does not write a GIF. Record the flow with ffmpeg (free; no licence and no paid plan) and save the GIF beside the stills. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
@@ -17,7 +17,7 @@ Amit's words: **"five milestones, prove in the lab, show me the picture, and the
 1. **Five milestones.** The goal is cut into exactly five milestones, each a small PR set that the normal loop merges (Ready at a full sha, Mac `./ci.sh` green at the same head, Codex clean; the DF manager merges every PR: with `gate.sh merge`, or by hand after an independent review where `POLICY.md` says STOP, a POLICY.md change included).
 2. **Prove in the lab.** The goal's visible behaviour is run once in a personal lab, with no hands where it can be (`lab/try-proof.sh` for Goal B), and the lab is deleted and read back after it.
 3. **Show Amit the picture.** One picture per step, in `~/Downloads/defense-factory/<goal>/<run>/` (`lab/try-proof.sh` writes `try-proof/<run>/`) (never the Desktop, and nothing else of his is touched). Amit looks at them.
-4. **Then release.** After Amit has seen the pictures, the chief tags and publishes (rules 3 and 4 above). The builder does not tag or publish.
+4. **Then release.** Amit's rule: "show me the picture, and then you go ahead and release it." That is a notice, not a question. Show him the pictures, then the manager tags and publishes (rules 3 and 4 above) without asking again. The gatekeeper does not tag. Anything public still needs Amit's yes.
 
 Files for Amit go to `~/Downloads/<repo-name>/`; work files go to a worktree or `~/.AGENTS-temp/<repo>/`.
 
@@ -80,7 +80,7 @@ Title: **v0.1.0: the new console (Goal 40)**. Notes to paste (the images are in 
 
 The first release has no previous tag, so its body keeps the one-screen top only: no `---` layer and no `--generate-notes`.
 
-Command for this release (the chief runs it; rule 3):
+Command for this release (the manager runs it; rule 3):
 
 ```bash
 gh release create v0.1.0 --target bf68d316993304983ad2776e14a6ddee79e10307 --title "v0.1.0: the new console (Goal 40)" --notes-file <the notes above, without the "> " marks>
@@ -96,7 +96,7 @@ gh release create v0.N.0 --target <close-out merge> --title "v0.N.0: <headline>"
 
 ## v0.2.0: Goal 41, the old page is gone (16 Nov 2026)
 
-Tag target: the close-out merge of Goal 41 (the PR that adds these notes; the chief tags that commit, rule 3).
+Tag target: the close-out merge of Goal 41 (the PR that adds these notes; the manager tags that commit, rule 3).
 Title: **v0.2.0: one page, the console (Goal 41)**. Top of the notes (a file that ends with a `---` line):
 
 > **Goal 41 is done: the whole lab loop and pilot mode run on the console, and the old page `app/` is deleted.**
@@ -118,7 +118,7 @@ Title: **v0.2.0: one page, the console (Goal 41)**. Top of the notes (a file tha
 >
 > ---
 
-Command for this release (the chief runs it; rule 3). It adds the "What's changed" layer and the compare link:
+Command for this release (the manager runs it; rule 3). It adds the "What's changed" layer and the compare link:
 
 ```bash
 gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one page, the console (Goal 41)" --notes-file <the notes above, without the "> " marks> --generate-notes --notes-start-tag v0.1.0
@@ -126,7 +126,7 @@ gh release create v0.2.0 --target <close-out merge commit> --title "v0.2.0: one 
 
 ## Before a tag (17 Nov 2026)
 
-A tag stays private. The chief (Grok Bot) makes it, and only for a finished goal with a visible change. The gatekeeper does not tag. Anything public needs Amit.
+A tag stays private. The manager makes it (Amit, 20 Nov 2026: Grok Bot is no longer chief), and only for a finished goal with a visible change. The gatekeeper does not tag. Anything public needs Amit.
 
 1. Capture the exact tag candidate: the commit that will be tagged. Take light and dark stills from MOCK, with fake data, on that commit. When the headline is a flow, a GIF of that flow is required. The shot kit writes PNG stills and does not write a GIF. Record the GIF with ffmpeg (free; no licence and no paid plan) on that same commit.
 2. Tag that commit. The stills, and the GIF when the headline is a flow, must be the pictures taken on it. If they do not match, retake them. Do not tag that commit.
