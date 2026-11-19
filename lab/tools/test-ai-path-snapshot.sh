@@ -52,3 +52,20 @@ call ssm send-command --document-name defense-factory-lab-worker1-update-package
 call ssm get-command-invocation
 [ "$(count)" = 0 ] || fail "get-command-invocation counted"
 ok "list names the write; a get-command-invocation poll is still a read"
+
+# Goal F (#467), M4: an explanation of a row is one line of kind "explained" in the log. It does not change the number that proves
+# "every other line is unchanged"; a line of any other kind does; and the "explained" number counts those lines.
+L="$T/ledger.jsonl"; : > "$T/audit"
+printf '%s\n' '{"kind":"intake","who":"Mei","what":"a.csv"}' > "$L"
+snap() { "$HERE/ai-path-snapshot.sh" "$L" "$T/audit"; }
+b="$(snap)"; [ "$("$HERE/ai-path-snapshot.sh" "$L" "$T/audit" explained)" = 0 ] || fail "explained count of a log with none"
+printf '%s\n' '{"kind":"explained","who":"Mei","what":"b.csv","outcome":"Nothing was written to a server."}' >> "$L"
+[ "$(snap)" = "$b" ] || fail "an explained line changed the number: $(snap) / $b"
+[ "$("$HERE/ai-path-snapshot.sh" "$L" "$T/audit" explained)" = 1 ] || fail "explained count after one"
+# A line that only MENTIONS the word in its text is a line of another kind: it counts as a change.
+printf '%s\n' '{"kind":"intake","what":"x \"kind\":\"explained\" y"}' >> "$L"
+[ "$(snap)" != "$b" ] || fail "a line that only mentions explained was left out of the number"
+[ "$("$HERE/ai-path-snapshot.sh" "$L" "$T/audit" explained)" = 1 ] || fail "a mention counted as an explanation"
+# A log that is not there: no hash, no explanation.
+[ "$("$HERE/ai-path-snapshot.sh" "$T/nope.jsonl" "$T/audit" explained)" = 0 ] || fail "explained count of no file"
+ok "an explained line leaves the number the same and is counted; any other line changes it; the word inside another line's text is not an explanation"

@@ -87,6 +87,11 @@ export function ReadingPanel(props: { parts: readonly { label: string; lines: re
           </ul>
         </div>
       ))}
+      {/* Goal F (#467), M4: this reading is made from the row's own fields. It says so, so Sample, a stopped bridge and a reader that
+          cannot answer all read the same way: not the AI. */}
+      <p data-part="explain-by" className="text-xs text-muted-foreground">
+        Written from this row’s own fields. Not the AI.
+      </p>
     </section>
   );
 }
