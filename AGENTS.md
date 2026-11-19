@@ -1,5 +1,8 @@
 # AGENTS.md
 
+Before any work, read `~/git/manager/kit/FACTORY.md` (the factory core) and `factory/FACTORY.md` (this repo's factory).
+Your first report quotes both `Factory-Version` lines.
+
 The entry point for every agent in this repository: Claude Code (through
 `CLAUDE.md`), Codex and cloud agents. It holds a copy of the Amit core, then
 this repository's read order and rules. Authority lives in `POLICY.md` only.
