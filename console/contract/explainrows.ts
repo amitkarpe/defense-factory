@@ -86,7 +86,7 @@ export function serverRow(s: PatchState): ExplainableRow {
     : behind
       ? ['Ask to install on this page. A manager who did not ask decides in Approvals.']
       : s.restartPending
-        ? ['Ask to install and restart, so the pending patches take effect.']
+        ? ['A restart is pending, and this page has no restart for one server. A person restarts it in a window that suits the owner.']
         : ['No action is needed.'];
   return {
     facts: {
