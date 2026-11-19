@@ -256,6 +256,53 @@ test('Notice: two text files and an Excel sheet, each chosen, listed and read', 
   await expect(found).toBeHidden();
 });
 
+// Issue #494, item 2: a file that is picked again replaces its chip. The drawer holds one chip of that name, in its own
+// place, and the read takes the new text; before, a second chip of the same name stayed with the old text until a reload.
+test('Notice: a file picked again replaces its chip, and the read takes the new text', async ({ page }) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  const picker = drawer.getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)');
+  const files = drawer.getByRole('list', { name: 'The files chosen' });
+  const rows = (...lines: string[]) => ({
+    name: 'first.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`cve,package,fixed_version,severity\n${lines.join('\n')}\n`),
+  });
+
+  await picker.setInputFiles([
+    rows('CVE-2023-38545,curl,8.4.0,Critical'),
+    {
+      name: 'second.csv',
+      mimeType: 'text/csv',
+      buffer: Buffer.from('cve,package,fixed_version,severity\nCVE-2022-3602,openssl,3.0.7,High\n'),
+    },
+  ]);
+  await expect(files.getByRole('listitem')).toHaveCount(2);
+  await expect(files).toContainText('first.csv');
+
+  // The same name, picked again with one more row: still two chips, one of them first.csv, where it was.
+  await picker.setInputFiles([
+    rows('CVE-2023-38545,curl,8.4.0,Critical', 'CVE-2022-3602,openssl,3.0.7,High'),
+  ]);
+  await expect(files.getByRole('listitem')).toHaveCount(2);
+  await expect(files.getByRole('button', { name: 'Remove first.csv' })).toHaveCount(1);
+  await expect(files.getByRole('listitem').nth(0)).toContainText('first.csv');
+  await expect(files.getByRole('listitem').nth(1)).toContainText('second.csv');
+
+  // The read takes the text of the file on screen: two rows for first.csv, and no answer of its one-row pick before.
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found.locator('[data-part="answer"]')).toHaveCount(2);
+  const replaced = found.locator('[data-part="answer"][data-file="first.csv"]');
+  await expect(replaced).toHaveCount(1);
+  await expect(replaced).toContainText(/Rows read\s*2/);
+  await expect(replaced).toContainText('openssl → 3.0.7');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-replaced-chip');
+});
+
 // Goal 42, M1 slice 1.2 (FUTURE row 47): a read of several files is one notice. It is recorded once, and the record
 // names every file; the ask then covers the groups of all of them, as the old page's one "Approve fix" did.
 test('Notice: three files are recorded as one notice, and its ask covers all three', async ({ page }) => {
