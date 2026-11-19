@@ -41,7 +41,7 @@ export function whatLines(facts: Facts): Sourced[] {
   const out: Sourced[] = [];
   const name = clip(str(facts.name), 120), state = clip(str(facts.state), 80);
   if (name && state) out.push({ text: `${name}: ${state}.`, source: `${ROW_FIELD}name, state` });
-  const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
+  const rows = Number(facts.rows_read), need = facts.servers_needing_fix === null ? NaN : Number(facts.servers_needing_fix);
   if (Number.isInteger(rows) && rows >= 0 && Number.isInteger(need) && need >= 0) out.push({ text: `${plural(rows, "row")} read; ${plural(need, "server")} ${needs(need)} a fix.`, source: `${ROW_FIELD}rows_read, servers_needing_fix` });
   for (const p of packagesOf(facts)) {
     const pkg = clip(str(p.package), 80), version = clip(str(p.fixed_version), 60), cves = clip(str(p.cves), 80), n = Number(p.servers);

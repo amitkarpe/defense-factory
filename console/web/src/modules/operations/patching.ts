@@ -1,6 +1,7 @@
 // The Patching page's facts (docs/foundation/M4.md, slice 1), from the old card's answer. Pure: no drawing here.
 // A server that was never scanned is "Not checked", never green: a scan that did not run is no all-clear.
 import type { Patching } from '../../../../contract/operations.ts';
+import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import {
@@ -101,12 +102,14 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
             }
           : { text: 'Up to date', tone: 'ok' },
     ...(s.operation && s.at ? { at: s.at } : {}),
+    explain: serverRow(s, installOffered(p)),
   }));
   const patches: Row[] = p.missing.map((m) => ({
-    id: m.name,
+    id: `${m.name} ${m.version}`,
     title: `${m.name} ${m.version}`,
     text: [m.servers.join(', '), m.cves.join(', ')].filter(Boolean).join(' · '),
     badge: { text: m.severity || (m.security ? 'Security' : 'Other'), tone: SEVERITY[m.severity] ?? 'plain' },
+    explain: findingRow(m, installOffered(p)),
   }));
   if (p.patches > p.missing.length)
     patches.push({
@@ -148,6 +151,9 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
   };
 }
 
+/** The page offers install only when every server has a scan and there is something to install. */
+export const installOffered = (p: Patching): boolean => p.servers.every((s) => s.operation) && !!p.patches;
+
 /** The Patching buttons (M5, slice 1). A scan only reads. An install waits for a manager who did not ask, and the
  * bridge refuses it when the list of patches changed since this page read it (`set`). */
 export function patchingCommands(p: Patching): CardCommand[] {
@@ -159,7 +165,7 @@ export function patchingCommands(p: Patching): CardCommand[] {
     input: {},
     said: 'Scan started. This page follows it.',
   };
-  if (!p.servers.every((s) => s.operation) || !p.patches) return [scan];
+  if (!installOffered(p)) return [scan];
   const install = (restart: boolean): CardCommand => ({
     id: restart ? 'patch-install-restart' : 'patch-install',
     title: restart ? 'Ask to install and restart' : 'Ask to install',

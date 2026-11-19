@@ -3,6 +3,7 @@
 import { Children, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { Badge, type Tone } from './badge.tsx';
+import { Button } from './button.tsx';
 import { Checkbox } from './checkbox.tsx';
 import { cx } from './cx.ts';
 import { count } from './format.ts';
@@ -316,6 +317,8 @@ export function ItemList(props: {
     to?: string;
     badge?: { text: string; tone: Tone };
     tick?: { label: string; checked: boolean; onChange(next: boolean): void };
+    /** A small button under the row (Goal F, M6: "Explain"). `label` is what a screen reader says. */
+    act?: { text: string; label: string; onClick(): void };
   }[];
   empty: string;
 }) {
@@ -349,7 +352,16 @@ export function ItemList(props: {
                 {body}
               </Link>
             ) : (
-              <div className={row}>{body}</div>
+              <div className={row}>
+                {body}
+                {r.act && (
+                  <span className="mt-1">
+                    <Button look="quiet" label={r.act.label} data-part="row-act" onClick={r.act.onClick}>
+                      {r.act.text}
+                    </Button>
+                  </span>
+                )}
+              </div>
             )}
           </li>
         );

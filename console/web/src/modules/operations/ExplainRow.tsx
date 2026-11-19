@@ -1,0 +1,49 @@
+// Goal F, M6 (#467): the drawer of one Patching row (a scanner finding or a fleet row). It always shows the plain reading made from
+// the row's own fields ("Not the AI"). In LIVE, a person who may ask also gets "Explain with AI": the page sends the row's fixed facts
+// to the console server, which asks the bridge, which asks the reader. The console makes no AWS call (ADR 0007).
+import { useState } from 'react';
+import type { AiExplanation } from '../../../../contract/explain.ts';
+import type { ExplainableRow } from '../../../../contract/explainrows.ts';
+import type { ViewKit } from '../../kernel/module.ts';
+import { AiPanel, Drawer, ReadingPanel } from '../../kernel/ui/index.ts';
+
+export function ExplainRow({
+  title,
+  row,
+  kit,
+  onClose,
+}: {
+  title: string;
+  row: ExplainableRow;
+  kit: ViewKit;
+  onClose(): void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<AiExplanation | null>(null);
+  const [why, setWhy] = useState('');
+  const ask = async () => {
+    setBusy(true);
+    setWhy('');
+    try {
+      setDone(await kit.post<AiExplanation>('/v1/notice/explain', { facts: row.facts }));
+    } catch (e) {
+      setDone(null);
+      setWhy(e instanceof Error ? e.message : 'It failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Drawer
+      open
+      onClose={onClose}
+      title={title}
+      about={row.facts.kind === 'fleet row' ? 'A server' : 'A missing patch'}
+    >
+      <ReadingPanel parts={row.reading} />
+      {kit.mode === 'LIVE' && kit.may('notice.explain') && (
+        <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />
+      )}
+    </Drawer>
+  );
+}

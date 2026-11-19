@@ -2,6 +2,7 @@
 // MOCK: the old card's sample. LIVE: the bridge's read route. M5: the card's fixed commands, as buttons; a change
 // waits for a second person in Approvals, and the page follows the job it started.
 import { useEffect, useState } from 'react';
+import { ExplainRow } from './ExplainRow.tsx';
 import type { Card } from '../../../../contract/operations.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import {
@@ -86,7 +87,9 @@ export function cardView<A>(
       [busy, setBusy] = useState(''),
       [asked, setAsked] = useState(0),
       // The fixes a person ticked on this page (row 41). Empty: every row is as the card shows it, also after a reload.
-      [on, setOn] = useState<Record<string, boolean>>({});
+      [on, setOn] = useState<Record<string, boolean>>({}),
+      // The row whose Explain drawer is open (Goal F, M6): the clicked row itself. Two rows may share an id (two versions of one package).
+      [explaining, setExplaining] = useState<Row | null>(null);
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -154,6 +157,15 @@ export function cardView<A>(
         <ItemList
           rows={withTime(p.rows).map((r) => ({
             ...r,
+            ...(r.explain
+              ? {
+                  act: {
+                    text: 'Explain',
+                    label: `Explain ${r.title}`,
+                    onClick: () => setExplaining(r),
+                  },
+                }
+              : {}),
             ...(tickOf(r) === undefined
               ? {}
               : {
@@ -230,6 +242,14 @@ export function cardView<A>(
         {rest.map((p) => (
           <Panels key={p.title}>{panel(p)}</Panels>
         ))}
+        {explaining?.explain && (
+          <ExplainRow
+            title={explaining.title}
+            row={explaining.explain}
+            kit={kit}
+            onClose={() => setExplaining(null)}
+          />
+        )}
       </>
     );
   };
