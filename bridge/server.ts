@@ -659,6 +659,7 @@ async function explainRow(body: Record<string, unknown>) {
   // The Why line: one question to the document search, built by this code from a plain package name. Without it the panel just has no Why.
   let doc: unknown;
   const question = docQuestion(facts);
+  // docs() is the second reading: it carries the first reading's trace id (runtimePayload), so both readings sit under the ONE trace shown on the panel and the Audit line.
   if (question) { try { doc = await docs(question, use); } catch (e) { log(`explain: no document line (${(e as Error).message})`); } }
   // Every sentence names its source; a sentence with no source is not shown (core/sources.ts).
   const parts = explainParts({ summary: text, doc, facts });

@@ -77,7 +77,9 @@ export function sourceOf(sentence: string, facts: Facts): string | null {
   const loose = versions.filter((v) => !own.has(v));
   // Counts: a count that differs from the row's own is wrong, not merely unsourced.
   const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
-  const serverCounts = new Set<number>([need, ...packagesOf(facts).map((p) => Number(p.servers))].filter(Number.isInteger));
+  const byName = packagesOf(facts).filter((p) => word(norm(str(p.package))));
+  // A server count beside ONE named package is that package's own count; otherwise it is the row's total or the count of any package.
+  const serverCounts = new Set<number>((byName.length === 1 ? [Number(byName[0].servers)] : [need, ...packagesOf(facts).map((p) => Number(p.servers))]).filter(Number.isInteger));
   const counts = countsOf(s);
   for (const c of counts) if (c.noun === "row" ? c.n !== rows : !serverCounts.has(c.n)) return null;
   const fields: string[] = [];
@@ -91,7 +93,6 @@ export function sourceOf(sentence: string, facts: Facts): string | null {
     const theirs = new Set(cveTokens(str(p.cves)));
     return loose.every((v) => allowed.has(v)) && cves.every((c) => theirs.has(c));
   };
-  const byName = packagesOf(facts).filter((p) => word(norm(str(p.package))));
   if (loose.length || cves.length) {
     // A version or a CVE number that the row's own text does not cover: the one package it names must carry it. With no package
     // named, a package that has that version or CVE number carries it. Two packages named: no single record carries both, dropped.

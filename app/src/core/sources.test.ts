@@ -143,3 +143,15 @@ test("a count that differs from the row is dropped, not just left without a sour
   assert.equal(sourceOf("curl-minimal is in 7 rows.", facts()), null);
   assert.equal(sourceOf("curl-minimal is in two rows.", facts()), "row field: packages, rows_read");
 });
+
+test("a server count beside a named package is that package's own count", () => {
+  const two = facts({ servers_needing_fix: 3, packages: [
+    { package: "curl-minimal", fixed_version: "8.4.0-1.el9", cves: "CVE-2023-38545", servers: 2 },
+    { package: "openssl", fixed_version: "3.0.7-2", cves: "CVE-2022-3602", servers: 1 },
+  ] });
+  assert.ok(sourceOf("curl-minimal needs a fix on 2 servers.", two));
+  assert.equal(sourceOf("curl-minimal needs a fix on 1 server.", two), null, "1 is the count of openssl");
+  assert.equal(sourceOf("curl-minimal needs a fix on 3 servers.", two), null, "3 is the total, not curl-minimal's");
+  assert.equal(sourceOf("3 servers need a fix.", two), "row field: servers_needing_fix");
+  assert.equal(sourceOf("4 servers need a fix.", two), null);
+});
