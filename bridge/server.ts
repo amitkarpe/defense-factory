@@ -656,6 +656,8 @@ async function explainRow(body: Record<string, unknown>) {
   let text = "";
   try { text = explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
   if (!text) throw new Refusal(503, "The AI reader gave no usable answer.");
+  // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
+  ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
   log(`explain: one row read by the AI reader (${showUse(use)})`);
   return { by: "reader", text, trace: use.trace ?? "", agent: showUse(use) };
 }

@@ -25,6 +25,7 @@ const LABELS: Record<string, string> = {
   'patch-scan': 'Patch scans',
   'rule-check': 'Rule checks',
   'cost-check': 'Cost checks',
+  explained: 'AI explanations',
   handled: 'Handled before',
   declined: 'Declined',
 };

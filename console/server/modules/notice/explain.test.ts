@@ -48,7 +48,7 @@ test('LIVE: the console asks the bridge for one row, once, and returns the text 
   assert.equal(calls.length, 1, 'one call to the bridge, no other door');
   assert.equal(calls[0].method, 'POST');
   assert.ok(calls[0].url.endsWith('/api/explain'));
-  assert.deepEqual(JSON.parse(calls[0].body), { facts: aiFacts(row()) });
+  assert.deepEqual(JSON.parse(calls[0].body ?? ''), { facts: aiFacts(row()) });
   assert.ok(
     calls.every((c) => c.url.startsWith('http://127.0.0.1:4401/')),
     'every call goes to the bridge',
