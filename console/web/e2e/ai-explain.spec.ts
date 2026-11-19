@@ -56,8 +56,14 @@ test('AI explain: the panel says AI and shows the trace id; markup in the answer
     });
   });
   const drawer = await liveRead(page);
+  const nothing = page.locator('[data-part="explain-nothing-written"]');
+  await expect(nothing).toHaveText('Nothing has been written.');
   await drawer.getByRole('button', { name: 'Explain with AI' }).click();
   const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
+  // The explanation is one Audit line: the page no longer says that nothing was written at all.
+  await expect(nothing).toHaveText(
+    'Nothing has been written to a server. The AI explanation is one line in Audit.',
+  );
   await expect(panel.locator('[data-part="ai-by"]')).toHaveText('AI');
   await expect(panel.locator('[data-part="ai-trace"]')).toHaveText(`Trace ${TRACE}`);
   await expect(panel.locator('[data-part="ai-text"]')).toHaveText(

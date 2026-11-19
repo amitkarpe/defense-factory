@@ -50,6 +50,10 @@ export function fixPlan(row: NoticeRow): string[] {
 /** What the reading did to the system: the same fixed words every time. It is true because a reading only reads. */
 export const NOTHING_WRITTEN = 'Nothing has been written.';
 
+/** After an AI explanation: the explanation is one line in Audit (read-only, no approval), so the page names what it did not write. */
+export const NOTHING_WRITTEN_AFTER_AI =
+  'Nothing has been written to a server. The AI explanation is one line in Audit.';
+
 /** The parts of one reading. Every word is a field that the row already holds, or a fixed phrase of this page. */
 export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   const critical = row.fixes.filter((fix) => fix.critical);
