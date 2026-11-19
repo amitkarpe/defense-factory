@@ -99,7 +99,7 @@ export function serverRow(s: PatchState, installOffered: boolean): ExplainableRo
       name: clip(s.server),
       state: clip(state),
       rows_read: 1,
-      servers_needing_fix: behind ? 1 : 0,
+      servers_needing_fix: behind || (scanned && s.restartPending > 0) ? 1 : 0,
       servers_fixed: 0,
       packages: [],
       not_on_any_server: [],
