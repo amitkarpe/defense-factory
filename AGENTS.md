@@ -1,9 +1,13 @@
 # AGENTS.md
 
-Before any work, read `~/git/manager/kit/FACTORY.md` (the factory core) and `factory/FACTORY.md` (this repo's factory).
-Your first report quotes both `Factory-Version` lines. On a host without `~/git/manager` (a cloud agent), read the core at
-https://github.com/amitkarpe/manager/blob/main/kit/FACTORY.md; if that cannot be read either, say so in the report and
-work from `factory/FACTORY.md` and `POLICY.md` (which wins over both).
+<!-- FACTORY:BEGIN (kit/install.sh writes this block; edit amitkarpe/manager kit/ instead) -->
+At start, get the latest factory kit: `git -C ~/git/manager pull --ff-only`; if there is no
+`~/git/manager` (a cloud container): `git clone --depth 1 https://github.com/amitkarpe/manager ~/git/manager`,
+or by REST when git cannot reach it: `mkdir -p ~/git/manager && gh api repos/amitkarpe/manager/tarball/main | tar xz --strip-components=1 -C ~/git/manager`.
+Then read `~/git/manager/kit/FACTORY.md` (the core) and `factory/FACTORY.md` (this repo's factory).
+This repo's `POLICY.md` wins over both. Your first report quotes both `Factory-Version` lines; if
+the kit cannot be fetched, say so and work from `factory/FACTORY.md` and `POLICY.md`.
+<!-- FACTORY:END -->
 
 The entry point for every agent in this repository: Claude Code (through
 `CLAUDE.md`), Codex and cloud agents. It holds a copy of the Amit core, then
