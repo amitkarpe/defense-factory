@@ -17,7 +17,7 @@ Amit's words: **"five milestones, prove in the lab, show me the picture, and the
 1. **Five milestones.** The goal is cut into exactly five milestones, each a small PR set that the normal loop merges (Ready at a full sha, Mac `./ci.sh` green at the same head, Codex clean; the DF manager merges every PR: with `gate.sh merge`, or by hand after an independent review where `POLICY.md` says STOP, a POLICY.md change included).
 2. **Prove in the lab.** The goal's visible behaviour is run once in a personal lab, with no hands where it can be (`lab/try-proof.sh` for Goal B), and the lab is deleted and read back after it.
 3. **Show Amit the picture.** One picture per step, in `~/Downloads/defense-factory/<goal>/<run>/` (`lab/try-proof.sh` writes `try-proof/<run>/`) (never the Desktop, and nothing else of his is touched). Amit looks at them.
-4. **Then release.** Amit's rule: "show me the picture, and then you go ahead and release it." That is a notice, not a question. Show him the pictures, then the manager tags and publishes (rules 3 and 4 above) without asking again. The gatekeeper does not tag. Anything public still needs Amit's yes.
+4. **Then release.** Amit's rule: "show me the picture, and then you go ahead and release it." That is a notice, not a question. Show him the pictures, then the manager tags and publishes (rules 3 and 4 above) without asking again. The tag and the GitHub Release stay private (the repository is private), so this is not public output. A public copy of a release, or a public repository, still needs Amit's yes first.
 
 Files for Amit go to `~/Downloads/<repo-name>/`; work files go to a worktree or `~/.AGENTS-temp/<repo>/`.
 
