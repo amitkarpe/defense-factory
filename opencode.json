@@ -1,3 +1,6 @@
 {
-  "instructions": ["~/git/manager/kit/FACTORY.md", "factory/FACTORY.md"]
+  "instructions": [
+    "~/git/manager/kit/FACTORY.md",
+    "factory/FACTORY.md"
+  ]
 }
