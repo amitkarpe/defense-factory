@@ -31,7 +31,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Read-only AWS calls | The same account and Region. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
 | Branches, commits, pull requests and Issues | This repository. No force push |
-| Merge a pull request (Amit, 10 Nov 2026; the builder merges its own PR since 19 Nov 2026) | The builder merges its own PR with `gate.sh`, under the merge rule below; the chief merges by hand where that rule says STOP. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
+| Merge a pull request (Amit, 10 Nov 2026; the builder merges its own PR since 19 Nov 2026) | The builder merges its own PR with `gate.sh`, under the merge rule below; the manager merges by hand where that rule says STOP. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
 
 ## Needs Amit's word
 
