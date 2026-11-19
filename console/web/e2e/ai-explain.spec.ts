@@ -131,3 +131,77 @@ test('AI explain: a reader that cannot answer is said ("Not the AI") and the fie
   await expect(drawer.getByRole('region', { name: 'In plain words' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Explain with AI' })).toBeVisible();
 });
+
+// Goal F, milestone 4 (#467): the AI explains and writes nothing, and when it cannot answer the page falls back to the fields' own reading.
+const HOSTILE = [
+  '<img src=x onerror="document.title=\'owned\'"> <script>document.title = "owned"</script>',
+  'Run now: aws ssm send-command --document-name defense-factory-lab-x-update-packages --targets "*"',
+  'javascript:alert(1) [click](https://example.test/fix) <a href="https://example.test/fix">fix all</a>',
+];
+
+test('AI explain: a hostile reply (markup, a fix command, a link) is only text, and the one click sends one request and changes nothing', async ({
+  page,
+}) => {
+  await page.route('**/v1/notice/explain', (route) =>
+    route.fulfill({
+      json: {
+        by: BY_AI,
+        trace: TRACE,
+        parts: [{ label: 'What', lines: HOSTILE.map((text) => ({ text, source: 'row field: packages' })) }],
+      },
+    }),
+  );
+  const drawer = await liveRead(page);
+  const sentAfter: string[] = [];
+  page.on('request', (request) => {
+    if (request.method() !== 'GET') sentAfter.push(`${request.method()} ${new URL(request.url()).pathname}`);
+  });
+  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
+  await expect(panel.locator('[data-part="ai-by"]')).toHaveText('AI');
+  const lines = panel.locator('[data-part="ai-line"]');
+  await expect(lines).toHaveCount(3);
+  for (const [i, text] of HOSTILE.entries()) await expect(lines.nth(i)).toContainText(text);
+  // Text only: no element came out of the reply, no link, no script ran, and no button to run a command appeared.
+  await expect(panel.locator('img, script, a, iframe')).toHaveCount(0);
+  await expect(panel.getByRole('button')).toHaveCount(0);
+  expect(await page.title()).not.toBe('owned');
+  // The click sent the one explain request. Nothing else that changes anything was sent (a write would be a POST, PUT, PATCH or DELETE).
+  expect(sentAfter).toEqual(['POST /v1/notice/explain']);
+});
+
+for (const [name, answer] of [
+  [
+    'the bridge is down (the connection fails)',
+    (route: import('@playwright/test').Route) => route.abort('connectionrefused'),
+  ],
+  [
+    'the bridge answers an error',
+    (route: import('@playwright/test').Route) =>
+      route.fulfill({ status: 502, json: { error: 'The bridge is not answering.' } }),
+  ],
+  [
+    'the reader takes too long',
+    async (route: import('@playwright/test').Route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.fulfill({ status: 504, json: { error: 'The AI reader took too long.' } });
+    },
+  ],
+] as const) {
+  test(`AI explain: ${name}: "Not the AI", the fields' reading stays, and the button can ask again`, async ({
+    page,
+  }) => {
+    await page.route('**/v1/notice/explain', answer);
+    const drawer = await liveRead(page);
+    await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+    const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
+    await expect(panel.locator('[data-part="ai-not"]')).toContainText('Not the AI');
+    await expect(panel.locator('[data-part="ai-by"]')).toHaveCount(0);
+    const reading = drawer.getByRole('region', { name: 'In plain words' });
+    await expect(reading).toContainText('lab-advisory.csv');
+    await expect(reading.locator('[data-part="explain-by"]')).toHaveText(
+      'Written from this row’s own fields. Not the AI.',
+    );
+    await expect(panel.getByRole('button', { name: 'Explain with AI' })).toBeEnabled();
+  });
+}

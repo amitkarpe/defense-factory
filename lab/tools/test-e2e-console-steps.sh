@@ -99,7 +99,10 @@ echo "npx $*" >> "$DF_FAKE/npx.log"
 if [ -n "${DF_E2E_SHOTS:-}" ]; then
   : >> "$DF_E2E_SHOTS/bridge.log"
   # Reading notices writes nothing: the log is not made here (step 4p takes its hash before and after).
-  case "$*" in *notices.spec.ts*) ;; *) : >> "$DF_E2E_SHOTS/ledger.jsonl" ;; esac
+  # The notices test also asks the AI to explain one row (Goal F, M4): the real bridge records that as ONE line of kind "explained".
+  # (A real lab's log exists before the notices step: sign-in and the earlier steps write to it. The fake makes it empty first.)
+  [ -e "$DF_E2E_SHOTS/ledger.jsonl" ] || : > "$DF_E2E_SHOTS/ledger.jsonl"
+  case "$*" in *notices.spec.ts*) echo '{"kind":"explained","who":"Ben Tan","what":"agency-notice.pdf"}' >> "$DF_E2E_SHOTS/ledger.jsonl" ;; *) : >> "$DF_E2E_SHOTS/ledger.jsonl" ;; esac
   case "${DF_E2E_WAYS:-}" in folder) mkdir -p "$DF_E2E_SHOTS/inbox/read"; mv "$DF_E2E_SHOTS/inbox/"*.eml "$DF_E2E_SHOTS/inbox/read/" 2>/dev/null || true ;; esac
   case "$*" in *pairs.spec.ts*) echo '{"summary":{"repeatsRecognised":7,"lookAlikesKeptApart":3}}' > "$DF_E2E_SHOTS/pairs-result.json" ;; esac
 fi
