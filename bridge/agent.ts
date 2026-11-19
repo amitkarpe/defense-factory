@@ -237,9 +237,9 @@ export async function compare(text: string, earlier: EarlierNotice[], use: Agent
   return readCompare(answer, earlier.length, short(answer.reason, 200));
 }
 
-/** Two plain sentences about a finished run, from the facts only. */
-export async function summarize(facts: unknown, use: AgentUse): Promise<string> {
-  const answer = await ask("SUMMARIZE", `FACTS_JSON ${JSON.stringify(facts)}`, use, "the proof of a finished run", crypto.randomUUID());
+/** Two plain sentences about a finished run (or, with `what`, one notice row), from the facts only. */
+export async function summarize(facts: unknown, use: AgentUse, what = "the proof of a finished run"): Promise<string> {
+  const answer = await ask("SUMMARIZE", `FACTS_JSON ${JSON.stringify(facts)}`, use, what, crypto.randomUUID());
   return short(answer.summary, 400);
 }
 

@@ -498,6 +498,14 @@ test("ask the memory: a question finds the lines by product, CVE number, server 
   assert.equal(filterLog(log, "hosted", "nobody").length, 0);
 });
 
+test("move the memory: an AI explanation line (with its trace id) survives an export and an import", () => {
+  const line: LedgerEntry = { id: "2026-11-19T00:00:00.000Z-ex", at: "2026-11-19T00:00:00Z", kind: "explained", mode: "LAB", who: "Ana", what: "notice.csv", outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: "AI agent. Trace 0123456789abcdef0123456789abcdef" };
+  const back = readImport(JSON.parse(JSON.stringify(makeExport([line]))), new Set());
+  assert.deepEqual([back.add.length, back.refused], [1, 0]);
+  assert.equal(back.add[0].kind, "explained");
+  assert.match(back.add[0].agent ?? "", /Trace 0123456789abcdef0123456789abcdef/);
+});
+
 test("move the memory: an export imported into an empty log gives the same memory; a bad file changes nothing", () => {
   const base = { mode: "LAB" as const, who: "Ana", what: "x", outcome: "y" };
   const rows = [{ outcome: "not-ours" as const, name: "cisco-ios-xe", cves: ["CVE-2023-20198"], appliesTo: "" }];

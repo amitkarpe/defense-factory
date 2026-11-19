@@ -2,10 +2,12 @@
 // One builder: the drawer of the list and the result of "Read a notice" both call `explainNotice`, so there is one text
 // and one place to read it. There is no route for it: the console never calls AWS (ADR 0007).
 //
-// Seam for the AgentCore reader (Goal F, ADR 0008). Nothing of it is built here; this is the rule it must follow:
-//  1. The answer says who wrote it: `by: 'fields'` (this file) or `by: 'reader'`.
-//  2. A reader answer is accepted only with the same three labels (What, Why, Next step), built from the row's fields only.
-//  3. The bridge calls the reader, never the browser. When the reader is off or fails, `by: 'fields'` is the fallback.
+// The AgentCore reader (Goal F, #467, milestone 2; ADR 0008). The rule it follows:
+//  1. The answer says who wrote it: `by: 'fields'` (this file) or `by: 'reader'` (`AiExplanation`, below).
+//  2. The reader gets only the row's own fields (`aiFacts`): a fixed shape, no question, no tool. It is told two plain sentences.
+//  3. The bridge calls the reader, never the browser or the console server. The console asks the bridge (`notice-explain`).
+//     When the reader is off or fails, the `by: 'fields'` text above stays and the page says it was not the AI.
+//  4. The reply carries the trace id of the reader's call, so a person can find it. The page shows it as plain text.
 import type { NoticeRow } from './notice.ts';
 
 /** One labelled part of a reading: What it is, Why (only a real reason), Next step. Each line is one fact or one step. */
@@ -47,6 +49,10 @@ export function fixPlan(row: NoticeRow): string[] {
 
 /** What the reading did to the system: the same fixed words every time. It is true because a reading only reads. */
 export const NOTHING_WRITTEN = 'Nothing has been written.';
+
+/** After an AI explanation: the explanation is one line in Audit (read-only, no approval), so the page names what it did not write. */
+export const NOTHING_WRITTEN_AFTER_AI =
+  'Nothing has been written to a server. The AI explanation is one line in Audit.';
 
 /** The parts of one reading. Every word is a field that the row already holds, or a fixed phrase of this page. */
 export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
@@ -116,4 +122,34 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   if (why.length) parts.push({ label: 'Why', lines: why });
   if (next.length) parts.push({ label: 'Next step', lines: next });
   return { by: 'fields', parts };
+}
+
+/** The AI reader's answer for one row: two plain sentences, and the trace id of its call ('' when the route has none). */
+/** Who wrote an AI explanation (the one word, so no module spells it). */
+export const BY_AI = 'reader' as const;
+
+export interface AiExplanation {
+  by: typeof BY_AI;
+  text: string;
+  trace: string;
+}
+
+/** The one thing the console sends to the reader: the row's own fields, in the bridge's fixed shape (app/src/core/explainfacts.ts). */
+export function aiFacts(row: NoticeRow) {
+  return {
+    kind: 'notice row',
+    name: row.id,
+    state: row.stateText,
+    rows_read: row.items,
+    servers_needing_fix: row.servers,
+    servers_fixed: 0,
+    packages: row.fixes.map((fix) => ({
+      package: fix.pkg,
+      fixed_version: fix.fixedVersion,
+      cves: fix.cves,
+      servers: fix.servers,
+    })),
+    not_on_any_server: row.notHere,
+    for_a_person: [...row.person, ...row.problems],
+  };
 }

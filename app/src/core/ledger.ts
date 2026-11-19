@@ -31,11 +31,12 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "container-fix": approved rebuilds of old images of this lab's own repo on the newest base, as new tags, with the proof of two sources.
  * "function-check": the Lambda functions of this lab were read and their code scanned (read-only). "function-fix": approved fixes of this lab's own functions (runtime, library), with the proof of two sources.
  * "fleet-setting": a manager changed how a fleet is fixed (the batch size, the restart window). The newest line of each is the setting (Goal 33).
+ * "explained": the AI reader explained one notice row from its own fields (Goal F, #467). Read only: nothing was sent to a server. The line carries the reader's trace id.
  * "window-override": a manager started a fix that restarts a server while the restart window was closed, with a reason (Goal 33).
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted" | "fleet-setting" | "window-override";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "function-check" | "function-fix" | "approved-1" | "replied" | "promoted" | "demoted" | "fleet-setting" | "window-override" | "explained";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -294,7 +295,7 @@ export function snapshotLine(p: Pick<Proof, "snapshotsTaken" | "snapshotsDeleted
 }
 
 /** Lines that record no approval: reading files, and checks that change nothing. */
-export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
+export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "explained", "patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
 /** The name the bridge gives the actor of a lab test. With a people list: "TEST approval by agent, as <person>". */
 export const TEST_ACTOR = "TEST approval by agent";
 /**

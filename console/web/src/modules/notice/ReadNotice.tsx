@@ -1,6 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
-import { explainNotice, fixPlan, NOTHING_WRITTEN, viewerOf } from '../../../../contract/explain.ts';
+import {
+  aiFacts,
+  explainNotice,
+  fixPlan,
+  NOTHING_WRITTEN,
+  NOTHING_WRITTEN_AFTER_AI,
+  viewerOf,
+  type AiExplanation,
+} from '../../../../contract/explain.ts';
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
@@ -11,6 +19,7 @@ import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
   Actions,
+  AiPanel,
   AlertIcon,
   Banner,
   Button,
@@ -27,6 +36,39 @@ import {
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
+
+/**
+ * Goal F (#467): "Explain with AI" for one row. The console server asks the bridge, the bridge asks the reader with only the
+ * row's own fields. The answer is plain text (never HTML) and says "AI" and its trace id. When the reader cannot answer,
+ * the page says so and the reading above stays: it is the fields' own words.
+ */
+function AiExplain({
+  answer,
+  kit,
+  onExplained,
+}: {
+  answer: NoticeRow;
+  kit: ListToolsKit;
+  onExplained: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<AiExplanation | null>(null);
+  const [why, setWhy] = useState('');
+  const ask = async () => {
+    setBusy(true);
+    setWhy('');
+    try {
+      setDone(await kit.post<AiExplanation>('/v1/notice/explain', { facts: aiFacts(answer) }));
+      onExplained();
+    } catch (e) {
+      setDone(null);
+      setWhy(e instanceof Error ? e.message : 'It failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />;
+}
 
 /** What one notice says: the fixes, the servers, and what a person must read. */
 export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
@@ -498,6 +540,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   const [notes, setNotes] = useState<string[]>([]);
   /** The recorded notice of the answer on show (Goal 41, slice 2.2c and 2.2d): a fix or a confirmation names it. */
   const [recorded, setRecorded] = useState<Recorded | null>(null);
+  // The answers that an AI explanation was asked for: a new read makes a new array, so this resets itself.
+  const [explainedFor, setExplainedFor] = useState<NoticeRow[] | null>(null);
+  const explained = explainedFor !== null && explainedFor === answers;
   /** The files chosen for this read, each with the text that its name stands for (Excel as CSV). */
   const [chosen, setChosen] = useState<ChosenFile[]>([]);
   // Each read and each change of the text has its own number: an answer that comes back for an older text is dropped.
@@ -766,6 +811,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
                     }
                   />
+                  {live && kit.may('notice.explain') && answer.items > 0 && (
+                    <AiExplain answer={answer} kit={kit} onExplained={() => setExplainedFor(answers)} />
+                  )}
                   {/* Pilot mode only reads: nothing runs there, so it shows no plan of a fix. */}
                   {(pilot ? [] : fixPlan(answer)).map((line) => (
                     <p key={line} data-part="explain-plan">
@@ -780,7 +828,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                   mail of the mail folder was read: `read` then moves that mail into "read" (a write), so the page must not deny it. */}
               {!recorded && !(mail && live) && (
                 <p data-part="explain-nothing-written">
-                  <b>{NOTHING_WRITTEN}</b>
+                  <b>{explained ? NOTHING_WRITTEN_AFTER_AI : NOTHING_WRITTEN}</b>
                 </p>
               )}
             </section>

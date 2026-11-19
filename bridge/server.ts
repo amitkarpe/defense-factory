@@ -32,6 +32,7 @@ import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFu
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
+import { checkExplainFacts, explainText } from "../app/src/core/explainfacts.ts";
 import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
@@ -642,6 +643,25 @@ async function summaryOf(proof: Proof, use: AgentUse, tag: string): Promise<stri
   return undefined;
 }
 
+/**
+ * Goal F (#467), milestone 2: the AI explains ONE row. The console sends only the row's own fields; they are checked again here
+ * (core/explainfacts.ts: fixed keys, short, masked). The reader gets no tool and no question. The reply carries the trace id.
+ */
+async function explainRow(body: Record<string, unknown>) {
+  const facts = checkExplainFacts(body.facts);
+  if (!facts) throw new Refusal(400, "Send the fixed facts of one row, and nothing else.");
+  const why = await agentProblem();
+  if (why) throw new Refusal(503, why);
+  const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
+  let text = "";
+  try { text = explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
+  if (!text) throw new Refusal(503, "The AI reader gave no usable answer.");
+  // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
+  ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
+  log(`explain: one row read by the AI reader (${showUse(use)})`);
+  return { by: "reader", text, trace: use.trace ?? "", agent: showUse(use) };
+}
+
 const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;
 /** Changes the newest copy of a proof on disk, so two slow jobs (the scanner check, a roll-back) do not overwrite each other. */
 function patchProof(entryId: string, change: (p: Proof) => Proof): Proof | undefined {
@@ -1213,6 +1233,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     }
     // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
     if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
+    if (path === "/api/explain") return explainRow(body);
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120), body.readOnly === true, body.recordOnly === true);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);

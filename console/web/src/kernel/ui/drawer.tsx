@@ -90,3 +90,43 @@ export function ReadingPanel(props: { parts: readonly { label: string; lines: re
     </section>
   );
 }
+
+/**
+ * The AI reader's explanation of one row (Goal F, #467): a button, then "AI" with its trace id and the text, or "Not the AI"
+ * with the reason. The text is shown as text only, never as HTML. The page module owns the call; this only draws it.
+ */
+export function AiPanel(props: {
+  busy: boolean;
+  answer: { text: string; trace: string } | null;
+  why: string;
+  onAsk(): void;
+}) {
+  return (
+    <section aria-label="Explained by the AI" data-part="ai-explain" className="mb-4 space-y-2 text-sm">
+      {!props.answer && (
+        <Button onClick={props.onAsk} disabled={props.busy}>
+          {props.busy ? 'Asking the AI…' : 'Explain with AI'}
+        </Button>
+      )}
+      {props.answer && (
+        <div data-part="ai-answer">
+          <p>
+            <strong data-part="ai-by">AI</strong>
+            {props.answer.trace && (
+              <>
+                {' · '}
+                <span data-part="ai-trace">Trace {props.answer.trace}</span>
+              </>
+            )}
+          </p>
+          <p data-part="ai-text">{props.answer.text}</p>
+        </div>
+      )}
+      {props.why && (
+        <p role="status" data-part="ai-not">
+          Not the AI: {props.why} The reading above is from the row’s own fields.
+        </p>
+      )}
+    </section>
+  );
+}

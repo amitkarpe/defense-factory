@@ -1,0 +1,85 @@
+// Goal F, milestone 2 (#467): the console asks the bridge to explain one row. The console makes no AWS call: its only door is the bridge.
+// The facts that go are the row's own fields (contract/explain.ts `aiFacts`); the reply is the reader's text and its trace id.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { aiFacts } from '../../../contract/explain.ts';
+import { checkExplainFacts } from '../../../../app/src/core/explainfacts.ts';
+import { fakeBridge, PAGE, person, post, server } from '../../test/app.ts';
+import { noticeModule, readNotice } from './index.ts';
+
+const TRACE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
+const csv = 'cve,package\nCVE-2026-0001,curl-minimal\n';
+const row = () => readNotice('lab-advisory.csv', csv);
+const asPerson = { ...PAGE, 'x-df-session': 'mei-token' };
+
+function live(reply: () => Response | Promise<Response>) {
+  const fb = fakeBridge(() =>
+    fb.calls.at(-1)!.url.endsWith('/api/signin/me') ? person('Mei Lin', 'manager')() : reply(),
+  );
+  return { fb, s: server('LIVE', fb.ask, undefined, [noticeModule()]) };
+}
+const asked = (fb: ReturnType<typeof fakeBridge>) =>
+  fb.calls.filter((c) => !c.url.endsWith('/api/signin/me'));
+
+test('the facts of a row are the fixed shape the bridge accepts, and nothing else of the row', () => {
+  const facts = aiFacts(row());
+  assert.deepEqual(checkExplainFacts(facts), facts);
+  assert.deepEqual(Object.keys(facts).sort(), [
+    'for_a_person',
+    'kind',
+    'name',
+    'not_on_any_server',
+    'packages',
+    'rows_read',
+    'servers_fixed',
+    'servers_needing_fix',
+    'state',
+  ]);
+});
+
+test('LIVE: the console asks the bridge for one row, once, and returns the text with its trace id (no other call)', async () => {
+  const { fb, s } = live(() =>
+    Response.json({ by: 'reader', text: 'One server needs a fix.', trace: TRACE, agent: 'x' }),
+  );
+  const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.equal(r.status, 200);
+  assert.deepEqual(await r.json(), { by: 'reader', text: 'One server needs a fix.', trace: TRACE });
+  const calls = asked(fb);
+  assert.equal(calls.length, 1, 'one call to the bridge, no other door');
+  assert.equal(calls[0].method, 'POST');
+  assert.ok(calls[0].url.endsWith('/api/explain'));
+  assert.deepEqual(JSON.parse(calls[0].body ?? ''), { facts: aiFacts(row()) });
+  assert.ok(
+    calls.every((c) => c.url.startsWith('http://127.0.0.1:4401/')),
+    'every call goes to the bridge',
+  );
+});
+
+test('LIVE: a reply that is not the reader’s plain text is refused; a trace that is not 32 hex letters is dropped', async () => {
+  for (const bad of [
+    {},
+    { by: 'fields', text: 'x' },
+    { by: 'reader', text: '' },
+    { by: 'reader', text: 'x'.repeat(401) },
+    { by: 'reader', text: 5 },
+  ]) {
+    const { s } = live(() => Response.json(bad));
+    const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
+    assert.equal(r.status, 503, JSON.stringify(bad));
+  }
+  const { s } = live(() => Response.json({ by: 'reader', text: 'Fine.', trace: '<script>' }));
+  const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.deepEqual(await r.json(), { by: 'reader', text: 'Fine.', trace: '' });
+});
+
+test('LIVE: no facts is a 400 before the bridge is asked; a signed-out reader cannot ask; MOCK has no reader', async () => {
+  const { fb, s } = live(() => Response.json({ by: 'reader', text: 'x', trace: TRACE }));
+  assert.equal((await s.call('/v1/notice/explain', asPerson, post('{}'))).status, 400);
+  assert.equal(asked(fb).length, 0);
+  const out = await s.call('/v1/notice/explain', PAGE, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.ok([401, 403].includes(out.status), String(out.status));
+  assert.equal(asked(fb).length, 0);
+  const mock = server('MOCK', undefined, undefined, [noticeModule()]);
+  const m = await mock.call('/v1/notice/explain', PAGE, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.ok([401, 403, 409].includes(m.status), String(m.status));
+});
