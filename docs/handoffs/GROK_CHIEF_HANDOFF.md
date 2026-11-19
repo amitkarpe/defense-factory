@@ -1,3 +1,5 @@
+> **HISTORICAL (20 Nov 2026).** Grok Bot is no longer chief. The manager of this repository is the "manager — defense-factory" session; see `POLICY.md` and `factory/FACTORY.md`. This page is kept for the record, not as current rules.
+
 # Defense Factory chief handoff
 17 Nov2026,10:27SGT. Reconciled by Codex under Issue422. Reuses Claude's original handoff/runtime and Codex's reviewed corrections. This is the code-free repository handoff; private local working evidence is not attached.
 
