@@ -43,6 +43,7 @@ import { pilotMatch } from '../../../../app/src/core/pilot.ts';
 import { splitEntry } from '../../../../app/src/core/register.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
+import { BY_AI, type AiExplanation } from '../../../contract/explain.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import { sampleLog } from '../operations/api.ts';
 import type { ServerModule } from '../../kernel/module.ts';
@@ -52,7 +53,7 @@ import { logSource, type Source } from '../audit/api.ts';
 // the log only, but it is a person's page too (Goal 42, M1 slice 1.1).
 export const NOTICE_ACTIONS = namedActions({
   read: ['notice.read'],
-  write: ['notice.match', 'notice.reply'],
+  write: ['notice.match', 'notice.reply', 'notice.explain'],
 });
 export const IN_LIVE = 'In LIVE the AI reader reads it through the bridge. Sign in, then read it.';
 export const IN_MOCK = 'MOCK reads the notice on the sample servers.';
@@ -550,6 +551,18 @@ export function noticeModule(source?: Source): ServerModule {
         },
         2 * MAX_BODY,
       );
+      // Goal F (#467): the AI reader explains one row. The page sends the row's fixed facts; the bridge checks them again, asks
+      // the reader (no tool, no question) and answers with the text and the trace id. The console makes no AWS call here.
+      kit.query('/v1/notice/explain', 'notice.explain', async (c) => {
+        if (!live || !c.var.bridge) throw new Refusal(409, IN_MOCK);
+        const { facts } = ((await c.req.json().catch(() => undefined)) ?? {}) as { facts?: unknown };
+        if (!facts || typeof facts !== 'object') throw new Refusal(400, 'Send the facts of one row.');
+        const r = (await c.var.bridge.post('notice-explain', { facts })) as Partial<AiExplanation>;
+        if (r.by !== BY_AI || typeof r.text !== 'string' || !r.text.trim() || r.text.length > 400)
+          throw new Refusal(503, 'The AI reader gave no usable answer.');
+        const trace = typeof r.trace === 'string' && /^[0-9a-f]{32}$/.test(r.trace) ? r.trace : '';
+        return c.json({ by: BY_AI, text: r.text, trace } satisfies AiExplanation);
+      });
       // The mail folder on the bridge's Mac (Goal 18): the mails that wait, by name only.
       kit.get('/v1/notice/mail', 'notice.match', async (c) => {
         if (!live || !c.var.bridge)

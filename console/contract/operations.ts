@@ -38,6 +38,8 @@ export const BRIDGE_OPERATIONS = {
   'function-fix': { path: '/api/functions/fix', readOnly: false },
   // The fix run of a notice (slice 5). Recording a notice only reads: it writes the drop's log line, changes no server.
   'notice-drop': { path: '/api/match', readOnly: true },
+  // Goal F (#467): the AI reader explains one row, from the row's own fields. It writes nothing and runs nothing.
+  'notice-explain': { path: '/api/explain', readOnly: true },
   'fix-run': { path: '/api/runs', readOnly: false },
   'fix-second': { path: '/api/runs/second', readOnly: false },
   'fix-decline-second': { path: '/api/runs/second/decline', readOnly: false },

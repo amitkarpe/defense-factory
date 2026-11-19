@@ -4,7 +4,7 @@ export { Badge, Skeleton, type Tone } from './badge.tsx';
 export { Button, type ButtonLook, type ButtonProps } from './button.tsx';
 export { Checkbox } from './checkbox.tsx';
 export { cx } from './cx.ts';
-export { Drawer, Fields, ReadingPanel } from './drawer.tsx';
+export { AiPanel, Drawer, Fields, ReadingPanel } from './drawer.tsx';
 export { SearchField, TextArea, TextField, Form, FileField, SelectField } from './field.tsx';
 export { clock, count, countOf, sgt, time } from './format.ts';
 export * from './icons.ts';

@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
 import type { MailFolder, MailPart, MailRead, NoticeRow, PilotInfo } from '../../../../contract/notice.ts';
-import { explainNotice, fixPlan, NOTHING_WRITTEN, viewerOf } from '../../../../contract/explain.ts';
+import {
+  aiFacts,
+  explainNotice,
+  fixPlan,
+  NOTHING_WRITTEN,
+  viewerOf,
+  type AiExplanation,
+} from '../../../../contract/explain.ts';
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
@@ -11,6 +18,7 @@ import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import {
   Actions,
+  AiPanel,
   AlertIcon,
   Banner,
   Button,
@@ -27,6 +35,30 @@ import {
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
+
+/**
+ * Goal F (#467): "Explain with AI" for one row. The console server asks the bridge, the bridge asks the reader with only the
+ * row's own fields. The answer is plain text (never HTML) and says "AI" and its trace id. When the reader cannot answer,
+ * the page says so and the reading above stays: it is the fields' own words.
+ */
+function AiExplain({ answer, kit }: { answer: NoticeRow; kit: ListToolsKit }) {
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<AiExplanation | null>(null);
+  const [why, setWhy] = useState('');
+  const ask = async () => {
+    setBusy(true);
+    setWhy('');
+    try {
+      setDone(await kit.post<AiExplanation>('/v1/notice/explain', { facts: aiFacts(answer) }));
+    } catch (e) {
+      setDone(null);
+      setWhy(e instanceof Error ? e.message : 'It failed.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />;
+}
 
 /** What one notice says: the fixes, the servers, and what a person must read. */
 export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
@@ -766,6 +798,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                       explainNotice(answer, viewerOf(kit.may('operations.fix-run'), live, !!pilot)).parts
                     }
                   />
+                  {live && kit.may('notice.explain') && answer.items > 0 && (
+                    <AiExplain answer={answer} kit={kit} />
+                  )}
                   {/* Pilot mode only reads: nothing runs there, so it shows no plan of a fix. */}
                   {(pilot ? [] : fixPlan(answer)).map((line) => (
                     <p key={line} data-part="explain-plan">
