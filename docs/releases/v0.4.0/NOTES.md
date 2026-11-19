@@ -20,7 +20,13 @@ Tagged 19 Nov 2026 on Amit's word, "Yes, tag v0.4.0" (manager chat, 08:36 SGT), 
   - **The try:** two PASS runs of `try-proof.sh` on `73797ce`, 12 of 12 steps each, teardown 0 servers and 0 disks ([run 3](https://github.com/amitkarpe/defense-factory/issues/469#issuecomment-6989269451), [run 4](https://github.com/amitkarpe/defense-factory/issues/469#issuecomment-6989581700)).
   - **Not proven:** the direct provider in the lab (step 4p per provider was not run: no key in the builder's environment); a real person's sign-in (every approval says "Test approval by agent").
 
-**Visual** (the real console in the lab, LIVE, test people Amit and Kishore; try-proof run 4 on `73797ce`)
+**Visual.** The release stills: the real console in MOCK (sample data only), the notice read with its plan, taken on this tag's commit with the shot kit (`DF_CONSOLE_SHOTS`).
+
+| Light | Dark |
+|---|---|
+| ![Notice: the read and the plan, light](plan-light.png) | ![Notice: the read and the plan, dark](plan-dark.png) |
+
+The same flow in the lab: the real console, LIVE, test people Amit and Kishore; try-proof run 4 on `73797ce` (the same code; this close-out changes docs only).
 
 | Read a notice | Stopped on the fault |
 |---|---|
