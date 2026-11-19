@@ -158,3 +158,9 @@ test("a server count beside a named package is that package's own count", () => 
   assert.equal(sourceOf("curl-minimal and openssl need fixes on 2 servers.", two), null, "several packages named: the total only");
   assert.equal(sourceOf("curl-minimal and openssl need fixes on 3 servers.", two), "row field: packages, servers_needing_fix");
 });
+
+test("a sentence that negates the row's state is dropped, not sourced to it", () => {
+  assert.equal(sourceOf("Fixes found.", facts()), "row field: state");
+  assert.equal(sourceOf("The notice says fixes found for curl-minimal.", facts()), "row field: state, packages");
+  for (const bad of ["No fixes found.", "Zero fixes found.", "There are no fixes found for curl-minimal.", "Not all fixes found.", "Fixes were not found, so fixes found is false."]) assert.equal(sourceOf(bad, facts()), null, bad);
+});

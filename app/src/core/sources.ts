@@ -86,7 +86,11 @@ export function sourceOf(sentence: string, facts: Facts): string | null {
   const name = norm(str(facts.name));
   if (name && s.includes(name)) fields.push("name");
   const state = norm(str(facts.state));
-  if (state && s.includes(state)) fields.push("state");
+  if (state && s.includes(state)) {
+    // "No fixes found" says the opposite of the state "Fixes found": a negation just before the words drops the sentence.
+    if (new RegExp(`\\b(no|not|zero|never|none|without|isn't|aren't|wasn't|weren't|didn't|doesn't|don't|cannot|can't)\\b(\\W+\\w+){0,2}?\\W+${state.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).test(s)) return null;
+    fields.push("state");
+  }
   // One package record must carry every package name, version and CVE number of the sentence.
   const fits = (p: Facts): boolean => {
     const allowed = new Set(versionForms(str(p.fixed_version)));
