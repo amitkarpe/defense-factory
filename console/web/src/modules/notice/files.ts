@@ -6,10 +6,16 @@ export interface ChosenFile {
   text: string;
 }
 
+/** Why a picked `.xlsm` file is not read (Issue #494, item 1): it can hold macros, and no macro ever runs here. */
+const MACROS_LINE =
+  '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.';
+
 /** What one chosen file holds for the notice reader: a text file as it is, an Excel sheet as CSV text. */
 export async function fileAsNotice(
   file: Pick<File, 'name' | 'size' | 'arrayBuffer' | 'text'>,
 ): Promise<ChosenFile> {
+  // An .xlsm file is refused before anything is read: it is not a text file, so it must never be read as one.
+  if (/\.xlsm$/i.test(file.name)) throw new Error(MACROS_LINE);
   if (!/\.xlsx$/i.test(file.name)) return { name: file.name, text: await file.text() };
   const { xlsxToCsv, MAX_XLSX_BYTES } = await import('../../../../../app/src/core/xlsx.ts');
   // The size is checked before the bytes are read into memory; xlsxToCsv still checks what the file unpacks to.

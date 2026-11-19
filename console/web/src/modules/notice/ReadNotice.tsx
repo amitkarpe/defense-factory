@@ -591,8 +591,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
         say(`${file.name}: ${e instanceof Error ? e.message : 'the mail could not be read.'}`, 'danger');
         continue;
       }
-      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read.
-      if (!/\.xlsx$/i.test(file.name) && file.size > MAX_BYTES) {
+      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read;
+      // an .xlsm file is refused there too, and that line must name the macros, not the size.
+      if (!/\.(xlsx|xlsm)$/i.test(file.name) && file.size > MAX_BYTES) {
         say(`${file.name} is larger than 256 KB.`, 'danger');
         continue;
       }
@@ -717,7 +718,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
           <FileField
             label="Or choose a file (CSV, JSON or text), or several files (Excel too)"
             multiple
-            accept=".csv,.json,.txt,.eml,.md,.xlsx,text/csv,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.json,.txt,.eml,.md,.xlsx,.xlsm,text/csv,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
               const list = Array.from(event.target.files ?? []);
               event.currentTarget.value = '';
