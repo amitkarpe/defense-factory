@@ -13,7 +13,7 @@ import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
 import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
-import { addChosen, fileAsNotice, withoutChosen, type ChosenFile } from './files.ts';
+import { addChosen, fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
@@ -623,7 +623,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
   };
   const remove = (at: number) => {
     clear();
-    const next = withoutChosen(chosen, at);
+    const next = chosen.filter((_, i) => i !== at);
     setChosen(next);
     // The note of how a file was read goes with the last file it belongs to.
     if (!next.length) setNotes([]);

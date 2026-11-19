@@ -25,11 +25,6 @@ export function addChosen(chosen: readonly ChosenFile[], found: readonly ChosenF
   return next;
 }
 
-/** The chosen files without the one on that line (Issue #494, item 2): its chip goes at once, and the rest stay put. */
-export function withoutChosen(chosen: readonly ChosenFile[], at: number): ChosenFile[] {
-  return chosen.filter((_, i) => i !== at);
-}
-
 /** What one chosen file holds for the notice reader: a text file as it is, an Excel sheet as CSV text. */
 export async function fileAsNotice(
   file: Pick<File, 'name' | 'size' | 'arrayBuffer' | 'text'>,
