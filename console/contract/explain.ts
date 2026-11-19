@@ -40,10 +40,10 @@ const isTextLimit = (line: string): boolean => line.trim().endsWith(TEXT_IN_LAB)
 /** Said of a file that gave no rows at all and is not a notice as text: an empty table, or a picture nothing can read. */
 export const NO_ROWS = 'No rows were read from this file. Drop it again as CSV, Excel or JSON.';
 
-/** Said of a notice that arrived as text (Issue #506): "drop it again as CSV" is no next step for a product's own words,
- * and it is not ours to read here. The lab's AI reader reads text; a person decides here. */
+/** Said of a notice that arrived as text (Issue #506): "drop it again as CSV" is no next step for a product's own words. It
+ * is NOT an all-clear: nothing of the notice was read here, so it stays open until the lab's reader or a person reads it. */
 export const TEXT_NOTICE =
-  'Nothing to fix here: a notice as text is not a table of packages. The AI reader reads it in the lab; a person decides here.';
+  'This notice was not read here: it came as text, and Sample reads tables only. Nothing is decided yet. The AI reader reads it in the lab, or a person reads it.';
 
 /** The fixed Systems Manager commands of a fix, by their short names (lab/servers.yaml; the bridge runs the first, then the second).
  * A fixed table: the page never takes a command name from a notice or from the reader's words (ADR 0008). */
@@ -78,7 +78,9 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
       `${count(row.items, 'row')} read; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
     );
   for (const fix of row.fixes)
-    what.push(`${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}.`);
+    what.push(
+      `${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}; urgency ${fix.urgency}.`,
+    );
   if (row.notHere.length) what.push(`No server has ${row.notHere.join(', ')}.`);
   if (row.answers)
     what.push(

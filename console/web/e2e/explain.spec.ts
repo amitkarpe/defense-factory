@@ -54,6 +54,8 @@ test('Notice: a row explains itself from its own fields, and no model host is ca
   expect(await panel.locator('[data-part="explain-what"] li').count()).toBeGreaterThan(2);
   // Issue #506, item 4: each fact is here once. The numbers are in the What list, and no second list of them follows it.
   await expect(panel.locator('[data-part="explain-what"]')).toContainText('7 servers need a fix');
+  // The urgency of each fix stays on the page now that the list of fields is gone (Codex P2 on #508).
+  await expect(panel.locator('[data-part="explain-what"]')).toContainText('urgency');
   await expect(page.locator('[data-part="drawer"] dt')).toHaveCount(0);
   // Goal F (#467), M4: in Sample there is no AI reader. The panel says it is not the AI and offers no button to ask it.
   await expect(panel.locator('[data-part="explain-by"]')).toHaveText(
@@ -96,7 +98,7 @@ test('Notice: "handled before" and the four answers are What, and are in Sample'
   );
 });
 
-test('Notice: the result of "Read a notice" has the same reading: a pasted text says to drop it again, a notice as text says nothing to fix here', async ({
+test('Notice: the result of "Read a notice" has the same reading: a pasted text says to drop it again, a notice as text says it was not read and nothing is decided yet', async ({
   page,
 }) => {
   await open(page, '/notice');
@@ -117,7 +119,7 @@ test('Notice: the result of "Read a notice" has the same reading: a pasted text 
   await expect(found).not.toContainText('A person reads the rows');
 
   // Issue #506, item 1: a product's notice that arrived as text. "Drop it again as CSV" is no next step for the vendor's
-  // own words, so the reading says what it is (nothing to fix here, the lab's reader, a person) and says it once.
+  // own words, so the reading says what it is (not read here, nothing decided, the lab's reader or a person) and says it once.
   await drawer
     .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
     .setInputFiles({
@@ -129,8 +131,9 @@ test('Notice: the result of "Read a notice" has the same reading: a pasted text 
   const text = found.locator('[data-part="explain"]');
   await expect(text.locator('[data-part="explain-what"]')).toContainText('hosted-product-notice.txt');
   await expect(text.locator('[data-part="explain-next-step"]')).toContainText(
-    'Nothing to fix here: a notice as text is not a table of packages.',
+    'This notice was not read here: it came as text, and Sample reads tables only. Nothing is decided yet.',
   );
+  await expect(text).not.toContainText('Nothing to fix here');
   await expect(text).not.toContainText('Drop it again as CSV');
   // The reader's own limit is the file's sentence, not a reason: the Why part does not repeat it.
   await expect(text.locator('[data-part="explain-why"]')).toHaveCount(0);
