@@ -1,33 +1,35 @@
 # v0.4.0: one advisory in, one real lab server fixed and checked (Goal B)
 
-**Prepared 18 Nov 2026. Not tagged. Not published.** The row in [`docs/releases/INDEX.md`](../INDEX.md) is added in a later commit, after the tag, as `docs/RELEASES.md` says ("Before a tag", step 3).
+**Goal B ([#443](https://github.com/amitkarpe/defense-factory/issues/443)): a person drops an advisory, reads the plan the AI prepared (it wrote nothing), approves once, and real servers in the personal lab are fixed and checked. A fix that stops can be rolled back.**
 
-**Open gate: no tag before Amit says his own 5-click try passed ([#469](https://github.com/amitkarpe/defense-factory/issues/469)).** The page for it is [`docs/foundation/B-try.md`](https://github.com/amitkarpe/defense-factory/blob/main/docs/foundation/B-try.md); its status there is "not yet proven by a person".
+Tagged 19 Nov 2026 on Amit's word, "Yes, tag v0.4.0" (manager chat, 08:36 SGT), after he reviewed the 12 pictures of two hands-free lab runs ([#469](https://github.com/amitkarpe/defense-factory/issues/469)).
 
-**Goal B ([#443](https://github.com/amitkarpe/defense-factory/issues/443)) adds: a person drops an advisory, reads the plan the AI prepared (it wrote nothing), approves once, and one real server in the personal lab is fixed and checked.**
+![The whole flow in the lab, 12 steps: sign in, read a notice, ask, approve, the run stops, roll back, a clean run, the proof](flow-lab.gif)
 
-![The read only: the example loaded, read with its plan, recorded (not the whole flow)](flow.gif)
-
-**A person can now** (each with where it is proven; a line that is not posted yet is a TODO with its issue, not a result)
-- Drop an advisory and read the plan the AI prepared: what a fix would run, on which servers, and the check that reads each one back. The page says nothing has been written. *Sample `/notice` (the pictures; wording [#470](https://github.com/amitkarpe/defense-factory/pull/470) from [#468](https://github.com/amitkarpe/defense-factory/issues/468)). In the lab: TODO, the green full run on [#418](https://github.com/amitkarpe/defense-factory/issues/418) and [#449](https://github.com/amitkarpe/defense-factory/issues/449).*
-- Approve once and have one real lab server fixed and checked (a critical fix needs a second, different manager), then read its Audit line: who asked, who approved, what ran, what was read back. *Lab run steps 4 and 4a. TODO: the same green full run.*
-- Roll back a fix that stopped, after a fault is planted on one server. *Lab run step 4a. TODO: the same run.*
-- Run a batch of three fixes that stops on the first failure, leaves the servers after it alone and puts the stopped server back to its snapshot. *Lab run step 6b (`loop.spec.ts`); run 10 passed it. TODO: the same run.*
-- Try all of this by hand on the lab console with three test people, from one script. *[#473](https://github.com/amitkarpe/defense-factory/issues/473) (`lab/hand-trial.sh`, PR #476): the trial itself is the 5-click try that the gate above waits for.*
+**A person can now** (each proven in the personal lab on main `73797ce`, the code of this tag)
+- Drop an advisory and read the plan the AI prepared: what a fix would run, on which servers, and the check that reads each one back. The page says nothing has been written. *try-proof runs 3 and 4, step 02.*
+- Ask, have a different manager approve once (a critical fix needs a second manager), and have real lab servers fixed and checked. The Audit line says who asked, who approved, what ran and what was read back: "2 of 2 servers fixed and checked". *Steps 09 to 11.*
+- See a fix stop on a planted fault ("Stopped. 0 of 2"; the next server is not touched) and roll it back ("Rolled back and checked on 1 server"). A fix that finished offers no Roll back. *Steps 03 to 07 and 12.*
+- Run the whole try with no hands: `lab/try-proof.sh --lab <name> --run` makes the lab, runs both parts in Chrome with six test people, deletes the lab, reads it back, and leaves one picture per step plus `STEPS.txt` ([#486](https://github.com/amitkarpe/defense-factory/pull/486)). By hand: `lab/hand-trial.sh` and [`docs/foundation/B-try.md`](../../foundation/B-try.md) ([#473](https://github.com/amitkarpe/defense-factory/issues/473)).
 
 **Blast radius**
-- **Touched:** the Notice page (the read says what a fix would run and that nothing has been written); the lab checks (the AI-path counter, the critical spec, the teardown readback by state, the intake spec); `docs/foundation/B-try.md`; the hand trial script (#473, PR #476); the lab 2 code (#475, PR #478: nightly down, a reaper bound to lab 2's account by hash, one AI mode per account); and **one new IAM policy**: a conditional inline deny, `deny-bedrock-and-agentcore`, in `bridge-role.yaml` that exists only on a role made with `DenyAi=yes` (the AI-off lab 2) and only narrows it.
-- **Not touched:** the console makes 0 AWS calls; the bridge stays the only writer of the log and the only door to AWS; the AI reader only reads (its write is refused with 401: run 11 step 4p, 0 changing calls before and after); no new IAM role or resource; the lab account only; the default AI provider stays `agentcore`.
-- **Risk and proof:** TODO, one line from the green full run on #418 and #449 and from `./ci.sh` on the tag commit. Posted so far: run 10 (18 Nov 2026, 07:04 to 08:59 SGT) exit 0, before the changes in this release; run 11 passed step 4p and stopped at 4x on a stale spec that [#481](https://github.com/amitkarpe/defense-factory/pull/481) fixed.
+- **Touched:** the Notice page (the read says what a fix would run and that nothing has been written); the bridge (a before-fix snapshot is deleted only after AWS completes it, [#488](https://github.com/amitkarpe/defense-factory/pull/488); an optional direct AI provider, [#482](https://github.com/amitkarpe/defense-factory/pull/482)); the lab checks and scripts (AI-path counter, critical spec, teardown readback by state, `hand-trial.sh`, `try-proof.sh`); lab 2 code ([#478](https://github.com/amitkarpe/defense-factory/pull/478)); and **one new IAM policy**: a conditional inline deny, `deny-bedrock-and-agentcore`, in `bridge-role.yaml`, only on a role made with `DenyAi=yes` (the AI-off lab 2), which only narrows it.
+- **Not touched:** the console makes 0 AWS calls; the bridge stays the only writer of the log and the only door to AWS; no new IAM role; the lab account only; the default AI provider stays `agentcore` (the direct provider runs only when `DF_AI_PROVIDER` is set).
+- **Risk and proof:**
+  - **The AI path writes nothing:** the full lab run on `73797ce` (19 Nov, 03:44 to 05:46 SGT, `E2E_EXIT=0`). Step 4p: 0 changing AWS calls before and after. Step 6t (CloudTrail): 0 counted calls, and its control sees the lab's real fix ([#449](https://github.com/amitkarpe/defense-factory/issues/449#issuecomment-6992575971)).
+  - **The try:** two PASS runs of `try-proof.sh` on `73797ce`, 12 of 12 steps each, teardown 0 servers and 0 disks ([run 3](https://github.com/amitkarpe/defense-factory/issues/469#issuecomment-6989269451), [run 4](https://github.com/amitkarpe/defense-factory/issues/469#issuecomment-6989581700)).
+  - **Not proven:** the direct provider in the lab (step 4p per provider was not run: no key in the builder's environment); a real person's sign-in (every approval says "Test approval by agent").
 
-**Visual** (the real console in Sample mode, sample data only; `/notice`, signed in as the sample person Ben Tan, taken on main `57945a2`. **TODO: retake the stills and the GIF on the tag commit before the tag**, as `docs/RELEASES.md` "Before a tag" asks. **The GIF shows the read only** (three stills: the example loaded, the read with its plan, recorded). It does not show the approval, the real-server fix or the check. **TODO: the GIF of the whole flow, recorded on the tag commit with ffmpeg from the real console in the lab.** This GIF is not the headline flow)
+**Visual** (the real console in the lab, LIVE, test people Amit and Kishore; try-proof run 4 on `73797ce`)
 
-| Light | Dark |
+| Read a notice | Stopped on the fault |
 |---|---|
-| ![Notice page: the read and the plan, light](plan-light.png) | ![Notice page: the read and the plan, dark](plan-dark.png) |
+| ![Read a notice: 2 servers need a fix, nothing written](lab-notice-read.png) | ![Audit: Stopped. 0 of 2 servers fixed](lab-stopped.png) |
+| **Rolled back** | **Fixed and checked** |
+| ![Audit: the roll-back line](lab-rolled-back.png) | ![Audit: 2 of 2 servers fixed and checked](lab-fixed.png) |
 
-**Links:** [Goal B #443](https://github.com/amitkarpe/defense-factory/issues/443) · proof: [#449](https://github.com/amitkarpe/defense-factory/issues/449) and [#418](https://github.com/amitkarpe/defense-factory/issues/418) (the run), PRs [#463](https://github.com/amitkarpe/defense-factory/pull/463), [#466](https://github.com/amitkarpe/defense-factory/pull/466), [#470](https://github.com/amitkarpe/defense-factory/pull/470), [#471](https://github.com/amitkarpe/defense-factory/pull/471), [#472](https://github.com/amitkarpe/defense-factory/pull/472), [#476](https://github.com/amitkarpe/defense-factory/pull/476), [#478](https://github.com/amitkarpe/defense-factory/pull/478), [#481](https://github.com/amitkarpe/defense-factory/pull/481) · the try: [#469](https://github.com/amitkarpe/defense-factory/issues/469) · the hand trial: [#473](https://github.com/amitkarpe/defense-factory/issues/473) · lab 2: [#475](https://github.com/amitkarpe/defense-factory/issues/475)
+**Links:** [Goal B #443](https://github.com/amitkarpe/defense-factory/issues/443) · proof: [#449](https://github.com/amitkarpe/defense-factory/issues/449), [#469](https://github.com/amitkarpe/defense-factory/issues/469), [#418](https://github.com/amitkarpe/defense-factory/issues/418) · the hand trial: [#473](https://github.com/amitkarpe/defense-factory/issues/473) · lab 2: [#475](https://github.com/amitkarpe/defense-factory/issues/475) · direct provider: [#474](https://github.com/amitkarpe/defense-factory/issues/474)
 
-**Not in this release:** the direct AI provider ([#474](https://github.com/amitkarpe/defense-factory/issues/474), PR #482, not merged when these notes were written; if it merges before the tag, it is added here first). Goal F ([#467](https://github.com/amitkarpe/defense-factory/issues/467)). Anything that needs a real person's sign-in on the lab console beyond the five clicks in #469.
+**Not in this release:** Goal F ([#467](https://github.com/amitkarpe/defense-factory/issues/467)); a real person's sign-in on the lab console; the release film (added to this page later; a film never blocks a tag).
 
 ---
