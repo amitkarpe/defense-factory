@@ -6,7 +6,7 @@
 #   lab/try-proof.sh --lab validator                 Prints the test people and the steps, and starts nothing (exit 0).
 #   lab/try-proof.sh --lab validator --run           The real run: it makes and deletes lab servers in the personal lab (profile lab).
 #     --headed        Show the Chrome window (default: headless).
-#     --out DIR       Where the pictures go: a new folder, which the run makes (default ~/Desktop/DF-Goal-B-try/<lab>-<time SGT>/).
+#     --out DIR       Where the pictures go: a new folder, which the run makes (default ~/Downloads/defense-factory/try-proof/<lab>-<time SGT>/).
 #
 # Result: <out>/01-setup-ready.png ... 12-audit-clean-no-rollback.png, STEPS.txt (each picture, its guide step, ok or MISSING; the readback;
 # PASS or FAIL) and logs/. Exit 0 only when every picture is there and the readback says 0 servers and 0 disks.
@@ -64,12 +64,12 @@ echo
 
 if [ -z "$RUN" ]; then
   echo "Nothing was started. Add --run to do it: it makes lab $LAB's servers in the personal lab (AWS profile $AWS_PROFILE), runs the trial,"
-  echo "and deletes them again. Pictures go to ${OUT:-~/Desktop/DF-Goal-B-try/$LAB-<time SGT>}."
+  echo "and deletes them again. Pictures go to ${OUT:-~/Downloads/defense-factory/try-proof/$LAB-<time SGT>}."
   exit 0
 fi
 
 RUN_ID="$LAB-$(TZ=Asia/Singapore date +%Y%m%d-%H%M%S)"
-[ -n "$OUT" ] || OUT="$HOME/Desktop/DF-Goal-B-try/$RUN_ID"
+[ -n "$OUT" ] || OUT="$HOME/Downloads/defense-factory/try-proof/$RUN_ID"
 # One run owns its folder: a plain mkdir fails when the folder is there, so an earlier run's logs (a stale "Creating <stack>." line would make
 # teardown delete a stack this run did not make) and a second run started in the same second can never share it.
 mkdir -p "$(dirname "$OUT")" || die "cannot make the folder of $OUT."

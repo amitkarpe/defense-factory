@@ -10,6 +10,17 @@
 6. No pre-release or alpha tags, and no binaries (we ship none). Screenshots are linked from `docs/releases/<version>/`, are release assets (the files in that folder), and are shown in the notes. When the headline is a flow, a GIF of that flow is required and is a release asset too. The shot kit writes a PNG still and does not write a GIF. Record the flow with ffmpeg (free; no licence and no paid plan) and save the GIF beside the stills. GitHub always adds "Source code (zip)" and "(tar.gz)"; they cannot be removed; ignore them. The newest release is "Latest" (`gh` does this by default).
 7. Notes carry no account numbers, resource identifiers or secrets. Use names.
 
+## The release protocol (Amit, 19 Nov 2026)
+
+Amit's words: **"five milestones, prove in the lab, show me the picture, and then you go ahead and release it."** This is the standard for every release (Goal B and Goal F ran it):
+
+1. **Five milestones.** The goal is cut into about five milestones, each a small PR set that the normal loop merges (Ready at a full sha, Mac `./ci.sh` green at the same head, Codex clean, the gatekeeper merges).
+2. **Prove in the lab.** The goal's visible behaviour is run once in a personal lab, with no hands where it can be (`lab/try-proof.sh` for Goal B), and the lab is deleted and read back after it.
+3. **Show Amit the picture.** One picture per step, in `~/Downloads/defense-factory/<goal>/<run>/` (never the Desktop, and nothing else of his is touched). Amit looks at them.
+4. **Then release.** After Amit has seen the pictures, the chief tags and publishes (rules 3 and 4 above). The builder and the gatekeeper do not tag or publish.
+
+Files for Amit go to `~/Downloads/<repo-name>/`; work files go to a worktree or `~/.AGENTS-temp/<repo>/`.
+
 ## The shape (Amit, 14 Nov 2026)
 
 | Part | What goes in |

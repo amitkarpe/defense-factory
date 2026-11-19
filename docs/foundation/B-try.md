@@ -2,7 +2,7 @@
 
 **For Amit · [#443](https://github.com/amitkarpe/defense-factory/issues/443) · [#469](https://github.com/amitkarpe/defense-factory/issues/469).** One screen. You drop an advisory, read the plan, approve once, watch a fix stop on a planted failure and roll it back, then see one clean fix. All of it is in the **personal lab** only (profile `lab`; the lab name is yours to pick from `lab/labs.json`, `worker1` below; use one that nobody else is using). The console makes no AWS call; the fixed commands run on the bridge.
 
-**No hands, if you prefer:** `lab/try-proof.sh --lab <name> --run` does every step below by itself in the installed Chrome (it makes the lab, runs both parts, deletes the lab and reads it back) and leaves one picture per step plus `STEPS.txt` in `~/Desktop/DF-Goal-B-try/<run>/`. `lab/try-proof.sh --lab <name>` with no `--run` only prints the people and the steps. The steps and the button names below are the same as the script's.
+**No hands, if you prefer:** `lab/try-proof.sh --lab <name> --run` does every step below by itself in the installed Chrome (it makes the lab, runs both parts, deletes the lab and reads it back) and leaves one picture per step plus `STEPS.txt` in `~/Downloads/defense-factory/try-proof/<run>/`. `lab/try-proof.sh --lab <name>` with no `--run` only prints the people and the steps. The steps and the button names below are the same as the script's.
 
 **Status: not yet proven by a person.** The run id and date go in the last section when you have tried it and said so in #469. If a step below is unclear, the page is wrong, not you: say which one and it gets fixed.
 
