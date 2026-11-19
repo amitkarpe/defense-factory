@@ -655,7 +655,7 @@ async function explainRow(body: Record<string, unknown>) {
   if (why) throw new Refusal(503, why);
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
   // The first reading: the reader must answer (else no AI panel) and it gives the trace id. Its words are NOT shown: What is built from the row's fields (core/sources.ts).
-  try { explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
+  try { if (!explainText(await agentSummary(facts, use, "one notice row"))) throw new Error("The reader gave an empty reading."); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
   // The Why line: one question to the document search, built by this code from a plain package name. Without it the panel just has no Why.
   let doc: unknown;
   const question = docQuestion(facts);
