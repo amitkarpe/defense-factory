@@ -654,15 +654,15 @@ async function explainRow(body: Record<string, unknown>) {
   const why = await agentProblem();
   if (why) throw new Refusal(503, why);
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
-  let text = "";
-  try { text = explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
+  // The first reading: the reader must answer (else no AI panel) and it gives the trace id. Its words are NOT shown: What is built from the row's fields (core/sources.ts).
+  try { explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
   // The Why line: one question to the document search, built by this code from a plain package name. Without it the panel just has no Why.
   let doc: unknown;
   const question = docQuestion(facts);
   // docs() is the second reading: it carries the first reading's trace id (runtimePayload), so both readings sit under the ONE trace shown on the panel and the Audit line.
   if (question) { try { doc = await docs(question, use); } catch (e) { log(`explain: no document line (${(e as Error).message})`); } }
-  // Every sentence names its source; a sentence with no source is not shown (core/sources.ts).
-  const parts = explainParts({ summary: text, doc, facts });
+  // Every line names its source; a line with no source cannot be built (core/sources.ts).
+  const parts = explainParts({ doc, facts });
   if (!parts.length) throw new Refusal(503, "The AI reader gave no usable answer.");
   // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
   ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
