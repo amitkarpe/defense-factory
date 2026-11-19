@@ -658,7 +658,7 @@ async function explainRow(body: Record<string, unknown>) {
   if (!text) throw new Refusal(503, "The AI reader gave no usable answer.");
   // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
   ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
-  log(`explain: one row read by the AI reader (${showUse(use)})`);
+  log(`explain: one row read by the AI reader (${showUse(use)})${use.traceFrom === "invoke" ? " [trace id from the Runtime call's response, not from the reader]" : ""}`);
   return { by: "reader", text, trace: use.trace ?? "", agent: showUse(use) };
 }
 

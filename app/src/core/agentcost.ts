@@ -40,3 +40,24 @@ export function splitTrace(agent: string): { text: string; id?: string; url?: st
   const id = m[1];
   return { text: agent.slice(0, m.index), id, url: `https://ap-southeast-1.console.aws.amazon.com/cloudwatch/home?region=ap-southeast-1#xray:traces/1-${id.slice(0, 8)}-${id.slice(8)}` };
 }
+
+/**
+ * The trace id that the Runtime call itself answers with (Goal F, #467 M2), as 32 hex. This is the id of the INVOKE response, not the
+ * reader's own trace of its Harness call (`trace` in the reader's reply, Goal 38 M4): the bridge uses it only when the reader sent none.
+ * It takes the W3C `traceparent` (00-<32 hex>-<16 hex>-<2 hex>) or the X-Ray `Root=1-<8 hex>-<24 hex>` form, or 32 hex as it is.
+ * Anything else, and an all-zero id, gives "" (no trace is better than a wrong one).
+ */
+export function traceOfInvoke(traceParent?: unknown, traceId?: unknown): string {
+  const ok = (hex: string) => (/^[0-9a-f]{32}$/.test(hex) && !/^0+$/.test(hex) ? hex : "");
+  if (typeof traceParent === "string") {
+    const m = /^00-([0-9a-f]{32})-[0-9a-f]{16}-[0-9a-f]{2}$/.exec(traceParent.trim().toLowerCase());
+    if (m && ok(m[1])) return m[1];
+  }
+  if (typeof traceId === "string") {
+    const t = traceId.trim().toLowerCase();
+    const root = /(?:^|;)root=1-([0-9a-f]{8})-([0-9a-f]{24})(?:;|$)/.exec(t);
+    if (root) return ok(root[1] + root[2]);
+    return ok(t);
+  }
+  return "";
+}
