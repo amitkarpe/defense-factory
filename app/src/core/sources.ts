@@ -78,8 +78,8 @@ export function sourceOf(sentence: string, facts: Facts): string | null {
   // Counts: a count that differs from the row's own is wrong, not merely unsourced.
   const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
   const byName = packagesOf(facts).filter((p) => word(norm(str(p.package))));
-  // A server count beside ONE named package is that package's own count; otherwise it is the row's total or the count of any package.
-  const serverCounts = new Set<number>((byName.length === 1 ? [Number(byName[0].servers)] : [need, ...packagesOf(facts).map((p) => Number(p.servers))]).filter(Number.isInteger));
+  // A server count beside ONE named package is that package's own count; with none or several packages named it is the row's total.
+  const serverCounts = new Set<number>((byName.length === 1 ? [Number(byName[0].servers)] : [need]).filter(Number.isInteger));
   const counts = countsOf(s);
   for (const c of counts) if (c.noun === "row" ? c.n !== rows : !serverCounts.has(c.n)) return null;
   const fields: string[] = [];

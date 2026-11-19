@@ -154,4 +154,7 @@ test("a server count beside a named package is that package's own count", () => 
   assert.equal(sourceOf("curl-minimal needs a fix on 3 servers.", two), null, "3 is the total, not curl-minimal's");
   assert.equal(sourceOf("3 servers need a fix.", two), "row field: servers_needing_fix");
   assert.equal(sourceOf("4 servers need a fix.", two), null);
+  assert.equal(sourceOf("2 servers need a fix.", two), null, "2 is one package's count, not the total");
+  assert.equal(sourceOf("curl-minimal and openssl need fixes on 2 servers.", two), null, "several packages named: the total only");
+  assert.equal(sourceOf("curl-minimal and openssl need fixes on 3 servers.", two), "row field: packages, servers_needing_fix");
 });
