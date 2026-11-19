@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { AI_OFF, AI_OFF_WHY, PROFILE, REGION, aws, clean } from "./aws.ts";
 import { sdkKeys } from "./identity.ts";
 import { readCompare, type Compared, type EarlierNotice } from "../app/src/core/memory.ts";
-import { agentDollars, showAgentUse, showDollars } from "../app/src/core/agentcost.ts";
+import { agentDollars, showAgentUse, showDollars, traceOfInvoke } from "../app/src/core/agentcost.ts";
 import { createFeed } from "../app/src/core/agentfeed.ts";
 import type { AgentTask } from "../app/src/core/agentsteps.ts";
 import { AGENT_TEXT_LIMIT, answerObject, askAgain, compareDocument, readerRows, wrapDocument, type ReaderRow } from "../app/src/core/reader.ts";
@@ -18,7 +18,7 @@ export { AGENT_TEXT_LIMIT };
 const NAME = "defense_factory_advisory_reader";
 /** The same value as in lab/agent.sh. */
 const NO_TOOLS = "no_tools_allowed";
-export interface AgentUse { calls: number; tokensIn: number; tokensOut: number; trace?: string } // trace: the AgentCore trace of the first reading (Goal 38 M4)
+export interface AgentUse { calls: number; tokensIn: number; tokensOut: number; trace?: string; traceFrom?: "reader" | "invoke" } // trace: the AgentCore trace of the first reading (Goal 38 M4)
 export type AgentRow = ReaderRow;
 
 let arn: { value: string | null; at: number } | null = null;
@@ -171,7 +171,7 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
 async function askRuntime(task: AgentTask, document: string, use: AgentUse, runtimeArn: string, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
   // The adapter builds the task line and the document tags itself; the bridge sends the raw notice.
   const res = await client!.send(new InvokeRuntime!({ agentRuntimeArn: runtimeArn, runtimeSessionId: `df-${crypto.randomUUID()}`, contentType: "application/json", accept: "application/json",
-    payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> } };
+    payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> }; traceId?: string; traceParent?: string };
   use.calls += 1;
   const body = await res.response?.transformToString();
   let parsed: { answer?: unknown; trace?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };
@@ -180,6 +180,8 @@ async function askRuntime(task: AgentTask, document: string, use: AgentUse, runt
   const tokensIn = Number(parsed.usage?.tokensIn ?? 0), tokensOut = Number(parsed.usage?.tokensOut ?? 0);
   use.tokensIn += tokensIn; use.tokensOut += tokensOut;
   if (!use.trace && typeof parsed.trace === "string" && /^[0-9a-f]{32}$/.test(parsed.trace)) use.trace = parsed.trace; // one trace id per decision: the first reading
+  // The reader of Goal 38 M4 sends its own trace. A reader deployed before that sends none: then the id of the invoke response is used, and the log says so.
+  if (!use.trace) { const t = traceOfInvoke(res.traceParent, res.traceId); if (t) { use.trace = t; use.traceFrom = "invoke"; } } else if (!use.traceFrom) use.traceFrom = "reader";
   const usd = agentDollars(model, tokensIn, tokensOut);
   emit({ type: "CUSTOM", ...ids, timestamp: Date.now(), name: "usage", value: { tokensIn, tokensOut, cost: usd === null ? "" : `about ${showDollars(usd)}` } });
   return parsed.answer as Record<string, unknown>;
