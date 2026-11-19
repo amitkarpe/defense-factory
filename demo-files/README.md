@@ -63,5 +63,5 @@ Made in validation cycle 1 ([#57](https://github.com/amitkarpe/defense-factory/i
 | [`good.csv`](wrong-input/good.csv) + [`bad.csv`](wrong-input/bad.csv) | CSV, drop together | One readable row (curl), one unreadable row (openssl, CVE-2022-3602) | **Fix** for curl. The openssl row is **Needs a person: could not read**, on the list, the result, the proof and the Audit line. The proof is not "complete" |
 | [`bad-columns.xlsx`](wrong-input/bad-columns.xlsx) | Excel | The same 2 CVEs as `scanner-export.csv`, other column names | Same as `scanner-export.csv` |
 | [`formula-cell.xlsx`](wrong-input/formula-cell.xlsx) | Excel | The fixed version is a formula | The formula is never worked out. The row is **Needs a person** |
-| [`sheet-with-macros.xlsm`](wrong-input/sheet-with-macros.xlsm) | Excel with macros | A `.xlsm` file | "`.xlsm` is not read". **Needs a person**. Nothing in it runs |
+| [`sheet-with-macros.xlsm`](wrong-input/sheet-with-macros.xlsm) | Excel with macros | A `.xlsm` file | "`.xlsm` files are not read because they can hold macros. Save it as .xlsx and pick it again". **Needs a person**. Nothing in it is read, so nothing in it runs |
 | [`not-really-excel.xlsx`](wrong-input/not-really-excel.xlsx) | Text named `.xlsx` | Not a real Excel file | "Could not read this Excel file". **Needs a person** |

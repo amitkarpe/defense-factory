@@ -591,8 +591,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
         say(`${file.name}: ${e instanceof Error ? e.message : 'the mail could not be read.'}`, 'danger');
         continue;
       }
-      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read.
-      if (!/\.xlsx$/i.test(file.name) && file.size > MAX_BYTES) {
+      // The old page's limit for one notice. An Excel file has its own, checked in fileAsNotice before its bytes are read;
+      // an .xlsm file is refused there too, and that line must name the macros, not the size.
+      if (!/\.(xlsx|xlsm)$/i.test(file.name) && file.size > MAX_BYTES) {
         say(`${file.name} is larger than 256 KB.`, 'danger');
         continue;
       }
