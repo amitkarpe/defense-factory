@@ -103,6 +103,8 @@ if [ -n "${DF_E2E_SHOTS:-}" ]; then
   # (A real lab's log exists before the notices step: sign-in and the earlier steps write to it. The fake makes it empty first.)
   [ -e "$DF_E2E_SHOTS/ledger.jsonl" ] || : > "$DF_E2E_SHOTS/ledger.jsonl"
   case "$*" in *notices.spec.ts*) echo '{"kind":"explained","who":"Ben Tan","what":"agency-notice.pdf"}' >> "$DF_E2E_SHOTS/ledger.jsonl" ;; *) : >> "$DF_E2E_SHOTS/ledger.jsonl" ;; esac
+  # The patching test asks the AI to explain a server row and a missing-patch row (Goal F, M6): TWO lines of kind "explained", and the window it saved for step 6t.
+  case "$*" in *patching.spec.ts*) printf '%s\n%s\n' '{"kind":"explained","who":"Ben Tan","what":"server a"}' '{"kind":"explained","who":"Ben Tan","what":"curl-minimal"}' >> "$DF_E2E_SHOTS/ledger.jsonl"; echo "2026-01-01T00:00:00Z 2026-01-01T00:01:00Z" > "$DF_E2E_SHOTS/ai-window-patching.txt" ;; esac
   case "${DF_E2E_WAYS:-}" in folder) mkdir -p "$DF_E2E_SHOTS/inbox/read"; mv "$DF_E2E_SHOTS/inbox/"*.eml "$DF_E2E_SHOTS/inbox/read/" 2>/dev/null || true ;; esac
   case "$*" in *pairs.spec.ts*) echo '{"summary":{"repeatsRecognised":7,"lookAlikesKeptApart":3}}' > "$DF_E2E_SHOTS/pairs-result.json" ;; esac
 fi

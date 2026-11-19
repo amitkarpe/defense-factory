@@ -32,7 +32,8 @@ const INSTALL =
 const SCAN_FIRST =
   'This page offers install only after every server has a scan. Scan the servers that were never checked first.';
 const clip = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, TEXT);
-const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
+const count = (n: number, word: string) =>
+  `${n} ${word}${n === 1 ? '' : /(ch|sh|s|x)$/.test(word) ? 'es' : 's'}`;
 
 /** One missing patch (a scanner finding). */
 export function findingRow(m: MissingPatch, installOffered: boolean): ExplainableRow {
