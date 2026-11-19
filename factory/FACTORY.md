@@ -1,27 +1,41 @@
 # defense-factory factory
 
-Factory-Version: 2026-11-19.1
+Factory-Version: 2026-11-19.2
 
 Project part of the factory. The core is `~/git/manager/kit/FACTORY.md`; read it first.
 This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less.
 
 ## Manager
 
-- Manager (chief of staff) for this repo: the Claude "Chief of staff (manager)" session in `amitkarpe/manager`.
+- Manager: the "Chief of staff (manager)" session in `amitkarpe/manager`, Amit's single contact
+  for all projects. It is NOT in the routine loop: it handles stop gates and stuck workers only.
 - Owner: Amit. Stop gates go to Amit as one question, through the manager.
 
-## Lanes (at most 3)
+## Self-driving team (Amit, 19 Nov 2026)
+
+Nobody waits for the manager. Each role starts the next step itself and tells the next role
+directly (a session message to the id in `factory/sessions.tsv`):
+- builder: after a merge, take the next milestone of the goal at once; tell the validator.
+  At goal end, tell the architect.
+- architect: when told a goal ends, pick the next goal (open Issues, `GOALS.md`), write its
+  Issue with milestones, and tell the builder. Before that, keep one goal ready.
+- validator: after each merge it is told about, run a validation cycle on main; file findings
+  as one Issue and tell the builder (or lane 2).
+- Idle with no item: say so in one line on the goal Issue and stop. The manager wakes a lane
+  that is idle with ready work for more than 60 minutes.
+
+## Lanes (the manager or the architect picks how many)
 
 | Lane | Goal (Issue) | Builder (role in sessions.tsv) | Worktree | Branch |
 |---|---|---|---|---|
 | 1 | #467 Goal F | builder | the builder's own worktree | per milestone |
-| 2 | #493 small cleanup (factory pilot) | oc-builder (OpenCode) | ~/git/worktrees/defense-factory/factory-pilot | factory/pilot |
+| 2 | #494 small fixes (item 2: stale file chips) | oc-builder (OpenCode) | ~/git/worktrees/defense-factory/oc-494-chips | factory/494-stale-chips |
 
 ## Roles -> who
 
 | Role | Who (tool, model) |
 |---|---|
-| manager | Claude session in amitkarpe/manager |
+| manager | Chief of staff session in amitkarpe/manager (stop gates, stuck workers) |
 | architect | Claude Opus, high effort |
 | builder | Claude Sonnet (lane 1); OpenCode `deepseek-v4.1-flash#max` (lane 2, `oc-builder`) |
 | Codex review | `@codex review` on the PR |
@@ -43,7 +57,7 @@ Model ladder: `deepseek-v4.1-flash#max` -> `glm-5.3-flash#max` -> `deepseek-v4-p
 ## Stop gates
 
 The core list (PROD, office accounts, credentials or secrets, anything public, deleting
-other people's data, one step over USD 5). This repo adds: no DEV AWS account until Amit
+other people's data). This repo adds: no DEV AWS account until Amit
 names one. Lab steps inside an approved goal are pre-approved (`POLICY.md`, #499).
 
 ## Lab
