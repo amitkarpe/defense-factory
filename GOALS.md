@@ -5,7 +5,7 @@ what the agent needs from Amit. The agent updates it at each milestone.
 It records the goal; it grants no authority (`POLICY.md` does). It follows the shared
 [Goal Execution and Delegation](https://github.com/amitkarpe/agents/blob/main/GOALS.md) guide.
 
-## Goal
+## Order
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
