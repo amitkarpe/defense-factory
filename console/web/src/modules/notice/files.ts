@@ -10,6 +10,21 @@ export interface ChosenFile {
 const MACROS_LINE =
   '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.';
 
+/**
+ * The files chosen for one read, with the files just picked (Issue #494, item 2). A file picked again replaces the file
+ * of its name in its own place: the drawer then holds one chip for it, with the new text, and never a stale one. Two
+ * files of one name cannot be told apart later either — a record, a fix and a reply all name a file by its name only.
+ */
+export function addChosen(chosen: readonly ChosenFile[], found: readonly ChosenFile[]): ChosenFile[] {
+  const next = [...chosen];
+  for (const file of found) {
+    const at = next.findIndex((c) => c.name === file.name);
+    if (at === -1) next.push(file);
+    else next[at] = file;
+  }
+  return next;
+}
+
 /** What one chosen file holds for the notice reader: a text file as it is, an Excel sheet as CSV text. */
 export async function fileAsNotice(
   file: Pick<File, 'name' | 'size' | 'arrayBuffer' | 'text'>,

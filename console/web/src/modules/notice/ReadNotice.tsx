@@ -13,7 +13,7 @@ import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
 import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
-import { fileAsNotice, type ChosenFile } from './files.ts';
+import { addChosen, fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
@@ -610,7 +610,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
     }
     if (mine !== round.current) return;
     if (files.length) {
-      setChosen((was) => [...was, ...files]);
+      // A file that is picked again replaces its chip at once (Issue #494, item 2): the drawer never holds a stale one.
+      setChosen((was) => addChosen(was, files));
       setNotes((was) => [...was, ...how]);
       setText('');
       setMail('');
@@ -729,7 +730,8 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             <Lines
               label="The files chosen"
               lines={chosen.map((file, i) => ({
-                id: `${i}:${file.name}`,
+                // One chip per name (Issue #494, item 2): a file picked again takes its own chip's place.
+                id: file.name,
                 part: 'chosen-file',
                 text: (
                   <>
@@ -771,10 +773,12 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                   )
                   .then((r) => {
                     if (!r.text.trim()) throw new Error(`${file.name}: no text was read from the scan.`);
-                    setChosen((was) => [
-                      ...was,
-                      { name: r.name || file.name.replace(/\.pdf$/i, '.txt'), text: r.text },
-                    ]);
+                    // A scan joins the files chosen before it; a scan of a name already there replaces that chip.
+                    const scanned = {
+                      name: r.name || file.name.replace(/\.pdf$/i, '.txt'),
+                      text: r.text,
+                    };
+                    setChosen((was) => addChosen(was, [scanned]));
                     setNotes((was) => [...was, scanNote(file.name)]);
                     clear();
                   })
