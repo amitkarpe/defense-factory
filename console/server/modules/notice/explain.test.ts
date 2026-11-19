@@ -11,6 +11,9 @@ const TRACE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const csv = 'cve,package\nCVE-2026-0001,curl-minimal\n';
 const row = () => readNotice('lab-advisory.csv', csv);
 const asPerson = { ...PAGE, 'x-df-session': 'mei-token' };
+const WHAT = [
+  { label: 'What', lines: [{ text: 'One server needs a fix.', source: 'row field: servers_needing_fix' }] },
+];
 
 function live(reply: () => Response | Promise<Response>) {
   const fb = fakeBridge(() =>
@@ -38,12 +41,10 @@ test('the facts of a row are the fixed shape the bridge accepts, and nothing els
 });
 
 test('LIVE: the console asks the bridge for one row, once, and returns the text with its trace id (no other call)', async () => {
-  const { fb, s } = live(() =>
-    Response.json({ by: 'reader', text: 'One server needs a fix.', trace: TRACE, agent: 'x' }),
-  );
+  const { fb, s } = live(() => Response.json({ by: 'reader', parts: WHAT, trace: TRACE, agent: 'x' }));
   const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
   assert.equal(r.status, 200);
-  assert.deepEqual(await r.json(), { by: 'reader', text: 'One server needs a fix.', trace: TRACE });
+  assert.deepEqual(await r.json(), { by: 'reader', parts: WHAT, trace: TRACE });
   const calls = asked(fb);
   assert.equal(calls.length, 1, 'one call to the bridge, no other door');
   assert.equal(calls[0].method, 'POST');
@@ -55,25 +56,32 @@ test('LIVE: the console asks the bridge for one row, once, and returns the text 
   );
 });
 
-test('LIVE: a reply that is not the reader’s plain text is refused; a trace that is not 32 hex letters is dropped', async () => {
+test('LIVE: a reply with no sourced line is refused; a line with no source is dropped; a trace that is not 32 hex letters is dropped', async () => {
+  const line = (text: unknown, source: unknown) => ({ label: 'What', lines: [{ text, source }] });
   for (const bad of [
     {},
-    { by: 'fields', text: 'x' },
-    { by: 'reader', text: '' },
-    { by: 'reader', text: 'x'.repeat(401) },
-    { by: 'reader', text: 5 },
+    { by: 'fields', parts: WHAT },
+    { by: 'reader', text: 'Old shape: text only, no source.' },
+    { by: 'reader', parts: [] },
+    { by: 'reader', parts: [line('No source.', '')] },
+    { by: 'reader', parts: [line('', 'row field: name')] },
+    { by: 'reader', parts: [line('x'.repeat(401), 'row field: name')] },
+    { by: 'reader', parts: [line(5, 'row field: name')] },
+    { by: 'reader', parts: [{ label: 'Anything', lines: WHAT[0].lines }] },
   ]) {
     const { s } = live(() => Response.json(bad));
     const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
     assert.equal(r.status, 503, JSON.stringify(bad));
   }
-  const { s } = live(() => Response.json({ by: 'reader', text: 'Fine.', trace: '<script>' }));
-  const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
-  assert.deepEqual(await r.json(), { by: 'reader', text: 'Fine.', trace: '' });
+  // One line has a source and one has none: only the first is passed on.
+  const mixed = [{ label: 'What', lines: [...WHAT[0].lines, { text: 'No source.', source: ' ' }] }];
+  const one = live(() => Response.json({ by: 'reader', parts: mixed, trace: '<script>' }));
+  const r = await one.s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.deepEqual(await r.json(), { by: 'reader', parts: WHAT, trace: '' });
 });
 
 test('LIVE: no facts is a 400 before the bridge is asked; a signed-out reader cannot ask; MOCK has no reader', async () => {
-  const { fb, s } = live(() => Response.json({ by: 'reader', text: 'x', trace: TRACE }));
+  const { fb, s } = live(() => Response.json({ by: 'reader', parts: WHAT, trace: TRACE }));
   assert.equal((await s.call('/v1/notice/explain', asPerson, post('{}'))).status, 400);
   assert.equal(asked(fb).length, 0);
   const out = await s.call('/v1/notice/explain', PAGE, post(JSON.stringify({ facts: aiFacts(row()) })));

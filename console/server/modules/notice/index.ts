@@ -44,6 +44,7 @@ import { splitEntry } from '../../../../app/src/core/register.ts';
 import type { Inventory } from '../../../../app/src/core/inventory.ts';
 import { PILOT_HIDDEN, pilotFeeds, pilotInfo, pilotInventory, pilotSources } from './pilot.ts';
 import { BY_AI, type AiExplanation } from '../../../contract/explain.ts';
+import { checkParts } from '../../../../app/src/core/sources.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import { sampleLog } from '../operations/api.ts';
 import type { ServerModule } from '../../kernel/module.ts';
@@ -558,10 +559,11 @@ export function noticeModule(source?: Source): ServerModule {
         const { facts } = ((await c.req.json().catch(() => undefined)) ?? {}) as { facts?: unknown };
         if (!facts || typeof facts !== 'object') throw new Refusal(400, 'Send the facts of one row.');
         const r = (await c.var.bridge.post('notice-explain', { facts })) as Partial<AiExplanation>;
-        if (r.by !== BY_AI || typeof r.text !== 'string' || !r.text.trim() || r.text.length > 400)
-          throw new Refusal(503, 'The AI reader gave no usable answer.');
+        // Only lines with a source get through (app/src/core/sources.ts): a line with none is dropped here again.
+        const parts = r.by === BY_AI ? checkParts(r.parts) : [];
+        if (!parts.length) throw new Refusal(503, 'The AI reader gave no usable answer.');
         const trace = typeof r.trace === 'string' && /^[0-9a-f]{32}$/.test(r.trace) ? r.trace : '';
-        return c.json({ by: BY_AI, text: r.text, trace } satisfies AiExplanation);
+        return c.json({ by: BY_AI, parts, trace } satisfies AiExplanation);
       });
       // The mail folder on the bridge's Mac (Goal 18): the mails that wait, by name only.
       kit.get('/v1/notice/mail', 'notice.match', async (c) => {

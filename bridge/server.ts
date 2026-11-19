@@ -33,7 +33,8 @@ import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } 
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { checkExplainFacts, explainText } from "../app/src/core/explainfacts.ts";
-import { AGENT_TEXT_LIMIT, agentProblem, compare, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
+import { docQuestion, explainParts } from "../app/src/core/sources.ts";
+import { AGENT_TEXT_LIMIT, agentProblem, compare, docs, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchSizeProblem, batchSizeText, fleetSettings, windowDecision, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
@@ -653,13 +654,20 @@ async function explainRow(body: Record<string, unknown>) {
   const why = await agentProblem();
   if (why) throw new Refusal(503, why);
   const use: AgentUse = { calls: 0, tokensIn: 0, tokensOut: 0 };
-  let text = "";
-  try { text = explainText(await agentSummary(facts, use, "one notice row")); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
-  if (!text) throw new Refusal(503, "The AI reader gave no usable answer.");
+  // The first reading: the reader must answer (else no AI panel) and it gives the trace id. Its words are NOT shown: What is built from the row's fields (core/sources.ts).
+  try { if (!explainText(await agentSummary(facts, use, "one notice row"))) throw new Error("The reader gave an empty reading."); } catch (e) { log(`explain skipped: ${(e as Error).message}`); throw new Refusal(503, "The AI reader gave no usable answer."); }
+  // The Why line: one question to the document search, built by this code from a plain package name. Without it the panel just has no Why.
+  let doc: unknown;
+  const question = docQuestion(facts);
+  // docs() is the second reading: it carries the first reading's trace id (runtimePayload), so both readings sit under the ONE trace shown on the panel and the Audit line.
+  if (question) { try { doc = await docs(question, use); } catch (e) { log(`explain: no document line (${(e as Error).message})`); } }
+  // Every line names its source; a line with no source cannot be built (core/sources.ts).
+  const parts = explainParts({ doc, facts });
+  if (!parts.length) throw new Refusal(503, "The AI reader gave no usable answer.");
   // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
   ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
   log(`explain: one row read by the AI reader (${showUse(use)})${use.traceFrom === "invoke" ? " [trace id from the Runtime call's response, not from the reader]" : ""}`);
-  return { by: "reader", text, trace: use.trace ?? "", agent: showUse(use) };
+  return { by: "reader", parts, trace: use.trace ?? "", agent: showUse(use) };
 }
 
 const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;
