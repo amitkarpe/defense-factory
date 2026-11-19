@@ -2,4 +2,5 @@ role	tool	session_id	repo	model	created_sgt	last_used_sgt	note
 builder	claude	local_4311f2f6-2c86-4123-9214-e37c7a7178e9	amitkarpe/defense-factory	Sonnet	-	2026-11-19 14:27 SGT	lane 1 (Goal F)
 architect	claude	local_7137bc98-6d99-4851-aece-a856693e865f	amitkarpe/defense-factory	Opus high	2026-11-13	2026-11-19 13:37 SGT	-
 validator	claude	local_df631c81-264f-4db0-9e7c-720b30bd04da	amitkarpe/defense-factory	Fable low	-	2026-11-19 10:51 SGT	UI validation cycles
-oc-builder	opencode	ses_e0d595442ffe5i6ril6EADQZfi	defense-factory	opencode-go/deepseek-v4.1-flash#max	2026-11-19 15:15 SGT	2026-11-19 15:15 SGT	
+oc-builder	opencode	ses_e0d595442ffe5i6ril6EADQZfi	defense-factory	opencode-go/deepseek-v4.1-flash#max	2026-11-19 15:15 SGT	2026-11-19 15:21 SGT	
+oc-validator	opencode	ses_e0d5904a5ffegwfOHX428cDnlM	defense-factory	opencode-go/deepseek-v4.1-flash#max	2026-11-19 15:17 SGT	2026-11-19 15:17 SGT	
