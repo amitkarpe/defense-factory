@@ -71,7 +71,7 @@ export function serverRow(s: PatchState, installOffered: boolean): ExplainableRo
   const state = !scanned
     ? 'Not scanned yet'
     : s.failed
-      ? `${count(s.failed, 'patch')} failed`
+      ? `${count(s.failed, 'patch')} failed${s.missing ? `, ${count(s.missing, 'patch')} missing` : ''}`
       : s.missing
         ? `${count(s.missing, 'patch')} missing`
         : 'Up to date';
