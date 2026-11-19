@@ -9,7 +9,14 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**Current: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 20 of the 27 gap rows stay (8 groups); 7 are not done, with reasons in `docs/FUTURE.md`.
+**Next: Goal F** — [#467](https://github.com/amitkarpe/defense-factory/issues/467) (order F, C, D; Amit, 17-18 Nov 2026).
+
+**Done: Goal B — one advisory in, one real lab server fixed and checked** — [#443](https://github.com/amitkarpe/defense-factory/issues/443). Released as [v0.4.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.4.0) on `82b3546` (19 Nov 2026, 09:18 SGT), on Amit's word "Yes, tag v0.4.0" after he reviewed the pictures of two hands-free runs.
+
+- [x] 1 to 5: the AI path writes nothing (#449 full lab run on `73797ce`: 4p and 6t, 0 changing calls); approve, fix and check real servers; roll back a stopped fix; a batch stops on the first failure (step 6b); `lab/try-proof.sh` passed twice, 12 of 12 steps, teardown 0 servers and 0 disks (#469).
+- Open: the direct AI provider is not proven in the lab ([#474](https://github.com/amitkarpe/defense-factory/issues/474), keys).
+
+**Done: Goal 42 — the console does what a person needs from the old page** — [#356](https://github.com/amitkarpe/defense-factory/issues/356). Plan: [`docs/foundation/G42.md`](docs/foundation/G42.md) (approved by the chief, 16 Nov 2026). 20 of the 27 gap rows stay (8 groups); 7 are not done, with reasons in `docs/FUTURE.md`.
 
 - [x] 1 Notices: the reply page, the 72-hour clock, several files in one record (PRs #364 to #433).
 - [x] 2 Fix runs: the failure page, Roll back, the PDF proof; ADR 0010 for a restart outside the window (#371 to #375).
