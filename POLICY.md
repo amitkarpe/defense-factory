@@ -31,7 +31,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Read-only AWS calls | The same account and Region. No secret values |
 | Local setup, builds, tests, and the page on sample data | This repository; the page listens on this Mac only |
 | Branches, commits, pull requests and Issues | This repository. No force push |
-| Merge a pull request (Amit, 10 Nov 2026; gatekeeper since 18 Nov 2026) | The gatekeeper session merges; the manager may also merge, under the same merge rule. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
+| Merge a pull request (Amit, 10 Nov 2026; the builder merges its own PR since 19 Nov 2026) | The builder merges its own PR with `gate.sh`, under the merge rule below; the chief merges by hand where that rule says STOP. Routine in-scope work in this repository, after its checks pass. No `--admin`. Not for a change to this file's rules |
 
 ## Needs Amit's word
 
@@ -62,7 +62,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## How we work
 
-- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. The writer designs the goal after research and discovery; Amit, or the delegated manager, approves the plan; the writer then builds and tests the whole goal, in the browser. The gatekeeper merges; the manager keeps the evidence.
+- Each goal has one Issue with five milestones. Each milestone ends in something Amit can see. The writer designs the goal after research and discovery; Amit, or the delegated manager, approves the plan; the writer then builds and tests the whole goal, in the browser. The builder merges its own PR under the merge rule; the manager keeps the evidence.
 - Before any AWS change: check the account and Region, the exact target, and the likely cost. After it: read AWS back. Record identifiers outside Git.
 - Intent acceptance and an ACTIVE `SPEC.md` never grant authority. Only this file, or Amit's current words, can.
 - Send the manager session a short note at each merged milestone.
@@ -72,7 +72,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 
 ## Manager
 
-[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). The current manager is Claude, the "Chief of staff (manager)" session on Amit's Mac (the gatekeeper merges; the manager may also merge, see below), effective 18 Nov 2026, about 02:15 SGT (Amit: "Yes, go ahead, update policy.md, and now you are the main manager or chief of staff"). It replaces Grok Bot (17 Nov 2026, 11:15 SGT to 18 Nov 2026, 01:50 SGT). In the lab only, the manager may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
+[Manager mode](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Amit, 10 Nov 2026). The current manager is Claude, the "Chief of staff (manager)" session on Amit's Mac (the builder merges its own PR; the chief merges by hand where the merge rule says STOP, see below), effective 18 Nov 2026, about 02:15 SGT (Amit: "Yes, go ahead, update policy.md, and now you are the main manager or chief of staff"). It replaces Grok Bot (17 Nov 2026, 11:15 SGT to 18 Nov 2026, 01:50 SGT). In the lab only, the manager may also allow a target that is not an EC2 server and a fix type that runs with no Approve. Spend: up to USD 5 per step, inside the USD 100 total.
 
 The manager approves and promotes in Amit's place (Amit, 11 Nov 2026: "Manager with 1,000X autonomy must be able to approve it, must be able to complete the work, must be able to give approval"). In the lab, the manager may promote a fix type to run with no Approve once its record is clean. Each promotion is recorded on the Issue.
 
@@ -82,9 +82,9 @@ Amit, 16 Nov 2026, 22:10 SGT: "Adopt 1000X in DF POLICY.md: DF builder becomes t
 
 Amit, 17 Nov 2026, 11:15 SGT, said "go". From 18 Nov 2026 the sole writer is the Claude session "builder — defense-factory" on Amit's Mac, dispatched by the manager (the Cursor cloud "DF builder" is stopped). The manager may also write a small docs or rule change Amit asks for.
 
-This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). The manager is Claude, "Chief of staff (manager)". **The merger is the gatekeeper session** (Amit, 18 Nov 2026: "Yes, gatekeeper merges"). The gatekeeper receives the workers' messages and sends their orders, so the manager stays free for Amit. The manager may still merge under the same rule.
+This repository adopts [1000X Single-Agent Autonomy](https://github.com/amitkarpe/agents/blob/main/AUTONOMY.md) (Manager mode). The manager is Claude, "Chief of staff (manager)". **Each builder merges its own PR with `gate.sh`** (Amit, 19 Nov 2026, lanes of single writers; the gatekeeper session of 18 Nov 2026 is retired). The manager stays free for Amit and merges by hand where the merge rule says STOP.
 
-**Merge rule (Amit, 18 Nov 2026):** the gatekeeper merges a pull request (with `--match-head-commit`) only when its base is `main` and, at the exact current head: (1) a Codex review requested with an `@codex review` comment on the PR has finished with no unresolved findings; (2) Mac `./ci.sh` ends with `CI_EXIT=0`; (3) GitGuardian is green and the PR is mergeable; (4) the gatekeeper session posts GO, and its GO line says "base main". A new push needs all four again. **Codex limit (Amit, 18 Nov 2026):** while Codex cannot finish a review because of its usage limit (its review at that head says so), an independent Claude review of that head by the architect session (independent: the architect did not write the change's code), posted on the PR as `Claude review at <sha>: CLEAN`, counts for (1), once every Codex finding from an earlier head is fixed or answered. When Codex is back, the next push asks Codex again.
+**Merge rule (Amit, 19 Nov 2026, lanes of single writers):** the builder merges its own PR with `~/git/manager/factory/gate.sh merge <pr> --do` (manager #94). gate.sh says GO only at the exact head with base main, GitHub checks green, `CI_EXIT=0` at the head, and Codex CLEAN, or OPEN with only P2 findings, each answered. Every GitHub check must be SUCCESS (skipped is not green). Every Codex P0 and P1 is fixed in one pass, and the builder resolves each Codex P0/P1 thread after fixing it; each P2 is fixed or answered with a reason. While Codex is at its limit, gate.sh says STOP. The chief merges by hand after an independent Claude review, because all sessions post as one GitHub user. A POLICY.md change, a Codex FAILED (limit), or more than 100 review threads is always STOP; the chief merges by hand. A POLICY.md change needs 'Amit approved' in the PR body. The gatekeeper session is retired.
 
 No DEV AWS account is bound yet. DEV AWS execution stays off until Amit names one. The personal lab grant in this file stays (profile `lab`, Region `ap-southeast-1`). Stop gates stay with Amit: PROD, other accounts, credentials, public output, deletion of others' data, and material cost.
 
