@@ -131,6 +131,24 @@ test('Rules: a person ticks the fixes to ask for, and the ask covers only those'
   expect(await findings(page)).toEqual([]);
 });
 
+// Issue #494, item 3: the card is held back and the page says it is loading in one plain line; the card replaces it.
+test('Rules: the page says it is loading while the card is read', async ({ page }) => {
+  let release = () => {};
+  const held = new Promise<void>((done) => (release = done));
+  await page.route('**/v1/operations/rules', async (route) => {
+    const response = await route.fetch();
+    const body = (await response.json()) as object;
+    await held;
+    await route.fulfill({ response, json: body });
+  });
+  await page.goto('/rules');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Rules');
+  await expect(page.getByText('Loading', { exact: true })).toBeVisible();
+  release();
+  await expect(page.getByText('Loading', { exact: true })).toBeHidden();
+  await expect(page.getByText('Failed findings', { exact: true })).toBeVisible();
+});
+
 test('a page reads its card again while work runs on the old page, and stops when it is done', async ({
   page,
 }) => {

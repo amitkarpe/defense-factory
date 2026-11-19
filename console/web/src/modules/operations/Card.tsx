@@ -28,7 +28,6 @@ import {
   RestartIcon,
   SecurityIcon,
   say,
-  Skeleton,
   Tile,
   Tiles,
   time,
@@ -131,7 +130,13 @@ export function cardView<A>(
     }, [kit, asked]);
     // A card that could not be read is an error with the server's words, never a green page.
     if (error) return <ErrorState title={`${title} could not be read`} text={error} />;
-    if (!answer) return <Skeleton />;
+    // While the card is read, the page says so in one plain line, as the console's other pages do, and is never blank.
+    if (!answer)
+      return (
+        <div role="status">
+          <Lead>Loading</Lead>
+        </div>
+      );
     const from = kit.mode === 'MOCK' ? 'Sample data.' : 'From the bridge on this Mac.';
     const f = facts(answer);
     if (f.empty) return <EmptyState icon={FleetIcon} title={f.empty} text={from} />;
