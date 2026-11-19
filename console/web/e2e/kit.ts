@@ -300,4 +300,5 @@ const READ_POST_BODIES: Record<string, unknown> = {
   '/v1/notice/mail/read': { name: 'notice.eml' },
   '/v1/notice/scan': { name: 'scan.pdf', data: 'AAAA' },
   '/v1/estate/compare': { csv: 'name\nexample\n' },
+  '/v1/notice/explain': { facts: {} }, // the AI reader: in MOCK it is refused (409) before any facts are read
 };
