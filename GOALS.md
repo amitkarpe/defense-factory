@@ -13,13 +13,15 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
-| 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Current.** M1 to M6 merged ([#509](https://github.com/amitkarpe/defense-factory/pull/509), [#512](https://github.com/amitkarpe/defense-factory/pull/512)); M5 and M6 lab proofs done (reports on #467). Waiting: the architect's release notes, Amit's look at the pictures, then the v0.5.0 tag (stop gate) |
-| 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Next, right after the v0.5.0 tag.** Storyboard of the introduction video is approved; the training script needs Amit's approval before any recording |
+| 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Released** (v0.5.0, 20 Nov 2026); **not accepted yet**. M1 to M6 merged; M5 and M6 lab proofs on #467; pictures seen by Amit. Waiting only: Amit's goal-level acceptance (09:00 card). Work moved on to V |
+| 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Current.** Storyboard of the introduction video is approved; milestone 1 rechecks it against the v0.5.0 console. The training script needs Amit's approval before any recording |
 | 3 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | Ready (milestone 1 needs no AWS) |
 | 4 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | After C |
 | 5 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | After D |
 
 The manager keeps this table true. Each v0.N.0 release gets the pictures, Amit's look, then a short film (`docs/RELEASES.md`).
+
+**Released: Goal F — a person clicks a row and the AI explains it, with a source under each line, and writes nothing (Amit's acceptance still pending)** — [#467](https://github.com/amitkarpe/defense-factory/issues/467). Released as [v0.5.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.5.0) on `62d490b` (20 Nov 2026), on Amit's word "Yes, release v0.5.0" after he saw the pictures.
 
 **Done: Goal B — one advisory in, one real lab server fixed and checked** — [#443](https://github.com/amitkarpe/defense-factory/issues/443). Released as [v0.4.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.4.0) on `82b3546` (19 Nov 2026, 09:18 SGT), on Amit's word "Yes, tag v0.4.0" after he reviewed the pictures of two hands-free runs.
 
