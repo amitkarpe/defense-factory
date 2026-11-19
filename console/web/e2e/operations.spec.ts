@@ -532,6 +532,54 @@ test('M5: a notice is recorded and fixed; the critical fix waits for a second ap
   await shot(page, 'approvals-critical-light');
 });
 
+// Issue #506, item 3: an approval's detail says what the request does in plain words. The raw key of the command
+// ("notice:decline", "notice:fix 2 groups") said nothing to a person: cycle 11 saw it, and cycle 12 saw it again.
+test('M5: an approval of a notice says what it does in plain words, not the raw key', async ({ page }) => {
+  // A notice of its own, with a CVE number of its own: the sample keeps what an earlier test fixed, and this test must
+  // not depend on that. One group, no restart: the ask covers it.
+  const NOTICE = 'cve,package,fixed_version,severity,title\nCVE-2026-10001,curl,8.6.0,High,a curl flaw\n';
+  const read = async () => {
+    await page.goto('/notice');
+    await page.getByRole('button', { name: 'Read a notice' }).click();
+    const drawer = page.getByRole('dialog');
+    await drawer.getByLabel('The notice').fill(NOTICE);
+    await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+    await expect(drawer.getByRole('button', { name: 'Record it to fix it' })).toBeVisible();
+    await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+    await expect(note(page, 'Recorded.')).toBeVisible();
+    return drawer;
+  };
+
+  await page.goto('/notice');
+  await as(page, 'Ben Tan');
+  const drawer = await read();
+  await drawer.getByRole('button', { name: 'Ask to fix 1 group' }).click();
+  await expect(note(page, 'Asked.')).toBeVisible();
+  await page.keyboard.press('Escape');
+
+  // The row asks for a fix, and the detail says how many groups in plain words.
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Fix a notice');
+  await row(page, 0).getByRole('button', { name: 'Fix a notice' }).click();
+  const fix = page.getByRole('dialog');
+  await expect(fix).toContainText('What');
+  await expect(fix).toContainText('Fix, 1 group');
+  await expect(fix).not.toContainText('notice:');
+  await page.keyboard.press('Escape');
+  await expect(fix).toBeHidden();
+
+  // A decline of the whole notice: its own words, and no raw key.
+  const again = await read();
+  await again.getByRole('button', { name: 'Ask to decline' }).click();
+  await expect(note(page, 'Asked to decline.')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Decline a fix');
+  await row(page, 0).getByRole('button', { name: 'Decline a fix' }).click();
+  await expect(page.getByRole('dialog')).toContainText('Decline a notice');
+  await expect(page.getByRole('dialog')).not.toContainText('notice:');
+});
+
 test('MOCK: a restart approval outside the window says its words and needs the manager’s reason', async ({
   page,
   request,

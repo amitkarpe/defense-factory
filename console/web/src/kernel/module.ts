@@ -162,7 +162,8 @@ export interface ListPage<T> {
   ): {
     title: string;
     about?: string;
-    fields: readonly { label: string; value: string; code?: boolean }[];
+    /** Facts of the row. Absent when the reading below says every one of them already (Issue #506, item 4). */
+    fields?: readonly { label: string; value: string; code?: boolean }[];
     /** A short reading of this row (What, Why, Next step), from its own fields. Shown only while the row is open. */
     panel?: readonly { label: string; lines: readonly string[] }[];
     /** Offers "Print or save as PDF", and prints only this detail, always light. */

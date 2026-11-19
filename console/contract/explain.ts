@@ -10,6 +10,7 @@
 //     When the reader is off or fails, the `by: 'fields'` text above stays and the page says it was not the AI.
 //  4. The reply carries the trace id of the reader's call, so a person can find it. The page shows it as plain text.
 import type { SourcedPart } from '../../app/src/core/sources.ts';
+import { TEXT_IN_LAB } from '../../app/src/core/advisory.ts';
 import type { NoticeRow } from './notice.ts';
 
 /** One labelled part of a reading: What it is, Why (only a real reason), Next step. Each line is one fact or one step. */
@@ -32,8 +33,17 @@ export const viewerOf = (mayAsk: boolean, live: boolean, pilot = false): Viewer 
 
 const count = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-/** Said of a file that gave no rows at all (a text or a picture that nothing can read as a table). */
+/** The reader's own line for a notice as text in Sample mode (Sample reads tables only). It is the file's sentence, not a
+ * reason, so the reading says the same fact once, in plain words, in the next step instead (Issue #506, item 1). */
+const isTextLimit = (line: string): boolean => line.trim().endsWith(TEXT_IN_LAB);
+
+/** Said of a file that gave no rows at all and is not a notice as text: an empty table, or a picture nothing can read. */
 export const NO_ROWS = 'No rows were read from this file. Drop it again as CSV, Excel or JSON.';
+
+/** Said of a notice that arrived as text (Issue #506): "drop it again as CSV" is no next step for a product's own words. It
+ * is NOT an all-clear: nothing of the notice was read here, so it stays open until the lab's reader or a person reads it. */
+export const TEXT_NOTICE =
+  'This notice was not read here: it came as text, and Sample reads tables only. Nothing is decided yet. The AI reader reads it in the lab, or a person reads it.';
 
 /** The fixed Systems Manager commands of a fix, by their short names (lab/servers.yaml; the bridge runs the first, then the second).
  * A fixed table: the page never takes a command name from a notice or from the reader's words (ADR 0008). */
@@ -68,7 +78,9 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
       `${count(row.items, 'row')} read; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
     );
   for (const fix of row.fixes)
-    what.push(`${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}.`);
+    what.push(
+      `${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}; urgency ${fix.urgency}.`,
+    );
   if (row.notHere.length) what.push(`No server has ${row.notHere.join(', ')}.`);
   if (row.answers)
     what.push(
@@ -82,13 +94,16 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   const why: string[] = [];
   for (const fix of critical) why.push(`${fix.pkg}: ${fix.critical} A critical fix needs two approvals.`);
   for (const line of row.person) why.push(`A person checks: ${line}`);
-  for (const line of row.problems) why.push(line);
+  // The reader's "a notice as text" line is the file's own sentence, and the next step says what it means (Issue #506).
+  for (const line of row.problems) if (!isTextLimit(line)) why.push(line);
 
   // Next step: it fits the reader. A reader who cannot ask is told how to ask.
+  const textNotice = row.items === 0 && row.fixes.length === 0 && row.problems.some(isTextLimit);
   const next: string[] = [];
   if (row.behind)
     next.push('Read the notice again in a few minutes: the scanner may not be finished with these servers.');
-  if (row.items === 0) next.push(NO_ROWS);
+  if (textNotice) next.push(TEXT_NOTICE);
+  else if (row.items === 0) next.push(NO_ROWS);
   if (row.state === 'fixes') {
     // Pilot mode is read only: nothing is recorded, so no fix is offered there.
     if (viewer === 'pilot-reader') next.push('Pilot mode only reads: nothing is recorded and nothing runs.');
