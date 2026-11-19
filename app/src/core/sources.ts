@@ -44,41 +44,64 @@ export function sentencesOf(text: string): string[] {
 }
 
 const CVE = /\bCVE-\d{4}-\d{4,7}\b/gi;
-const VERSION = /\b\d+\.\d+(?:\.\d+)*(?:[-+~:][\w.+~:]*)?/g;
 const cveTokens = (text: string): string[] => (text.match(CVE) ?? []).map((m) => m.toUpperCase());
-const versionTokens = (text: string): string[] => (text.match(VERSION) ?? []).map((m) => m.replace(/[.]+$/, ""));
-/** The exact CVE numbers and versions of this row (whole tokens, never pieces of a longer one). A version also counts without its release suffix: 8.4.0-1.el9 gives 8.4.0. */
-function knownTokens(facts: Facts): { cves: Set<string>; versions: Set<string> } {
-  const text = norm(JSON.stringify(facts));
-  const versions = new Set<string>();
-  for (const v of versionTokens(text)) { versions.add(v); versions.add(v.split(/[-+~:]/)[0]); }
-  return { cves: new Set(cveTokens(text)), versions };
-}
+/** Version-like words of a sentence: they start with a digit and are not plain numbers (8.4.0, 1:3.2.2-1, 2026a-1). Plain numbers are counts. */
+const VERSION_WORD = /(?<![\w.:+~-])\d[\w.:+~-]*/g;
+const versionTokens = (text: string): string[] =>
+  (text.match(VERSION_WORD) ?? []).map((m) => m.replace(/[.:+~_-]+$/, "")).filter((m) => m && !/^\d+$/.test(m));
+/** A fixed version, whole (epoch included), and the same without its release suffix: 1:8.4.0-1.el9 gives 1:8.4.0-1.el9 and 1:8.4.0. */
+const versionForms = (v: string): string[] => { const t = norm(v); return t ? [t, t.replace(/-.*$/, "")] : []; };
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
-/** "2 servers" or "two servers": the count beside its noun. */
-const counted = (s: string, n: number, noun: string): boolean =>
-  new RegExp(`(^|[^0-9.])(${n}${NUMBER_WORDS[n] ? `|${NUMBER_WORDS[n]}` : ""}) ${noun}s?\\b`).test(s);
+/** Every "2 servers" or "two rows" in a sentence: the count and its noun. */
+function countsOf(s: string): { n: number; noun: "server" | "row" }[] {
+  const out: { n: number; noun: "server" | "row" }[] = [];
+  for (const m of s.matchAll(/(?<![0-9.])(\d+|zero|one|two|three|four|five|six|seven|eight|nine|ten) (server|row)s?\b/g)) {
+    const n = /^\d+$/.test(m[1]) ? Number(m[1]) : NUMBER_WORDS.indexOf(m[1]);
+    out.push({ n, noun: m[2] as "server" | "row" });
+  }
+  return out;
+}
 
 /**
  * The fields of this row that a sentence names, as "row field: packages, name"; null when it names none, or when it holds a
- * CVE number or a version that is not in this row (the words of another row, or made up).
+ * CVE number, a version or a count that does not fit this row (the words of another row, or made up). A package, a version and a
+ * CVE number must all belong to ONE package of the row: curl with the version of openssl is dropped.
  */
 export function sourceOf(sentence: string, facts: Facts): string | null {
   const s = norm(sentence);
-  const known = knownTokens(facts);
-  for (const m of cveTokens(s)) if (!known.cves.has(m)) return null;
-  for (const m of versionTokens(s)) if (!known.versions.has(m)) return null;
   const word = (term: string) => term.length >= 2 && new RegExp(`(^|[^a-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(s);
+  const cves = cveTokens(s), versions = versionTokens(s);
+  // A number or version of the row's name, state or lines for a person is the row's own (a file called notice-1.2.csv).
+  const own = new Set(versionTokens(norm([str(facts.name), str(facts.state), ...list(facts.for_a_person).filter((x): x is string => typeof x === "string")].join(" "))));
+  const loose = versions.filter((v) => !own.has(v));
+  // Counts: a count that differs from the row's own is wrong, not merely unsourced.
+  const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
+  const serverCounts = new Set<number>([need, ...packagesOf(facts).map((p) => Number(p.servers))].filter(Number.isInteger));
+  const counts = countsOf(s);
+  for (const c of counts) if (c.noun === "row" ? c.n !== rows : !serverCounts.has(c.n)) return null;
   const fields: string[] = [];
   const name = norm(str(facts.name));
   if (name && s.includes(name)) fields.push("name");
   const state = norm(str(facts.state));
   if (state && s.includes(state)) fields.push("state");
-  if (packagesOf(facts).some((p) => word(norm(str(p.package))) || (norm(str(p.fixed_version)).length > 1 && s.includes(norm(str(p.fixed_version)))) || cveTokens(s).some((c) => cveTokens(str(p.cves)).includes(c)))) fields.push("packages");
-  const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
-  if (Number.isInteger(rows) && counted(s, rows, "row")) fields.push("rows_read");
-  if (Number.isInteger(need) && counted(s, need, "server")) fields.push("servers_needing_fix");
+  // One package record must carry every package name, version and CVE number of the sentence.
+  const fits = (p: Facts): boolean => {
+    const allowed = new Set(versionForms(str(p.fixed_version)));
+    const theirs = new Set(cveTokens(str(p.cves)));
+    return loose.every((v) => allowed.has(v)) && cves.every((c) => theirs.has(c));
+  };
+  const byName = packagesOf(facts).filter((p) => word(norm(str(p.package))));
+  if (loose.length || cves.length) {
+    // A version or a CVE number that the row's own text does not cover: the one package it names must carry it. With no package
+    // named, a package that has that version or CVE number carries it. Two packages named: no single record carries both, dropped.
+    const byValue = packagesOf(facts).filter((p) => versionForms(str(p.fixed_version)).some((f) => f.length > 1 && versions.includes(f)) || cveTokens(str(p.cves)).some((c) => cves.includes(c)));
+    const owners = byName.length ? byName : byValue;
+    if (owners.length !== 1 || !fits(owners[0])) return null;
+    fields.push("packages");
+  } else if (byName.length) fields.push("packages");
+  if (Number.isInteger(rows) && counts.some((c) => c.noun === "row" && c.n === rows)) fields.push("rows_read");
+  if (Number.isInteger(need) && counts.some((c) => c.noun === "server" && c.n === need)) fields.push("servers_needing_fix");
   if (list(facts.not_on_any_server).some((x) => typeof x === "string" && word(norm(x)))) fields.push("not_on_any_server");
   if (list(facts.for_a_person).some((x) => typeof x === "string" && x.length > 0 && s.includes(norm(x))) || (list(facts.for_a_person).length > 0 && /\ba person\b/.test(s))) fields.push("for_a_person");
   return fields.length ? ROW_FIELD + fields.join(", ") : null;

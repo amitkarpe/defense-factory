@@ -110,3 +110,35 @@ test("Why: the quote needs ten letters, not ten characters", () => {
   assert.equal(docLine({ ...ok, quote: "abcde 123 fgh" }), null, "eight letters");
   assert.ok(docLine({ ...ok, quote: "abcde 12 fghij" }), "ten letters");
 });
+
+test("a version is the whole accepted value: an epoch, a letter suffix or a plain number cannot be swapped", () => {
+  const epoch = facts({ packages: [{ package: "curl-minimal", fixed_version: "1:3.2.2-1", cves: "CVE-2023-38545", servers: 2 }] });
+  assert.ok(sourceOf("curl-minimal needs 1:3.2.2-1.", epoch));
+  assert.ok(sourceOf("curl-minimal needs 1:3.2.2.", epoch), "without its release suffix");
+  assert.equal(sourceOf("curl-minimal needs 2:3.2.2-1.", epoch), null, "another epoch");
+  assert.equal(sourceOf("curl-minimal needs 3.2.2-1.", epoch), null, "no epoch");
+  const letters = facts({ packages: [{ package: "tzdata", fixed_version: "2026a-1", cves: "", servers: 2 }] });
+  assert.ok(sourceOf("tzdata needs 2026a-1.", letters));
+  assert.equal(sourceOf("tzdata needs 2026b-1.", letters), null);
+});
+
+test("a package, a version and a CVE number must belong to the same package of the row", () => {
+  const two = facts({ packages: [
+    { package: "curl-minimal", fixed_version: "8.4.0-1.el9", cves: "CVE-2023-38545", servers: 2 },
+    { package: "openssl", fixed_version: "3.0.7-2", cves: "CVE-2022-3602", servers: 1 },
+  ] });
+  assert.ok(sourceOf("curl-minimal needs 8.4.0-1.el9.", two));
+  assert.ok(sourceOf("openssl 3.0.7-2 fixes CVE-2022-3602.", two));
+  assert.equal(sourceOf("curl-minimal needs 3.0.7-2.", two), null, "the version of openssl");
+  assert.equal(sourceOf("curl-minimal is hit by CVE-2022-3602.", two), null, "the CVE of openssl");
+  assert.equal(sourceOf("curl-minimal and openssl need 8.4.0-1.el9.", two), null, "two packages named, one version: not one record");
+  assert.equal(sourceOf("curl-minimal and openssl are in the row.", two), "row field: packages");
+  assert.equal(sourceOf("curl-minimal 8.4.0-1.el9 and openssl 3.0.7-2.", two), null, "two packages: no single record carries both versions");
+});
+
+test("a count that differs from the row is dropped, not just left without a source", () => {
+  assert.equal(sourceOf("curl-minimal needs a fix on 5 servers.", facts()), null);
+  assert.equal(sourceOf("curl-minimal needs a fix on 2 servers.", facts()), "row field: packages, servers_needing_fix");
+  assert.equal(sourceOf("curl-minimal is in 7 rows.", facts()), null);
+  assert.equal(sourceOf("curl-minimal is in two rows.", facts()), "row field: packages, rows_read");
+});
