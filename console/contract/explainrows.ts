@@ -41,7 +41,7 @@ export function findingRow(m: MissingPatch, installOffered: boolean): Explainabl
   const n = m.servers.length;
   const what = [
     `${m.name} ${m.version}: ${severity}.`,
-    `${m.name} is missing on ${count(n, 'server')}: ${m.servers.join(', ') || 'none'}.`,
+    `${m.name} is not installed on ${count(n, 'server')}: ${m.servers.join(', ') || 'none'}.`,
   ];
   if (cves) what.push(`The patch fixes ${cves}.`);
   return {
