@@ -444,7 +444,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
         {detail?.panel && <ReadingPanel parts={detail.panel} />}
-        {detail && <Fields fields={detail.fields} />}
+        {detail?.fields && <Fields fields={detail.fields} />}
       </Drawer>
     </div>
   );

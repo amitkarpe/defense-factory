@@ -2,6 +2,7 @@
 // then Next step). With the row closed the panel is not there. No model host is called. There is no route for the
 // reading: the builder is in contract/explain.ts and its text is proved in explain.test.ts.
 import type { APIRequestContext } from '@playwright/test';
+import { readFileSync } from 'node:fs';
 import { as, expect, findings, note, open, row, SERVER, test, total } from './kit.ts';
 
 /** What the console holds that a write would change: the recorded notices, the requests and the Audit lines. */
@@ -51,6 +52,9 @@ test('Notice: a row explains itself from its own fields, and no model host is ca
     'Pick a person in the header to ask',
   );
   expect(await panel.locator('[data-part="explain-what"] li').count()).toBeGreaterThan(2);
+  // Issue #506, item 4: each fact is here once. The numbers are in the What list, and no second list of them follows it.
+  await expect(panel.locator('[data-part="explain-what"]')).toContainText('7 servers need a fix');
+  await expect(page.locator('[data-part="drawer"] dt')).toHaveCount(0);
   // Goal F (#467), M4: in Sample there is no AI reader. The panel says it is not the AI and offers no button to ask it.
   await expect(panel.locator('[data-part="explain-by"]')).toHaveText(
     'Written from this row’s own fields. Not the AI.',
@@ -92,7 +96,7 @@ test('Notice: "handled before" and the four answers are What, and are in Sample'
   );
 });
 
-test('Notice: the result of "Read a notice" has the same reading, and a text with 0 rows says to drop it again', async ({
+test('Notice: the result of "Read a notice" has the same reading: a pasted text says to drop it again, a notice as text says nothing to fix here', async ({
   page,
 }) => {
   await open(page, '/notice');
@@ -111,6 +115,26 @@ test('Notice: the result of "Read a notice" has the same reading, and a text wit
     'Drop it again as CSV, Excel or JSON',
   );
   await expect(found).not.toContainText('A person reads the rows');
+
+  // Issue #506, item 1: a product's notice that arrived as text. "Drop it again as CSV" is no next step for the vendor's
+  // own words, so the reading says what it is (nothing to fix here, the lab's reader, a person) and says it once.
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles({
+      name: 'hosted-product-notice.txt',
+      mimeType: 'text/plain',
+      buffer: readFileSync('../../lab/scenarios/hosted-product-notice.txt'),
+    });
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const text = found.locator('[data-part="explain"]');
+  await expect(text.locator('[data-part="explain-what"]')).toContainText('hosted-product-notice.txt');
+  await expect(text.locator('[data-part="explain-next-step"]')).toContainText(
+    'Nothing to fix here: a notice as text is not a table of packages.',
+  );
+  await expect(text).not.toContainText('Drop it again as CSV');
+  // The reader's own limit is the file's sentence, not a reason: the Why part does not repeat it.
+  await expect(text.locator('[data-part="explain-why"]')).toHaveCount(0);
+  await expect(text).not.toContainText('is read in the lab only');
 });
 
 test('Notice: ?open= opens that notice, and a name that is no notice says so', async ({ page }) => {

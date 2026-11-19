@@ -55,7 +55,7 @@ export const windowOf = (raw: unknown): { windowReason?: string } => {
 
 /** Record a notice and match it: the bridge writes the drop's log line and keeps the match for a fix. */
 export const noticeDrop = {
-  ...check('notice-drop', 'notice:read and match'),
+  ...check('notice-drop', 'Read and match a notice'),
   input: (raw: unknown) => {
     const f = fields(raw);
     // The old one-file shape (a pasted notice), or every chosen file of one read. The one record names all of them.
@@ -92,14 +92,14 @@ export const noticeDrop = {
 export const fixRun = change(
   'fix-run',
   (raw) => ({ matchId: id(fields(raw).matchId, 'notice'), groupIds: groups(fields(raw).groupIds) }),
-  (input) => `notice:fix ${input.groupIds.length === 1 ? '1 group' : `${input.groupIds.length} groups`}`,
+  (input) => `Fix, ${input.groupIds.length} group${input.groupIds.length === 1 ? '' : 's'}`,
   windowOf,
 );
 export const fixSecond = {
   ...change(
     'fix-second',
     (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix') }),
-    () => 'notice:the second approval of a critical fix',
+    () => 'Second approval of a critical fix',
     windowOf,
   ),
   // The manager who gave the first approval is refused here, before anything is stored: after the first move the
@@ -117,7 +117,7 @@ export const fixDeclineSecond = change(
   'fix-decline-second',
   (raw) => ({ pendingId: id(fields(raw).pendingId, 'critical fix'), reason: reason(fields(raw).reason) }),
   // A fixed target: the reason is free text, and the request list is public to signed-out readers (PR #270).
-  () => 'notice:decline a critical fix',
+  () => 'Decline a critical fix',
 );
 export const fixDecline = change(
   'fix-decline',
@@ -126,7 +126,7 @@ export const fixDecline = change(
     groupIds: groups(fields(raw).groupIds),
     reason: reason(fields(raw).reason),
   }),
-  () => 'notice:decline',
+  () => 'Decline a notice',
 );
 export const noticeAnswer = change(
   'notice-answer',
@@ -136,12 +136,12 @@ export const noticeAnswer = change(
       throw new Refusal(400, 'Only "hosted" and "not ours" can be confirmed this way.');
     return { matchId: id(fields(raw).matchId, 'notice'), outcome };
   },
-  (input) => `notice:confirm ${input.outcome === 'hosted' ? 'hosted' : 'not ours'}`,
+  (input) => `Confirm: ${input.outcome === 'hosted' ? 'no action needed' : 'not ours'}`,
 );
 export const fixRollback = change(
   'fix-rollback',
   (raw) => ({ entryId: logId(fields(raw).entryId, 'fix') }),
-  () => 'notice:roll back a fix',
+  () => 'Roll back a fix',
 );
 export const noticeReplied = change(
   'notice-replied',
@@ -150,12 +150,12 @@ export const noticeReplied = change(
     if (!file) throw new Refusal(400, 'Name the file of the notice.');
     return { dropId: logId(fields(raw).dropId, 'notice'), file };
   },
-  (input) => `notice:the reply for ${input.file} was sent`,
+  (input) => `Send the reply for ${input.file}`,
 );
 
 /** After a notice from mail is recorded: its mails move into "read". Only the bridge's mail folder changes. */
 export const mailDone = {
-  ...check('mail-done', 'mail:move into read'),
+  ...check('mail-done', 'Move the mail into read'),
   input: (raw: unknown) => {
     const names = Array.isArray(fields(raw).names) ? (fields(raw).names as unknown[]) : [];
     if (!names.length || names.length > 5 || !names.every((n) => typeof n === 'string' && MAIL_NAME.test(n)))
@@ -164,7 +164,7 @@ export const mailDone = {
   },
 };
 /** New mail of the test mailbox, copied into the mail folder. Receive only. */
-export const mailPull = check('mail-pull', 'mail:get new mail');
+export const mailPull = check('mail-pull', 'Get new mail');
 
 export const FIX_COMMANDS = [
   noticeDrop,

@@ -5,7 +5,7 @@ import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
 import type { ListPage, PageModule, ViewPage } from '../../kernel/module.ts';
 import { NoticeIcon, SourcesIcon } from '../../kernel/ui/index.ts';
-import { noticeFields, ReadNotice } from './ReadNotice.tsx';
+import { ReadNotice } from './ReadNotice.tsx';
 import { ReplyView } from './Reply.tsx';
 import { SourcesView } from './Sources.tsx';
 
@@ -46,7 +46,9 @@ const notices: ListPage<NoticeRow> = {
   detail: (n, viewer) => ({
     title: n.id,
     about: n.stateText,
-    fields: noticeFields(n),
+    // The reading says every fact of this row once, so the detail adds no list of the same facts again (Issue #506,
+    // item 4). The one line the reading does not carry is who read the notice with the AI.
+    ...(n.agent ? { fields: [{ label: 'AI reader', value: n.agent }] } : {}),
     panel: explainNotice(n, viewerOf(viewer.may('operations.fix-run'), viewer.mode === 'LIVE')).parts,
   }),
   actions: [],
