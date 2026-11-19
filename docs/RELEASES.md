@@ -14,7 +14,7 @@
 
 Amit's words: **"five milestones, prove in the lab, show me the picture, and then you go ahead and release it."** This is the standard for every release (Goal B and Goal F ran it):
 
-1. **Five milestones.** The goal is cut into exactly five milestones, each a small PR set that the normal loop merges (Ready at a full sha, Mac `./ci.sh` green at the same head, Codex clean; the builder merges with `gate.sh merge`, and a POLICY.md change is merged by the chief).
+1. **Five milestones.** The goal is cut into exactly five milestones, each a small PR set that the normal loop merges (Ready at a full sha, Mac `./ci.sh` green at the same head, Codex clean; the DF manager merges every PR: with `gate.sh merge`, or by hand after an independent review where `POLICY.md` says STOP, a POLICY.md change included).
 2. **Prove in the lab.** The goal's visible behaviour is run once in a personal lab, with no hands where it can be (`lab/try-proof.sh` for Goal B), and the lab is deleted and read back after it.
 3. **Show Amit the picture.** One picture per step, in `~/Downloads/defense-factory/<goal>/<run>/` (`lab/try-proof.sh` writes `try-proof/<run>/`) (never the Desktop, and nothing else of his is touched). Amit looks at them.
 4. **Then release.** After Amit has seen the pictures, the chief tags and publishes (rules 3 and 4 above). The builder does not tag or publish.

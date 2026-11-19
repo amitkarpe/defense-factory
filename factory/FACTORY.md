@@ -7,9 +7,11 @@ This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less
 
 ## Manager
 
-- Manager: the "Chief of staff (manager)" session in `amitkarpe/manager`, Amit's single contact
-  for all projects. It is NOT in the routine loop: it handles stop gates and stuck workers only.
-- Owner: Amit. Stop gates go to Amit as one question, through the manager.
+- Manager: the "manager — defense-factory" session (`local_4311f2f6-2c86-4123-9214-e37c7a7178e9`, also
+  lane 1 builder; Amit, 19 Nov 2026). It keeps the lanes stocked, reviews and merges every PR with `gate.sh`, and
+  brings stop gates as one question to the "Chief of staff — Amit" session (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`),
+  which is Amit's single contact and is not in this loop.
+- Owner: Amit. Stop gates go to Amit as one question, through the Chief of staff.
 
 ## Self-driving team (Amit, 19 Nov 2026)
 
@@ -35,7 +37,7 @@ directly (a session message to the id in `factory/sessions.tsv`):
 
 | Role | Who (tool, model) |
 |---|---|
-| manager | Chief of staff session in amitkarpe/manager (stop gates, stuck workers) |
+| manager | `manager — defense-factory` session (lanes, merges, stuck work); stop gates go to the Chief of staff |
 | architect | Claude Opus, high effort |
 | builder | Claude Sonnet (lane 1); OpenCode `deepseek-v4.1-flash#max` (lane 2, `oc-builder`) |
 | Codex review | `@codex review` on the PR |
@@ -51,7 +53,7 @@ Model ladder: `deepseek-v4.1-flash#max` -> `glm-5.3-flash#max` -> `deepseek-v4-p
 - Test command: `./ci.sh` on the Mac; the PR comment names `CI_EXIT=0` and the full head SHA.
 - E2E step that proves an Issue done: named in each Issue (browser test or a lab try).
 - Merge: `~/git/manager/factory/gate.sh merge <pr> --do` (the path `POLICY.md` names; GO or STOP). On STOP, fix and run it again;
-  only the manager merges by hand, for the three always-STOP cases in `kit/FACTORY.md` section 3
+  the manager merges every PR (Amit, 19 Nov 2026), by hand for the always-STOP cases in `kit/FACTORY.md` section 3, a `POLICY.md` change included; that change still needs Amit's words quoted in its PR body
 - Ledger: `factory/ledger.tsv` (made by `~/git/manager/factory/gate.sh record`)
 
 ## Stop gates
