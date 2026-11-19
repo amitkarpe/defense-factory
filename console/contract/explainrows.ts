@@ -27,7 +27,8 @@ export interface ExplainableRow {
 }
 
 const TEXT = 200;
-const INSTALL = 'Ask to install on this page. A manager who did not ask decides in Approvals.';
+const INSTALL =
+  'A person who may ask can ask to install on this page. A manager who did not ask decides in Approvals.';
 const SCAN_FIRST =
   'This page offers install only after every server has a scan. Scan the servers that were never checked first.';
 const clip = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, TEXT);
