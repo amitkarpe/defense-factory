@@ -26,11 +26,14 @@ export interface ExplainableRow {
 }
 
 const TEXT = 200;
+const INSTALL = 'Ask to install on this page. A manager who did not ask decides in Approvals.';
+const SCAN_FIRST =
+  'This page offers install only after every server has a scan. Scan the servers that were never checked first.';
 const clip = (s: string) => s.replace(/\s+/g, ' ').trim().slice(0, TEXT);
 const count = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
 /** One missing patch (a scanner finding). */
-export function findingRow(m: MissingPatch): ExplainableRow {
+export function findingRow(m: MissingPatch, installOffered: boolean): ExplainableRow {
   const severity = m.severity || (m.security ? 'Security' : 'Other');
   const cves = m.cves.join(', ');
   const n = m.servers.length;
@@ -55,14 +58,14 @@ export function findingRow(m: MissingPatch): ExplainableRow {
       { label: 'What', lines: what },
       {
         label: 'Next step',
-        lines: ['Ask to install on this page. A manager who did not ask decides in Approvals.'],
+        lines: [installOffered ? INSTALL : SCAN_FIRST],
       },
     ],
   };
 }
 
 /** One lab server, as the last scan left it. */
-export function serverRow(s: PatchState): ExplainableRow {
+export function serverRow(s: PatchState, installOffered: boolean): ExplainableRow {
   const scanned = !!s.operation;
   const state = !scanned
     ? 'Not scanned yet'
@@ -84,7 +87,7 @@ export function serverRow(s: PatchState): ExplainableRow {
   const next = !scanned
     ? ['Scan now: this server was never checked.']
     : behind
-      ? ['Ask to install on this page. A manager who did not ask decides in Approvals.']
+      ? [installOffered ? INSTALL : SCAN_FIRST]
       : s.restartPending
         ? [
             'A restart is pending, and this page has no restart for one server. A person restarts it in a window that suits the owner.',
