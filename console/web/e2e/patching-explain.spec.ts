@@ -6,6 +6,57 @@ import { BY_AI } from '../../contract/explain.ts';
 import { as, expect, SERVER, test } from './kit.ts';
 
 const TRACE = '0f1e2d3c4b5a69788796a5b4c3d2e1f0';
+// The sample is shared by the specs of one run (another spec may have installed its patches), so this spec gives the page its own answer.
+const PATCHING = {
+  servers: [
+    {
+      server: 'sample-server-a',
+      operation: 'Scan',
+      at: '2026-11-19T01:00:00Z',
+      missing: 2,
+      security: 1,
+      installed: 5,
+      restartPending: 0,
+      failed: 0,
+    },
+    {
+      server: 'sample-server-b',
+      operation: 'Scan',
+      at: '2026-11-19T01:00:00Z',
+      missing: 0,
+      security: 0,
+      installed: 7,
+      restartPending: 1,
+      failed: 0,
+    },
+  ],
+  missing: [
+    {
+      name: 'sample-openssl',
+      version: '3.0.9-1',
+      severity: 'Important',
+      security: true,
+      cves: ['CVE-2026-0001'],
+      servers: ['sample-server-a'],
+    },
+    {
+      name: 'sample-curl',
+      version: '8.4.0-1',
+      severity: '',
+      security: false,
+      cves: [],
+      servers: ['sample-server-a'],
+    },
+  ],
+  patches: 2,
+  set: 'sample-set',
+  summary: 'Sample.',
+  schedule: null,
+  due: { at: '2026-11-23T02:00:00Z', overdue: false },
+};
+const fixed = (page: import('@playwright/test').Page) =>
+  page.route('**/v1/operations/patching', (route) => route.fulfill({ json: PATCHING }));
+
 const ROWS = [
   { panel: 'Servers', kind: 'fleet row', open: /^Explain sample-server/ },
   { panel: 'Missing patches', kind: 'scanner finding', open: /^Explain sample-openssl/ },
@@ -15,6 +66,8 @@ for (const { panel, kind, open } of ROWS) {
   test(`Patching explain, Sample: a ${kind} opens a drawer with the plain reading, "Not the AI", and no AI button`, async ({
     page,
   }) => {
+    await fixed(page);
+    await fixed(page);
     await page.goto('/patching');
     await page.getByRole('region', { name: panel }).getByRole('button', { name: open }).first().click();
     const drawer = page.getByRole('dialog');
@@ -61,6 +114,8 @@ for (const { panel, kind, open } of ROWS) {
         },
       });
     });
+    await fixed(page);
+    await fixed(page);
     await page.goto('/patching');
     await as(page, 'Ben Tan');
     await page.getByRole('region', { name: panel }).getByRole('button', { name: open }).first().click();
@@ -106,6 +161,7 @@ test('Patching explain, LIVE: a reader that cannot answer says "Not the AI" and 
   await page.route('**/v1/notice/explain', (route) =>
     route.fulfill({ status: 503, json: { error: 'The AI reader gave no usable answer.' } }),
   );
+  await fixed(page);
   await page.goto('/patching');
   await as(page, 'Ben Tan');
   await page
