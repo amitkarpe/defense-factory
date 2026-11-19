@@ -8,7 +8,7 @@ This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less
 ## Manager
 
 - Manager: the "manager — defense-factory" session (`local_4311f2f6-2c86-4123-9214-e37c7a7178e9`, also
-  lane 1 builder; Amit, 19 Nov 2026). It keeps the lanes stocked, merges with `gate.sh`, and
+  lane 1 builder; Amit, 19 Nov 2026). It keeps the lanes stocked, reviews and merges every PR with `gate.sh`, and
   brings stop gates as one question to the "Chief of staff — Amit" session (`local_bcd3fcc9-314f-41be-96c8-9003610fe594`),
   which is Amit's single contact and is not in this loop.
 - Owner: Amit. Stop gates go to Amit as one question, through the Chief of staff.
@@ -53,7 +53,7 @@ Model ladder: `deepseek-v4.1-flash#max` -> `glm-5.3-flash#max` -> `deepseek-v4-p
 - Test command: `./ci.sh` on the Mac; the PR comment names `CI_EXIT=0` and the full head SHA.
 - E2E step that proves an Issue done: named in each Issue (browser test or a lab try).
 - Merge: `~/git/manager/factory/gate.sh merge <pr> --do` (the path `POLICY.md` names; GO or STOP). On STOP, fix and run it again;
-  only the manager merges by hand, for the three always-STOP cases in `kit/FACTORY.md` section 3; the manager also reviews and merges a `POLICY.md` change (Amit, 19 Nov 2026), which still needs his words quoted in its PR body
+  the manager merges every PR (Amit, 19 Nov 2026), by hand for the always-STOP cases in `kit/FACTORY.md` section 3, a `POLICY.md` change included; that change still needs Amit's words quoted in its PR body
 - Ledger: `factory/ledger.tsv` (made by `~/git/manager/factory/gate.sh record`)
 
 ## Stop gates
