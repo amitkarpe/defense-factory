@@ -12,7 +12,7 @@ This repo's `POLICY.md` wins over both files. Keep this file at 80 lines or less
   brings a real stop gate to Amit directly (an app push notification to his phone, and one question on the goal
   Issue), and keeps working on everything else while it waits. Never through another agent.
 - Owner: Amit. Stop gates go to Amit directly (app push + one question on the goal Issue), not through the Chief of staff.
-- Dispatch (kit 2026-11-20.5): the manager never starts a new app session from a turn that Amit did not open (it becomes an Allow card). Work goes by message to a persistent session (validator, architect, `worker2` for video-factory), then `worker.sh`, then headless `claude -p`. Films: file a `video-request` Issue in video-factory.
+- Dispatch (kit 2026-11-20.5): the manager never starts a new app session from a turn that Amit did not open (it becomes an Allow card). Work goes by message to a persistent session (validator, architect, `worker2` for video-factory), then `worker.sh`, then headless `claude -p`. Films: when a goal Issue here names the film (Amit's film plan, #510), file a `video-request` Issue in video-factory; without that, send the request to `worker2` by message. `POLICY.md` allows Issues only here, so a goal Issue is the cross-repository authority.
 
 ## Self-driving team (Amit, 19 Nov 2026)
 
