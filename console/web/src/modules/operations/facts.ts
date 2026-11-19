@@ -1,5 +1,6 @@
 // What every Operations page shows (docs/foundation/M4.md): number tiles and panels of rows, from the old card's
 // answer. Pure: the card files make these facts, and Card.tsx draws them. No page counts again.
+import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
 export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
@@ -37,6 +38,8 @@ export interface Row {
   badge?: { text: string; tone: Tone };
   at?: string;
   ticked?: boolean;
+  /** Goal F, M6: the row can be explained (its fixed facts and its plain reading). The page adds an Explain button. */
+  explain?: ExplainableRow;
 }
 export interface PanelFacts {
   title: string;

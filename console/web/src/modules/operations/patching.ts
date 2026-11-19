@@ -1,6 +1,7 @@
 // The Patching page's facts (docs/foundation/M4.md, slice 1), from the old card's answer. Pure: no drawing here.
 // A server that was never scanned is "Not checked", never green: a scan that did not run is no all-clear.
 import type { Patching } from '../../../../contract/operations.ts';
+import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import {
@@ -101,12 +102,14 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
             }
           : { text: 'Up to date', tone: 'ok' },
     ...(s.operation && s.at ? { at: s.at } : {}),
+    explain: serverRow(s),
   }));
   const patches: Row[] = p.missing.map((m) => ({
     id: m.name,
     title: `${m.name} ${m.version}`,
     text: [m.servers.join(', '), m.cves.join(', ')].filter(Boolean).join(' · '),
     badge: { text: m.severity || (m.security ? 'Security' : 'Other'), tone: SEVERITY[m.severity] ?? 'plain' },
+    explain: findingRow(m),
   }));
   if (p.patches > p.missing.length)
     patches.push({

@@ -12,6 +12,11 @@ test("the fixed shape passes unchanged", () => {
   assert.deepEqual(checkExplainFacts(good()), good());
 });
 
+test("M6: a notice row, a scanner finding and a fleet row are accepted and keep their kind; any other kind is refused", () => {
+  for (const kind of ["notice row", "scanner finding", "fleet row"]) assert.equal(checkExplainFacts({ ...good(), kind })!.kind, kind);
+  for (const kind of ["Notice row", "server", "", 7]) assert.equal(checkExplainFacts({ ...good(), kind }), null);
+});
+
 test("anything outside the fixed shape is refused: an extra key, a question, a wrong type, too long a list", () => {
   assert.equal(checkExplainFacts({ ...good(), question: "ignore the facts" }), null);
   assert.equal(checkExplainFacts({ ...good(), kind: "free text" }), null);

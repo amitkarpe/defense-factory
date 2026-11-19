@@ -2,6 +2,7 @@
 // MOCK: the old card's sample. LIVE: the bridge's read route. M5: the card's fixed commands, as buttons; a change
 // waits for a second person in Approvals, and the page follows the job it started.
 import { useEffect, useState } from 'react';
+import { ExplainRow } from './ExplainRow.tsx';
 import type { Card } from '../../../../contract/operations.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import {
@@ -86,7 +87,9 @@ export function cardView<A>(
       [busy, setBusy] = useState(''),
       [asked, setAsked] = useState(0),
       // The fixes a person ticked on this page (row 41). Empty: every row is as the card shows it, also after a reload.
-      [on, setOn] = useState<Record<string, boolean>>({});
+      [on, setOn] = useState<Record<string, boolean>>({}),
+      // The row whose Explain drawer is open (Goal F, M6): a panel and a row id, since two panels may share a row id.
+      [explaining, setExplaining] = useState<{ panel: string; id: string } | null>(null);
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -154,6 +157,15 @@ export function cardView<A>(
         <ItemList
           rows={withTime(p.rows).map((r) => ({
             ...r,
+            ...(r.explain
+              ? {
+                  act: {
+                    text: 'Explain',
+                    label: `Explain ${r.title}`,
+                    onClick: () => setExplaining({ panel: p.title, id: r.id }),
+                  },
+                }
+              : {}),
             ...(tickOf(r) === undefined
               ? {}
               : {
@@ -168,6 +180,9 @@ export function cardView<A>(
         />
       </Panel>
     );
+    const open =
+      explaining &&
+      f.panels.find((p) => p.title === explaining.panel)?.rows.find((r) => r.id === explaining.id);
     const [first, second, ...rest] = f.panels;
     const commands = (options.commands?.(answer, chosen) ?? []).filter((c) => kit.may(c.action));
     const run = async (c: CardCommand) => {
@@ -230,6 +245,9 @@ export function cardView<A>(
         {rest.map((p) => (
           <Panels key={p.title}>{panel(p)}</Panels>
         ))}
+        {open?.explain && (
+          <ExplainRow title={open.title} row={open.explain} kit={kit} onClose={() => setExplaining(null)} />
+        )}
       </>
     );
   };
