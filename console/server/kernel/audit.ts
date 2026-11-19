@@ -118,13 +118,21 @@ export function eventProblems(read: Reader): string[] {
   // The chain: each line's hash is made from the line and the hash before it. The first wrong one is named.
   const from = read.get<{ seq: number }>('SELECT MIN(seq) AS seq FROM events_hashed_from')?.seq ?? 1;
   let before = '';
-  for (const r of read.all<Row & { hash: string | null }>('SELECT * FROM events ORDER BY seq')) {
-    if (r.hash === null && before === '' && r.seq < from) continue; // a line from before the hashes
-    if (r.hash !== hashOf(before, r)) {
-      problems.push(`The audit line ${r.seq} was changed, or a line before it was taken out.`);
-      break;
+  // Read in pages of 1000, so a large log is never held in memory whole (#245 item 4).
+  for (let after = 0; ;) {
+    const page = read.all<Row & { hash: string | null }>(
+      'SELECT * FROM events WHERE seq > ? ORDER BY seq LIMIT 1000',
+      after,
+    );
+    for (const r of page) {
+      if (r.hash === null && before === '' && r.seq < from) continue; // a line from before the hashes
+      if (r.hash !== hashOf(before, r)) {
+        problems.push(`The audit line ${r.seq} was changed, or a line before it was taken out.`);
+        return problems;
+      }
+      before = r.hash;
     }
-    before = r.hash;
+    if (page.length < 1000) return problems;
+    after = page[page.length - 1].seq;
   }
-  return problems;
 }
