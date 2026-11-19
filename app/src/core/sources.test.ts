@@ -35,6 +35,7 @@ test("What: built from the row's own fields only, each line with the fields it u
   assert.deepEqual(whatLines(facts({ name: "", state: "", rows_read: undefined, packages: [], not_on_any_server: [] })), []);
   assert.deepEqual(whatLines(facts({ packages: [{ package: "curl", fixed_version: "", cves: "", servers: 2 }], not_on_any_server: [] })).map((l) => l.source), ["row field: name, state", "row field: rows_read, servers_needing_fix"]);
   assert.equal(whatLines(facts({ rows_read: 1, servers_needing_fix: 1 }))[1].text, "1 row read; 1 server needs a fix.");
+  assert.equal(whatLines(facts({ rows_read: 1, servers_needing_fix: null })).some((l) => l.source.includes("servers_needing_fix")), false);
   // The words of another row cannot appear: nothing but this row's fields is read.
   assert.ok(!JSON.stringify(whatLines(facts())).includes("openssl"));
 });

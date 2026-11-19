@@ -12,7 +12,8 @@ export interface RowFacts {
   name: string;
   state: string;
   rows_read: number;
-  servers_needing_fix: number;
+  /** null: the server was never scanned, so the count is not known (the bridge then makes no "0 servers" line). */
+  servers_needing_fix: number | null;
   servers_fixed: number;
   packages: { package: string; fixed_version: string; cves: string; servers: number }[];
   not_on_any_server: string[];
@@ -99,7 +100,7 @@ export function serverRow(s: PatchState, installOffered: boolean): ExplainableRo
       name: clip(s.server),
       state: clip(state),
       rows_read: 1,
-      servers_needing_fix: behind || (scanned && s.restartPending > 0) ? 1 : 0,
+      servers_needing_fix: !scanned ? null : behind || s.restartPending > 0 ? 1 : 0,
       servers_fixed: 0,
       packages: [],
       not_on_any_server: [],

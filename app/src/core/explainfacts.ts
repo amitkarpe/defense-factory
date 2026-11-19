@@ -25,10 +25,12 @@ export function checkExplainFacts(value: unknown): Record<string, unknown> | nul
   if (!value || typeof value !== "object" || Array.isArray(value) || !exactKeys(value, KEYS)) return null;
   const v = value as Record<string, unknown>;
   const name = text(v.name), state = text(v.state);
+  // An unscanned server (a fleet row) has no fix count yet: null says so, and no "0 servers need a fix" is made from it.
+  const unknownNeed = v.kind === "fleet row" && v.servers_needing_fix === null;
   const rows = whole(v.rows_read), need = whole(v.servers_needing_fix), fixed = whole(v.servers_fixed);
   const notHere = texts(v.not_on_any_server), person = texts(v.for_a_person);
   const kind = EXPLAIN_KINDS.find((k) => k === v.kind);
-  if (kind === undefined || name === null || state === null || rows === null || need === null || fixed === null || notHere === null || person === null) return null;
+  if (kind === undefined || name === null || state === null || rows === null || (need === null && !unknownNeed) || fixed === null || notHere === null || person === null) return null;
   if (!Array.isArray(v.packages) || v.packages.length > LIST_MAX) return null;
   const packages: Record<string, unknown>[] = [];
   for (const p of v.packages) {
