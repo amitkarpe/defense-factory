@@ -97,6 +97,29 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
   expect(
     await ben.getByRole('region', { name: 'Missing patches' }).getByRole('listitem').count(),
   ).toBeGreaterThan(0);
+  // Goal F (#467), M6: one click asks the AI reader to explain one row of each new kind, a server (a fleet row) and a missing patch
+  // (a scanner finding). It writes nothing: lab/e2e.sh counts two new "explained" log lines here and, at step 6t, asks CloudTrail
+  // about this window (saved below) for any call that changes something.
+  const aiStart = new Date().toISOString();
+  for (const [panel, shot] of [
+    ['Servers', 'c-p1-ai-server'],
+    ['Missing patches', 'c-p1-ai-finding'],
+  ] as const) {
+    await ben
+      .getByRole('region', { name: panel })
+      .getByRole('button', { name: /^Explain / })
+      .first()
+      .click();
+    const drawer = ben.getByRole('dialog');
+    await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+    const ai = drawer.getByRole('region', { name: 'Explained by the AI' });
+    await expect(ai.locator('[data-part="ai-by"]')).toHaveText('AI', { timeout: 180_000 });
+    await expect(ai.locator('[data-part="ai-source"]').first()).toBeVisible();
+    await ben.screenshot({ path: `${SHOTS}/${shot}.png`, fullPage: true });
+    await ben.keyboard.press('Escape');
+    await expect(drawer).toBeHidden();
+  }
+  writeFileSync(`${SHOTS}/ai-window-patching.txt`, `${aiStart} ${new Date().toISOString()}\n`);
   // A restart is never taken with the plain ask: it is its own button, and this step sends the plain one.
   await expect(ben.locator('[data-action="patch-install"]')).toContainText('Ask to install');
   await expect(ben.locator('[data-action="patch-install-restart"]')).toHaveCount(1);

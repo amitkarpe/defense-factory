@@ -27,7 +27,7 @@
 #             Prowler agrees; proof; a read-back from AWS, and other work is as it was                     [routine work]
 #          -> cost and tidy-up: two planted leftovers of this project are shown in dollars, approved, deleted, read back;
 #             other work is listed and is as it was                                                        [routine work]
-#          -> weekly patching: scan, Approve, install one server at a time, proof, read-back, the schedule [routine work]
+#          -> weekly patching: scan, the AI explains a server row and a missing-patch row (writes nothing), Approve, install one server at a time, proof, read-back, the schedule [routine work]
 #          -> the monthly image: two images of the patched builder, Approve, replace one server at a time, proof,
 #             the old image deleted, a roll-back to the image before, read-back from AWS                   [routine work]
 #          -> lab down: the servers, and the images and snapshots this project made
@@ -718,7 +718,12 @@ fi
 
 if [ -z "${DF_E2E_SKIP_PATCHING:-}" ]; then
   say "6w  Weekly patching (Operations tab): scan, Approve, install one server at a time with no restart, proof, audit"
+  # Goal F (#467), M6: after the scan the test asks the AI reader to explain a server row and a missing-patch row: two new "explained" lines, no more.
+  EXP_BEFORE="$("$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log" explained)"
   pw env DF_E2E_PATCHING=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/patching.spec.ts
+  EXP_AFTER="$("$HERE/tools/ai-path-snapshot.sh" "$OUT/ledger.jsonl" "$OUT/aws-calls.log" explained)"
+  say "    AI explanations of a server row and a missing-patch row: $((EXP_AFTER - EXP_BEFORE)) new lines of kind explained (the step window is saved for step 6t)"
+  [ "$((EXP_AFTER - EXP_BEFORE))" = 2 ] || { echo "STOP: the patching test asked the AI to explain two rows, and the log holds $((EXP_AFTER - EXP_BEFORE)) new explanation lines, not 2." >&2; exit 1; }
   say "    read back from AWS Patch Manager, without the bridge:"
   python3 "$HERE/tools/patch-readback.py" "$OUT/patching-page-after.json" 2>&1 | tee -a "$OUT/steps.log"
 fi
@@ -748,6 +753,11 @@ if [ -z "${DF_E2E_SKIP_TRAIL:-}" ]; then
     python3 "$HERE/tools/ai-writes-readback.py" $(cat "$OUT/ai-window.txt") "$OUT/reader-roles.txt" "$START_ISO" "test-agent-as-Mei-Lin@$LAB" "$LAB" | tee -a "$OUT/steps.log"
   else
     say "    AI path writes nothing, from CloudTrail: not run in this run (step 4p did not run), so not proven here"
+  fi
+  # Goal F (#467), M6: the same question for the window of the two row explanations in the patching step (a server row and a missing-patch row).
+  if [ -s "$OUT/ai-window-patching.txt" ] && [ -s "$OUT/reader-roles.txt" ]; then
+    # shellcheck disable=SC2046
+    python3 "$HERE/tools/ai-writes-readback.py" $(cat "$OUT/ai-window-patching.txt") "$OUT/reader-roles.txt" "$START_ISO" "test-agent-as-Mei-Lin@$LAB" "$LAB" | tee -a "$OUT/steps.log"
   fi
 fi
 
