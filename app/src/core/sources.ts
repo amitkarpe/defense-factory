@@ -32,6 +32,13 @@ const str = (v: unknown): string => (typeof v === "string" ? v : "");
 const list = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const packagesOf = (facts: Facts): Facts[] => list(facts.packages).filter((p): p is Facts => !!p && typeof p === "object");
 const clip = (s: string, n: number) => s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
+// A long list (CVE numbers) is cut at the last whole item, never in the middle of one: "CVE-2025-1, …", not "CVE-2025-1, C".
+const clipList = (s: string, n: number) => {
+  const t = clip(s, 100000);
+  if (t.length <= n) return t;
+  const cut = t.slice(0, n), at = cut.lastIndexOf(", ");
+  return at > 0 ? `${cut.slice(0, at)}, …` : cut;
+};
 
 const plural = (n: number, noun: string) => `${n} ${noun}${n === 1 ? "" : "s"}`;
 const needs = (n: number) => (n === 1 ? "needs" : "need");
@@ -44,7 +51,7 @@ export function whatLines(facts: Facts): Sourced[] {
   const rows = Number(facts.rows_read), need = facts.servers_needing_fix === null ? NaN : Number(facts.servers_needing_fix);
   if (Number.isInteger(rows) && rows >= 0 && Number.isInteger(need) && need >= 0) out.push({ text: `${plural(rows, "row")} read; ${plural(need, "server")} ${needs(need)} a fix.`, source: `${ROW_FIELD}rows_read, servers_needing_fix` });
   for (const p of packagesOf(facts)) {
-    const pkg = clip(str(p.package), 80), version = clip(str(p.fixed_version), 60), cves = clip(str(p.cves), 80), n = Number(p.servers);
+    const pkg = clip(str(p.package), 80), version = clip(str(p.fixed_version), 60), cves = clipList(str(p.cves), 80), n = Number(p.servers);
     if (pkg && version && Number.isInteger(n) && n > 0) out.push({ text: `${pkg}${cves ? ` (${cves})` : ""} is fixed in ${version}; ${plural(n, "server")} ${needs(n)} it.`, source: `${ROW_FIELD}packages` });
   }
   const absent = list(facts.not_on_any_server).filter((x): x is string => typeof x === "string" && x.trim().length > 0).map((x) => clip(x, 80));
