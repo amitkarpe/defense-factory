@@ -60,7 +60,10 @@ test('AI explain: the panel says AI, shows the trace id, and every line names it
           {
             label: 'What',
             lines: [
-              { text: 'Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.', source: 'row field: packages' },
+              {
+                text: 'Two servers need curl 8.4.0. <b>Nothing</b> is fixed yet.',
+                source: 'row field: packages',
+              },
             ],
           },
           {

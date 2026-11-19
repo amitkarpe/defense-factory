@@ -11,7 +11,9 @@ const TRACE = 'a1b2c3d4e5f60718293a4b5c6d7e8f90';
 const csv = 'cve,package\nCVE-2026-0001,curl-minimal\n';
 const row = () => readNotice('lab-advisory.csv', csv);
 const asPerson = { ...PAGE, 'x-df-session': 'mei-token' };
-const WHAT = [{ label: 'What', lines: [{ text: 'One server needs a fix.', source: 'row field: servers_needing_fix' }] }];
+const WHAT = [
+  { label: 'What', lines: [{ text: 'One server needs a fix.', source: 'row field: servers_needing_fix' }] },
+];
 
 function live(reply: () => Response | Promise<Response>) {
   const fb = fakeBridge(() =>
@@ -39,9 +41,7 @@ test('the facts of a row are the fixed shape the bridge accepts, and nothing els
 });
 
 test('LIVE: the console asks the bridge for one row, once, and returns the text with its trace id (no other call)', async () => {
-  const { fb, s } = live(() =>
-    Response.json({ by: 'reader', parts: WHAT, trace: TRACE, agent: 'x' }),
-  );
+  const { fb, s } = live(() => Response.json({ by: 'reader', parts: WHAT, trace: TRACE, agent: 'x' }));
   const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
   assert.equal(r.status, 200);
   assert.deepEqual(await r.json(), { by: 'reader', parts: WHAT, trace: TRACE });
