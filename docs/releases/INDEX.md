@@ -8,3 +8,4 @@ One row per release. Notes live in `docs/RELEASES.md` (v0.1.0, v0.2.0) and `docs
 | v0.2.0 | 16 Nov 2026 | 41 | One page: the whole lab loop on the console, the old page deleted | | 623f85a |
 | v0.3.0 | 18 Nov 2026 | 42 | The console does what a person needs: drop files, record one notice, ask to fix, read the reply, the proof and the profile | [flow](v0.3.0/flow.gif) | 0eb5221 |
 | v0.4.0 | 19 Nov 2026 | B | One advisory in, one real lab server fixed and checked; a stopped fix rolls back | [flow](v0.4.0/flow-lab.gif) | 82b3546 |
+| v0.5.0 | (on tag) | F | Click a row, the AI explains it with sources and writes nothing | [light](v0.5.0/explain-light.png) | [tag](https://github.com/amitkarpe/defense-factory/releases/tag/v0.5.0) |
