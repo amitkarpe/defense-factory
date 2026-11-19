@@ -9,7 +9,17 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**Next: Goal F** — [#467](https://github.com/amitkarpe/defense-factory/issues/467) (order F, C, D; Amit, 17-18 Nov 2026).
+**The order (Amit, 17-19 Nov 2026):** **F → V → C → D → Linux.**
+
+| Order | Goal | Issue | State |
+|---|---|---|---|
+| 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Current.** M1 to M5 merged; M6 in review; then the lab run and the v0.5.0 tag |
+| 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Next, right after the v0.5.0 tag.** Storyboard of the introduction video is approved; the training script needs Amit's approval before any recording |
+| 3 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | Ready (milestone 1 needs no AWS) |
+| 4 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | After C |
+| 5 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | After D |
+
+The manager keeps this table true. Each v0.N.0 release gets the pictures, Amit's look, then a short film (`docs/RELEASES.md`).
 
 **Done: Goal B — one advisory in, one real lab server fixed and checked** — [#443](https://github.com/amitkarpe/defense-factory/issues/443). Released as [v0.4.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.4.0) on `82b3546` (19 Nov 2026, 09:18 SGT), on Amit's word "Yes, tag v0.4.0" after he reviewed the pictures of two hands-free runs.
 
