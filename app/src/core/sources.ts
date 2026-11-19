@@ -35,19 +35,25 @@ const packagesOf = (facts: Facts): Facts[] => list(facts.packages).filter((p): p
 const norm = (s: string) => s.toLowerCase().replace(/\s+/g, " ").trim();
 const clip = (s: string, n: number) => s.replace(/[\u0000-\u001f\u007f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n);
 
-/** Two plain sentences, split on the full stop, question mark or exclamation mark that ends a sentence. A version like 8.4.0 stays whole. */
+/** The sentences, split after every full stop, question mark or exclamation mark that is followed by a space, whatever letter comes next. A version like 8.4.0 stays whole (its dots have no space after them). */
 export function sentencesOf(text: string): string[] {
   return clip(text, 2000)
-    .split(/(?<=[.!?])\s+(?=[A-Z0-9"'(])/)
+    .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
     .filter(Boolean);
 }
 
-/** Every word of the facts that a sentence may repeat (for the "words from elsewhere" check). */
-const factsText = (facts: Facts): string => norm(JSON.stringify(facts));
-
 const CVE = /\bCVE-\d{4}-\d{4,7}\b/gi;
 const VERSION = /\b\d+\.\d+(?:\.\d+)*(?:[-+~:][\w.+~:]*)?/g;
+const cveTokens = (text: string): string[] => (text.match(CVE) ?? []).map((m) => m.toUpperCase());
+const versionTokens = (text: string): string[] => (text.match(VERSION) ?? []).map((m) => m.replace(/[.]+$/, ""));
+/** The exact CVE numbers and versions of this row (whole tokens, never pieces of a longer one). A version also counts without its release suffix: 8.4.0-1.el9 gives 8.4.0. */
+function knownTokens(facts: Facts): { cves: Set<string>; versions: Set<string> } {
+  const text = norm(JSON.stringify(facts));
+  const versions = new Set<string>();
+  for (const v of versionTokens(text)) { versions.add(v); versions.add(v.split(/[-+~:]/)[0]); }
+  return { cves: new Set(cveTokens(text)), versions };
+}
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
 /** "2 servers" or "two servers": the count beside its noun. */
@@ -60,16 +66,16 @@ const counted = (s: string, n: number, noun: string): boolean =>
  */
 export function sourceOf(sentence: string, facts: Facts): string | null {
   const s = norm(sentence);
-  const all = factsText(facts);
-  for (const m of s.match(CVE) ?? []) if (!all.includes(m)) return null;
-  for (const m of s.match(VERSION) ?? []) if (!all.includes(m.replace(/[.]+$/, ""))) return null;
+  const known = knownTokens(facts);
+  for (const m of cveTokens(s)) if (!known.cves.has(m)) return null;
+  for (const m of versionTokens(s)) if (!known.versions.has(m)) return null;
   const word = (term: string) => term.length >= 2 && new RegExp(`(^|[^a-z0-9])${term.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^a-z0-9])`).test(s);
   const fields: string[] = [];
   const name = norm(str(facts.name));
   if (name && s.includes(name)) fields.push("name");
   const state = norm(str(facts.state));
   if (state && s.includes(state)) fields.push("state");
-  if (packagesOf(facts).some((p) => word(norm(str(p.package))) || (norm(str(p.fixed_version)).length > 1 && s.includes(norm(str(p.fixed_version)))) || (s.match(CVE) ?? []).some((c) => norm(str(p.cves)).includes(c)))) fields.push("packages");
+  if (packagesOf(facts).some((p) => word(norm(str(p.package))) || (norm(str(p.fixed_version)).length > 1 && s.includes(norm(str(p.fixed_version)))) || cveTokens(s).some((c) => cveTokens(str(p.cves)).includes(c)))) fields.push("packages");
   const rows = Number(facts.rows_read), need = Number(facts.servers_needing_fix);
   if (Number.isInteger(rows) && counted(s, rows, "row")) fields.push("rows_read");
   if (Number.isInteger(need) && counted(s, need, "server")) fields.push("servers_needing_fix");
@@ -102,7 +108,7 @@ export function docLine(answer: unknown): Sourced | null {
   if (!answer || typeof answer !== "object" || Array.isArray(answer)) return null;
   const a = answer as Facts;
   const text = clip(str(a.answer), LINE_MAX), file = clip(str(a.source), 120), quote = clip(str(a.quote), 160);
-  if (a.found !== true || !text || quote.length < 10 || !/^[\w][\w .\-/]{0,119}$/.test(file)) return null;
+  if (a.found !== true || !text || (quote.match(/\p{L}/gu) ?? []).length < 10 || !/^[\w][\w .\-/]{0,119}$/.test(file)) return null;
   return { text, source: clip(`${DOCUMENT}${file}, “${quote}”`, SOURCE_MAX) };
 }
 

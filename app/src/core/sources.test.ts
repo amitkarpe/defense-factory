@@ -86,3 +86,27 @@ test("the console's check of the bridge's reply keeps known labels and lines wit
   assert.deepEqual(checkParts("x"), []);
   assert.deepEqual(checkParts([{ label: "What", lines: [{ text: "x".repeat(401), source: "s" }] }]), []);
 });
+
+test("a sentence that starts with a lowercase word is its own sentence: it cannot ride on the source of the one before it", () => {
+  assert.deepEqual(sentencesOf("curl needs 8.4.0. the weather is nice."), ["curl needs 8.4.0.", "the weather is nice."]);
+  assert.deepEqual(sourcedSummary("curl-minimal needs 8.4.0-1.el9. the weather is nice. (a note) more.", facts()).map((l) => l.text), ["curl-minimal needs 8.4.0-1.el9."]);
+});
+
+test("a version or a CVE number counts only as a whole token of the row, not as a piece of a longer one", () => {
+  const longer = facts({ packages: [{ package: "curl-minimal", fixed_version: "18.4.0-1.el9", cves: "CVE-2023-385450", servers: 2 }] });
+  assert.equal(sourceOf("curl-minimal needs 8.4.0.", longer), null, "8.4.0 is a piece of 18.4.0");
+  assert.equal(sourceOf("curl-minimal is hit by CVE-2023-38545.", longer), null, "CVE-2023-38545 is a piece of CVE-2023-385450");
+  assert.ok(sourceOf("curl-minimal needs 18.4.0.", longer), "the version without its release suffix is the row's own");
+  assert.ok(sourceOf("curl-minimal needs 18.4.0-1.el9.", longer));
+  assert.ok(sourceOf("curl-minimal is hit by CVE-2023-385450.", longer));
+  assert.ok(sourceOf("curl-minimal needs 8.4.0.", facts()), "a version with its release suffix in the row: the plain version is the row's own");
+});
+
+test("Why: the quote needs ten letters, not ten characters", () => {
+  const ok = { found: true, answer: "Update it.", source: "a.md", quote: "Update it at once, please." };
+  assert.ok(docLine(ok));
+  assert.equal(docLine({ ...ok, quote: "1234567890" }), null);
+  assert.equal(docLine({ ...ok, quote: "12345 6789 - 0!" }), null);
+  assert.equal(docLine({ ...ok, quote: "abcde 123 fgh" }), null, "eight letters");
+  assert.ok(docLine({ ...ok, quote: "abcde 12 fghij" }), "ten letters");
+});

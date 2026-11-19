@@ -167,11 +167,19 @@ async function ask(task: AgentTask, document: string, use: AgentUse, what: strin
   }
 }
 
+/**
+ * What the Runtime adapter is sent. A reading that follows another reading of the same decision (the document search after the summary) brings that
+ * reading's trace id, so both sit under ONE trace and the id on the panel and the Audit line finds both (Goal F M3). The first reading brings none.
+ */
+export function runtimePayload(task: AgentTask, document: string, use: AgentUse): string {
+  return JSON.stringify({ task, text: document, ...(use.trace && use.traceFrom === "reader" && /^[0-9a-f]{32}$/.test(use.trace) ? { trace: use.trace } : {}) });
+}
+
 /** Goal 38: the same question through the Runtime adapter. The adapter takes only {task, text}, calls the Harness with fixed limits and no tool, and returns {answer, usage}. */
 async function askRuntime(task: AgentTask, document: string, use: AgentUse, runtimeArn: string, ids: { threadId: string; runId: string }): Promise<Record<string, unknown>> {
   // The adapter builds the task line and the document tags itself; the bridge sends the raw notice.
   const res = await client!.send(new InvokeRuntime!({ agentRuntimeArn: runtimeArn, runtimeSessionId: `df-${crypto.randomUUID()}`, contentType: "application/json", accept: "application/json",
-    payload: new TextEncoder().encode(JSON.stringify({ task, text: document })) })) as unknown as { response?: { transformToString: () => Promise<string> }; traceId?: string; traceParent?: string };
+    payload: new TextEncoder().encode(runtimePayload(task, document, use)) })) as unknown as { response?: { transformToString: () => Promise<string> }; traceId?: string; traceParent?: string };
   use.calls += 1;
   const body = await res.response?.transformToString();
   let parsed: { answer?: unknown; trace?: unknown; usage?: { tokensIn?: unknown; tokensOut?: unknown } };

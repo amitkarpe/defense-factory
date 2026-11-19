@@ -21,6 +21,8 @@ export const MEMORY_TASKS: readonly Task[] = ["NOTE", "RECALL"];
 export const MEMORY_ACTOR = "operator";
 /** A caller may name the conversation (the session) for NOTE/RECALL, to get short-term recall. Plain letters, digits and dashes only. */
 export const SESSION_ID = /^[a-z0-9-]{33,64}$/;
+/** A trace id a caller may bring (Goal F M3): 32 lowercase hex, not all zero (W3C trace context). */
+export const TRACE_ID = /^(?!0{32}$)[0-9a-f]{32}$/;
 /** Characters the adapter accepts. The bridge limits a notice to 20,000 and adds a short wrapper and, for COMPARE, a short list of earlier notices. */
 export const TEXT_LIMIT = 60_000;
 
@@ -66,13 +68,78 @@ export function evidenceText(value: unknown, depth = 0): string {
 }
 
 const squash = (t: string) => t.replace(/\s+/g, " ").trim();
+const letters = (t: string) => (t.match(/\p{L}/gu) ?? []).length;
+
+/** One retrieved passage and the file it came from. The file name is read from the search result itself, never from the model. */
+export type Passage = { text: string; file: string };
+const PLAIN_FILE = /^[\w][\w .\-]{0,119}$/;
+/** The last path segment of a location (a URI or a key), without a query or a fragment; "" when it is not a plain file name. */
+function fileOf(location: unknown): string {
+  if (typeof location !== "string") return "";
+  const last = location.split(/[?#]/)[0].split("/").pop() ?? "";
+  let name = last;
+  try { name = decodeURIComponent(last); } catch { /* keep as is */ }
+  return PLAIN_FILE.test(name) ? name : "";
+}
+/** The file a search result names: its S3 location, else its document id, else its title. */
+function resultFile(o: Record<string, unknown>): string {
+  const loc = o.location as { s3Location?: { uri?: unknown } } | undefined;
+  const meta = o.metadata as Record<string, unknown> | undefined;
+  return fileOf(loc?.s3Location?.uri) || fileOf(o.documentId) || fileOf(meta?._source_uri) || fileOf(meta?._document_title);
+}
 /**
- * DOCS: an answer counts only with a quote that really is in the passages the search returned. The model's word is not enough:
- * no quote, or a quote that is not in the evidence, becomes "not found". Advice only; never proof of a fix.
+ * The passages of a tool result: every search result (an object whose content has text) with the file that result names. A string that
+ * is itself JSON is opened too (the Gateway returns the KB answer as JSON text). A result with no plain file name is kept with file "",
+ * and a quote from it never counts.
  */
-export function checkCitation(answer: Record<string, unknown>, evidence: string): Record<string, unknown> {
+export function passagesOf(value: unknown, depth = 0): Passage[] {
+  if (depth > 12) return [];
+  if (typeof value === "string") {
+    const t = value.trim();
+    if (t.startsWith("{") || t.startsWith("[")) { try { return passagesOf(JSON.parse(t), depth + 1); } catch { /* plain text */ } }
+    return [];
+  }
+  if (Array.isArray(value)) return value.flatMap((v) => passagesOf(v, depth + 1));
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    const content = o.content as { text?: unknown } | string | undefined;
+    const text = typeof content === "string" ? content : typeof content?.text === "string" ? content.text : "";
+    if (text) return [{ text, file: resultFile(o) }];
+    return Object.values(o).flatMap((v) => passagesOf(v, depth + 1));
+  }
+  return [];
+}
+
+/** The text of one chunk of a tool result: the "text" of each item of an array, or a plain string; anything else ("toolUseId", "status") has none. */
+export function chunkText(v: unknown): string {
+  if (typeof v === "string") return v;
+  if (Array.isArray(v)) return v.map((i) => (i && typeof i === "object" && typeof (i as { text?: unknown }).text === "string" ? (i as { text: string }).text : "")).join("");
+  return "";
+}
+
+/**
+ * The tool results of one reading. The Harness streams a result in pieces, and a piece can end in the middle of a word or a JSON string:
+ * every piece of one result is joined first, and only then read as JSON. A new result starts a new buffer, so two searches never run together.
+ */
+export class ToolResults {
+  private buffers: string[] = [];
+  start(): void { this.buffers.push(""); }
+  add(chunk: unknown): void {
+    if (!this.buffers.length) this.start();
+    this.buffers[this.buffers.length - 1] += chunkText(chunk);
+  }
+  passages(): Passage[] { return this.buffers.flatMap((b) => passagesOf(b)); }
+}
+
+/**
+ * DOCS: an answer counts only with a quote of ten or more letters that really is in ONE retrieved passage. The source is the file of that
+ * passage, taken from the search result: a name that the model made up is never used. Advice only; never proof of a fix.
+ */
+export function checkCitation(answer: Record<string, unknown>, passages: Passage[]): Record<string, unknown> {
   const quote = typeof answer.quote === "string" ? squash(answer.quote) : "";
   const none = { found: false, answer: "", source: "", quote: "" };
-  if (answer.found !== true || quote.length < 10 || !squash(evidence).includes(quote)) return none;
-  return { found: true, answer: String(answer.answer ?? "").slice(0, 400), source: String(answer.source ?? "").slice(0, 120), quote };
+  if (answer.found !== true || letters(quote) < 10) return none;
+  const hit = passages.find((p) => p.file && squash(p.text).includes(quote));
+  if (!hit) return none;
+  return { found: true, answer: String(answer.answer ?? "").slice(0, 400), source: hit.file, quote };
 }
