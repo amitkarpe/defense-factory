@@ -32,6 +32,10 @@ test("What: built from the row's own fields only, each line with the fields it u
     { text: "curl-minimal (CVE-2023-38545) is fixed in 8.4.0-1.el9; 2 servers need it.", source: "row field: packages" },
     { text: "Not on any server: bash.", source: "row field: not_on_any_server" },
   ]);
+  // A long CVE list is cut at a whole item, with a mark, never mid-word (#515 Low).
+  const long = Array.from({ length: 12 }, (_, i) => `CVE-2025-${58180 + i}`).join(", ");
+  const cut = whatLines(facts({ packages: [{ package: "ssm", fixed_version: "3.3", cves: long, servers: 2 }], not_on_any_server: [] })).find((l) => l.text.startsWith("ssm"))?.text ?? "";
+  assert.match(cut, /\(CVE-2025-\d+(, CVE-2025-\d+)*, …\) is fixed in 3\.3/);
   assert.deepEqual(whatLines(facts({ name: "", state: "", rows_read: undefined, packages: [], not_on_any_server: [] })), []);
   assert.deepEqual(whatLines(facts({ packages: [{ package: "curl", fixed_version: "", cves: "", servers: 2 }], not_on_any_server: [] })).map((l) => l.source), ["row field: name, state", "row field: rows_read, servers_needing_fix"]);
   assert.equal(whatLines(facts({ rows_read: 1, servers_needing_fix: 1 }))[1].text, "1 row read; 1 server needs a fix.");
