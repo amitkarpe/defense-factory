@@ -13,7 +13,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
-| 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Current.** M1 to M4 merged; M5 lab proof done (report on #467); M6 in review ([#509](https://github.com/amitkarpe/defense-factory/pull/509)); then the lab run and the v0.5.0 tag |
+| 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Current.** M1 to M6 merged ([#509](https://github.com/amitkarpe/defense-factory/pull/509), [#512](https://github.com/amitkarpe/defense-factory/pull/512)); M5 and M6 lab proofs done (reports on #467). Waiting: the architect's release notes, Amit's look at the pictures, then the v0.5.0 tag (stop gate) |
 | 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Next, right after the v0.5.0 tag.** Storyboard of the introduction video is approved; the training script needs Amit's approval before any recording |
 | 3 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | Ready (milestone 1 needs no AWS) |
 | 4 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | After C |
