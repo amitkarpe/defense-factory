@@ -80,10 +80,7 @@ export function serverRow(s: PatchState, installOffered: boolean): ExplainableRo
     ...(scanned && s.restartPending ? [`Restart pending for ${count(s.restartPending, 'patch')}`] : []),
   ];
   const what = [`${s.server}: ${state}.`];
-  if (scanned && s.security)
-    what.push(
-      `${count(s.security, 'missing patch')} on it ${s.security === 1 ? 'is' : 'are'} security patches.`,
-    );
+  if (scanned && s.security) what.push(`${count(s.security, 'security patch')} on it.`);
   if (scanned && s.restartPending) what.push(`A restart is pending for ${count(s.restartPending, 'patch')}.`);
   const next = !scanned
     ? ['Scan now: this server was never checked.']
