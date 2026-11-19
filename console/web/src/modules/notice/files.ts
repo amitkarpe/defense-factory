@@ -7,7 +7,8 @@ export interface ChosenFile {
 }
 
 /** Why a picked `.xlsm` file is not read (Issue #494, item 1): it can hold macros, and no macro ever runs here. */
-const MACROS_LINE = '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.';
+const MACROS_LINE =
+  '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.';
 
 /** What one chosen file holds for the notice reader: a text file as it is, an Excel sheet as CSV text. */
 export async function fileAsNotice(

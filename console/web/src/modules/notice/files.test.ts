@@ -23,7 +23,9 @@ test('an .xlsm file is not read, and the line says it can hold macros', async ()
     let read = false;
     await assert.rejects(
       () => fileAsNotice(picked(name, () => (read = true))),
-      { message: '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.' },
+      {
+        message: '.xlsm files are not read because they can hold macros. Save it as .xlsx and pick it again.',
+      },
       name,
     );
     assert.equal(read, false, `${name} must not be read at all`);
@@ -31,5 +33,8 @@ test('an .xlsm file is not read, and the line says it can hold macros', async ()
 });
 
 test('a text file is still read as it is', async () => {
-  assert.deepEqual(await fileAsNotice(picked('report.csv', () => {})), { name: 'report.csv', text: 'a cell' });
+  assert.deepEqual(await fileAsNotice(picked('report.csv', () => {})), {
+    name: 'report.csv',
+    text: 'a cell',
+  });
 });
