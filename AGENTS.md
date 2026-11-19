@@ -1,7 +1,9 @@
 # AGENTS.md
 
 Before any work, read `~/git/manager/kit/FACTORY.md` (the factory core) and `factory/FACTORY.md` (this repo's factory).
-Your first report quotes both `Factory-Version` lines.
+Your first report quotes both `Factory-Version` lines. On a host without `~/git/manager` (a cloud agent), read the core at
+https://github.com/amitkarpe/manager/blob/main/kit/FACTORY.md; if that cannot be read either, say so in the report and
+work from `factory/FACTORY.md` and `POLICY.md` (which wins over both).
 
 The entry point for every agent in this repository: Claude Code (through
 `CLAUDE.md`), Codex and cloud agents. It holds a copy of the Amit core, then

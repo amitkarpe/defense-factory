@@ -36,9 +36,9 @@ Model ladder: `deepseek-v4.1-flash#max` -> `glm-5.3-flash#max` -> `deepseek-v4-p
 
 - Test command: `./ci.sh` on the Mac; the PR comment names `CI_EXIT=0` and the full head SHA.
 - E2E step that proves an Issue done: named in each Issue (browser test or a lab try).
-- Merge: `~/git/manager/kit/gate.sh merge <pr> --do` (GO or STOP). On STOP, fix and run it again;
+- Merge: `~/git/manager/factory/gate.sh merge <pr> --do` (the path `POLICY.md` names; GO or STOP). On STOP, fix and run it again;
   only the manager merges by hand, for the three always-STOP cases in `kit/FACTORY.md` section 3
-- Ledger: `factory/ledger.tsv` (made by `kit/gate.sh record`)
+- Ledger: `factory/ledger.tsv` (made by `~/git/manager/factory/gate.sh record`)
 
 ## Stop gates
 
