@@ -40,6 +40,9 @@ const isTextLimit = (line: string): boolean => line.trim().endsWith(TEXT_IN_LAB)
 /** Said of a file that gave no rows at all and is not a notice as text: an empty table, or a picture nothing can read. */
 export const NO_ROWS = 'No rows were read from this file. Drop it again as CSV, Excel or JSON.';
 
+/** Said of a scan answer that gave no rows (cut short or failed): the file is not the problem, the scan is (Goal C, M5). */
+export const SCAN_AGAIN = 'Run the scan again.';
+
 /** Said of a notice that arrived as text (Issue #506): "drop it again as CSV" is no next step for a product's own words. It
  * is NOT an all-clear: nothing of the notice was read here, so it stays open until the lab's reader or a person reads it. */
 export const TEXT_NOTICE =
@@ -72,10 +75,12 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
 
   // What: facts of the row. One line each.
   const what: string[] = [`${row.id}: ${row.stateText}.`];
+  // A scan has one row for each CVE (openssl and openssl-libs share a CVE), so a scan says what its count is.
+  const per = row.source ? ' (one per CVE)' : '';
   if (row.items === 0) what.push('0 rows read.');
   else
     what.push(
-      `${count(row.items, 'row')} read; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
+      `${count(row.items, 'row')} read${per}; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
     );
   for (const fix of row.fixes)
     what.push(
@@ -103,7 +108,7 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
   if (row.behind)
     next.push('Read the notice again in a few minutes: the scanner may not be finished with these servers.');
   if (textNotice) next.push(TEXT_NOTICE);
-  else if (row.items === 0) next.push(NO_ROWS);
+  else if (row.items === 0) next.push(row.source ? SCAN_AGAIN : NO_ROWS);
   if (row.state === 'fixes') {
     // Pilot mode is read only: nothing is recorded, so no fix is offered there.
     if (viewer === 'pilot-reader') next.push('Pilot mode only reads: nothing is recorded and nothing runs.');
