@@ -73,6 +73,9 @@ for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileS
   DF_LAB_NAME="$lab" node "$ROOT/lab/tools/lab-name.ts" shell | grep -q "^STACK=defense-factory-lab-$lab$"
 done
 
+# Step 3's console-steps test loads console/web/vite.config.ts, so a fresh checkout (no node_modules yet, as on a new Linux box) needs these packages first.
+[ -d "$ROOT/console/web/node_modules" ] || { say "    installing the console page's packages (npm ci)"; (cd "$ROOT/console/web" && npm ci > "$OUT/npm-ci-console-web.log" 2>&1); }
+
 say "3/7 lab.sh and bridge-role.sh against a fake aws, and every AWS call scoped to its own lab (no AWS call)"
 bash "$ROOT/lab/tools/test-own-scope.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-lab-sh.sh" | tee -a "$OUT/lab-sh.log"
@@ -91,6 +94,7 @@ bash "$ROOT/lab/tools/test-reader-role-denies.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-ai-writes-readback.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-ai-path-snapshot.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-try-proof.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-emulator-host.sh" | tee -a "$OUT/lab-sh.log"
 node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }
 
 [ -d "$ROOT/bridge/node_modules" ] || { say "    installing the bridge's packages (npm ci)"; (cd "$ROOT/bridge" && npm ci > "$OUT/npm-ci-bridge.log" 2>&1); }

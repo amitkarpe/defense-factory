@@ -238,14 +238,14 @@ It creates fresh servers, waits for the scanner, reads the three sample notices 
 
 ## A local fake AWS for the tests (Goal 22, Floci)
 
-`lab/tools/emulator.sh` runs Floci (a local fake AWS, MIT, pinned by digest) in one Docker container: about 1 s to start, in memory, no cost, IAM checks on. `./ci.sh` step 6 runs the bridge's own S3, EC2 and CloudFormation code against it (`lab/tools/emulator-*.test.ts`) and skips with one line when there is no image, no `docker` or no `aws` CLI.
+`lab/tools/emulator.sh` runs Floci (a local fake AWS, MIT, pinned by digest) in one Docker container: about 1 s to start, in memory, no cost, IAM checks on. `./ci.sh` step 6 runs the bridge's own S3, EC2 and CloudFormation code against it (`lab/tools/emulator-*.test.ts`) and skips with one line when there is no image, no `docker` or no `aws` CLI. **A skip is partial, never green:** a `./ci.sh` that printed the step 6 SKIP line did not run the emulator tests, and its report says so.
 
 | Command | What |
 |---|---|
 | `lab/tools/emulator.sh pull` | once: the pinned image (about 370 MB) |
 | `lab/tools/emulator.sh up` / `down` / `status` / `check` | start on a free port (prints the `AWS_*` lines) / stop and remove everything it started / one line / exit 3 with a SKIP line when it cannot run |
 
-**This Mac only. Never use it on an office host.** Floci starts real Lambda and EC2 containers, so the container mounts the Docker socket (`-v /var/run/docker.sock`), and a process with that socket controls Docker on the host. `emulator.sh up` refuses on anything but macOS.
+**This Mac only, or your own Linux box with `DF_EMULATOR_LINUX=1`. Never use it on an office host.** Floci starts real Lambda and EC2 containers, so the container mounts the Docker socket (`-v /var/run/docker.sock`), and a process with that socket controls Docker on the host. `emulator.sh up` refuses on anything but macOS. **The Linux flag is off by default:** without `DF_EMULATOR_LINUX=1`, `check` is a skip and `up` stops on Linux (Goal Linux, #434). With it, `up` follows the Mac rules: no real credentials, the port on 127.0.0.1, `down` removes what it started. Linux also needs the AWS CLI v2 and Docker (`lab/tools/test-emulator-host.sh` tests these rules without Docker). `./ci.sh` needs Node 24 or newer on PATH; a Linux box with an older node stops at the first check.
 
 Rules: an emulator result is **never** a source for "safe", "no action" or "not ours", and **never** lab proof (the lab, CIS, patching and Prowler stay real AWS). It **never gets real credentials**: `up` refuses while `AWS_PROFILE` or AWS keys are set. Its port is open to 127.0.0.1 only. Use no lab, no ports 4400/4401. Details, the pinned digest and the works / differs / 501 table: `docs/discovery/aws-emulator.md`.
 
