@@ -143,8 +143,8 @@ From research (10 Nov 2026): "select, approve, evidence" is an established patte
 - Read-only inventory of the lab is authorized (Amit, 10 Nov 2026).
 - Each real fix needs one human Approve for the exact frozen selection shown on the page.
 - The agent reads and prepares only. It never runs its own commands against AWS.
-- Creating the throwaway servers needs Amit's explicit OK. They carry lifecycle tags and an end date.
-- After a demo the servers are **stopped, not deleted**. Deleting anything needs a separate explicit OK.
+- Creating the throwaway servers inside an agreed goal is pre-approved (`POLICY.md`). They carry lifecycle tags and an end date.
+- After a demo the servers are **stopped, not deleted**. Deleting what this project made is allowed; deleting anything else needs Amit's word.
 - An unknown result of a write is reconciled by reading the provider before any retry.
 - Protected and untouched: the stopped retained host, the Lightsail instances, the awsops Issue #89 fixtures, and every resource this project did not create.
 - No secrets, account identifiers or private findings in Git.
