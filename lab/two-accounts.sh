@@ -84,7 +84,8 @@ stop_console() { # stop_console <pid>
   return 1
 }
 to() { local f="$1"; shift; "$@" > "$f" 2>&1; } # to <file> <command...>: the command's output goes to a log
-amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" "$@"; }
+# amit has no default network: its own VPC "amit-lab" and subnet "public" (names, not ids) carry the lab servers.
+amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" DF_LAB_VPC_NAME=amit-lab DF_LAB_SUBNET_NAME=public "$@"; }
 PAGE_HT=""
 
 # What amit must look like afterwards: this run's stack NONE, no instance, no volume, exactly the 2 old snapshots (by id), nothing else.
