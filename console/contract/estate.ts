@@ -22,9 +22,9 @@ export interface Comparison {
   scope: string;
 }
 
-/** Goal D (Issue #172), SAMPLE interim: one notice run over sample targets. No AWS; the badge is always SAMPLE. */
+/** Goal D (Issue #172): SAMPLE (invented targets, no AWS) or LIVE (the servers and log of each bridge, read-only). */
 export interface TargetRun {
-  badge: 'SAMPLE';
+  badge: 'SAMPLE' | 'LIVE';
   notice: string;
   rule: string;
   targets: {
