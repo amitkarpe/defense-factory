@@ -95,3 +95,17 @@ test("a write that fails half way keeps nothing: all files or none", async () =>
   await assert.rejects(startContainerPropose({ set: proposalSet }, "Sample Manager", "TEST"), (e: unknown) => e instanceof ContainerRefusal && /Nothing was kept/.test((e as Error).message));
   assert.deepEqual(readdirSync(PROPOSALS), [names[1]], "no file of this call is left, and no temporary file");
 });
+
+test("if the log line cannot be written, the files are removed too: a change is never left without its log line", async () => {
+  const { containersNow, startContainerPropose, ContainerRefusal, PROPOSALS } = await load("fourth");
+  const ledger = await import("../../../bridge/ledger.ts");
+  const { rmSync, chmodSync: chmod } = await import("node:fs");
+  writeCheck("3.0.8-1");
+  rmSync(PROPOSALS, { recursive: true, force: true });
+  const { proposalSet } = (await containersNow()) as { proposalSet: string };
+  chmod(ledger.LEDGER_FILE, 0o444); // the log file cannot be appended to
+  try {
+    await assert.rejects(startContainerPropose({ set: proposalSet }, "Sample Manager", "TEST"), ContainerRefusal);
+  } finally { chmod(ledger.LEDGER_FILE, 0o600); }
+  assert.deepEqual(readdirSync(PROPOSALS), [], "no proposal file and no temporary file is left");
+});

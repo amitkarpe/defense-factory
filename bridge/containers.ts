@@ -265,18 +265,19 @@ export async function startContainerPropose(body: { set?: unknown }, who: string
   if (new Set(made.map((m) => m.path)).size !== made.length) throw new ContainerRefusal(409, "Two proposals would have the same file name. Nothing was written.");
   mkdirSync(PROPOSALS, { recursive: true, mode: 0o700 });
   // All-or-none: every file is written to a temporary name first, and only when all of them are written are they renamed into place. A failure removes what this call made.
-  const tmp = made.map((m) => `${m.path}.${randomUUID()}.tmp`), placed: string[] = [];
+  const files = made.map((m) => m.path), tmp = made.map((m) => `${m.path}.${randomUUID()}.tmp`), placed: string[] = [];
+  let entry: ReturnType<typeof ledger.record>;
   try {
     made.forEach((m, i) => writeFileSync(tmp[i], m.text, { mode: 0o600, flag: "wx" }));
     made.forEach((m, i) => { renameSync(tmp[i], m.path); placed.push(m.path); });
+    // The log line is part of the same all-or-none: if it cannot be written, the files are removed too (a change is never left without its log line).
+    entry = ledger.record({ kind: "container-proposal", mode: "LAB", who, approval, what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`,
+      outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
   } catch (e) {
     for (const t of tmp) rmSync(t, { force: true });
     for (const f of placed) rmSync(f, { force: true });
     throw new ContainerRefusal(500, `The proposal files could not be written (${(e as Error).message}). Nothing was kept.`);
   }
-  const files = made.map((m) => m.path);
-  const entry = ledger.record({ kind: "container-proposal", mode: "LAB", who, approval, what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`,
-    outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
   log(`container proposals written: ${files.length} (${approval})`);
   return { files, entryId: entry.id };
 }
