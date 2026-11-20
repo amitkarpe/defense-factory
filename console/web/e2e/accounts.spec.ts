@@ -1,6 +1,6 @@
 // Goal D (Issue #172), SAMPLE interim: two invented accounts and one notice run over both. MOCK, no AWS: every
 // request stays on this Mac, and the page only reads. A duplicate name in both, an unknown target, a failed target.
-import { expect, test } from './kit.ts';
+import { expect, shot, test } from './kit.ts';
 
 const card = (page: import('@playwright/test').Page, name: string) =>
   page.getByRole('region', { name, exact: true });
@@ -53,3 +53,17 @@ test('Accounts (SAMPLE): a failed target shows "not checked" (no zero) while the
   await expect(b).not.toContainText('s3-block-public-access');
   await expect(b.getByRole('list', { name: 'Audit lines of Sample B' })).toContainText('Not checked');
 });
+
+// The release pictures (docs/releases/v0.7.0): MOCK, fake data, light and dark; written only when DF_CONSOLE_SHOTS is set.
+for (const look of ['light', 'dark'] as const) {
+  test(`Accounts (SAMPLE): the release pictures, ${look}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: look });
+    await page.goto('/accounts');
+    await expect(card(page, 'Sample A')).toContainText('1 fail · 1 pass');
+    await expect(card(page, 'Sample B')).toContainText('2 fail · 0 pass');
+    await shot(page, `accounts-${look}`);
+    await page.goto('/accounts?broken=Sample%20B');
+    await expect(card(page, 'Sample B').getByText('Not checked', { exact: true })).toBeVisible();
+    await shot(page, `accounts-not-checked-${look}`);
+  });
+}

@@ -10,4 +10,4 @@ One row per release. Notes live in `docs/RELEASES.md` (v0.1.0, v0.2.0) and `docs
 | v0.4.0 | 19 Nov 2026 | B | One advisory in, one real lab server fixed and checked; a stopped fix rolls back | [flow](v0.4.0/flow-lab.gif) | 82b3546 |
 | v0.5.0 | (on tag) | F | Click a row, the AI explains it with sources and writes nothing | [light](v0.5.0/explain-light.png) | [tag](https://github.com/amitkarpe/defense-factory/releases/tag/v0.5.0) |
 | v0.6.0 | 20 Nov 2026 | C | A scanner finding reads as a notice, one real fix closes it, a re-scan shows it | [light](v0.6.0/rescan-after-light.png) | [tag](https://github.com/amitkarpe/defense-factory/releases/tag/v0.6.0) (b42a229) |
-| v0.7.0 | (on tag) | D | One page reads two real accounts; each fix is approved in that account's own console | [light](v0.7.0/accounts-light.png) | (on tag) |
+| v0.7.0 | 20 Nov 2026 | D | One page reads two real accounts; each fix is approved in that account's own console | [light](v0.7.0/accounts-light.png) | [tag](https://github.com/amitkarpe/defense-factory/releases/tag/v0.7.0) |

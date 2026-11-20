@@ -2,7 +2,7 @@
 
 **Goal D ([#172](https://github.com/amitkarpe/defense-factory/issues/172)): the console reads more than one real account on one Accounts page. Each account has its own bridge. A fix is approved and run in that account's own console, and the page shows both.**
 
-Tagged by the manager at the merge of this close-out, private, 21 Nov 2026 (release protocol, step 4).
+Tagged by the manager at the merge of this close-out, private, 20 Nov 2026 (release protocol, step 4).
 
 **A person can now** (each step proven in two real accounts: the personal lab `lab`, and the second account `amit`)
 - Open **Accounts** and see **both accounts side by side**: their servers, and the log lines of each bridge (who approved what, and when). *M1, M2, M4.*
@@ -18,16 +18,17 @@ Tagged by the manager at the merge of this close-out, private, 21 Nov 2026 (rele
 - **How it got there:** runs 1 and 2 stopped on missing pieces in `amit` (no default network, no instance profile name), run 3 on a console config bug, run 4 on the wrong package, run 5 on a test assertion. Each ended with a clean teardown. The preflight was added after run 2 so a missing piece shows at once.
 - **Not proven:** one page does not send a command to the other account's bridge: each change is approved in that account's own console. A single-page, two-account fix is a later goal. The account numbers are kept out of every picture and note.
 
-**Visual.** The real console in LIVE with both accounts after the fix (light and dark), then with the `amit` console stopped (Not checked):
+**Visual.** The Accounts page in MOCK, with invented accounts (no AWS, no account numbers), light and dark. Two accounts side by side, then one that does not answer (Not checked). The real two-account run is proven in the lab, not in these stills.
 
-| | Picture |
-|---|---|
-| Both accounts, light | ![Accounts: lab and amit side by side, each with its servers and approval lines](accounts-light.png) |
-| Both accounts, dark | ![The same, dark](accounts-dark.png) |
-| `amit` console stopped | ![amit shows Not checked; lab is still read](accounts-amit-stopped.png) |
+| | Light | Dark |
+|---|---|---|
+| Two accounts | ![Accounts: two invented accounts side by side, each with its servers and log lines](accounts-light.png) | ![The same, dark](accounts-dark.png) |
+| One does not answer | ![One account shows Not checked, the other is still read](accounts-not-checked-light.png) | ![The same, dark](accounts-not-checked-dark.png) |
 
 **Links:** [Goal D #172](https://github.com/amitkarpe/defense-factory/issues/172) · PRs [#521](https://github.com/amitkarpe/defense-factory/pull/521), [#528](https://github.com/amitkarpe/defense-factory/pull/528), [#529](https://github.com/amitkarpe/defense-factory/pull/529), and the close-out PR.
 
 **Not in this release:**
 - One console that sends a fix to a second account's bridge.
 - Accounts beyond `lab` and `amit`.
+
+---
