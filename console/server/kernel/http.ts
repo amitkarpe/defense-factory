@@ -83,8 +83,12 @@ function bridgeProvider(): Provider {
       {
         apply: async (input: unknown, run: ProviderRun) => {
           if (!run.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+          // The target is the kernel's own field (see the command route): the bridge of that target runs it. It is
+          // never sent on, and a name that is not a target is refused here, never sent to the default bridge.
+          const { target, ...rest } = input as { target?: string };
+          const bridge = target === undefined ? run.bridge : run.bridge.at(target);
           // A manager's own addition at the approval goes with the input; it was checked by the command.
-          return run.bridge.post(name, { ...(input as object), ...run.decision });
+          return bridge.post(name, { ...rest, ...run.decision });
         },
       },
     ]),
@@ -270,7 +274,14 @@ export function createApp(kernel: Kernel): App {
         const key = c.req.header('idempotency-key') ?? '';
         if (!KEY.test(key)) throw new Refusal(400, 'The request needs an idempotency key.');
         const data = await body(c);
-        const input = command.input(data.input);
+        let input = command.input(data.input);
+        // A target (LIVE): the bridge of one account. Unknown is a 400, now, before anything is stored.
+        if (data.target !== undefined) {
+          if (typeof data.target !== 'string' || !c.var.bridge?.targets.includes(data.target))
+            throw new Refusal(400, 'Unknown target.');
+          if (typeof input !== 'object' || input === null) throw new Refusal(400, 'Unknown target.');
+          input = { ...input, target: data.target } as typeof input;
+        }
         const rev = data.rev;
         if (command.revision && !Number.isInteger(rev))
           throw new Refusal(400, 'Name the revision that you saw.');

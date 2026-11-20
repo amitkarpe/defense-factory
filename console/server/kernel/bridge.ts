@@ -31,6 +31,14 @@ export interface Bridge {
   health(): Promise<unknown>;
   /** The AI agent's recent steps: what the bridge's event stream sends first, read for a moment, then closed. */
   agentEvents(): Promise<unknown[]>;
+  /** The target names of the bridges this console talks to; the first is the default. */
+  targets: string[];
+  /** The bridge of one target. An unknown name is a 400, never the default bridge. */
+  at(target: string): Bridge;
+  /** The log of this bridge's account (read-only, newest first). */
+  ledger(): Promise<unknown>;
+  /** The servers of this bridge's account (read-only). */
+  servers(): Promise<unknown>;
   /** Who the session is: the name and role, and the e-mail, method and start that the profile shows (M5 slice 5.1). */
   me(): Promise<unknown>;
 }
@@ -48,114 +56,147 @@ const BRIDGE_FAILED = 'The bridge on this Mac could not do this.';
 
 export function bridgePort(options: {
   bridgeUrl: string;
+  /** More than one bridge, by target name (the first is the default). Without it: one target, "lab", at bridgeUrl. */
+  targets?: { name: string; bridgeUrl: string }[];
   fetch?: typeof fetch;
   timeoutMs?: number;
 }): BridgePort {
   const ask = options.fetch ?? fetch;
-  const call = async (
-    path:
-      | '/api/match'
-      | '/api/feeds'
-      | `/api/${Card}`
-      | `/api/${Card}/jobs/${string}`
-      | `/api/runs/${string}`
-      | '/api/inbox'
-      | '/api/inbox/read'
-      | '/api/scan'
-      | `/api/trail?entry=${string}`
-      | '/api/health'
-      | '/api/signin/me'
-      | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
-    body: unknown,
-    token?: string,
-  ): Promise<unknown> => {
-    let answer: Response;
-    try {
-      answer = await ask(`${options.bridgeUrl}${path}`, {
-        method: body === undefined ? 'GET' : 'POST',
-        headers: {
-          'x-defense-factory': 'page',
-          ...(body === undefined ? {} : { 'content-type': 'application/json' }),
-          ...(token ? { 'x-df-session': token } : {}),
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        // The AI reader may take a while on a long notice.
-        signal: AbortSignal.timeout(options.timeoutMs ?? 180_000),
-      });
-    } catch {
-      throw new Refusal(503, NO_BRIDGE);
-    }
-    const json = (await answer.json().catch(() => null)) as { error?: unknown } | null;
-    if (answer.status === 200 && json && typeof json === 'object') return json;
-    // The bridge's own refusal, in its own words.
-    const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
-    if (said && [400, 401, 403, 404, 409, 413].includes(answer.status))
-      throw new Refusal(answer.status as 400 | 401 | 403 | 404 | 409 | 413, said);
-    // The bridge answered but could not do it (an AWS read that failed): its words go to a signed-in person only
-    // (they can hold a file path). A signed-out reader gets "could not do this"; the words stay in the server log.
-    if (said && answer.status >= 500) {
-      if (token) throw new Refusal(503, said);
-      console.error(`bridge ${answer.status}: ${said}`);
-    }
-    // Every other answer it gave is "could not do this": "does not answer" is only a refused connection above.
-    throw new Refusal(503, BRIDGE_FAILED);
-  };
-  return (token) => ({
-    match: (files) => call('/api/match', { files, readOnly: true }, token),
-    feeds: () => call('/api/feeds', undefined, token),
-    card: (card) => call(`/api/${card}`, undefined, token),
-    post: (operation, body) => call(BRIDGE_OPERATIONS[operation].path, body, token),
-    job: (card, id) => {
-      if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
-      return call(`/api/${card}/jobs/${id}`, undefined, token);
-    },
-    run: (id) => {
-      if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
-      return call(`/api/runs/${id}`, undefined, token);
-    },
-    inbox: () => call('/api/inbox', undefined, token),
-    inboxRead: (name) => call('/api/inbox/read', { name }, token),
-    scan: (name, data) => call('/api/scan', { name, data }, token),
-    trail: (entryId) => {
-      if (!ENTRY_ID.test(entryId)) throw new Refusal(400, 'Name a line of the log.');
-      return call(`/api/trail?entry=${encodeURIComponent(entryId)}`, undefined, token);
-    },
-    health: () => call('/api/health', undefined, token),
-    me: () => call('/api/signin/me', {}, token),
-    agentEvents: async () => {
+  const targets = options.targets ?? [{ name: 'lab', bridgeUrl: options.bridgeUrl }];
+  const callAt =
+    (base: string) =>
+    async (
+      path:
+        | '/api/match'
+        | '/api/feeds'
+        | `/api/${Card}`
+        | `/api/${Card}/jobs/${string}`
+        | `/api/runs/${string}`
+        | '/api/inbox'
+        | '/api/inbox/read'
+        | '/api/scan'
+        | `/api/trail?entry=${string}`
+        | '/api/health'
+        | '/api/ledger'
+        | '/api/servers'
+        | '/api/signin/me'
+        | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
+      body: unknown,
+      token?: string,
+    ): Promise<unknown> => {
       let answer: Response;
       try {
-        answer = await ask(`${options.bridgeUrl}/api/agent/events`, {
-          headers: { 'x-defense-factory': 'page', ...(token ? { 'x-df-session': token } : {}) },
-          signal: AbortSignal.timeout(EVENTS_MS),
+        answer = await ask(`${base}${path}`, {
+          method: body === undefined ? 'GET' : 'POST',
+          headers: {
+            'x-defense-factory': 'page',
+            ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+            ...(token ? { 'x-df-session': token } : {}),
+          },
+          ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+          // The AI reader may take a while on a long notice.
+          signal: AbortSignal.timeout(options.timeoutMs ?? 180_000),
         });
       } catch {
         throw new Refusal(503, NO_BRIDGE);
       }
-      if (answer.status !== 200 || !answer.body) throw new Refusal(503, NO_BRIDGE);
-      const reader = answer.body.getReader();
-      const words = new TextDecoder();
-      let text = '';
-      try {
-        while (text.length < EVENTS_MAX) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          text += words.decode(value, { stream: true });
-        }
-      } catch {
-        // The time is over: what came is the recent steps.
+      const json = (await answer.json().catch(() => null)) as { error?: unknown } | null;
+      if (answer.status === 200 && json && typeof json === 'object') return json;
+      // The bridge's own refusal, in its own words.
+      const said = typeof json?.error === 'string' && json.error.length <= 400 ? json.error : '';
+      if (said && [400, 401, 403, 404, 409, 413].includes(answer.status))
+        throw new Refusal(answer.status as 400 | 401 | 403 | 404 | 409 | 413, said);
+      // The bridge answered but could not do it (an AWS read that failed): its words go to a signed-in person only
+      // (they can hold a file path). A signed-out reader gets "could not do this"; the words stay in the server log.
+      if (said && answer.status >= 500) {
+        if (token) throw new Refusal(503, said);
+        console.error(`bridge ${answer.status}: ${said}`);
       }
-      void reader.cancel().catch(() => undefined);
-      return text
-        .split('\n')
-        .filter((line) => line.startsWith('data: '))
-        .flatMap((line) => {
-          try {
-            return [JSON.parse(line.slice(6)) as unknown];
-          } catch {
-            return [];
+      // Every other answer it gave is "could not do this": "does not answer" is only a refused connection above.
+      throw new Refusal(503, BRIDGE_FAILED);
+    };
+  const build = (base: string, token: string | undefined, second = false): Bridge => {
+    const call = (path: Parameters<ReturnType<typeof callAt>>[0], body: unknown, token?: string) =>
+      callAt(base)(path, body, token);
+    return {
+      targets: targets.map((t) => t.name),
+      at: (target) => {
+        const found = targets.find((t) => t.name === target);
+        if (!found) throw new Refusal(400, 'Unknown target.');
+        // A session is a memory of ONE bridge: another bridge cannot know it. So a second account's bridge gets no
+        // token, and a change there is refused (it needs that account's own console and sign-in).
+        return build(
+          found.bridgeUrl,
+          found.bridgeUrl === targets[0].bridgeUrl ? token : undefined,
+          found.bridgeUrl !== targets[0].bridgeUrl,
+        );
+      },
+      ledger: () => call('/api/ledger', undefined, token),
+      servers: () => call('/api/servers', undefined, token),
+      match: (files) => call('/api/match', { files, readOnly: true }, token),
+      feeds: () => call('/api/feeds', undefined, token),
+      card: (card) => call(`/api/${card}`, undefined, token),
+      post: (operation, body) => {
+        if (second)
+          throw new Refusal(
+            409,
+            'A change in this account is made in its own console, signed in there. This console reads it only.',
+          );
+        return call(BRIDGE_OPERATIONS[operation].path, body, token);
+      },
+      job: (card, id) => {
+        if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
+        return call(`/api/${card}/jobs/${id}`, undefined, token);
+      },
+      run: (id) => {
+        if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the run.');
+        return call(`/api/runs/${id}`, undefined, token);
+      },
+      inbox: () => call('/api/inbox', undefined, token),
+      inboxRead: (name) => call('/api/inbox/read', { name }, token),
+      scan: (name, data) => call('/api/scan', { name, data }, token),
+      trail: (entryId) => {
+        if (!ENTRY_ID.test(entryId)) throw new Refusal(400, 'Name a line of the log.');
+        return call(`/api/trail?entry=${encodeURIComponent(entryId)}`, undefined, token);
+      },
+      health: () => call('/api/health', undefined, token),
+      me: () => call('/api/signin/me', {}, token),
+      agentEvents: async () => {
+        let answer: Response;
+        try {
+          answer = await ask(`${base}/api/agent/events`, {
+            headers: { 'x-defense-factory': 'page', ...(token ? { 'x-df-session': token } : {}) },
+            signal: AbortSignal.timeout(EVENTS_MS),
+          });
+        } catch {
+          throw new Refusal(503, NO_BRIDGE);
+        }
+        if (answer.status !== 200 || !answer.body) throw new Refusal(503, NO_BRIDGE);
+        const reader = answer.body.getReader();
+        const words = new TextDecoder();
+        let text = '';
+        try {
+          while (text.length < EVENTS_MAX) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            text += words.decode(value, { stream: true });
           }
-        });
-    },
-  });
+        } catch {
+          // The time is over: what came is the recent steps.
+        }
+        void reader.cancel().catch(() => undefined);
+        return text
+          .split('\n')
+          .filter((line) => line.startsWith('data: '))
+          .flatMap((line) => {
+            try {
+              return [JSON.parse(line.slice(6)) as unknown];
+            } catch {
+              return [];
+            }
+          });
+      },
+    };
+  };
+  return (token) => build(targets[0].bridgeUrl, token);
 }

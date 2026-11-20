@@ -23,6 +23,9 @@ export interface Config {
   auth: AuthConfig;
   /** The private folder of the database, outside Git. One file for each mode. DF_CONSOLE_DIR sets it. */
   dir: string;
+  /** LIVE only: the bridges this console talks to, by target name. The first is the default. DF_TARGETS="lab=main,amit=amit" maps a
+   * target name to its lab row in lab/labs.json (so to its bridge port). No setting: one target, this lab. */
+  targets: { name: string; bridgeUrl: string }[];
   /** This server's label for an approval: TEST when an agent runs it (DF_APPROVER=test-agent, as in the bridge). */
   label: Label;
 }
@@ -36,6 +39,30 @@ function port(name: string, raw: string | undefined, fromRow: number | undefined
   if (!Number.isInteger(n) || n < 1024 || n > 65535)
     throw new Error(`${name} must be a port from 1024 to 65535.`);
   return n;
+}
+
+function targetsOf(
+  raw: string | undefined,
+  table: LabTable,
+  mode: Mode,
+  labName: string,
+  labBridge: number,
+): Config['targets'] {
+  if (mode === 'MOCK') {
+    if (raw !== undefined) throw new Error('DF_TARGETS is for LIVE only: a MOCK server has no bridge.');
+    return [];
+  }
+  if (!raw) return [{ name: labName, bridgeUrl: `http://127.0.0.1:${labBridge}` }];
+  const out: Config['targets'] = [];
+  for (const pair of raw.split(',')) {
+    const [name, row, ...extra] = pair.split('=').map((s) => s.trim());
+    if (!/^[a-z][a-z0-9-]{0,19}$/.test(name ?? '') || !row || extra.length)
+      throw new Error('DF_TARGETS must look like lab=main,amit=amit (target name = lab row).');
+    if (out.some((t) => t.name === name)) throw new Error(`DF_TARGETS names "${name}" twice.`);
+    if (!Object.hasOwn(table.labs, row)) throw new Error(`DF_TARGETS: no lab row "${row}" in lab/labs.json.`);
+    out.push({ name, bridgeUrl: `http://127.0.0.1:${table.labs[row].bridge}` });
+  }
+  return out;
 }
 
 export function readConfig(
@@ -70,8 +97,9 @@ export function readConfig(
   }
   const both = (p: number, scheme = ''): string[] =>
     ['127.0.0.1', 'localhost', ...(name === undefined ? [] : [name])].map((host) => `${scheme}${host}:${p}`);
+  const targets = targetsOf(env.DF_TARGETS, table, mode, lab.name, lab.bridge);
   // A MOCK server is never given the bridge's address.
-  const auth: AuthConfig = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: `http://127.0.0.1:${lab.bridge}` };
+  const auth: AuthConfig = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: targets[0].bridgeUrl };
   // MOCK data is a cache. LIVE data is kept where the bridge keeps the lab's log. A lab that is not the default has its own folder.
   const base = join(homedir(), mode === 'MOCK' ? '.cache' : '.local/share', 'defense-factory');
   // Pilot mode (Goal 41) is sample data on a person's inventory: there is no bridge, so it is MOCK only.
@@ -87,6 +115,7 @@ export function readConfig(
     origins: [...both(page, 'http://'), ...(name === undefined ? [] : [`http://${name}`])],
     pagePort: page,
     auth,
+    targets,
     dir,
     label,
   };

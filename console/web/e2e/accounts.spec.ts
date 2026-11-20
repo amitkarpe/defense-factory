@@ -24,7 +24,7 @@ test('Accounts (SAMPLE): the same name in both accounts stays two findings, coun
   await expect(a.getByText('Sample B|')).toHaveCount(0);
   await expect(b.getByText('Sample A|')).toHaveCount(0);
   await expect(a.getByRole('list', { name: 'Audit lines of Sample A' })).toContainText(
-    'Sample A: 1 fail, 1 pass',
+    'Sample A: 1 failed, 1 passed',
   );
   await expect(b.getByRole('list', { name: 'Audit lines of Sample B' })).not.toContainText('Sample A');
   expect(sent.filter((p) => p.startsWith('/api/'))).toEqual([]);
@@ -51,5 +51,5 @@ test('Accounts (SAMPLE): a failed target shows "not checked" (no zero) while the
   await expect(b.getByText('Not checked', { exact: true })).toBeVisible();
   await expect(b).not.toContainText('fail ·');
   await expect(b).not.toContainText('s3-block-public-access');
-  await expect(b.getByRole('list', { name: 'Audit lines of Sample B' })).toContainText('not checked');
+  await expect(b.getByRole('list', { name: 'Audit lines of Sample B' })).toContainText('Not checked');
 });

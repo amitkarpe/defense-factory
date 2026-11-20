@@ -26,7 +26,10 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
     const { app, journal, follow } = createApp({
       mode: config.mode,
       auth: authFor(config.auth),
-      bridge: config.auth.mode === 'LIVE' ? bridgePort({ bridgeUrl: config.auth.bridgeUrl }) : undefined,
+      bridge:
+        config.auth.mode === 'LIVE'
+          ? bridgePort({ bridgeUrl: config.auth.bridgeUrl, targets: config.targets })
+          : undefined,
       modules: options.modules,
       hosts: config.hosts,
       origins: config.origins,

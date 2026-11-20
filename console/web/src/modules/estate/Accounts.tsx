@@ -28,14 +28,16 @@ export function AccountsView({ kit }: { kit: ViewKit }) {
   return (
     <>
       <Lead>
-        <Badge tone="warn">{run.badge}</Badge> Invented accounts and one invented notice: {run.notice}.
-        Nothing here is a real account, and no AWS call is made.
+        <Badge tone={run.badge === 'LIVE' ? 'ok' : 'warn'}>{run.badge}</Badge>{' '}
+        {run.badge === 'LIVE'
+          ? 'Real accounts, read only: the servers and the log of each bridge. A bridge that does not answer is Not checked.'
+          : `Invented accounts and one invented notice: ${run.notice}. Nothing here is a real account, and no AWS call is made.`}
       </Lead>
       <Panels>
         {run.targets.map((t) => (
           <Panel key={t.target} title={t.target} hint={t.region || 'no region'}>
             <p>
-              <Badge tone="warn">{run.badge}</Badge>
+              <Badge tone={run.badge === 'LIVE' ? 'ok' : 'warn'}>{run.badge}</Badge>{' '}
               {t.state === 'checked' && t.counts ? (
                 <span>
                   {t.counts.fail} fail · {t.counts.pass} pass
