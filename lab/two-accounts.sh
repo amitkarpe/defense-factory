@@ -33,7 +33,8 @@ done
 [ -n "$PKG" ] || die "name the package whose group is fixed in both accounts: --pkg curl-minimal."
 case "$PKG" in *[!A-Za-z0-9._+-]*) die "$PKG is not a package name." ;; esac
 
-AMIT_FILE="$HOME/.config/defense-factory/lab-account-amit"
+AMIT_FILE="${DF_AMIT_ACCOUNT_FILE:-$HOME/.config/defense-factory/amit-account}" # the file of lab/README.md; the earlier name lab-account-amit still works
+[ -f "$AMIT_FILE" ] || { [ -f "$HOME/.config/defense-factory/lab-account-amit" ] && AMIT_FILE="$HOME/.config/defense-factory/lab-account-amit"; }
 BASELINE="${DF_AMIT_BASELINE:-$HOME/.AGENTS-temp/defense-factory/d-m34/BASELINE-amit.md}"
 REGION="ap-southeast-1"
 
@@ -128,7 +129,7 @@ step "1 lab account: scan, fix and re-scan in its own console (kept up)" to "$EV
 eval "$(DF_LAB_NAME=main node "$HERE/tools/lab-name.ts" shell)"; MAIN_PAGE="$PAGE_PORT"
 page_up() {
   stop_console "$(kept lab hand_trial_pid)" || return 1
-  DF_LAB_NAME=main DF_TARGETS="lab=main,amit=amit" "$HERE/hand-trial.sh" > "$EV/page/hand-trial.log" 2>&1 &
+  DF_LAB_NAME=main DF_TARGETS="lab=main,amit=amit" DF_LEDGER_SEED="$(kept lab logs)/ledger.jsonl" "$HERE/hand-trial.sh" > "$EV/page/hand-trial.log" 2>&1 &
   PAGE_HT=$!
   for _ in $(seq 1 150); do
     grep -q 'ready: 2 servers online' "$EV/page/hand-trial.log" 2>/dev/null && return 0
@@ -156,7 +157,7 @@ END="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 { echo "start $START"; echo "end $END"; } > "$EV/window.txt"
 for acct in "lab main" "amit amit"; do
   set -- $acct
-  echo "aws cloudtrail lookup-events --profile $1 --region $REGION --lookup-attributes AttributeKey=EventName,AttributeValue=SendCommand --start-time $START --end-time $END --query \"Events[?contains(Username, 'test-agent@$2')].{time:EventTime,who:Username,event:EventName}\" --output table"
+  echo "aws cloudtrail lookup-events --profile $1 --region $REGION --lookup-attributes AttributeKey=EventName,AttributeValue=SendCommand --start-time $START --end-time $END --query \"Events[?contains(Username, 'test-agent') && contains(Username, '@$2')].{time:EventTime,who:Username,event:EventName}\" --output table"
 done > "$EV/cloudtrail-commands.txt"
 say "CloudTrail window $START .. $END (SGT $(TZ=Asia/Singapore date +%H:%M)). Read-only commands to run after about 15 minutes: $EV/cloudtrail-commands.txt"
 step "4 window and CloudTrail commands written" test -s "$EV/cloudtrail-commands.txt"

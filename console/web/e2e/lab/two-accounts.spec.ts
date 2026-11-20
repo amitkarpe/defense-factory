@@ -1,6 +1,6 @@
 // Goal D, milestone 4 (#172): one page reads two real accounts. lab/two-accounts.sh starts the main lab's console with DF_TARGETS="lab=main,amit=amit"
 // after the same fix was made in each account's own console (lab/scan-fix.sh), then runs this file twice (DF_TWOACC_PHASE):
-//   read  both cards are checked and show the fixed Audit line; light and dark pictures; negative cases (a) an unknown target, (b) a change for `amit`.
+//   read  both cards are checked and show the fixed Audit line; light and dark pictures; negative cases (a) an unknown target, (b) a command for `amit` (refused in the main console).
 //   down  the script stopped the amit console: its card says Not checked and the lab card stays checked; negative case (c).
 // Runs only from there: DF_E2E_LAB=1, DF_TWOACC=1, DF_TWOACC_OUT (the evidence folder) and DF_TWOACC_PHASE.
 import { appendFileSync } from 'node:fs';
@@ -19,14 +19,14 @@ const card = (page: Page, name: string) => page.getByRole('region', { name, exac
 const record = (line: string): void => appendFileSync(`${OUT}/negative-cases.txt`, `${line}\n`);
 const POST = { 'content-type': 'application/json', 'x-df-console': 'page' };
 
-/** A read-only command (rule-check) asked for one target, as a signed-in person. */
+/** A check (rule-check) asked for one target, as a signed-in person. */
 const ask = (page: Page, target: string, key: string) =>
   page.request.post(`${SERVER}/v1/operations/commands/rule-check`, {
     headers: { ...POST, 'idempotency-key': key },
     data: { input: {}, target },
   });
 
-test('two accounts: both cards are checked and fixed, light and dark; an unknown target and a change for amit are refused', async ({
+test('two accounts: both cards are checked and fixed, light and dark; an unknown target and a command for amit are refused', async ({
   browser,
 }) => {
   test.skip(PHASE !== 'read', 'Phase "read" only.');
@@ -54,10 +54,13 @@ test('two accounts: both cards are checked and fixed, light and dark; an unknown
   record(`(a) a command with target "nope": HTTP ${nope.status()} ${(await nope.text()).slice(0, 200)}`);
   expect(nope.status()).toBe(400);
 
-  // The console refuses a change in a second account: it is made in that account's own console. The refusal is the command's result, or the answer itself.
+  // Every command to a second bridge goes through the kernel's one `post`, which refuses it (a check and a change alike; the unit tests cover both).
+  // The check `rule-check` is the safe one to send here: a real change would wait for an approval before it reached `post`. The refusal is the command's result, or the answer itself.
   const amit = await ask(page, 'amit', 'two-accounts-amit-00000');
   const body = await amit.text();
-  record(`(b) a change for target "amit" from the main console: HTTP ${amit.status()} ${body.slice(0, 300)}`);
+  record(
+    `(b) a command (the check rule-check) for target "amit" from the main console is refused, a change would be refused the same way: HTTP ${amit.status()} ${body.slice(0, 300)}`,
+  );
   expect(amit.status() === 409 || amit.status() === 200, `unexpected HTTP ${amit.status()}`).toBe(true);
   expect(body).toContain('its own console');
 });

@@ -109,6 +109,7 @@ HT_OUT=""
 if [ -n "$TEARDOWN" ]; then
   say "Teardown of the kept lab $LAB"
   teardown || exit 1
+  mv "$OUT/kept.txt" "$OUT/kept.txt.done" # used once: a second --teardown on this folder stops, so it can never delete a newer stack of the same name
   RESULT="PASS"; WHY=""
   exit 0
 fi

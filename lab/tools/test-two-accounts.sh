@@ -31,7 +31,7 @@ grep -q 'no account file for amit' <<< "$res" || fail "no STOP for the missing a
 [ ! -s "$T/calls.log" ] || fail "an AWS call before the account file was checked"
 ok "a missing account file for amit STOPs before any AWS call"
 
-printf '%s\n' "$ACCT" > "$T/home/.config/defense-factory/lab-account-amit"
+printf '%s\n' "$ACCT" > "$T/home/.config/defense-factory/amit-account"
 res="$(HOME="$T/home" "$LAB_DIR/two-accounts.sh" --pkg curl-minimal --run 2>&1)" && fail "two profiles of one account went on"
 grep -q 'profile amit is the lab account' <<< "$res" || fail "no STOP for one account twice: $res"
 grep -q "$ACCT" <<< "$res" && fail "the STOP printed an account number"
