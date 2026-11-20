@@ -4,6 +4,7 @@
 # anything runs (and print no account number); --teardown needs the kept.txt of a --keep run, of the same lab, and deletes nothing when that run made no stack.
 # The real run is the manager's.
 set -euo pipefail
+unset BASH_ENV ENV   # a shell start file can put the real aws back first in PATH
 HERE="$(cd "$(dirname "$0")" && pwd)"
 LAB_DIR="$(dirname "$HERE")"
 T="$(mktemp -d)"; trap '/bin/rm -rf "$T"' EXIT
