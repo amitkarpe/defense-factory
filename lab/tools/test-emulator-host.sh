@@ -19,7 +19,8 @@ chmod +x "$T/bin/uname" "$T/bin/aws" "$T/bin/docker"
 # run <os> <args>: fresh state folder, no AWS settings, flag as given in FLAG.
 run() {
   local os="$1"; shift
-  env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u DF_EMULATOR_LINUX ${FLAG:+DF_EMULATOR_LINUX=$FLAG} ${EXTRA:+$EXTRA} \
+  env -u AWS_PROFILE -u AWS_ACCESS_KEY_ID -u AWS_SECRET_ACCESS_KEY -u AWS_SESSION_TOKEN -u AWS_SECURITY_TOKEN -u AWS_DEFAULT_PROFILE -u AWS_ROLE_ARN \
+    -u AWS_WEB_IDENTITY_TOKEN_FILE -u AWS_CONTAINER_CREDENTIALS_RELATIVE_URI -u AWS_CONTAINER_CREDENTIALS_FULL_URI -u DF_EMULATOR_LINUX ${FLAG:+DF_EMULATOR_LINUX=$FLAG} ${EXTRA:+$EXTRA} \
     PATH="$T/bin:$PATH" FAKE_OS="$os" DF_EMULATOR_DIR="$T/state" bash "$EMU" "$@" >"$T/out" 2>&1 && rc=0 || rc=$?
 }
 
