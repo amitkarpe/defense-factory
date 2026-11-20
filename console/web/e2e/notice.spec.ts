@@ -917,6 +917,9 @@ test('Notice: a Trivy scan that was cut short is refused with its own words, nev
   await expect(found).toContainText('A person reads it');
   await expect(found).toContainText('The scan answer was cut short');
   await expect(found).not.toContainText('Nothing to fix');
+  // The advice for a scan is to scan again, not to drop the file again.
+  await expect(found).toContainText('Run the scan again.');
+  await expect(found).not.toContainText('Drop it again');
 });
 
 test('Notice: a scan with a critical finding says so before recording, and a scan with another file is refused', async ({
@@ -937,6 +940,8 @@ test('Notice: a scan with a critical finding says so before recording, and a sca
   await drawer.getByRole('button', { name: 'Read', exact: true }).click();
   const found = drawer.getByRole('region', { name: 'What the reader found' });
   await expect(found).toContainText('It needs two approvals.');
+  // A scan has one row per CVE, and the count says so.
+  await expect(found).toContainText('Rows read (one per CVE)');
   // A scan and another file in one read: refused, so no Record is offered that would fail.
   await input.setInputFiles([
     scan,

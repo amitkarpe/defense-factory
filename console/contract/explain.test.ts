@@ -44,3 +44,32 @@ test('explainNotice: a notice with no rows that the reader left to a person stil
   assert.match(next(unread), /A person reads the notice and decides/);
   assert.match(next(unread), /Drop it again as CSV, Excel or JSON/);
 });
+
+test('explainNotice: a scan answer that gave no rows says to run the scan again, a file that gave none says to drop it again', () => {
+  const none: NoticeRow = {
+    ...row(true),
+    items: 0,
+    problems: ['x.txt: The scan answer was cut short (no end line).'],
+  };
+  assert.match(
+    next({ ...none, source: 'Trivy (open source) scan, not a notice file.' }),
+    /Run the scan again\./,
+  );
+  assert.doesNotMatch(
+    next({ ...none, source: 'Trivy (open source) scan, not a notice file.' }),
+    /Drop it again/,
+  );
+  assert.match(next(none), /Drop it again as CSV, Excel or JSON\./);
+});
+
+test('explainNotice: a scan names what its row count is, a notice does not', () => {
+  const what = (r: NoticeRow) =>
+    explainNotice(r, 'asks')
+      .parts.find((p) => p.label === 'What')
+      ?.lines.join(' ') ?? '';
+  assert.match(
+    what({ ...row(true), source: 'Trivy (open source) scan, not a notice file.' }),
+    /1 row read \(one per CVE\);/,
+  );
+  assert.doesNotMatch(what(row(true)), /per CVE/);
+});
