@@ -259,8 +259,11 @@ export async function startContainerPropose(body: { set?: unknown }, who: string
   const fixes = fixesOf(c);
   if (typeof body.set !== "string" || body.set !== proposalDigest(fixes)) throw new ContainerRefusal(409, "The list of proposals changed. Look again, then approve.");
   if (!fixes.length) throw new ContainerRefusal(400, "No image has a proposed fix.");
+  // Every name is checked, and no two are the same, before the first file is written: an approval writes all of them or none.
+  const made = fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""); return { path: proposalPath(PROPOSALS, file.name), text: file.text }; });
+  if (new Set(made.map((m) => m.path)).size !== made.length) throw new ContainerRefusal(409, "Two proposals would have the same file name. Nothing was written.");
   mkdirSync(PROPOSALS, { recursive: true, mode: 0o700 });
-  const files = fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""), path = proposalPath(PROPOSALS, file.name); writeFileSync(path, file.text, { mode: 0o600 }); return path; });
+  const files = made.map((m) => { writeFileSync(m.path, m.text, { mode: 0o600 }); return m.path; });
   const entry = ledger.record({ kind: "container-proposal", mode: "LAB", who, approval, what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`,
     outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
   log(`container proposals written: ${files.length} (${approval})`);

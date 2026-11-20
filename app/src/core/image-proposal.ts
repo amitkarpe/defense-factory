@@ -16,8 +16,9 @@ export const proposalSetText = (list: { tag: string; kind: string; candidate: st
 
 /** One file name for one proposal: letters, digits, dot, dash and underscore only. */
 export function proposalName(p: FixProposal): string {
-  const raw = `${p.source.repo}__${p.source.tag}__${p.kind}.md`;
-  return raw.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_").slice(0, 160);
+  const stem = `${p.source.repo}__${p.source.tag}__${p.kind}`;
+  // The stem is cut first, so the ".md" is never cut off (a name over 160 characters would be refused by proposalPath).
+  return `${stem.replace(/[^A-Za-z0-9._-]/g, "_").replace(/^\.+/, "_").slice(0, 157)}.md`;
 }
 
 /** The path of a proposal file inside `dir`. The name has no slash, so it cannot leave the folder; anything else is refused. (No node import: the browser app uses this module too.) */

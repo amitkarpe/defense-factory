@@ -43,3 +43,10 @@ test("the set text is the same for the same list in any order", () => {
   assert.equal(proposalSetText([a, b]), proposalSetText([b, a]));
   assert.notEqual(proposalSetText([a]), proposalSetText([a, b]));
 });
+
+test("a very long tag still gives a name that ends in .md and is allowed", () => {
+  const p = { kind: "package-upgrade", reason: "r", source: { repo: "defense-factory-mylab-images", tag: "a".repeat(120) }, candidate: { repo: "r", tag: "t" }, packages: [] } as const;
+  const name = proposalName(p as never);
+  assert.ok(name.endsWith(".md") && name.length <= 160);
+  assert.doesNotThrow(() => proposalPath("/x", name));
+});
