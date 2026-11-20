@@ -202,7 +202,8 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       const result = scan ? { items: scan.items, problems: [] as string[] } : mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
-      const handledFound = sampleHandled(scan ? scan.match : matchAdvisory(result.items, servers), readLedger(store));
+      // A scan is the scanner's own word that a server is open now, so an earlier sample fix does not hide it (the read path applies no memory either).
+      const handledFound = scan ? scan.match : sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
       const found = pilot ? pilotMatch(result.items, handledFound, pilot, await loadPilotAlas(result.items.map((i) => i.cve)), new Date(), await loadPilotOsv(partCves(result.items, pilot))) : handledFound;
       // The critical path, as in the lab (Goal 8): a CVE number that the notice rates critical needs two approvals.
       // Sample data has no CISA list to check, so only the rating counts here.
