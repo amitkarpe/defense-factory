@@ -36,16 +36,16 @@ export function runTargets(
     seen.add(name);
     const entry = known.get(name);
     if (!entry) {
-      out.push({ target: name, region: "", state: "not-checked", reason: "Unknown target", findings: [], counts: null, audit: [`${name}: unknown target, not checked`] });
+      out.push({ target: name, region: "", state: "not-checked", reason: "Unknown target", findings: [], counts: null, audit: [`${name}: unknown target. Not checked.`] });
       continue;
     }
     const { target } = entry;
     try {
       const findings = entry.fixture().filter((f) => f.rule === rule).map((f): ScopedFinding => ({ ...f, key: scopedKey(target.alias, target.region, f), target: target.alias, region: target.region }));
       const counts = { fail: findings.filter((f) => f.status === "FAIL").length, pass: findings.filter((f) => f.status === "PASS").length };
-      out.push({ target: target.alias, region: target.region, state: "checked", reason: "", findings, counts, audit: [`${target.alias}: read ${findings.length} resources for ${rule}`, `${target.alias}: ${counts.fail} fail, ${counts.pass} pass`] });
+      out.push({ target: target.alias, region: target.region, state: "checked", reason: "", findings, counts, audit: [`${target.alias}: read ${findings.length} resources`, `${target.alias}: ${counts.fail} failed, ${counts.pass} passed`] });
     } catch {
-      out.push({ target: target.alias, region: target.region, state: "not-checked", reason: "The fixture could not be read", findings: [], counts: null, audit: [`${target.alias}: the fixture could not be read, not checked`] });
+      out.push({ target: target.alias, region: target.region, state: "not-checked", reason: "The fixture could not be read", findings: [], counts: null, audit: [`${target.alias}: could not be read. Not checked.`] });
     }
   }
   return out;

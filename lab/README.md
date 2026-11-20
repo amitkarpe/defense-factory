@@ -301,3 +301,12 @@ The memory must give the same answer from the same lines every time. Only the ta
 ## Cost (estimate)
 
 About USD 0.07 an hour for two `t3.small` servers with public addresses (2 GiB of memory each: with 1 GiB the full weekly patch set ran a server out of memory), plus a small Amazon Inspector scan charge. Nothing when the stack is deleted.
+
+## Second account: the `amit` target (Goal D, Issue #172)
+
+`amit` is a row in `lab/labs.json` (ports only: page 4470, bridge 4471, AI off). It is a second **bridge process** on the same Mac, for a second AWS account; the bridge code is the same. Names only: `lab` and `amit`. No account number or resource identifier goes into Git, an Issue or a PR.
+
+- **Account file (local, never in Git):** `~/.config/defense-factory/amit-account` holds the amit account number. Start that bridge and `lab.sh` with `DF_LAB_NAME=amit DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE=~/.config/defense-factory/amit-account`, so both refuse another account.
+- **Console, LIVE:** `DF_TARGETS="lab=main,amit=amit"` maps each target name to its lab row, so to its bridge port (the first is the default). No setting: one target, as before.
+- **Accounts page (LIVE):** each target shows its bridge's read-only `/api/health` and `/api/servers` and its `/api/ledger` lines (with the target name in front when there are two). A bridge that does not answer, or refuses the account, shows **Not checked**, never 0 servers; the other target stays.
+- **A command carries `target`** (default: the first). The bridge of that target runs it; an unknown target is a 400 and is never sent to the default bridge.
