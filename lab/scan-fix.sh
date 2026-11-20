@@ -156,7 +156,9 @@ for r in gone: print("<", "oss-finding", *r)
 for r in new: print(">", "oss-finding", *r)
 bad = []
 if not gone: bad.append("no row is gone")
-if any(r[2] != pkg for r in gone): bad.append("a row of another package is gone")
+# The fix of a group sends every package of its CVEs (one CVE can name openssl and openssl-libs): those packages may go too, no others.
+group = {r[2] for r in before if r[0] in {x[0] for x in before if x[2] == pkg}}
+if any(r[2] not in group for r in gone): bad.append("a row of a package outside the fixed group is gone")
 # The cut tail can run out (fewer rows hidden than rows gone), and rows of the package can be hidden too: so no exact counts, but the totals
 # (rows shown + rows capped) must fall by at least the rows that went, and at most one row per gone row may come in from the tail.
 if len(new) > (min(len(gone), cap_b) if cap_b else 0): bad.append(f"{len(new)} rows are new, {len(gone)} are gone, capped before: {cap_b}")
