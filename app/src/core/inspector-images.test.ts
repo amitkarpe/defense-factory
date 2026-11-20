@@ -96,3 +96,13 @@ test("a fixed version of a low finding is not offered as the fix of a critical o
   const t = read(report([finding("CVE-1", "libz", "1.0", "1.4", "CRITICAL"), finding("CVE-3", "libz", "1.0", "1.6", "HIGH"), finding("CVE-2", "libz", "1.0", undefined, "LOW")]));
   assert.equal(t.packages[0].fixed.includes("1.6"), true);
 });
+
+test("the summary line names what Inspector found and could not scan, so it never says 'none' over a second source", () => {
+  const trivyClean = { ...read(report([])), source: "Trivy" as const, tag: "a-old" };
+  const found = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "CRITICAL")]));
+  const unread = { ...read(report([], "PENDING")), tag: "b-current" };
+  const line = containerSummary([trivyClean], 0, [], [{ ...found, tag: "a-old" }, unread]);
+  assert.match(line, /Amazon Inspector found known vulnerabilities in 1 image: a-old \(1, 1 critical\)/);
+  assert.match(line, /Amazon Inspector could not scan 1 image: b-current\. That is not an all-clear/);
+  assert.doesNotMatch(containerSummary([trivyClean], 0), /Amazon Inspector/);
+});

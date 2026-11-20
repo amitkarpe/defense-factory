@@ -27,10 +27,14 @@ const readers = (images: { source?: 'Trivy' | 'Inspector' }[]): string => {
 export function containersFacts(p: Containers, now = new Date()): CardFacts {
   const images = p.images ?? [];
   const proven = provenImages(p.proof);
-  const read = images.filter((i) => i.scanned);
-  const open = read.filter((i) => i.total > 0);
-  const critical = open.reduce((n, i) => n + (i.counts.CRITICAL ?? 0), 0);
-  const unread = images.length - read.length;
+  // Two sources (Goal E): an image counts as "with vulnerabilities" when EITHER source found some, and as "could not be scanned" when
+  // either source could not read it (not proven, never clean). The critical count is the larger of the two reads of each image.
+  const all = [...images, ...(p.inspector ?? [])];
+  const tags = [...new Set(all.map((i) => i.tag))];
+  const of = (tag: string) => all.filter((i) => i.tag === tag);
+  const open = tags.filter((t) => of(t).some((i) => i.scanned && i.total > 0));
+  const critical = tags.reduce((n, t) => n + Math.max(0, ...of(t).filter((i) => i.scanned).map((i) => i.counts.CRITICAL ?? 0)), 0);
+  const unread = tags.filter((t) => of(t).some((i) => !i.scanned)).length;
   const offers = p.offers ?? [];
   const none = (id: string, label: string): Fact => ({
     id,

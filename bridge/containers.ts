@@ -157,7 +157,7 @@ export async function containersNow() {
   if (!c) return { ...base, checked: false as const };
   const offers = c.repo ? rebuildTargets(c.images, c.base) : [], fixes = fixesOf(c);
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
-  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, ...(c.inspector ? { inspector: c.inspector } : {}), otherRepos: c.otherRepos,
+  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof), c.inspector), images: c.images, ...(c.inspector ? { inspector: c.inspector } : {}), otherRepos: c.otherRepos,
     base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}),
     proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(c, fixes) };
 }

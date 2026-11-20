@@ -100,7 +100,7 @@ export function holding(images: ImageScan[], library: string): { image: ImageSca
 }
 
 /** What the page shows when a check ran: one line, in plain words. A scan that failed is named; it is never counted as clean. */
-export function containerSummary(images: ImageScan[], otherRepos: number, proven: { tag: string; digest: string }[] = []): string {
+export function containerSummary(images: ImageScan[], otherRepos: number, proven: { tag: string; digest: string }[] = [], inspector: ImageScan[] = []): string {
   if (!images.length) return `This lab has no sample images yet.${otherRepos ? ` ${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned.` : ""}`;
   const ok = images.filter((i) => i.scanned), bad = images.filter((i) => !i.scanned), open = ok.filter((i) => i.total > 0);
   const parts = [`${plural(images.length, "image")} in this lab's repo.`];
@@ -112,6 +112,10 @@ export function containerSummary(images: ImageScan[], otherRepos: number, proven
     if (n) parts.push(`${src} found no known vulnerability in ${plural(n, "image")} (one source; not an all-clear yet).`);
   }
   if (bad.length) parts.push(`${plural(bad.length, "image")} could not be scanned: ${bad.map((i) => i.tag).join(", ")}. That is not an all-clear.`);
+  // Goal E (#533): Amazon Inspector is a second source. What it finds, or cannot scan, is said here too, so the line never says "none" over it.
+  const found = inspector.filter((i) => i.scanned && i.total > 0), unread = inspector.filter((i) => !i.scanned);
+  if (found.length) parts.push(`Amazon Inspector found known vulnerabilities in ${plural(found.length, "image")}: ${found.map((i) => `${i.tag} (${i.total}${i.counts.CRITICAL ? `, ${i.counts.CRITICAL} critical` : ""})`).join(", ")}.`);
+  if (unread.length) parts.push(`Amazon Inspector could not scan ${plural(unread.length, "image")}: ${unread.map((i) => i.tag).join(", ")}. That is not an all-clear.`);
   if (otherRepos) parts.push(`${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned here.`);
   return parts.join(" ");
 }
