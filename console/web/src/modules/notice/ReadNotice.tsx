@@ -73,6 +73,7 @@ function AiExplain({
 /** What one notice says: the fixes, the servers, and what a person must read. */
 export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
   return [
+    ...(n.source ? [{ label: 'Source', value: n.source }] : []),
     { label: 'Rows read', value: String(n.items) },
     { label: 'Servers that need a fix', value: String(n.servers) },
     ...n.fixes.map((f, i) => ({

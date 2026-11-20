@@ -31,6 +31,8 @@ import {
   SAMPLE_FILE_NAME,
   SAMPLE_SERVERS,
 } from '../../../../app/src/core/samplenotice.ts';
+import { itemsFromFindings, parseOss, SCANNER_SOURCE } from '../../../../app/src/core/oss.ts';
+import { matchFindings } from '../../../../app/src/core/lab.ts';
 import { MAX_EML_BYTES, parseMail } from '../../../../app/src/core/eml.ts';
 import { isXlsx, xlsxToCsv } from '../../../../app/src/core/xlsx.ts';
 import type { Bridge } from '../../kernel/bridge.ts';
@@ -283,8 +285,29 @@ const readTable = (name: string, text: string) =>
       ? parseAdvisory(text, name)
       : { items: [], problems: [`${name}: ${TEXT_IN_LAB}`] };
 
+/** Goal C (milestone 3): the sample server that a pasted scan answer is read as. A scan answer names none; the bridge adds the server. */
+const SCAN_SERVER = 'lab-web-1';
+export const SCAN_SOURCE_LINE = `${SCANNER_SOURCE} scan, not a notice file.`;
+
+/**
+ * A scan answer (the lines of `scan-oss`) read as a notice: each finding becomes a row, and the same groups as a notice's
+ * are made from it. A scan that failed or was cut short is refused with the scan reader's own words, never read as "no finding".
+ */
+function readScan(name: string, text: string, order: number): NoticeRow {
+  let scan;
+  try {
+    scan = parseOss(text);
+  } catch (e) {
+    return { ...rowOf(name, order, 0, [], [], [`${name}: ${(e as Error).message}`], [], () => ''), source: SCAN_SOURCE_LINE };
+  }
+  const items = itemsFromFindings(scan.rows);
+  const found = matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER })));
+  return { ...rowOf(name, order, items.length, found.groups, found.notHere, [], personOf(found), () => ''), source: SCAN_SOURCE_LINE };
+}
+
 /** One notice, as the old page reads one file on sample data. */
 export function readNotice(name: string, text: string, order = 0, sampleLog: LedgerEntry[] = []): NoticeRow {
+  if (text.trimStart().startsWith('oss-')) return readScan(name, text, order);
   const read = readTable(name, text);
   const result = mergeAdvisories([read]);
   // Memory (Goal 41 on sample data): what an earlier sample fix confirmed stays off the list, as in LIVE. The servers

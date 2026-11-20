@@ -2,7 +2,7 @@
 // and prints one line for each asked CVE that is open there. This file reads those lines. Pure: no network, no file system.
 // A scan that did not see an operating system package list, or that printed no "oss-scanned" line, is NOT a clean server: it is an error.
 
-import type { Severity } from "./advisory.ts";
+import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { Finding } from "./lab.ts";
 
 export interface OssScan {
@@ -71,4 +71,28 @@ export function parseCisaList(body: unknown): Map<string, string> {
     out.set(v.cveID, v.dateAdded.slice(0, 10));
   }
   return out;
+}
+
+/** The scanner's own name, as the page says it (Goal C, milestone 3): the "source" of a row that a scan made. */
+export const SCANNER_SOURCE = "Trivy (open source)";
+
+/** What a row says for a finding that has no package with a fixed version: the scan names none (`parseOss` keeps only packages with a fix). */
+export const NO_PACKAGE = "package not named by the scan";
+
+/**
+ * A scan is a notice with no notice file (Goal C, milestone 3): one advisory row for each CVE, in the shape the notice page already reads,
+ * so `matchFindings` makes the same fix groups from it. The scanner decides who is affected, so no version maths is done here.
+ * One row for each CVE (several servers or packages of one CVE are one row); the row names the shortest package, as `matchFindings` does.
+ * A finding with no fix names no package: its row says so, with its CVE, and goes to "needs a person".
+ */
+export function itemsFromFindings(findings: Omit<Finding, "server">[], source: string = SCANNER_SOURCE): AdvisoryItem[] {
+  const byCve = new Map<string, AdvisoryItem>();
+  for (const f of findings) {
+    const lead = [...f.packages].sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name))[0];
+    const next: AdvisoryItem = { cve: f.cve, pkg: lead?.name ?? `${NO_PACKAGE} (${f.cve})`, fixedVersion: lead?.fixed ?? "", severity: f.severity, title: "", source };
+    const open = byCve.get(f.cve);
+    // A CVE that one server can fix and another cannot is a row that can be fixed.
+    if (!open || (!open.fixedVersion && next.fixedVersion)) byCve.set(f.cve, next);
+  }
+  return [...byCve.values()];
 }

@@ -854,3 +854,60 @@ test('Notice: Read right after the example works at the first click, and the not
   await expect(page.getByText('Fix a notice').first()).toBeVisible();
   await expect(page.getByText('Record and match a notice')).toHaveCount(0);
 });
+
+// Goal C, milestone 3 (Issue #444): a scan of one server (the lines of `scan-oss`, Trivy) dropped on the Notice page reads as a notice:
+// the same fix groups, a "needs a person" line for a finding with no fix, and the scanner named as the source. MOCK only, no AWS.
+test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its fix can be asked for', async ({ page, request }) => {
+  const scan = readFileSync(new URL('../../../lab/scenarios/trivy-scan-sample.oss.txt', import.meta.url));
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const ops = meta.people.find(
+    (p) => meta.policy['operations.fix-run'].includes(p.role) && !meta.policy['operations.decide'].includes(p.role),
+  )!.name;
+  await page.goto('/notice');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles({ name: 'trivy-scan-sample.oss.txt', mimeType: 'text/plain', buffer: scan });
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found).toContainText('Fixes found');
+  await expect(found).toContainText('Trivy (open source) scan, not a notice file.');
+  // One fix (openssl), one restart group (kernel), one finding with no fix that a person reads.
+  await expect(found).toContainText('openssl → 3.2.2-1.amzn2023.0.4');
+  await expect(found).toContainText('kernel → 6.1.180-225.360.amzn2023');
+  await expect(found).toContainText('package not named by the scan (CVE-2026-11111)');
+  await expect(found).toContainText('No fixed version exists yet.');
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-scan-light');
+  await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
+  await expect(note(page, 'Recorded.')).toBeVisible();
+  // The restart group starts unticked: only the openssl group is asked for.
+  await drawer.getByRole('button', { name: 'Ask to fix 1 group' }).click();
+  await page.keyboard.press('Escape');
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Fix a notice');
+});
+
+test('Notice: a Trivy scan that was cut short is refused with its own words, never read as no finding', async ({ page }) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  await drawer
+    .getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)')
+    .setInputFiles({
+      name: 'cut.oss.txt',
+      mimeType: 'text/plain',
+      buffer: Buffer.from('oss-scanned 1 12\noss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n'),
+    });
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found).toContainText('A person reads it');
+  await expect(found).toContainText('The scan answer was cut short');
+  await expect(found).not.toContainText('Nothing to fix');
+});

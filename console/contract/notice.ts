@@ -29,6 +29,8 @@ export interface NoticeRow {
   notHere: string[];
   /** What a person must read, with the reason. */
   problems: string[];
+  /** Goal C (milestone 3): set when the file was a scan of one server, not a notice: the words that name the scanner as the source. */
+  source?: string;
   /** Servers where a person must check a package (the matcher could not decide). */
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */

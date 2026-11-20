@@ -7,7 +7,8 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cveChunks, parseCisaList, parseOss, withEpoch } from "./oss.ts";
+import { cveChunks, itemsFromFindings, NO_PACKAGE, parseCisaList, parseOss, SCANNER_SOURCE, withEpoch } from "./oss.ts";
+import { matchFindings, type Finding } from "./lab.ts";
 
 const OK = `oss-scanned 1 6539
 oss-finding CVE-2025-15467 HIGH openssl 1:3.2.2-1.amzn2023.0.1 1:3.2.2-1.amzn2023.0.4
@@ -120,4 +121,75 @@ test("scan again asks for nothing (Trivy looks each time it is asked); closed fi
   const s = await labServers(await instances());
   assert.equal(s.find((x) => x.name.endsWith("-a"))?.scanned, true);
   assert.equal(s.find((x) => x.name.endsWith("-a"))?.findings, 200);
+});
+
+// Goal C, milestone 3: a scan as a notice. One test for each field of a notice row (Issue #444), through the same `matchFindings` the Notice page uses.
+const fx = (server: string, cve: string, severity: Finding["severity"], packages: Finding["packages"]): Finding => ({ server, cve, severity, packages });
+const pk = (name: string, fixed: string, installed = "0:1.0-1") => ({ name, installed, fixed });
+const group = (findings: Finding[]) => matchFindings(itemsFromFindings(findings), findings);
+
+test("scan row, pkg: a CVE with two packages is one row and one group, named after the shortest package", () => {
+  const f = fx("s1", "CVE-2025-15467", "high", [pk("openssl-libs", "0:3.2.2-4"), pk("openssl", "0:3.2.2-4")]);
+  assert.equal(itemsFromFindings([f]).length, 1);
+  const m = group([f]);
+  assert.equal(m.groups.length, 1);
+  assert.equal(m.groups[0].pkg, "openssl");
+});
+
+test("scan row, fixedVersion: two servers with different fixes give the higher one", () => {
+  const m = group([fx("s1", "CVE-2025-1111", "high", [pk("curl", "0:8.4.0-1")]), fx("s2", "CVE-2025-1111", "high", [pk("curl", "0:8.5.0-1")])]);
+  assert.equal(m.groups.length, 1);
+  assert.match(m.groups[0].fixedVersion, /^8\.5\.0/);
+});
+
+test("scan row, urgency: critical is urgent, high and unknown are soon, low is routine", () => {
+  const u = (sev: Finding["severity"]) => group([fx("s1", "CVE-2025-2222", sev, [pk("zlib", "0:1.3-1")])]).groups[0].urgency;
+  assert.deepEqual([u("critical"), u("high"), u("unknown"), u("low")], ["urgent", "soon", "soon", "routine"]);
+});
+
+test("scan row, servers: each server keeps its own installed version", () => {
+  const m = group([fx("s1", "CVE-2025-3333", "high", [pk("curl", "0:8.5.0-1", "0:8.3.0-1")]), fx("s2", "CVE-2025-3333", "high", [pk("curl", "0:8.5.0-1", "0:8.4.0-1")])]);
+  assert.deepEqual(m.groups[0].servers.map((s) => s.name), ["s1", "s2"]);
+  assert.deepEqual(m.groups[0].servers.map((s) => s.installed), ["8.3.0-1", "8.4.0-1"]);
+});
+
+test("scan row, cves: two CVEs of one package are sorted in one group", () => {
+  const m = group([fx("s1", "CVE-2025-9999", "high", [pk("sudo", "0:1.9.15-2")]), fx("s1", "CVE-2025-1000", "high", [pk("sudo", "0:1.9.15-2")])]);
+  assert.equal(m.groups.length, 1);
+  assert.deepEqual(m.groups[0].cves, ["CVE-2025-1000", "CVE-2025-9999"]);
+});
+
+test("scan row, source: every row names the scanner, and a title is empty (a scan prints none)", () => {
+  const items = itemsFromFindings([fx("s1", "CVE-2025-1", "high", [pk("a", "0:2-1")]), fx("s1", "CVE-2025-2", "low", [])]);
+  assert.ok(items.every((i) => i.source === SCANNER_SOURCE && i.source === "Trivy (open source)" && i.title === ""));
+});
+
+test("scan row, no fix: it goes to 'needs a person', never to a fix, and names the CVE and that the scan names no package", () => {
+  const m = group([fx("s1", "CVE-2026-11111", "low", [])]);
+  assert.equal(m.groups.length, 0);
+  assert.equal(m.needsPerson?.length, 1);
+  assert.match(m.needsPerson![0].pkg, new RegExp(`^${NO_PACKAGE} \\(CVE-2026-11111\\)$`));
+  assert.equal(m.needsPerson![0].reason, "No fixed version exists yet.");
+});
+
+test("scan row, a CVE that one server can fix and another cannot is a row that can be fixed", () => {
+  const m = group([fx("s1", "CVE-2025-4444", "high", []), fx("s2", "CVE-2025-4444", "high", [pk("curl", "0:8.5.0-1")])]);
+  assert.equal(m.groups.length, 1);
+});
+
+test("scan row, a cut-short answer is refused by the scan reader, never read as no finding", () => {
+  assert.throws(() => parseOss("oss-scanned 1 12\noss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /cut short/);
+});
+
+test("scan row, restart: a kernel finding is a restart group, so it starts unticked", () => {
+  const m = group([fx("s1", "CVE-2026-72053", "high", [pk("kernel", "0:6.1.180-1")])]);
+  assert.equal(m.groups[0].restart, true);
+});
+
+test("the sample scan file reads as 1 fix group, 1 restart group and 1 row for a person", () => {
+  const text = readFileSync(new URL("../../../lab/scenarios/trivy-scan-sample.oss.txt", import.meta.url), "utf8");
+  const scan = parseOss(text);
+  const m = matchFindings(itemsFromFindings(scan.rows), scan.rows.map((r) => ({ ...r, server: "lab-web-1" })));
+  assert.deepEqual(m.groups.map((g) => [g.pkg, g.restart]), [["openssl", false], ["kernel", true]]);
+  assert.equal(m.needsPerson?.length, 1);
 });
