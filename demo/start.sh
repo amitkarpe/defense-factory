@@ -17,7 +17,7 @@ for d in . web; do
 done
 export DF_CONSOLE_MODE=MOCK
 # The default lab (worker1) is also http://df.localhost/ behind the shared front door (local-hub, port 80). Another lab keeps its own port.
-[ -n "${DF_LAB_NAME:-}" ] || export DF_CONSOLE_NAME="${DF_CONSOLE_NAME:-df.localhost}"
+case "${DF_LAB_NAME:-worker1}" in worker1) export DF_CONSOLE_NAME="${DF_CONSOLE_NAME:-df.localhost}" ;; esac
 PORT="$(node -e 'import("./server/config.ts").then((m) => console.log(m.readConfig().pagePort))')"
 # A new sample database for each demo, removed at the end: every start is fresh.
 DATA="$(mktemp -d "${TMPDIR:-/tmp}/df-demo.XXXXXX")"
