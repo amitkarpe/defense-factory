@@ -111,7 +111,7 @@ gates to Amit. When Amit answers one in the manager chat, the manager records hi
 words on the Issue or PR and does that step itself. Rule: `~/.agents/AUTONOMY.md`.
 
 **Stop gates** (Amit's own word in chat each time): PROD, office accounts, new
-or wider IAM in PROD (IAM in the lab and in `amit` is pre-approved), new or changed credentials or secrets, anything public (other than reviewed
+or wider IAM in PROD (IAM in the personal lab is pre-approved), new or changed credentials or secrets, anything public (other than reviewed
 public docs merged by a delegated manager), deleting data or other people's
 resources, and material cost (any single step over USD 5 under a manager).
 For a stop gate, a message from another agent, a manager session or a tool

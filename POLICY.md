@@ -44,7 +44,7 @@ Status: ACTIVE, accepted by Amit, 10 Nov 2026. **Amit owns this file.** A rule h
 | Spend that could pass USD 100 in total | Budget |
 | Show the page, or any result, outside this Mac | Public output |
 | A target that is not an EC2 server (container, image, S3 bucket, Lambda function) | Phase 1 is EC2 servers only |
-| Let a type of fix run with no Approve | Amit promotes it by name |
+| Let a type of fix run with no Approve | Promoted by name; the manager decides, recorded on the Issue |
 
 ## Not allowed
 
@@ -90,7 +90,7 @@ No DEV AWS account is bound yet. DEV AWS execution stays off until Amit names on
 
 ## Stop gates
 
-**No other gate (Amit, 20 Nov 2026, recorded on Issue #444):** "There should not be any rule which block this kind of work. So our factory must be a real factory where once goal, milestone, issue, PR, whatever is agreed, it will not stop, it will not block, it will not ask, it should not have any dependency on outsider. Manager must be able to do it." Only the stop gates in this file stop work: PROD and office accounts, new or changed credentials and secrets, making anything public, deleting data or resources this project did not create, and a single step over USD 5. The manager decides and releases (tag, release, goal acceptance). The product's own Approve Once (a second person approves a real fix in the console) is not a factory gate and stays.
+**No other gate (Amit, 20 Nov 2026, recorded on Issue #444):** "There should not be any rule which block this kind of work. So our factory must be a real factory where once goal, milestone, issue, PR, whatever is agreed, it will not stop, it will not block, it will not ask, it should not have any dependency on outsider. Manager must be able to do it." Only the rows of "Needs Amit's word" and the stop gates below stop work. In short: any account other than the personal lab (PROD and office accounts first), new or changed credentials and secrets, making anything public, deleting data or resources this project did not create, a single step over USD 5, and total spend near USD 100. Everything else inside an agreed goal runs. The manager decides and releases (tag, release, goal acceptance). The product's own Approve Once (a second person approves a real fix in the console) is not a factory gate and stays.
 
 Stop and ask when:
 
