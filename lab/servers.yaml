@@ -382,8 +382,15 @@ Resources:
                       # critical first. At most 200 rows (about 100 characters each; Systems Manager keeps 24,000), so the end line stays true.
                       pick = [line(v) for v in vulns if v.get("Severity") in ("CRITICAL", "HIGH") and line(v)[5] != "-"]
                       rows = sorted(set(pick), key=lambda x: (x[2] != "CRITICAL", x[1], x[3]))
-                  cut = max(0, len(rows) - 200) if not want else 0
-                  rows = rows[:200] if not want else rows
+                  # At most 200 rows AND at most 20,000 characters (the trailer needs room), so long names cannot push the end line past what Systems Manager keeps.
+                  total_rows, size, kept = len(rows), 0, []
+                  for row in rows if not want else []:
+                      size += len(" ".join(row)) + 1
+                      if len(kept) >= 200 or size > 20000:
+                          break
+                      kept.append(row)
+                  cut = total_rows - len(kept) if not want else 0
+                  rows = kept if not want else rows
                   for row in rows:
                       print(*row)
                   if cut:

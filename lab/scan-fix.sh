@@ -54,7 +54,14 @@ stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stac
 
 # Only a stack this run made is deleted, and only the console process this run started (by pid).
 teardown() {
-  [ -z "$HT_PID" ] || { kill "$HT_PID" 2>/dev/null || true; HT_PID=""; }
+  if [ -n "$HT_PID" ]; then
+    kill "$HT_PID" 2>/dev/null || true
+    for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$HT_PID" 2>/dev/null || break; sleep 1; done
+    # hand-trial.sh leaves its console up on a missed deadline and prints "Stop it with: kill <pids>": those are its own pids (as lab/try-proof.sh does).
+    pids="$(sed -n 's/.*Stop it with: kill //p' "$LOGS/hand-trial.log" 2>/dev/null | tail -1)"
+    for pid in $pids; do case "$pid" in *[!0-9]*|"") ;; *) kill "$pid" 2>/dev/null || true ;; esac; done
+    HT_PID=""
+  fi
   [ -n "$OWN" ] || return 0
   say "Deleting the lab servers this run made"
   "$HERE/lab.sh" down >> "$LOGS/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
