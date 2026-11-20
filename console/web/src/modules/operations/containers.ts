@@ -33,7 +33,17 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
   const tags = [...new Set(all.map((i) => i.tag))];
   const of = (tag: string) => all.filter((i) => i.tag === tag);
   const open = tags.filter((t) => of(t).some((i) => i.scanned && i.total > 0));
-  const critical = tags.reduce((n, t) => n + Math.max(0, ...of(t).filter((i) => i.scanned).map((i) => i.counts.CRITICAL ?? 0)), 0);
+  const critical = tags.reduce(
+    (n, t) =>
+      n +
+      Math.max(
+        0,
+        ...of(t)
+          .filter((i) => i.scanned)
+          .map((i) => i.counts.CRITICAL ?? 0),
+      ),
+    0,
+  );
   const unread = tags.filter((t) => of(t).some((i) => !i.scanned)).length;
   const offers = p.offers ?? [];
   const none = (id: string, label: string): Fact => ({

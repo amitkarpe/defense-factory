@@ -80,10 +80,15 @@ test('lab: Goal E. Two sources find, one proposal becomes a file, one candidate 
   expect(first.images).toHaveLength(2);
   const before = first.inspector?.find((i) => i.tag === 'a-old');
   const clean = first.inspector?.find((i) => i.tag === 'b-current');
-  if (!before) throw new Error('Inspector gave no answer for a-old: is Inspector on in this account, and did the scan finish?');
+  if (!before)
+    throw new Error(
+      'Inspector gave no answer for a-old: is Inspector on in this account, and did the scan finish?',
+    );
   expect(before.scanned).toBe(true);
   expect(before.total).toBeGreaterThan(0);
-  say(`before: a-old, Inspector ${before.total} findings (critical ${before.counts.CRITICAL}, high ${before.counts.HIGH}); Trivy ${first.images!.find((i) => i.tag === 'a-old')!.total}`);
+  say(
+    `before: a-old, Inspector ${before.total} findings (critical ${before.counts.CRITICAL}, high ${before.counts.HIGH}); Trivy ${first.images!.find((i) => i.tag === 'a-old')!.total}`,
+  );
   // An image with no findings list is "could not be scanned": the page never calls it clean.
   if (clean && !clean.scanned) {
     say(`b-current: Inspector gave no list: ${clean.error} (NOT PROVEN, not clean)`);
@@ -115,7 +120,9 @@ test('lab: Goal E. Two sources find, one proposal becomes a file, one candidate 
   await ask.locator('[data-action="container-rebuild"]').click();
   await expect(note(ask, ASKED)).toBeVisible({ timeout: 30_000 });
   await approveNewest(boss, 'Rebuild container images');
-  await expect(note(boss, 'Approved. The work started; its page follows it.')).toBeVisible({ timeout: 60_000 });
+  await expect(note(boss, 'Approved. The work started; its page follows it.')).toBeVisible({
+    timeout: 60_000,
+  });
   const running = ask.getByRole('alert').filter({ hasText: RUNNING });
   await expect(async () => {
     await ask.goto('/containers');
@@ -137,7 +144,10 @@ test('lab: Goal E. Two sources find, one proposal becomes a file, one candidate 
     await check(ask);
     const row = (await card(ask)).inspector?.find((x) => x.tag === offer.newTag);
     if (row?.scanned && row.total === last) after = row;
-    else if (i === 19) say(`candidate ${offer.newTag}: Inspector gave no stable list in 20 reads: ${row?.error ?? `total ${row?.total}, last ${last}`} (NOT PROVEN)`);
+    else if (i === 19)
+      say(
+        `candidate ${offer.newTag}: Inspector gave no stable list in 20 reads: ${row?.error ?? `total ${row?.total}, last ${last}`} (NOT PROVEN)`,
+      );
     else {
       last = row?.scanned ? row.total : -1;
       await ask.waitForTimeout(60_000);
@@ -145,11 +155,22 @@ test('lab: Goal E. Two sources find, one proposal becomes a file, one candidate 
   }
   const now = await card(ask);
   expect(now.images!.some((i) => i.tag === 'a-old')).toBe(true); // the old tag stays
-  const verdict = after ? judgeCandidate(before, after) : { verdict: 'not proven', text: 'Inspector gave no readable answer for the candidate.' };
+  const verdict = after
+    ? judgeCandidate(before, after)
+    : { verdict: 'not proven', text: 'Inspector gave no readable answer for the candidate.' };
   say(`before and after: ${verdict.verdict}: ${verdict.text}`);
   writeFileSync(
     `${SHOTS}/goal-e-result.json`,
-    JSON.stringify({ before: { tag: before.tag, total: before.total, counts: before.counts }, candidate: offer.newTag, after: after ? { total: after.total, counts: after.counts } : null, verdict }, null, 2),
+    JSON.stringify(
+      {
+        before: { tag: before.tag, total: before.total, counts: before.counts },
+        candidate: offer.newTag,
+        after: after ? { total: after.total, counts: after.counts } : null,
+        verdict,
+      },
+      null,
+      2,
+    ),
   );
   writeFileSync(`${SHOTS}/goal-e-steps.txt`, `${log.join('\n')}\n`);
   await ask.screenshot({ path: `${SHOTS}/goal-e-2-candidate.png`, fullPage: true });
