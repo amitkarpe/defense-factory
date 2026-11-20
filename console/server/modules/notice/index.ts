@@ -576,7 +576,12 @@ export function noticeModule(source?: Source): ServerModule {
           if (!live || !c.var.bridge) throw new Refusal(409, IN_MOCK);
           const { files } = filesOf(await c.req.json().catch(() => undefined));
           const name = files.map((f) => f.name).join(', ');
-          return c.json(fromBridge(name, await c.var.bridge.match(files)));
+          // The bridge reads a scan answer alone with the scan reader: the row names its source as a Sample scan does.
+          const scan = files.length === 1 && isScan(files[0].text);
+          return c.json({
+            ...fromBridge(name, await c.var.bridge.match(files)),
+            ...(scan ? { source: SCAN_SOURCE_LINE } : {}),
+          });
         },
         2 * MAX_BODY,
       );
