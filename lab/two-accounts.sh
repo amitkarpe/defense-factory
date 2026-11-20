@@ -85,8 +85,9 @@ stop_console() { # stop_console <pid>
   return 1
 }
 to() { local f="$1"; shift; "$@" > "$f" 2>&1; } # to <file> <command...>: the command's output goes to a log
-# amit has no default network: its own VPC "amit-lab" and subnet "public" (names, not ids) carry the lab servers.
-amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" DF_LAB_VPC_NAME=amit-lab DF_LAB_SUBNET_NAME=public "$@"; }
+# amit has no default network and no base stack: its own VPC "amit-lab", subnet "public" and the existing SSM instance profile of its
+# Quick Setup (names, not ids; the profile only has AmazonSSMManagedInstanceCore, like our own base) carry the lab servers. No IAM change in amit.
+amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" DF_LAB_VPC_NAME=amit-lab DF_LAB_SUBNET_NAME=public DF_LAB_INSTANCE_PROFILE=AmazonSSMRoleForInstancesQuickSetup "$@"; }
 PAGE_HT=""
 
 # What amit must look like afterwards: this run's stack NONE, no instance, no volume, exactly the 2 old snapshots (by id), nothing else.
