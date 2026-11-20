@@ -1,16 +1,13 @@
 // The fixed changes of the Operations cards (docs/foundation/M5.md). In LIVE each one posts its one bridge route
 // (the kernel's own provider, with the deciding person's session); in MOCK it runs the old card's sample.
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { homedir } from 'node:os';
-import { join } from 'node:path';
 import type { OperationRow } from '../../../contract/operations.ts';
 import type { RestartWindow } from '../../../../app/src/core/fleet.ts';
 import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
-import { proposalPath, type ProposalFile } from '../../../../app/src/core/image-proposal.ts';
 import { readImport } from '../../../../app/src/core/transfer.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
+import { writeProposal } from '../../kernel/proposals.ts';
 import { FIX_COMMANDS, FIX_SAMPLE, windowOf } from './fixes.ts';
 import { change, check, DECIDE, fields, nothing, seen, text } from './kinds.ts';
 import type { RequestView } from '../../kernel/journal.ts';
@@ -142,17 +139,6 @@ export const COMMANDS = [
   ...FIX_COMMANDS,
   memoryImport,
 ];
-
-/** The one place a MOCK proposal is written: a private `proposals` folder inside the console's own data folder (DF_CONSOLE_DIR). Nowhere else. */
-const proposalsDir = (): string =>
-  join(process.env.DF_CONSOLE_DIR || join(homedir(), '.cache', 'defense-factory', 'console'), 'proposals');
-const writeProposal = (f: ProposalFile): string => {
-  const dir = proposalsDir();
-  const path = proposalPath(dir, f.name);
-  mkdirSync(dir, { recursive: true, mode: 0o700 });
-  writeFileSync(path, f.text, { mode: 0o600 });
-  return path;
-};
 
 /** MOCK: the old card's sample does the work, in this process only. */
 export const OPERATIONS_MOCK: Provider = {
