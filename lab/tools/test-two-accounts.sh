@@ -56,3 +56,31 @@ grep -q 'cloudformation delete\|lab.sh down' "$T/calls.log" && fail "--teardown 
 grep -q '^Result: PASS' "$T/kept/STEPS-teardown.txt" || fail "no PASS in STEPS-teardown.txt"
 [ -z "$(ps -p 1 -o command= | grep hand-trial.sh || true)" ] || fail "pid 1 is a hand-trial.sh?"
 ok "scan-fix --keep needs --run; --teardown needs its own kept.txt, stops no other process, and deletes nothing it did not make"
+
+# kill-started.sh: stops the pids a missed-deadline hand-trial.sh log names, only while they are its kind of process, and nothing else.
+K="$LAB_DIR/tools/kill-started.sh"
+node -e 'setTimeout(() => {}, 60000)' & NODE_PID=$!
+sleep 60 & OTHER_PID=$!
+sleep 1
+printf 'The console is left running (page 4470, logs in x). Stop it with: kill %s %s 999999 not-a-pid\n' "$NODE_PID" "$OTHER_PID" > "$T/ht.log"
+"$K" "$T/none.log"; printf 'ready: 2 servers online\n' > "$T/ok.log"; "$K" "$T/ok.log"
+kill -0 "$NODE_PID" 2>/dev/null || fail "kill-started killed a node process for a healthy log"
+"$K" "$T/ht.log"
+sleep 1
+if kill -0 "$NODE_PID" 2>/dev/null; then kill "$NODE_PID" "$OTHER_PID" 2>/dev/null || true; fail "kill-started left a node child of the log running"; fi
+kill -0 "$OTHER_PID" 2>/dev/null || fail "kill-started killed a process that is not a console child"
+kill "$OTHER_PID" 2>/dev/null || true
+ok "kill-started stops the child pids a log names (only node/npx/vite/hand-trial), ignores other pids, a missing log and a healthy log"
+
+# A describe-stacks error that is not "does not exist" is UNKNOWN, never NONE (scan-fix stack()).
+cat > "$T/bin/aws" <<'FAKE'
+#!/bin/bash
+case "$*" in
+  "cloudformation describe-stacks"*) if [ "${FAKE_DS:-}" = missing ]; then echo "An error occurred (ValidationError) when calling the DescribeStacks operation: Stack with id x does not exist" >&2; else echo "An error occurred (AccessDenied) when calling the DescribeStacks operation: denied" >&2; fi; exit 254 ;;
+  *) echo None ;;
+esac
+FAKE
+STACKFN="$(sed -n '/^stack() {/,/^}/p' "$LAB_DIR/scan-fix.sh")"
+[ "$(STACK=x FAKE_DS=missing bash -c "$STACKFN; stack")" = NONE ] || fail "a missing stack is not NONE"
+[ "$(STACK=x FAKE_DS=denied bash -c "$STACKFN; stack")" = UNKNOWN ] || fail "an AccessDenied is not UNKNOWN"
+ok "scan-fix stack(): only a missing stack is NONE, any other error is UNKNOWN"

@@ -29,7 +29,7 @@ case "$a" in
   "iam list-attached-role-policies"*) echo "${FAKE_POL-AmazonSSMManagedInstanceCore}" ;;
   "ec2 describe-instance-types"*) echo 2 ;;
   "service-quotas"*) echo "${FAKE_QUOTA-100}" ;;
-  "ec2 describe-instances"*) echo 0 ;;
+  "ec2 describe-instances"*) printf "%s" "${FAKE_CPUS:-}" ;;
   "cloudformation describe-stacks"*) echo "${FAKE_STACK-None}" ;;
   "cloudformation validate-template"*) exit 0 ;;
   *) echo "UNEXPECTED aws $a" >> "$DF_FAKE/unexpected.log"; echo None ;;
@@ -62,8 +62,8 @@ ok "a complete account: no gap, exit 0, no account number"
 
 expect_gap "a wrong account"           "not the account on file"      FAKE_ACCT=111111111111
 expect_gap "no such network"           "not found"                    FAKE_VPC=None
-expect_gap "no route to SSM"           "no route to Systems Manager"  FAKE_VIA=
-expect_gap "no public address on igw"  "no public address"            FAKE_MAPPUB=False
+expect_gap "no route to SSM"           "no route to the internet"    FAKE_VIA=
+expect_gap "endpoints but no route out" "no route to the internet"    FAKE_VIA= "FAKE_ENDPOINTS=com.amazonaws.ap-southeast-1.ssm com.amazonaws.ap-southeast-1.ssmmessages com.amazonaws.ap-southeast-1.ec2messages"
 expect_gap "no SSM policy"             "no AmazonSSMManagedInstanceCore" FAKE_POL=Other
 expect_gap "no instance profile"       "instance profile"             FAKE_ROLE=None
 expect_gap "no image"                  "image"                        FAKE_IMG=None
@@ -75,8 +75,11 @@ out="$(run FAKE_STACK=CREATE_COMPLETE)" || fail "an old stack is a gap without D
 ok "an existing stack is only a note when the run may reuse it"
 out="$(run FAKE_VIA=nat-1\ None)" || fail "a NAT route gave a gap: $out"
 ok "a NAT gateway route is accepted"
-out="$(run FAKE_VIA= "FAKE_ENDPOINTS=com.amazonaws.ap-southeast-1.ssm com.amazonaws.ap-southeast-1.ssmmessages com.amazonaws.ap-southeast-1.ec2messages")" || fail "three endpoints gave a gap: $out"
-ok "the three Systems Manager endpoints are accepted"
+out="$(run FAKE_MAPPUB=False)" || fail "a subnet with no public address on start gave a gap (servers.yaml sets it): $out"
+ok "an internet gateway route is accepted when the subnet's own public-address setting is off"
+out="$(run FAKE_CPUS="2 2" FAKE_QUOTA=5)" && fail "4 vCPUs in use, quota 5, 4 needed: should be a gap (cores x threads, not cores)"
+out="$(run FAKE_CPUS="2 2" FAKE_QUOTA=8)" || fail "4 in use, quota 8, 4 needed gave a gap: $out"
+ok "the vCPUs in use are cores x threads"
 
 out="$(run FAKE_VIA= FAKE_POL=Other FAKE_IMG=None FAKE_QUOTA=2 FAKE_STACK=CREATE_COMPLETE DF_PREFLIGHT_NEW_STACK=1)" && fail "a bad account exited 0"
 [ "$(gaps "$out")" = 5 ] || fail "a bad account: expected all 5 gaps in one run: $out"

@@ -104,7 +104,9 @@ PAGE_HT=""
 amit_readback() {
   mkdir -p "$EV/amit"
   local v aws_amit=(env AWS_PROFILE=amit AWS_REGION="$REGION" AWS_PAGER="" aws) st n got
-  st="$("${aws_amit[@]}" cloudformation describe-stacks --stack-name defense-factory-lab-amit --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE)"
+  # NONE only when CloudFormation says the stack does not exist; any other error (a permission, a network) fails the readback.
+  st="$("${aws_amit[@]}" cloudformation describe-stacks --stack-name defense-factory-lab-amit --query 'Stacks[0].StackStatus' --output text 2>&1)" || {
+    case "$st" in *"does not exist"*) st=NONE ;; *) echo "amit readback: the stack could not be read: $st" | tee -a "$EV/amit/readback.txt"; return 1 ;; esac; }
   n="$("${aws_amit[@]}" ec2 describe-instances --filters 'Name=instance-state-name,Values=pending,running,stopping,stopped,shutting-down' --query 'length(Reservations[].Instances[])' --output text)" || return 1
   v="$("${aws_amit[@]}" ec2 describe-volumes --query 'length(Volumes[])' --output text)" || return 1
   got="$("${aws_amit[@]}" ec2 describe-snapshots --owner-ids self --query 'Snapshots[].SnapshotId' --output text | tr '\t' '\n' | sort -u | tr '\n' ' ')" || return 1
@@ -117,6 +119,8 @@ amit_readback() {
 # Always runs: the page console, then both labs, then the amit readback. Only what this run made (kept.txt of each) is deleted.
 teardown_all() {
   stop_console "$PAGE_HT" || echo "the page console did not stop: kill $PAGE_HT" >&2
+  # A page_up that missed its deadline leaves its four children on the lab ports: stop the ones its log names (own pids only).
+  "$HERE/tools/kill-started.sh" "$EV/page/hand-trial.log"
   if [ -f "$EV/lab/kept.txt" ]; then step "5a teardown lab (main)" to "$EV/lab-teardown.log" "$HERE/scan-fix.sh" --lab main --teardown --out "$EV/lab"; fi
   if [ -f "$EV/amit/kept.txt" ]; then step "5b teardown amit (lab.sh down only, no janitor)" to "$EV/amit-teardown.log" amit_env "$HERE/scan-fix.sh" --lab amit --teardown --out "$EV/amit"; fi
   step "5c amit readback (stack NONE, 0 instances, 0 volumes, the 2 old snapshots by id)" amit_readback

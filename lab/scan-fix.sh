@@ -67,18 +67,22 @@ else
   mkdir "$OUT/logs"
 fi
 LOGS="$OUT/logs"; mkdir -p "$LOGS"
-stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
+# NONE only when CloudFormation says the stack does not exist; any other error is UNKNOWN (never read as "gone").
+stack() {
+  local r; r="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>&1)" && { echo "$r"; return 0; }
+  case "$r" in *"does not exist"*) echo NONE ;; *) echo UNKNOWN ;; esac
+}
 
 # Only a stack this run made is deleted, and only the console process this run started (by pid).
 teardown() {
   if [ -n "$HT_PID" ]; then
     kill "$HT_PID" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$HT_PID" 2>/dev/null || break; sleep 1; done
-    # hand-trial.sh leaves its console up on a missed deadline and prints "Stop it with: kill <pids>": those are its own pids (as lab/try-proof.sh does).
-    pids="$(sed -n 's/.*Stop it with: kill //p' "$LOGS/hand-trial.log" 2>/dev/null | tail -1)"
-    for pid in $pids; do case "$pid" in *[!0-9]*|"") ;; *) kill "$pid" 2>/dev/null || true ;; esac; done
     HT_PID=""
   fi
+  # hand-trial.sh leaves its console up on a missed deadline and prints "Stop it with: kill <pids>" (its own children; the pid kept in kept.txt is only the parent,
+  # which has ended by then). Kill those too, also when no parent pid was kept (--teardown of a --keep run that missed its deadline).
+  "$HERE/tools/kill-started.sh" "$LOGS/hand-trial.log"
   [ -n "$OWN" ] || return 0
   say "Deleting the lab servers this run made"
   "$HERE/lab.sh" down >> "$LOGS/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
@@ -121,7 +125,9 @@ say "0/6 Preflight (read-only): everything this run needs, listed at once"
 sed 's/^/    /' "$LOGS/preflight.log"
 [ "$pf" = 0 ] || fail "the preflight found a gap (list above, and in $LOGS/preflight.log). Nothing was made."
 
-if [ "$(stack)" = "NONE" ]; then
+st0="$(stack)"
+[ "$st0" != "UNKNOWN" ] || fail "the stack $STACK could not be read (not a missing stack: a permission or network error). Nothing was made."
+if [ "$st0" = "NONE" ]; then
   say "1/6 Making the lab servers (5 to 10 minutes)"
   OWN=1
   "$HERE/lab.sh" up >> "$LOGS/lab-up.log" 2>&1 || fail "lab.sh up failed (see $LOGS/lab-up.log)."

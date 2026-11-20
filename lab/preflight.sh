@@ -59,20 +59,17 @@ if [ -n "$VPC_ID" ]; then
   else ok "subnet found"; fi
 fi
 
-# 3. The way to Systems Manager: the subnet's route table (its own, else the main one) sends 0.0.0.0/0 to an internet gateway or a NAT,
-#    or the network has the three Systems Manager endpoints. Plus an address on start when the route is the internet gateway.
+# 3. The way out: the subnet's route table (its own, else the main one) sends 0.0.0.0/0 to an internet gateway or a NAT. Servers need it for more than
+#    Systems Manager (the scan downloads Trivy from GitHub, dnf upgrade): endpoints alone are not enough. servers.yaml gives every server a public
+#    address on start (AssociatePublicIpAddress), so the subnet's own setting does not matter. Codex on PR 529.
 if [ -n "$SUBNET_ID" ]; then
-  MAPPUB="$(q ec2 describe-subnets --subnet-ids "$SUBNET_ID" --query 'Subnets[0].MapPublicIpOnLaunch' --output text)"
   RT="$(q ec2 describe-route-tables --filters "Name=association.subnet-id,Values=$SUBNET_ID" --query 'RouteTables[0].RouteTableId' --output text)"
   if [ -z "$RT" ] || [ "$RT" = "None" ]; then RT="$(q ec2 describe-route-tables --filters "Name=vpc-id,Values=$VPC_ID" Name=association.main,Values=true --query 'RouteTables[0].RouteTableId' --output text)"; fi
   VIA="$(q ec2 describe-route-tables --route-table-ids "$RT" --query "RouteTables[0].Routes[?DestinationCidrBlock=='0.0.0.0/0' && State=='active'].[GatewayId,NatGatewayId]" --output text | tr '\t' ' ')"
-  ENDP="$(q ec2 describe-vpc-endpoints --filters "Name=vpc-id,Values=$VPC_ID" Name=vpc-endpoint-state,Values=available --query 'VpcEndpoints[].ServiceName' --output text | tr '\t' '\n' | grep -cE "\.(ssm|ssmmessages|ec2messages)$")"
   case "$VIA" in
-    *igw-*) if [ "$MAPPUB" = "True" ]; then ok "route to Systems Manager: internet gateway, and the subnet gives servers a public address"
-            else gap "the route is an internet gateway but the subnet gives no public address on start."; fi ;;
-    *nat-*) ok "route to Systems Manager: a NAT gateway" ;;
-    *) if [ "${ENDP:-0}" -ge 3 ]; then ok "route to Systems Manager: the three endpoints (ssm, ssmmessages, ec2messages)"
-       else gap "no route to Systems Manager: no 0.0.0.0/0 route to an internet gateway or a NAT, and not all three endpoints."; fi ;;
+    *igw-*) ok "route out: an internet gateway (servers get a public address from servers.yaml)" ;;
+    *nat-*) ok "route out: a NAT gateway" ;;
+    *) gap "no route to the internet: no 0.0.0.0/0 route to an internet gateway or a NAT (Systems Manager endpoints alone are not enough: the scan downloads from GitHub)." ;;
   esac
   AZ="$(q ec2 describe-subnets --subnet-ids "$SUBNET_ID" --query 'Subnets[0].AvailabilityZone' --output text)"
   OFFER="$(q ec2 describe-instance-type-offerings --location-type availability-zone --filters "Name=instance-type,Values=$SERVER_TYPE" "Name=location,Values=$AZ" --query 'length(InstanceTypeOfferings)' --output text)"
@@ -90,13 +87,15 @@ else
     *) gap "instance profile '$INSTANCE_PROFILE' has no AmazonSSMManagedInstanceCore." ;; esac
 fi
 
-# 5. Quotas: Running On-Demand Standard vCPUs (L-1216C47A) against what runs now and what the servers need.
+# 5. Quotas: Running On-Demand Standard vCPUs (L-1216C47A) against what runs now (in this Region, all stacks) and what the servers need.
 VCPU="$(q ec2 describe-instance-types --instance-types "$SERVER_TYPE" --query 'InstanceTypes[0].VCpuInfo.DefaultVCpus' --output text)"
 QUOTA="$(q service-quotas get-service-quota --service-code ec2 --quota-code L-1216C47A --query 'Quota.Value' --output text)"
 if [ -z "$QUOTA" ] || [ "$QUOTA" = "None" ] || [ -z "$VCPU" ] || [ "$VCPU" = "None" ]; then skip "the vCPU quota (service-quotas or the instance type could not be read)."
 else
-  USED="$(q ec2 describe-instances --filters Name=instance-state-name,Values=running,pending --query 'sum(Reservations[].Instances[].CpuOptions.CoreCount) ' --output text)"
-  USED="${USED%.*}"; USED="${USED:-0}"
+  # Only what this quota counts (the same filter as lab/lab.sh): On-Demand (not Spot) instances of the Standard families A, C, D, H, I, M, R, T, Z, in vCPUs (cores x threads).
+  USED="$(q ec2 describe-instances --filters Name=instance-state-name,Values=pending,running \
+    --query 'Reservations[].Instances[]|[?InstanceLifecycle!=`"spot"` && (starts_with(InstanceType, `"a"`) || starts_with(InstanceType, `"c"`) || starts_with(InstanceType, `"d"`) || starts_with(InstanceType, `"h"`) || starts_with(InstanceType, `"i"`) || starts_with(InstanceType, `"m"`) || starts_with(InstanceType, `"r"`) || starts_with(InstanceType, `"t"`) || starts_with(InstanceType, `"z"`)) && !starts_with(InstanceType, `"mac"`) && !starts_with(InstanceType, `"inf"`) && !starts_with(InstanceType, `"dl"`) && !starts_with(InstanceType, `"hpc"`) && !starts_with(InstanceType, `"trn"`)].CpuOptions.[CoreCount,ThreadsPerCore]' --output text | awk '{ n += $1 * $2 } END { print n + 0 }')"
+  USED="${USED:-0}"
   NEED=$((VCPU * SERVERS)); LEFT=$(( ${QUOTA%.*} - USED ))
   if [ "$LEFT" -ge "$NEED" ]; then ok "vCPU quota: about $LEFT free, $NEED needed"; else gap "vCPU quota: about $LEFT free, $NEED needed."; fi
 fi
