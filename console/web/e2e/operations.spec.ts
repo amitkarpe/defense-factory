@@ -218,6 +218,14 @@ test('Containers: the images of the sample after its check, and what a rebuild w
   const images = page.getByRole('region', { name: 'Images' });
   await expect(images.getByText('34 known vulnerabilities · 2 critical')).toBeVisible();
   await expect(images.getByText('Trivy found none: one source')).toBeVisible();
+  // Goal E (#533, M1): two images read from Inspector's answer. One has no finding (one source); one is not finished: never "none".
+  await expect(images.getByRole('listitem').filter({ hasText: 'sample-c-inspector' })).toContainText(
+    'Inspector found none: one source',
+  );
+  await expect(images.getByRole('listitem').filter({ hasText: 'sample-d-pending' })).toContainText(
+    'Could not be scanned',
+  );
+  await expect(page.getByRole('main')).toContainText('Trivy and Amazon Inspector read the images of');
   await expect(page.getByRole('region', { name: 'What a rebuild would do' })).toContainText('sample-a-old →');
   await expect(page.getByRole('main').getByRole('button', { name: /check|rebuild|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
@@ -748,3 +756,14 @@ test('the AI path writes nothing: a reader on every console route sees no path, 
   expect({ total: after.total, rev: after.rev }).toEqual({ total: before.total, rev: before.rev });
   expect(await audit()).toBe(lines);
 });
+
+// The pictures of Goal E milestone 1 (#533): MOCK, fake data, light and dark; written only when DF_CONSOLE_SHOTS is set.
+for (const look of ['light', 'dark'] as const) {
+  test(`Containers (SAMPLE): images read by Trivy and by Inspector, ${look}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: look });
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/containers');
+    await expect(page.getByRole('region', { name: 'Images' }).getByRole('listitem')).toHaveCount(4);
+    await shot(page, `goal-e-m1-containers-${look}`);
+  });
+}

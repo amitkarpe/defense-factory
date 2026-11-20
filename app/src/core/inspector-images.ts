@@ -1,0 +1,76 @@
+// Goal E (Issue #533, milestone 1): what Amazon Inspector says about ONE image in an ECR repository, read into the same `ImageScan` that
+// Trivy's report is read into (containers.ts). So the Containers card, `rebuildTargets` and `packageRows` work on it unchanged. Pure logic:
+// the bridge makes the one read-only call (`ecr describe-image-scan-findings`); nothing here talks to AWS.
+// A scan that is not complete, is cut short, or has a finding that cannot be read is "could not be scanned": it is never "no finding".
+
+import { stricter } from "./rpm.ts";
+import type { ImageScan, Sev, VulnPackage } from "./containers.ts";
+
+/** The parts of the `describe-image-scan-findings` answer that this project reads (enhanced scanning, Inspector). */
+export interface InspectorFinding {
+  severity?: string;
+  status?: string;
+  packageVulnerabilityDetails?: {
+    vulnerabilityId?: string;
+    vulnerablePackages?: { name?: string; version?: string; release?: string; epoch?: number; fixedInVersion?: string }[] | null;
+  } | null;
+  resources?: { details?: { awsEcrContainerImage?: { platform?: string } } }[] | null;
+}
+export interface InspectorImageReport {
+  imageScanStatus?: { status?: string; description?: string };
+  imageScanFindings?: { enhancedFindings?: InspectorFinding[] | null; imageScanCompletedAt?: string } | null;
+  /** Present when the answer has more pages: this reader got only the first, so it must not call the image clean or counted. */
+  nextToken?: string | null;
+}
+
+const ORDER: Sev[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
+const zero = (): Record<Sev, number> => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
+/** Inspector's INFORMATIONAL and UNTRIAGED are not a rating DF can act on: they count as UNKNOWN, never as low. */
+const sevOf = (s: unknown): Sev => (ORDER as string[]).includes(String(s).toUpperCase()) ? (String(s).toUpperCase() as Sev) : "UNKNOWN";
+const worse = (a: Sev, b: Sev): Sev => (ORDER.indexOf(a) <= ORDER.indexOf(b) ? a : b);
+
+/** "AMAZON_LINUX_2023" to "Amazon Linux 2023". Anything else is not guessed: empty. */
+export function osOf(platform: string | undefined): string {
+  const m = /^AMAZON_LINUX_(\d+)$/.exec(platform ?? "");
+  return m ? `Amazon Linux ${m[1]}` : "";
+}
+
+const failed = (base: Pick<ImageScan, "tag" | "digest" | "pushed">, error: string): ImageScan =>
+  ({ ...base, source: "Inspector", os: "", scanned: false, error, counts: zero(), total: 0, packages: [] });
+
+/** Reads one image's Inspector answer. Only ACTIVE findings count (a suppressed or closed finding is not an open one). */
+export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string): ImageScan {
+  const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
+  if (!report || typeof report !== "object") return failed(base, "The scan did not give an answer that could be read.");
+  const status = report.imageScanStatus?.status;
+  if (status !== "COMPLETE") return failed(base, status ? `Inspector has not finished this image (status ${status}).` : "Inspector gave no scan status for this image.");
+  const list = report.imageScanFindings?.enhancedFindings;
+  // No list at all is not an empty list: only an array says "Inspector looked and these are all".
+  if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");
+  if (report.nextToken) return failed(base, "Inspector's answer is cut short (more pages exist): it is not counted, so it is not clean.");
+  const counts = zero(), byPkg = new Map<string, VulnPackage>();
+  let platform = "";
+  for (const f of list) {
+    if (f?.status && f.status !== "ACTIVE") continue;
+    const pkgs = f?.packageVulnerabilityDetails?.vulnerablePackages;
+    if (!f || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some((p) => !p?.name))
+      return failed(base, "A finding of this image could not be read: the image is not counted, so it is not clean.");
+    platform ||= f.resources?.[0]?.details?.awsEcrContainerImage?.platform ?? "";
+    const s = sevOf(f.severity), cve = f.packageVulnerabilityDetails?.vulnerabilityId;
+    for (const p of pkgs) {
+      counts[s]++;
+      const installed = `${p.epoch ? `${p.epoch}:` : ""}${p.version ?? ""}${p.release ? `-${p.release}` : ""}`;
+      const fixed = p.fixedInVersion ?? "";
+      const key = `${p.name}|${installed}`, cur = byPkg.get(key);
+      if (!cur) byPkg.set(key, { name: p.name!, installed, fixed, count: 1, worst: s, cves: cve ? [cve] : [] });
+      else {
+        cur.count++;
+        cur.worst = worse(cur.worst, s);
+        if (cve && !cur.cves!.includes(cve)) cur.cves!.push(cve);
+        if (fixed) cur.fixed = cur.fixed ? stricter(cur.fixed, fixed) : fixed;
+      }
+    }
+  }
+  const packages = [...byPkg.values()].sort((a, b) => ORDER.indexOf(a.worst) - ORDER.indexOf(b.worst) || b.count - a.count || a.name.localeCompare(b.name));
+  return { ...base, source: "Inspector", os: osOf(platform), scanned: true, counts, total: ORDER.reduce((n, k) => n + counts[k], 0), packages };
+}

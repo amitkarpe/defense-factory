@@ -24,6 +24,8 @@ export interface VulnPackage { name: string; installed: string; fixed: string; c
 /** One image of this lab's repo, as the card shows it. No account number, no registry address. */
 export interface ImageScan {
   tag: string;
+  /** Who read the image. Absent means Trivy (the lab's own repository, Goal 12). "Inspector": Amazon Inspector's ECR findings (Goal E). */
+  source?: "Trivy" | "Inspector";
   /** The first 12 characters of the image digest. */
   digest: string;
   pushed: string;
@@ -105,7 +107,10 @@ export function containerSummary(images: ImageScan[], otherRepos: number, proven
   if (open.length) parts.push(`${plural(open.length, "image")} ${open.length === 1 ? "has" : "have"} known vulnerabilities: ${open.map((i) => `${i.tag} (${i.total}${i.counts.CRITICAL ? `, ${i.counts.CRITICAL} critical` : ""})`).join(", ")}.`);
   const clean = ok.filter((i) => i.total === 0), both = clean.filter((i) => proven.some((p) => p.tag === i.tag && p.digest === i.digest)), one = clean.filter((i) => !both.includes(i));
   if (both.length) parts.push(`Both checks agree (Trivy and the Amazon Linux advisories): ${both.map((i) => i.tag).join(", ")}.`);
-  if (one.length) parts.push(`Trivy found no known vulnerability in ${plural(one.length, "image")} (one source; not an all-clear yet).`);
+  for (const src of ["Trivy", "Inspector"] as const) {
+    const n = one.filter((i) => (i.source ?? "Trivy") === src).length;
+    if (n) parts.push(`${src} found no known vulnerability in ${plural(n, "image")} (one source; not an all-clear yet).`);
+  }
   if (bad.length) parts.push(`${plural(bad.length, "image")} could not be scanned: ${bad.map((i) => i.tag).join(", ")}. That is not an all-clear.`);
   if (otherRepos) parts.push(`${plural(otherRepos, "other repo")} ${otherRepos === 1 ? "is" : "are"} not scanned here.`);
   return parts.join(" ");

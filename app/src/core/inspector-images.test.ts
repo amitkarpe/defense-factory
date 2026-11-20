@@ -1,0 +1,68 @@
+// Safety rule (docs/TESTING.md): Never an all-clear for what cannot be read. Here: an image that Inspector has not finished, answered in part,
+// or gave a finding that cannot be read, is "could not be scanned". It is never "no finding".
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { containerSummary, rebuildTargets } from "./containers.ts";
+import { osOf, readInspector, type InspectorFinding, type InspectorImageReport } from "./inspector-images.ts";
+
+const finding = (id: string, pkg: string, version: string, fix: string | undefined, severity: string, extra: Partial<InspectorFinding> = {}): InspectorFinding => ({
+  severity, status: "ACTIVE",
+  packageVulnerabilityDetails: { vulnerabilityId: id, vulnerablePackages: [{ name: pkg, version, release: "1.amzn2023", epoch: 0, fixedInVersion: fix }] },
+  resources: [{ details: { awsEcrContainerImage: { platform: "AMAZON_LINUX_2023" } } }],
+  ...extra,
+});
+const report = (list: InspectorFinding[] | null | undefined, status = "COMPLETE", more?: string): InspectorImageReport => ({
+  imageScanStatus: { status }, imageScanFindings: { enhancedFindings: list }, ...(more ? { nextToken: more } : {}),
+});
+const read = (r: InspectorImageReport | null | undefined) => readInspector(r, "app-old", "sha256:0123456789abcdef", "2026-11-12T00:00:00Z");
+
+test("Inspector's findings are read into counts and libraries, worst first, as the same ImageScan as Trivy's", () => {
+  const s = read(report([
+    finding("CVE-1", "openssl-libs", "3.0.1", "0:3.0.8-1.amzn2023", "HIGH"),
+    finding("CVE-2", "openssl-libs", "3.0.1", "0:3.0.9-1.amzn2023", "CRITICAL"),
+    finding("CVE-3", "zlib", "1.2", undefined, "LOW"),
+    finding("CVE-4", "bash", "5.1", "0:5.2-1.amzn2023", "INFORMATIONAL"),
+  ]));
+  assert.equal(s.scanned, true);
+  assert.equal(s.os, "Amazon Linux 2023");
+  assert.equal(s.digest, "0123456789ab");
+  assert.deepEqual([s.total, s.counts.CRITICAL, s.counts.HIGH, s.counts.LOW, s.counts.UNKNOWN], [4, 1, 1, 1, 1]);
+  assert.deepEqual(s.packages.map((p) => [p.name, p.installed, p.count, p.worst, p.fixed]), [
+    ["openssl-libs", "3.0.1-1.amzn2023", 2, "CRITICAL", "0:3.0.9-1.amzn2023"],
+    ["zlib", "1.2-1.amzn2023", 1, "LOW", ""],
+    ["bash", "5.1-1.amzn2023", 1, "UNKNOWN", "0:5.2-1.amzn2023"],
+  ]);
+});
+
+test("a suppressed or closed finding is not an open one", () => {
+  const s = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "HIGH", { status: "SUPPRESSED" }), finding("CVE-2", "zlib", "1.2", "1.3", "HIGH", { status: "CLOSED" })]));
+  assert.equal(s.scanned && s.total === 0, true);
+});
+
+test("an image that Inspector did not finish, or answered in part, is never an image with no finding", () => {
+  for (const bad of [null, undefined, {}, report([], "PENDING"), report([], "IN_PROGRESS"), report([], "FAILED"), report(null), report(undefined), report([], "COMPLETE", "next-page"),
+    report([{ severity: "HIGH", status: "ACTIVE", packageVulnerabilityDetails: { vulnerabilityId: "CVE-9", vulnerablePackages: [] } }]),
+    report([{ severity: "HIGH", status: "ACTIVE", packageVulnerabilityDetails: null }]),
+    report([null as never])]) {
+    const s = read(bad as never);
+    assert.equal(s.scanned, false, JSON.stringify(bad));
+    assert.equal(s.total, 0);
+    assert.ok(s.error);
+  }
+  const bad = read(report([], "PENDING")), good = read(report([]));
+  const line = containerSummary([bad, good], 0);
+  assert.match(line, /could not be scanned: app-old\. That is not an all-clear/);
+  assert.match(line, /Inspector found no known vulnerability in 1 image \(one source; not an all-clear yet\)/);
+});
+
+test("an image read from Inspector can be offered for a rebuild, a failed read cannot", () => {
+  const open = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")]));
+  assert.deepEqual(rebuildTargets([open], "2023.12.20261109.0").map((t) => t.newTag), ["app-old-on-2023.12.20261109.0"]);
+  assert.deepEqual(rebuildTargets([read(report([], "FAILED"))], "2023.12.20261109.0"), []);
+});
+
+test("the OS comes only from a platform that is known", () => {
+  assert.equal(osOf("AMAZON_LINUX_2023"), "Amazon Linux 2023");
+  assert.equal(osOf("DEBIAN_12"), "");
+  assert.equal(osOf(undefined), "");
+});

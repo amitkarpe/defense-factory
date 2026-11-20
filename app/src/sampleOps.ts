@@ -4,6 +4,7 @@
 
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
+import { readInspector } from "./core/inspector-images.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
@@ -306,12 +307,16 @@ function ruleFix(set: string, fixes: FixId[]): { jobId: string } {
 }
 
 // ---------- container images ----------
-/** Two invented images: one on an old base with findings, one on the newest base with none. */
+/** Four invented images: one on an old base with findings, one on the newest base with none, and two read from Inspector's answer (Goal E). */
 const sampleImages = (): ImageScan[] => [
   { tag: "sample-a-old", digest: "5a3c1e9d2b40", pushed: ago(300), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 2, HIGH: 9, MEDIUM: 20, LOW: 3, UNKNOWN: 0 }, total: 34,
     packages: [{ name: "sample-openssl-libs", installed: "3.0.1-1", fixed: "3.0.9-1", count: 6, worst: "CRITICAL", cves: ["SAMPLE-CVE-11"] }, { name: "sample-glibc", installed: "2.34-1", fixed: "2.34-3", count: 8, worst: "CRITICAL", cves: ["SAMPLE-CVE-12"] },
       { name: "sample-zlib", installed: "1.2.11-1", fixed: "1.2.13-2", count: 4, worst: "HIGH", cves: ["SAMPLE-CVE-13"] }] },
   { tag: "sample-b-current", digest: "c07d44aa91e2", pushed: ago(1), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] },
+  // Goal E (#533, M1): two invented images read from Inspector's answer, by the same reader the lab will use. One is complete with no finding
+  // (one source: not an all-clear), one is not finished yet (could not be scanned: never "no finding").
+  readInspector({ imageScanStatus: { status: "COMPLETE" }, imageScanFindings: { enhancedFindings: [] } }, "sample-c-inspector", "sha256:77aa10b3c5d2e9f0", ago(2)),
+  readInspector({ imageScanStatus: { status: "PENDING" }, imageScanFindings: null }, "sample-d-pending", "sha256:9e41bb02d7c8a613", ago(0.2)),
 ];
 /** The invented newest base. */
 const SAMPLE_BASE = "2023.12.20261109.0";
