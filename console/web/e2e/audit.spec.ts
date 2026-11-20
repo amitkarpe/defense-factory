@@ -52,6 +52,8 @@ test('Audit: the mock log in the server’s order, a filter, the search and the 
 }) => {
   await page.goto('/lines');
   await page.getByRole('link', { name: 'Audit' }).click();
+  // The Lines grid is already on the page: wait for the Audit page itself, or `loaded` is satisfied by the old grid (CI failed twice on this, 21 Nov 2026).
+  await page.waitForURL(/\/audit/);
   await loaded(page, 5000);
   await expect(page.getByText('Mock · sample data')).toBeVisible();
   const all = await ask(request, '?limit=12');
