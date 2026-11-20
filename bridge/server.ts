@@ -9,6 +9,7 @@ import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
 import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays, feedReason } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
+import { isScan, itemsFromFindings, parseOss, SCAN_ALONE } from "../app/src/core/oss.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
@@ -135,6 +136,15 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     if (text.length > MAX_BYTES) { problems.push(`${name}: the file is larger than 256 KB`); continue; }
     // A picture or another binary file is refused here, as in sample mode: it never goes to the AI agent, and no tokens are spent.
     if (looksBinary(text)) { problems.push(`${name}: ${NOT_TEXT}, or a notice as text, as a PDF or as a mail file (.eml)`); continue; }
+    // A scan answer (Goal C, milestone 4) is read alone and by the scan reader, never by the AI reader: its rows are the scanner's own findings.
+    if (isScan(text)) {
+      try {
+        if (inputs.length > 1) throw new Error(SCAN_ALONE);
+        const scan = parseOss(text);
+        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.` });
+      } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
+      continue;
+    }
     if (isTableFile(name, text)) { const table = parseAdvisory(text, name); read(name, table, { summary: `A table with ${plural(table.items.length, "row")}.` }); continue; }
     // Free text: the AI agent reads it. Its rows go through the same checks as any file.
     if (text.length > AGENT_TEXT_LIMIT) { problems.push(`${name}: the text is longer than ${AGENT_TEXT_LIMIT.toLocaleString("en-GB")} characters, more than the AI agent reads. A person reads it, or splits it`); continue; }
