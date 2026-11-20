@@ -29,6 +29,7 @@ const TONES: Partial<Record<EntryKind, Tone>> = {
   'image-replace': 'ok',
   'rule-fix': 'ok',
   'container-fix': 'ok',
+  'container-proposal': 'ok',
   'function-fix': 'ok',
   tidied: 'ok',
   declined: 'warn',

@@ -153,6 +153,10 @@ CP="$((PORT + 7))"; CS="$((PORT + 8))"
 for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
 FAKE_AWS="$OUT/console-fake-aws"; mkdir -p "$FAKE_AWS/bin"
 printf '#!/bin/sh\necho "$*" >> "%s/calls"\nexit 1\n' "$FAKE_AWS" > "$FAKE_AWS/bin/aws"; chmod +x "$FAKE_AWS/bin/aws"
+# Goal E (#533, M3): no push and no pull request either. A fake `gh` counts every call; a `git` wrapper counts only the calls that write or reach out (push, commit, remote, fetch, pull, clone, add) and passes everything else to the real git.
+REAL_GIT="$(command -v git)"
+printf '#!/bin/sh\necho "$*" >> "%s/calls-gh"\nexit 1\n' "$FAKE_AWS" > "$FAKE_AWS/bin/gh"; chmod +x "$FAKE_AWS/bin/gh"
+printf '#!/bin/sh\ncase "$1" in push|commit|remote|fetch|pull|clone|add) echo "$*" >> "%s/calls-git";; esac\nexec "%s" "$@"\n' "$FAKE_AWS" "$REAL_GIT" > "$FAKE_AWS/bin/git"; chmod +x "$FAKE_AWS/bin/git"
 (cd "$ROOT" && PATH="$FAKE_AWS/bin:$PATH" DF_BRIDGE_PORT="$SB" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-p3" node console/server/test/p3.ts) > "$OUT/console-p3.log" 2>&1 || { tail -40 "$OUT/console-p3.log"; exit 1; }
 say "    $(tail -1 "$OUT/console-p3.log")"
 unset DF_PEOPLE_FILE DF_PASSKEY_FILE DF_LEDGER_FILE DF_COGNITO_FILE DF_COGNITO_ENDPOINT DF_FAKE_COGNITO_CLIENT
@@ -165,14 +169,15 @@ for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STO
 # Two shards in parallel (each has its own ports, build folder and database, so nothing is shared): ports + 7/+8 and + 9/+10.
 C2="$((PORT + 9))"; S2="$((PORT + 10))"
 for p in "$C2" "$S2"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test --shard=1/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console.log" 2>&1 & SHARD1=$!
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$C2" DF_CONSOLE_SERVER_PORT="$S2" DF_CONSOLE_DIR="$OUT/console-e2e-2" DF_CONSOLE_OUT="dist/demo-shard2" DF_E2E_OUT="$OUT/playwright-console-2" npx playwright test --shard=2/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console-2.log" 2>&1 & SHARD2=$!
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_FAKE_CALLS="$FAKE_AWS" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test --shard=1/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console.log" 2>&1 & SHARD1=$!
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_FAKE_CALLS="$FAKE_AWS" DF_CONSOLE_PORT="$C2" DF_CONSOLE_SERVER_PORT="$S2" DF_CONSOLE_DIR="$OUT/console-e2e-2" DF_CONSOLE_OUT="dist/demo-shard2" DF_E2E_OUT="$OUT/playwright-console-2" npx playwright test --shard=2/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console-2.log" 2>&1 & SHARD2=$!
 RC1=0; RC2=0; wait "$SHARD1" || RC1=$?; wait "$SHARD2" || RC2=$?
 [ "$RC1" = 0 ] || { tail -60 "$OUT/browser-console.log"; exit 1; }
 [ "$RC2" = 0 ] || { tail -60 "$OUT/browser-console-2.log"; exit 1; }
 cat "$OUT/browser-console-2.log" >> "$OUT/browser-console.log"
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
-say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed|flaky)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
+for f in calls-gh calls-git; do if [ -e "$FAKE_AWS/$f" ]; then echo "STOP: the console pushed or opened a pull request ($f): $(cat "$FAKE_AWS/$f")" >&2; exit 1; fi; done
+say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed|flaky)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0, gh calls: 0, git pushes: 0"
 # Goal 41 M1: pilot mode moved from the old page to the console. The same ports, the example inventory, no bridge.
 say "7d/7 Browser tests of the console in pilot mode (page on $CP, console server on $CS, the example inventory, no bridge)"
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }

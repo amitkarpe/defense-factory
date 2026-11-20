@@ -1,5 +1,7 @@
 // The Operations pages (docs/foundation/M4.md), on the mock server: the old cards' sample, read only.
 // The equality with the old cards was proven by a server unit test, deleted in the test cleanup (docs/TESTING.md).
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { hh, WINDOW_CLOSED, windowText } from '../../../app/src/core/fleet.ts';
 import { as, expect, findings, LIST, note, row, SERVER, shot, test, walkAsReader } from './kit.ts';
@@ -789,3 +791,58 @@ for (const look of ['light', 'dark'] as const) {
     await shot(page, `goal-e-m2-candidates-${look}`);
   });
 }
+
+// Goal E milestone 3 (#533): one who may ask asks for the proposed Dockerfile change; a manager who did not ask approves; the result is ONE text file in a DF-owned folder.
+// Nothing is pushed and no pull request is opened: the fake `aws`, `gh` and `git` of the CI run count no call (DF_FAKE_CALLS names their folder; a run by hand has none).
+test('Goal E M3: an approved proposal becomes a text file in the DF-owned folder, and nothing is pushed', async ({
+  page,
+  request,
+}) => {
+  test.setTimeout(90_000);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
+    people: { name: string; role: string }[];
+    policy: Record<string, string[]>;
+  };
+  const may = (action: string) =>
+    meta.people.filter((p) => meta.policy[action].includes(p.role)).map((p) => p.name);
+  const ops = may('operations.container-propose').find((n) => !may('operations.decide').includes(n))!;
+  const manager = may('operations.decide').find((n) => n !== ops)!;
+  const folder = join(process.env.DF_CONSOLE_DIR!, 'proposals');
+  expect(existsSync(folder)).toBe(false);
+
+  await page.goto('/containers');
+  await as(page, ops);
+  await page.getByRole('button', { name: 'Ask for 1 proposed Dockerfile change as a file' }).click();
+  await expect(note(page, 'Asked. A manager who did not ask decides')).toBeVisible();
+  // Asking writes nothing.
+  expect(existsSync(folder)).toBe(false);
+
+  await page.goto('/approvals');
+  await expect(row(page, 0)).toContainText('Write proposed Dockerfile changes as files');
+  await expect(page.locator('[data-action="approve"]')).toHaveCount(0);
+  await as(page, manager);
+  await row(page, 0).getByRole('checkbox').check();
+  await page.locator('[data-action="approve"]').click();
+  await expect(note(page, 'Approved.')).toBeVisible();
+
+  // The result: one file, inside the folder, that says nobody pushed.
+  const files = readdirSync(folder);
+  expect(files).toEqual(['sample-lab-images__sample-a-old__base-bump.md']);
+  const text = readFileSync(join(folder, files[0]), 'utf8');
+  expect(text).toContain('SAMPLE data: invented');
+  expect(text).toContain('did NOT push this');
+  expect(text).toContain('sample-df-candidates:sample-a-old-on-');
+
+  // Nothing was pushed and no pull request was opened: the fake aws, gh and git of the CI run count no call.
+  const fake = process.env.DF_FAKE_CALLS;
+  if (fake)
+    for (const f of ['calls', 'calls-gh', 'calls-git']) expect(existsSync(join(fake, f)), f).toBe(false);
+
+  // The picture: the Containers card after the approval (the ledger line itself is proven by the bridge test).
+  await page.goto('/containers');
+  await expect(page.getByText('Candidates: before and after')).toBeVisible();
+  await page.mouse.move(0, 0);
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'goal-e-m3-containers-light');
+});

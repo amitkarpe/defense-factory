@@ -1,9 +1,13 @@
 // The fixed changes of the Operations cards (docs/foundation/M5.md). In LIVE each one posts its one bridge route
 // (the kernel's own provider, with the deciding person's session); in MOCK it runs the old card's sample.
 // A change has the second look. A check only reads, so the person who asks runs it (decision 2).
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
 import type { OperationRow } from '../../../contract/operations.ts';
 import type { RestartWindow } from '../../../../app/src/core/fleet.ts';
 import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
+import { proposalPath, type ProposalFile } from '../../../../app/src/core/image-proposal.ts';
 import { readImport } from '../../../../app/src/core/transfer.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
@@ -94,6 +98,12 @@ export const containerRebuild = change(
   (raw) => ({ set: seen(raw) }),
   () => 'containers:rebuild on the newest base',
 );
+// Goal E (#533): the approved proposals of the Containers card become proposed Dockerfile changes, as files in a DF-owned folder.
+export const containerPropose = change(
+  'container-propose',
+  (raw) => ({ set: seen(raw) }),
+  () => 'containers:write proposed Dockerfile changes as files',
+);
 export const functionCheck = check('function-check', 'functions:check');
 export const functionFix = change(
   'function-fix',
@@ -126,11 +136,23 @@ export const COMMANDS = [
   costTidy,
   containerCheck,
   containerRebuild,
+  containerPropose,
   functionCheck,
   functionFix,
   ...FIX_COMMANDS,
   memoryImport,
 ];
+
+/** The one place a MOCK proposal is written: a private `proposals` folder inside the console's own data folder (DF_CONSOLE_DIR). Nowhere else. */
+const proposalsDir = (): string =>
+  join(process.env.DF_CONSOLE_DIR || join(homedir(), '.cache', 'defense-factory', 'console'), 'proposals');
+const writeProposal = (f: ProposalFile): string => {
+  const dir = proposalsDir();
+  const path = proposalPath(dir, f.name);
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  writeFileSync(path, f.text, { mode: 0o600 });
+  return path;
+};
 
 /** MOCK: the old card's sample does the work, in this process only. */
 export const OPERATIONS_MOCK: Provider = {
@@ -162,6 +184,11 @@ export const OPERATIONS_MOCK: Provider = {
   'container-rebuild': {
     apply: (input) => Promise.resolve(sampleOps.containerRebuild((input as { set: string }).set)),
   },
+  // MOCK writes ONE file per proposal into the proposals folder next to the sample's own data, and nothing else.
+  'container-propose': {
+    apply: (input) =>
+      Promise.resolve(sampleOps.containerPropose((input as { set: string }).set, writeProposal)),
+  },
   'function-check': { apply: () => Promise.resolve(sampleOps.functionCheck()) },
   'function-fix': {
     apply: (input) => Promise.resolve(sampleOps.functionFix((input as { set: string }).set)),
@@ -186,6 +213,7 @@ const NAMES: Record<string, string> = {
   'operations.cost-tidy': 'Delete leftovers',
   'operations.container-check': 'Check the container images',
   'operations.container-rebuild': 'Rebuild container images',
+  'operations.container-propose': 'Write proposed Dockerfile changes as files',
   'operations.function-check': 'Check the functions',
   'operations.function-fix': 'Fix functions',
   'operations.notice-drop': 'Record and match a notice',

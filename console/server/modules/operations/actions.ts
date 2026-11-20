@@ -16,6 +16,7 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.cost-tidy': ['ops', 'manager'],
   'operations.container-check': ['ops', 'manager'],
   'operations.container-rebuild': ['ops', 'manager'],
+  'operations.container-propose': ['ops', 'manager'],
   'operations.function-check': ['ops', 'manager'],
   'operations.function-fix': ['ops', 'manager'],
   'operations.notice-drop': ['ops', 'manager'],

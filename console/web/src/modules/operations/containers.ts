@@ -174,6 +174,15 @@ export function containersCommands(p: Containers): CardCommand[] {
           }),
         ]
       : []),
+    ...(p.checked && p.fresh && p.proposalSet && (p.proposals ?? []).length
+      ? [
+          asked(
+            'container-propose',
+            `Ask for ${plural((p.proposals ?? []).length, 'proposed Dockerfile change')} as a file`,
+            { set: p.proposalSet },
+          ),
+        ]
+      : []),
     checkNow('container-check'),
   ];
 }

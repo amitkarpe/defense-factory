@@ -28,7 +28,7 @@ import { OcrRefusal, readScan } from "./ocr.ts";
 import { InboxRefusal, inboxDone, inboxNow, inboxRead } from "./inbox.ts";
 import { mailboxOn, pullMailbox } from "./mailbox.ts";
 import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startScan } from "./patching.ts";
-import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerRebuild } from "./containers.ts";
+import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerPropose, startContainerRebuild } from "./containers.ts";
 import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
@@ -1262,6 +1262,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/patching/install") { const windowLate = await windowGate(body.restart === true, body); return startInstall(body, who(), APPROVAL, beforePatching, undefined, windowLate); }
     if (path === "/api/containers/check") return startContainerCheck(who(), APPROVAL);
     if (path === "/api/containers/rebuild") return startContainerRebuild(body, who(), APPROVAL);
+    if (path === "/api/containers/propose") return startContainerPropose(body, who(), APPROVAL);
     if (path === "/api/functions/check") return startFunctionCheck(who(), APPROVAL);
     if (path === "/api/functions/fix") return startFunctionFix(body, who(), APPROVAL);
     if (path === "/api/costs/check") return startCostCheck(who(), APPROVAL);

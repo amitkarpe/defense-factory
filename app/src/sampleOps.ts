@@ -5,7 +5,8 @@
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { readInspector } from "./core/inspector-images.ts";
-import { judgeCandidate, proposeFix } from "./core/image-fix.ts";
+import { judgeCandidate, proposeFix, type FixProposal } from "./core/image-fix.ts";
+import { proposalFile, proposalSetText, type ProposalFile } from "./core/image-proposal.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
@@ -335,6 +336,8 @@ const sampleCandidates = (images: ImageScan[]): NonNullable<Containers["candidat
   const worse = make("sample-a-old-fix-5a3c1e9d", [{ ...openssl, count: 2 }, { ...glibc, count: 8 }, { name: "sample-curl", installed: "8.0-1", fixed: "8.1-1", count: 1, worst: "LOW", cves: ["SAMPLE-CVE-NEW"] }]);
   return [better, worse].map((c) => ({ candidate: `sample-df-candidates:${c.tag}`, source: `${src.tag}`, ...(({ verdict, text }) => ({ verdict, text }))(judgeCandidate(src, c)) }));
 };
+/** The proposed fixes of the sample images: the source repo is not DF's own, so a candidate goes to a different, DF-owned repo. */
+const sampleFixes = (images: ImageScan[]): FixProposal[] => images.map((i) => proposeFix(i, "sample-lab-images", false, "sample-df-candidates", SAMPLE_BASE)).filter((f) => f.kind !== "none");
 function containers(): Containers {
   const c = S.containerCheck, id = active("container");
   const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
@@ -342,8 +345,7 @@ function containers(): Containers {
   const offers = rebuildTargets(c.images, SAMPLE_BASE);
   return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2, provenImages(S.lastContainerProof)), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
     fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}),
-    proposals: c.images.map((i) => ({ i, f: proposeFix(i, "sample-lab-images", false, "sample-df-candidates", SAMPLE_BASE) })).filter((x) => x.f.kind !== "none")
-      .map(({ i, f }) => ({ tag: i.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), candidates: sampleCandidates(c.images) };
+    proposals: sampleFixes(c.images).map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalSetText(sampleFixes(c.images).map((f) => ({ tag: f.source.tag, kind: f.kind, candidate: `${f.candidate.repo}:${f.candidate.tag}` }))), candidates: sampleCandidates(c.images) };
 }
 function containerCheck(): { jobId: string } {
   return start("container", () => ({ state: "running", kind: "check" }) satisfies ContainerJob, () => {
@@ -351,6 +353,19 @@ function containerCheck(): { jobId: string } {
     log({ kind: "container-check", what: "Container image check of the sample repo (invented, read-only)", outcome: containerSummary(S.containerCheck.images, 2) });
     return { state: "done", kind: "check" } satisfies ContainerJob;
   });
+}
+/** Goal E (M3): an approved list of proposals becomes proposed Dockerfile changes. `write` puts ONE file in a DF-owned folder and returns its path; nothing else is touched (no push, no pull request, no other repository). */
+function containerPropose(set: string, write: (f: ProposalFile) => string): { files: string[]; entryId: string } {
+  const c = S.containerCheck;
+  if (!c) throw new Error("There is no check of this lab's repo yet. Check first.");
+  if (Date.now() - Date.parse(c.at) >= 3_600_000) throw new Error("The last container check is more than an hour old. Check again, then approve.");
+  const fixes = sampleFixes(c.images);
+  if (set !== proposalSetText(fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, candidate: `${f.candidate.repo}:${f.candidate.tag}` })))) throw new Error("The list of proposals changed. Look again, then approve.");
+  if (!fixes.length) throw new Error("No image has a proposed fix.");
+  const verdicts = new Map(sampleCandidates(c.images).map((v) => [v.source, v.text]));
+  const files = fixes.map((f) => write(proposalFile(f, "SAMPLE", SAMPLE_BASE, verdicts.get(f.source.tag))));
+  const entry = log({ kind: "container-proposal", what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`, outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
+  return { files, entryId: entry.id };
 }
 function containerRebuild(set: string): { jobId: string } {
   const c = S.containerCheck;
@@ -538,7 +553,7 @@ export const sampleOps = {
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
-  containers: (): Containers => containers(), containerCheck, containerRebuild, containerJob: (id: string) => follow<ContainerJob>(id),
+  containers: (): Containers => containers(), containerCheck, containerRebuild, containerPropose, containerJob: (id: string) => follow<ContainerJob>(id),
   functions: (): Functions => functions(), functionCheck, functionFix, functionJob: (id: string) => follow<FunctionJob>(id),
   costs: (): Costs => costs(), costCheck, tidy, costJob: (id: string) => follow<CostJob>(id),
   earned: (): Earned => earned(), promote, demote, fleet, setFleet,
