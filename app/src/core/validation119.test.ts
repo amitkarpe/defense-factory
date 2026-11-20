@@ -81,6 +81,57 @@ test("F3: a same-length feed with the old timestamp is not the previous feed", (
   assert.equal(loadAlas(file, NOW), null);
 });
 
+// #414: the four mutations (feed and note, each as long as before and shorter), the time held; and the two controls.
+function warm(): { file: string; meta: string; feed: NonNullable<ReturnType<typeof loadAlas>> } {
+  const { file } = cache();
+  const meta = alasMetaFile(file);
+  holdTime(file);
+  holdTime(meta);
+  const feed = loadAlas(file, NOW);
+  assert.ok(feed, "the first load reads the pair");
+  return { file, meta, feed };
+}
+
+test("#414: a feed cut shorter, with the old timestamp, is not the previous feed", () => {
+  const { file } = warm();
+  rewriteAt(file, readFileSync(file).subarray(0, 40));
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("#414: a note as long as before but with another newest date is not the previous note", () => {
+  const { file, meta } = warm();
+  const note = JSON.parse(readFileSync(meta, "utf8"));
+  const before = readFileSync(meta, "utf8").length;
+  note.newestUpdated = "2026-11-08 09:00:00"; // same length, another day
+  const text = JSON.stringify(note);
+  assert.equal(text.length, before);
+  rewriteAt(meta, text);
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("#414: a note cut shorter, with the old timestamp, is not the previous note", () => {
+  const { file, meta } = warm();
+  rewriteAt(meta, readFileSync(meta, "utf8").slice(0, 60));
+  assert.equal(loadAlas(file, NOW), null);
+});
+
+test("#414: an unchanged pair is read once and its parse is reused", () => {
+  const { file, feed } = warm();
+  assert.equal(loadAlas(file, NOW), feed);
+});
+
+test("#414: a new valid pair at the same path is checked and replaces the old parse", () => {
+  const { file, meta, feed } = warm();
+  const next = feedOf("2026-11-10 09:00:00");
+  const bytes = gzipSync(next);
+  rewriteAt(file, bytes);
+  rewriteAt(meta, JSON.stringify({ sha256: createHash("sha256").update(bytes).digest("hex"), newestUpdated: "2026-11-10 09:00:00", fetchedAt: iso(NOW - 1800_000) }));
+  const again = loadAlas(file, NOW);
+  assert.ok(again);
+  assert.notEqual(again, feed);
+  assert.equal(again.newestUpdated, "2026-11-10T09:00:00.000Z");
+});
+
 // ---- F3(e): the OSV cache ----
 
 const GHSA = "GHSA-cfgh-2345-jmpq";
