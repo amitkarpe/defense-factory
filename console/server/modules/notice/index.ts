@@ -298,11 +298,20 @@ function readScan(name: string, text: string, order: number): NoticeRow {
   try {
     scan = parseOss(text);
   } catch (e) {
-    return { ...rowOf(name, order, 0, [], [], [`${name}: ${(e as Error).message}`], [], () => ''), source: SCAN_SOURCE_LINE };
+    return {
+      ...rowOf(name, order, 0, [], [], [`${name}: ${(e as Error).message}`], [], () => ''),
+      source: SCAN_SOURCE_LINE,
+    };
   }
   const items = itemsFromFindings(scan.rows);
-  const found = matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER })));
-  return { ...rowOf(name, order, items.length, found.groups, found.notHere, [], personOf(found), () => ''), source: SCAN_SOURCE_LINE };
+  const found = matchFindings(
+    items,
+    scan.rows.map((r) => ({ ...r, server: SCAN_SERVER })),
+  );
+  return {
+    ...rowOf(name, order, items.length, found.groups, found.notHere, [], personOf(found), () => ''),
+    source: SCAN_SOURCE_LINE,
+  };
 }
 
 /** One notice, as the old page reads one file on sample data. */

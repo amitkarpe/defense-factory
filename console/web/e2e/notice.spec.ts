@@ -857,14 +857,19 @@ test('Notice: Read right after the example works at the first click, and the not
 
 // Goal C, milestone 3 (Issue #444): a scan of one server (the lines of `scan-oss`, Trivy) dropped on the Notice page reads as a notice:
 // the same fix groups, a "needs a person" line for a finding with no fix, and the scanner named as the source. MOCK only, no AWS.
-test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its fix can be asked for', async ({ page, request }) => {
+test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its fix can be asked for', async ({
+  page,
+  request,
+}) => {
   const scan = readFileSync(new URL('../../../lab/scenarios/trivy-scan-sample.oss.txt', import.meta.url));
   const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
     people: { name: string; role: string }[];
     policy: Record<string, string[]>;
   };
   const ops = meta.people.find(
-    (p) => meta.policy['operations.fix-run'].includes(p.role) && !meta.policy['operations.decide'].includes(p.role),
+    (p) =>
+      meta.policy['operations.fix-run'].includes(p.role) &&
+      !meta.policy['operations.decide'].includes(p.role),
   )!.name;
   await page.goto('/notice');
   await as(page, ops);
@@ -894,7 +899,9 @@ test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its
   await expect(row(page, 0)).toContainText('Fix a notice');
 });
 
-test('Notice: a Trivy scan that was cut short is refused with its own words, never read as no finding', async ({ page }) => {
+test('Notice: a Trivy scan that was cut short is refused with its own words, never read as no finding', async ({
+  page,
+}) => {
   await open(page, '/notice');
   await page.getByRole('button', { name: 'Read a notice' }).click();
   const drawer = page.getByRole('dialog');
