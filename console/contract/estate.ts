@@ -21,3 +21,19 @@ export interface Comparison {
   proposals: Resource[];
   scope: string;
 }
+
+/** Goal D (Issue #172), SAMPLE interim: one notice run over sample targets. No AWS; the badge is always SAMPLE. */
+export interface TargetRun {
+  badge: 'SAMPLE';
+  notice: string;
+  rule: string;
+  targets: {
+    target: string;
+    region: string;
+    state: 'checked' | 'not-checked';
+    reason: string;
+    counts: { fail: number; pass: number } | null;
+    findings: { key: string; resource: string; status: 'FAIL' | 'PASS' }[];
+    audit: string[];
+  }[];
+}

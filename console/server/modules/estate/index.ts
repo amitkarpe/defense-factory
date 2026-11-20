@@ -4,6 +4,7 @@ import type { ServerModule } from '../../kernel/module.ts';
 import type { Resource } from '../../../contract/estate.ts';
 import { seed } from './seed.ts';
 import { parseImport, compareImport } from './import.ts';
+import { sampleRun } from './targets.ts';
 export const estateModule: ServerModule = {
   id: 'estate',
   actions: namedActions({ read: ['estate.read', 'estate.compare'], write: [] }),
@@ -14,6 +15,7 @@ export const estateModule: ServerModule = {
       };
       kit.get('/v1/estate/resources', 'estate.read', locked);
       kit.get('/v1/estate/resources/facets', 'estate.read', locked);
+      kit.get('/v1/estate/targets', 'estate.read', locked);
       kit.query('/v1/estate/compare', 'estate.compare', locked);
       return;
     }
@@ -33,6 +35,21 @@ export const estateModule: ServerModule = {
       filters: { account: (r) => r.account, type: (r) => r.type, finding: (r) => r.finding },
       search: (items, q) => items.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())),
     };
+    // Goal D, SAMPLE interim: ?targets=a,b names the targets; ?broken=name makes that sample fixture fail (the test).
+    kit.get('/v1/estate/targets', 'estate.read', (c) => {
+      const names = c.req.query('targets');
+      return c.json(
+        sampleRun(
+          names
+            ? names
+                .split(',')
+                .map((n) => n.trim())
+                .filter(Boolean)
+            : undefined,
+          c.req.query('broken'),
+        ),
+      );
+    });
     listRoutes(kit, '/v1/estate/resources', 'estate.read', def);
     kit.query(
       '/v1/estate/compare',

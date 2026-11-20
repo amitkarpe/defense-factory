@@ -1,7 +1,8 @@
 import type { Resource } from '../../../../contract/estate.ts';
-import type { ListPage, PageModule } from '../../kernel/module.ts';
+import type { ListPage, PageModule, ViewPage } from '../../kernel/module.ts';
 import { ListIcon } from '../../kernel/ui/index.ts';
 import { EstateTools } from './Tools.tsx';
+import { AccountsView } from './Accounts.tsx';
 const estate: ListPage<Resource> = {
   kind: 'list',
   path: '/estate',
@@ -45,4 +46,12 @@ const estate: ListPage<Resource> = {
   actions: [],
   empty: { title: 'No resource matches', text: 'Try another filter or search.' },
 };
-export const estatePages: PageModule = { id: 'estate', pages: [estate] };
+const accounts: ViewPage = {
+  kind: 'view',
+  group: 'main',
+  path: '/accounts',
+  title: 'Accounts',
+  icon: ListIcon,
+  View: AccountsView,
+};
+export const estatePages: PageModule = { id: 'estate', pages: [estate, accounts] };
