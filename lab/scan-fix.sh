@@ -4,6 +4,8 @@
 #   lab/scan-fix.sh --lab main --pkg curl-minimal            Prints the plan and starts nothing (exit 0).
 #   lab/scan-fix.sh --lab main --pkg curl-minimal --run      The real run, in the personal lab (profile lab).
 #     --out DIR   Where the evidence goes: a new folder (default ~/.AGENTS-temp/defense-factory/c-m4/<lab>-<time SGT>/).
+#     --keep      Goal D M4: run every step but SKIP the teardown; print what is left up (stack, console pid) and write it to DIR/kept.txt.
+#   lab/scan-fix.sh --lab main --teardown --out DIR          Tears down a lab that --keep left (only a stack that run made, DIR/kept.txt) and reads it back.
 #
 # Steps: make the lab (two servers) unless its stack is already there -> start the lab console (lab/hand-trial.sh) -> run the `scan-oss` document
 # on server a with no CVE asked (every finding that has a fix and is HIGH or CRITICAL) and save the answer -> drop that answer alone on the
@@ -20,49 +22,67 @@ die() { echo "STOP: $*" >&2; exit 2; }
 sgt() { TZ=Asia/Singapore date +%H:%M:%S; }
 say() { echo "$(sgt) SGT $*"; }
 
-LAB_ARG=""; PKG=""; RUN=""; OUT=""
+LAB_ARG=""; PKG=""; RUN=""; OUT=""; KEEP=""; TEARDOWN=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --lab) [ $# -ge 2 ] || die "--lab needs a lab name."; LAB_ARG="$2"; shift 2 ;;
     --pkg) [ $# -ge 2 ] || die "--pkg needs a package name."; PKG="$2"; shift 2 ;;
     --run) RUN=1; shift ;;
+    --keep) KEEP=1; shift ;;
+    --teardown) TEARDOWN=1; shift ;;
     --out) [ $# -ge 2 ] || die "--out needs a folder."; OUT="$2"; shift 2 ;;
-    -h|--help) sed -n '2,15p' "$0"; exit 0 ;;
-    *) die "unknown option $1. Use --lab <name> --pkg <package> [--run] [--out DIR]." ;;
+    -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+    *) die "unknown option $1. Use --lab <name> --pkg <package> [--run] [--keep] [--out DIR], or --lab <name> --teardown --out DIR." ;;
   esac
 done
 [ -n "$LAB_ARG" ] || die "name the lab: lab/scan-fix.sh --lab main --pkg curl-minimal [--run]."
 [ "$LAB_ARG" != "fixer" ] || die "the lab 'fixer' is Amit's own. Use another lab."
-[ -n "$PKG" ] || die "name the package whose group is fixed (a low-risk one that needs no restart): --pkg curl-minimal."
+[ -n "$PKG" ] || [ -n "$TEARDOWN" ] || die "name the package whose group is fixed (a low-risk one that needs no restart): --pkg curl-minimal."
 case "$PKG" in *[!A-Za-z0-9._+-]*) die "$PKG is not a package name." ;; esac
 export DF_LAB_NAME="$LAB_ARG"
 export AWS_PROFILE="${DF_LAB_PROFILE:-lab}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
 eval "$(node "$HERE/tools/lab-name.ts" shell)" || die "lab $LAB_ARG is not in lab/labs.json."
 export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
 
-if [ -z "$RUN" ]; then
+[ -z "$TEARDOWN" ] || [ -z "$KEEP$RUN" ] || die "--teardown stands alone (with --lab and --out)."
+if [ -z "$RUN" ] && [ -z "$TEARDOWN" ]; then
   echo "Nothing was started. Add --run to scan lab $LAB's server a, fix the group of $PKG through the console, scan again and diff."
   exit 0
 fi
 
 RUN_ID="$LAB-$(TZ=Asia/Singapore date +%Y%m%d-%H%M%S)"
-[ -n "$OUT" ] || OUT="$HOME/.AGENTS-temp/defense-factory/c-m4/$RUN_ID"
-mkdir -p "$(dirname "$OUT")" && mkdir "$OUT" 2>/dev/null || die "$OUT already exists or cannot be made. Use a new folder."
-mkdir "$OUT/logs"; LOGS="$OUT/logs"
-
+STEPS="STEPS.txt"
 OWN=""; HT_PID=""; RESULT="FAIL"; WHY="the run stopped before it finished"; READBACK=""
-stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>/dev/null || echo NONE; }
+if [ -n "$TEARDOWN" ]; then
+  # The folder and kept.txt are what a --keep run left: only the stack that run made, and only its console pid (if it still is a hand-trial.sh).
+  [ -n "$OUT" ] && [ -f "$OUT/kept.txt" ] || die "--teardown needs --out DIR of a --keep run (DIR/kept.txt)."
+  [ "$(sed -n 's/^lab=//p' "$OUT/kept.txt")" = "$LAB" ] || die "$OUT/kept.txt is not the lab $LAB."
+  [ "$(sed -n 's/^own=//p' "$OUT/kept.txt")" = "1" ] && OWN=1
+  kp="$(sed -n 's/^hand_trial_pid=//p' "$OUT/kept.txt")"
+  case "$kp" in ""|*[!0-9]*) ;; *) ps -p "$kp" -o command= 2>/dev/null | grep -q 'hand-trial.sh' && HT_PID="$kp" ;; esac
+  STEPS="STEPS-teardown.txt"; RUN_ID="$LAB-teardown-$(TZ=Asia/Singapore date +%Y%m%d-%H%M%S)"
+else
+  [ -n "$OUT" ] || OUT="$HOME/.AGENTS-temp/defense-factory/c-m4/$RUN_ID"
+  mkdir -p "$(dirname "$OUT")" && mkdir "$OUT" 2>/dev/null || die "$OUT already exists or cannot be made. Use a new folder."
+  mkdir "$OUT/logs"
+fi
+LOGS="$OUT/logs"; mkdir -p "$LOGS"
+# NONE only when CloudFormation says the stack does not exist; any other error is UNKNOWN (never read as "gone").
+stack() {
+  local r; r="$(aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stacks[0].StackStatus' --output text 2>&1)" && { echo "$r"; return 0; }
+  case "$r" in *"does not exist"*) echo NONE ;; *) echo UNKNOWN ;; esac
+}
 
 # Only a stack this run made is deleted, and only the console process this run started (by pid).
 teardown() {
   if [ -n "$HT_PID" ]; then
     kill "$HT_PID" 2>/dev/null || true
     for _ in 1 2 3 4 5 6 7 8 9 10; do kill -0 "$HT_PID" 2>/dev/null || break; sleep 1; done
-    # hand-trial.sh leaves its console up on a missed deadline and prints "Stop it with: kill <pids>": those are its own pids (as lab/try-proof.sh does).
-    pids="$(sed -n 's/.*Stop it with: kill //p' "$LOGS/hand-trial.log" 2>/dev/null | tail -1)"
-    for pid in $pids; do case "$pid" in *[!0-9]*|"") ;; *) kill "$pid" 2>/dev/null || true ;; esac; done
     HT_PID=""
   fi
+  # hand-trial.sh leaves its console up on a missed deadline and prints "Stop it with: kill <pids>" (its own children; the pid kept in kept.txt is only the parent,
+  # which has ended by then). Kill those too, also when no parent pid was kept (--teardown of a --keep run that missed its deadline).
+  "$HERE/tools/kill-started.sh" "$LOGS/hand-trial.log"
   [ -n "$OWN" ] || return 0
   say "Deleting the lab servers this run made"
   "$HERE/lab.sh" down >> "$LOGS/lab-down.log" 2>&1 || say "    lab down did not finish: run lab/lab.sh down"
@@ -73,17 +93,41 @@ teardown() {
 }
 cleanup() {
   rc=$?; trap - EXIT
-  teardown || rc=1
+  if [ -n "$KEEP" ]; then
+    # Goal D M4: nothing is deleted and nothing is stopped: the caller (lab/two-accounts.sh) tears it down with --teardown.
+    printf 'lab=%s\nstack=%s\nown=%s\nhand_trial_pid=%s\npage_port=%s\nbridge_port=%s\nlogs=%s\n' "$LAB" "$STACK" "${OWN:-0}" "$HT_PID" "$PAGE_PORT" "$BRIDGE_PORT" "$HT_OUT" > "$OUT/kept.txt"
+    say "KEPT UP: stack $STACK (made by this run: ${OWN:-0}), console pid ${HT_PID:-none}, page $PAGE_PORT, bridge $BRIDGE_PORT. Tear down: lab/scan-fix.sh --lab $LAB --teardown --out $OUT"
+  else
+    teardown || rc=1
+  fi
   [ "$rc" = 0 ] || RESULT="FAIL"
-  printf 'Goal C M4 scan-fix, run %s (lab %s, package %s)\nResult: %s%s\nTeardown readback: %s\n' "$RUN_ID" "$LAB" "$PKG" "$RESULT" "${WHY:+ ($WHY)}" "${READBACK:-not read}" > "$OUT/STEPS.txt"
+  printf 'Goal C M4 scan-fix, run %s (lab %s, package %s)\nResult: %s%s\nTeardown readback: %s\n' "$RUN_ID" "$LAB" "$PKG" "$RESULT" "${WHY:+ ($WHY)}" "${READBACK:-${KEEP:+kept up, not torn down}}" > "$OUT/$STEPS"
   say "$RESULT${WHY:+: $WHY}. Evidence: $OUT"
   exit "$rc"
 }
 trap cleanup EXIT
 trap 'WHY="stopped by a signal"; exit 130' INT TERM
 fail() { WHY="$*"; echo "STOP: $*" >&2; exit 1; }
+HT_OUT=""
 
-if [ "$(stack)" = "NONE" ]; then
+if [ -n "$TEARDOWN" ]; then
+  say "Teardown of the kept lab $LAB"
+  teardown || exit 1
+  mv "$OUT/kept.txt" "$OUT/kept.txt.done" # used once: a second --teardown on this folder stops, so it can never delete a newer stack of the same name
+  RESULT="PASS"; WHY=""
+  exit 0
+fi
+
+# Goal D: before anything is made, one read-only look at everything this run needs (network, route to Systems Manager, instance profile, image, quota, ports).
+# A gap is a STOP with the whole list, so a run never fails one missing piece at a time.
+say "0/6 Preflight (read-only): everything this run needs, listed at once"
+"$HERE/preflight.sh" > "$LOGS/preflight.log" 2>&1 && pf=0 || pf=$?
+sed 's/^/    /' "$LOGS/preflight.log"
+[ "$pf" = 0 ] || fail "the preflight found a gap (list above, and in $LOGS/preflight.log). Nothing was made."
+
+st0="$(stack)"
+[ "$st0" != "UNKNOWN" ] || fail "the stack $STACK could not be read (not a missing stack: a permission or network error). Nothing was made."
+if [ "$st0" = "NONE" ]; then
   say "1/6 Making the lab servers (5 to 10 minutes)"
   OWN=1
   "$HERE/lab.sh" up >> "$LOGS/lab-up.log" 2>&1 || fail "lab.sh up failed (see $LOGS/lab-up.log)."
@@ -175,7 +219,11 @@ say "    The console reads both answers, light and dark (the lab console is stil
   npx playwright test -c playwright.lab.config.ts e2e/lab/scan-fix.spec.ts) 2>&1 | tee "$LOGS/browser-rescan.log"
 [ "${PIPESTATUS[0]}" = 0 ] || fail "the console did not show the fix in the re-scan (see $LOGS/browser-rescan.log)."
 
-say "6/6 Teardown"
-teardown || exit 1
+if [ -n "$KEEP" ]; then
+  say "6/6 Teardown skipped (--keep)"
+else
+  say "6/6 Teardown"
+  teardown || exit 1
+fi
 RESULT="PASS"; WHY=""
 exit 0

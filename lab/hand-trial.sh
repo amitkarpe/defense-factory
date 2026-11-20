@@ -38,6 +38,8 @@ done
 OUT="$HOME/.AGENTS-temp/defense-factory/lab/$LAB/hand-trial-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 mkdir -p "$(dirname "$OUT")"; mkdir "$OUT"; chmod 700 "$OUT"
 mkdir "$OUT/inbox"
+# A console that restarts for the same lab keeps its record: DF_LEDGER_SEED is the earlier ledger (lab/two-accounts.sh).
+[ -n "${DF_LEDGER_SEED:-}" ] && [ -f "$DF_LEDGER_SEED" ] && cp "$DF_LEDGER_SEED" "$OUT/ledger.jsonl"
 
 STARTED=()
 cleanup() { for pid in "${STARTED[@]:-}"; do [ -n "$pid" ] && kill "$pid" 2>/dev/null || true; done; }
