@@ -14,6 +14,16 @@ import {
   type Row,
 } from './facts.ts';
 
+/** Who read the images: Trivy (no source named), Amazon Inspector (Goal E), or both. */
+const readers = (images: { source?: 'Trivy' | 'Inspector' }[]): string => {
+  const names = [...new Set(images.map((i) => i.source ?? 'Trivy'))];
+  return names.length > 1
+    ? 'Trivy and Amazon Inspector read'
+    : names[0] === 'Inspector'
+      ? 'Amazon Inspector reads'
+      : 'Trivy reads';
+};
+
 export function containersFacts(p: Containers, now = new Date()): CardFacts {
   const images = p.images ?? [];
   const proven = provenImages(p.proof);
@@ -81,17 +91,33 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
           }
         : proven.some((x) => x.tag === i.tag && x.digest === i.digest)
           ? { text: 'Both checks agree: none known', tone: 'ok' }
-          : { text: 'Trivy found none: one source', tone: 'info' },
+          : { text: `${i.source ?? 'Trivy'} found none: one source`, tone: 'info' },
   }));
   const plan: Row[] = offers.map((o) => ({
     id: o.tag,
     title: `${o.tag} → ${o.newTag}`,
     text: `${plural(o.total, 'known vulnerability')} · rebuilt on ${o.base}`,
   }));
+  const proposals: Row[] = (p.proposals ?? []).map((x) => ({
+    id: x.tag,
+    title: x.tag,
+    text: `${x.text} The source image is never changed.`,
+  }));
+  const candidates: Row[] = (p.candidates ?? []).map((x) => ({
+    id: x.candidate,
+    title: x.candidate,
+    text: `${x.source}: ${x.text}`,
+    badge:
+      x.verdict === 'better'
+        ? { text: 'Better', tone: 'ok' }
+        : x.verdict === 'not-better'
+          ? { text: 'Not better', tone: 'danger' }
+          : { text: 'Not proven', tone: 'warn' },
+  }));
   const notYet = 'Not checked: no container check yet.';
   return {
     summary: [
-      `Trivy reads the images of ${p.repo}; the check changes nothing.`,
+      `${readers(images)} the images of ${p.repo}; the check changes nothing.`,
       p.checked ? (p.summary ?? '') : 'No container check yet.',
       p.checked && !p.fresh ? 'The last check is more than an hour old.' : '',
     ]
@@ -105,6 +131,26 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
         rows,
         empty: p.checked ? 'No image in the repo.' : notYet,
       },
+      ...(proposals.length
+        ? [
+            {
+              title: 'Proposed fix, one per image',
+              hint: 'Text only: nothing is built',
+              rows: proposals,
+              empty: 'No image needs a fix.',
+            },
+          ]
+        : []),
+      ...(candidates.length
+        ? [
+            {
+              title: 'Candidates: before and after',
+              hint: 'Critical and high, and no new finding',
+              rows: candidates,
+              empty: 'No candidate was scanned.',
+            },
+          ]
+        : []),
       {
         title: 'What a rebuild would do',
         hint: 'Read only',

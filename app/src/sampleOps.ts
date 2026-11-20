@@ -4,6 +4,8 @@
 
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
+import { readInspector } from "./core/inspector-images.ts";
+import { judgeCandidate, proposeFix } from "./core/image-fix.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
@@ -306,22 +308,42 @@ function ruleFix(set: string, fixes: FixId[]): { jobId: string } {
 }
 
 // ---------- container images ----------
-/** Two invented images: one on an old base with findings, one on the newest base with none. */
+/** Four invented images: one on an old base with findings, one on the newest base with none, and two read from Inspector's answer (Goal E). */
 const sampleImages = (): ImageScan[] => [
   { tag: "sample-a-old", digest: "5a3c1e9d2b40", pushed: ago(300), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 2, HIGH: 9, MEDIUM: 20, LOW: 3, UNKNOWN: 0 }, total: 34,
     packages: [{ name: "sample-openssl-libs", installed: "3.0.1-1", fixed: "3.0.9-1", count: 6, worst: "CRITICAL", cves: ["SAMPLE-CVE-11"] }, { name: "sample-glibc", installed: "2.34-1", fixed: "2.34-3", count: 8, worst: "CRITICAL", cves: ["SAMPLE-CVE-12"] },
       { name: "sample-zlib", installed: "1.2.11-1", fixed: "1.2.13-2", count: 4, worst: "HIGH", cves: ["SAMPLE-CVE-13"] }] },
   { tag: "sample-b-current", digest: "c07d44aa91e2", pushed: ago(1), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] },
+  // Goal E (#533, M1): two invented images read from Inspector's answer, by the same reader the lab will use. One is complete with no finding
+  // (one source: not an all-clear), one is not finished yet (could not be scanned: never "no finding").
+  readInspector({ imageScanStatus: { status: "COMPLETE" }, imageScanFindings: { enhancedFindings: [] } }, "sample-c-inspector", "sha256:77aa10b3c5d2e9f0", ago(2)),
+  readInspector({ imageScanStatus: { status: "PENDING" }, imageScanFindings: null }, "sample-d-pending", "sha256:9e41bb02d7c8a613", ago(0.2)),
 ];
 /** The invented newest base. */
 const SAMPLE_BASE = "2023.12.20261109.0";
+/** Goal E (M2): two invented candidates of sample-a-old, judged by the real rule. One has fewer critical and high findings and none new; one has a new finding. */
+const sampleCandidates = (images: ImageScan[]): NonNullable<Containers["candidates"]> => {
+  const src = images.find((i) => i.tag === "sample-a-old");
+  if (!src?.scanned) return [];
+  const make = (tag: string, packages: ImageScan["packages"]): ImageScan => {
+    const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    for (const p of packages) counts[p.worst] += p.count;
+    return { ...src, tag, counts, total: packages.reduce((n, p) => n + p.count, 0), packages };
+  };
+  const [openssl, glibc, zlib] = src.packages;
+  const better = make("sample-a-old-on-2023.12.20261109.0", [{ ...zlib, count: 1 }]);
+  const worse = make("sample-a-old-fix-5a3c1e9d", [{ ...openssl, count: 2 }, { ...glibc, count: 8 }, { name: "sample-curl", installed: "8.0-1", fixed: "8.1-1", count: 1, worst: "LOW", cves: ["SAMPLE-CVE-NEW"] }]);
+  return [better, worse].map((c) => ({ candidate: `sample-df-candidates:${c.tag}`, source: `${src.tag}`, ...(({ verdict, text }) => ({ verdict, text }))(judgeCandidate(src, c)) }));
+};
 function containers(): Containers {
   const c = S.containerCheck, id = active("container");
   const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
   if (!c) return { ...base, checked: false };
   const offers = rebuildTargets(c.images, SAMPLE_BASE);
   return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2, provenImages(S.lastContainerProof)), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
-    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}) };
+    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}),
+    proposals: c.images.map((i) => ({ i, f: proposeFix(i, "sample-lab-images", false, "sample-df-candidates", SAMPLE_BASE) })).filter((x) => x.f.kind !== "none")
+      .map(({ i, f }) => ({ tag: i.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), candidates: sampleCandidates(c.images) };
 }
 function containerCheck(): { jobId: string } {
   return start("container", () => ({ state: "running", kind: "check" }) satisfies ContainerJob, () => {
