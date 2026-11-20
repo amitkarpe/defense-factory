@@ -244,7 +244,8 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   page,
   request,
 }) => {
-  test.setTimeout(90_000);
+  // It takes 1.2 min on the Mac and more on a slower Linux box (Issue #434): the budget is 3 min.
+  test.setTimeout(180_000);
   await page.setViewportSize({ width: 1440, height: 900 });
   const meta = (await (await request.get(`${SERVER}/v1/meta`)).json()) as {
     people: { name: string; role: string }[];
