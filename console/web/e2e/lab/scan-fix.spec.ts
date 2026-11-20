@@ -47,6 +47,7 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
 
   // A different person approves once, as the sample ops person asked.
   await approveNewest(kishore);
+  // A critical or known-exploited group would answer "waiting for another manager" here: lab/scan-fix.sh refuses a CRITICAL package first.
   await expect(note(kishore, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
   await shot(kishore, '3-approved');
 

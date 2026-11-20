@@ -119,6 +119,8 @@ say "3/6 Scan on server a, no CVE asked"
 scan "$OUT/scan-before.txt" || fail "the scan did not give a whole answer (see $OUT/scan-before.txt)."
 say "    $(head -1 "$OUT/scan-before.txt"); $(grep -c '^oss-finding ' "$OUT/scan-before.txt") rows; $(grep '^oss-capped' "$OUT/scan-before.txt" || echo 'not capped')"
 grep -q "^oss-finding [^ ]* [^ ]* $PKG " "$OUT/scan-before.txt" || fail "the scan names no finding of $PKG: pick another package."
+# A critical group (or a known-exploited CVE) needs a second manager: the one approval of this run would never start the fix.
+if grep -q "^oss-finding [^ ]* CRITICAL $PKG " "$OUT/scan-before.txt"; then fail "$PKG has a CRITICAL finding: it needs a second approval, and this run gives one. Pick a package with HIGH findings only."; fi
 
 say "4/6 The console: drop the answer, Record, ask for the group of $PKG, approve, the real fix runs, the Audit line"
 (cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_SCANFIX=1 DF_SCANFIX_OUT="$OUT" DF_SCANFIX_ANSWER="$OUT/scan-before.txt" DF_SCANFIX_PKG="$PKG" \
