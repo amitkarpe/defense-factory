@@ -7,7 +7,11 @@ import { defineConfig } from 'vite';
 import { readConfig } from '../server/config.ts';
 
 // The same rules as the server: the lab's row in lab/labs.json, or DF_CONSOLE_PORT and DF_CONSOLE_SERVER_PORT.
-const { pagePort, port: serverPort } = readConfig({ ...process.env, DF_CONSOLE_MODE: undefined, DF_TARGETS: undefined });  // the page only needs the ports; its server (LIVE) reads the targets
+const { pagePort, port: serverPort } = readConfig({
+  ...process.env,
+  DF_CONSOLE_MODE: undefined,
+  DF_TARGETS: undefined,
+}); // the page only needs the ports; its server (LIVE) reads the targets
 const file = (path: string): string => fileURLToPath(new URL(path, import.meta.url));
 // DF_CONSOLE_DEMO=1 builds the page with the test module (12,000 generated lines) in place of the real
 // modules, for the browser tests and a preview. The normal build has no test code in it.
