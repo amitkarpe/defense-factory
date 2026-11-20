@@ -227,6 +227,17 @@ test('Containers: the images of the sample after its check, and what a rebuild w
   );
   await expect(page.getByRole('main')).toContainText('Trivy and Amazon Inspector read the images of');
   await expect(page.getByRole('region', { name: 'What a rebuild would do' })).toContainText('sample-a-old →');
+  // Goal E (#533, M2): one proposed fix per image, and the verdict on two candidates by the fixed rule. Text only: no button.
+  await expect(page.getByRole('region', { name: 'Proposed fix, one per image' })).toContainText(
+    'sample-a-old',
+  );
+  const cands = page.getByRole('region', { name: 'Candidates: before and after' });
+  await expect(cands.getByRole('listitem').filter({ hasText: 'sample-a-old-on-2023' })).toContainText(
+    'Better',
+  );
+  await expect(cands.getByRole('listitem').filter({ hasText: 'sample-a-old-fix-5a3c1e9d' })).toContainText(
+    'Not better',
+  );
   await expect(page.getByRole('main').getByRole('button', { name: /check|rebuild|approve/i })).toHaveCount(0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'containers-light');
@@ -765,5 +776,16 @@ for (const look of ['light', 'dark'] as const) {
     await page.goto('/containers');
     await expect(page.getByRole('region', { name: 'Images' }).getByRole('listitem')).toHaveCount(4);
     await shot(page, `goal-e-m1-containers-${look}`);
+  });
+}
+
+// The pictures of Goal E milestone 2 (#533): MOCK; one better and one not-better candidate, light and dark.
+for (const look of ['light', 'dark'] as const) {
+  test(`Containers (SAMPLE): proposed fixes and the before/after verdict, ${look}`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme: look });
+    await page.setViewportSize({ width: 1440, height: 1300 });
+    await page.goto('/containers');
+    await expect(page.getByRole('region', { name: 'Candidates: before and after' })).toBeVisible();
+    await shot(page, `goal-e-m2-candidates-${look}`);
   });
 }

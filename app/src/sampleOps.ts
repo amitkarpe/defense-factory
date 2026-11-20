@@ -5,6 +5,7 @@
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { readInspector } from "./core/inspector-images.ts";
+import { judgeCandidate, proposeFix } from "./core/image-fix.ts";
 import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf, packageRows, provenImages, rebuildSetText, rebuildTargets, rebuildWhat, type ContainerProof, type ImageProof as RebuiltProof, type ImageScan } from "./core/containers.ts";
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
@@ -320,13 +321,29 @@ const sampleImages = (): ImageScan[] => [
 ];
 /** The invented newest base. */
 const SAMPLE_BASE = "2023.12.20261109.0";
+/** Goal E (M2): two invented candidates of sample-a-old, judged by the real rule. One has fewer critical and high findings and none new; one has a new finding. */
+const sampleCandidates = (images: ImageScan[]): NonNullable<Containers["candidates"]> => {
+  const src = images.find((i) => i.tag === "sample-a-old");
+  if (!src?.scanned) return [];
+  const make = (tag: string, packages: ImageScan["packages"]): ImageScan => {
+    const counts = { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 };
+    for (const p of packages) counts[p.worst] += p.count;
+    return { ...src, tag, counts, total: packages.reduce((n, p) => n + p.count, 0), packages };
+  };
+  const [openssl, glibc, zlib] = src.packages;
+  const better = make("sample-a-old-on-2023.12.20261109.0", [{ ...zlib, count: 1 }]);
+  const worse = make("sample-a-old-fix-5a3c1e9d", [{ ...openssl, count: 2 }, { ...glibc, count: 8 }, { name: "sample-curl", installed: "8.0-1", fixed: "8.1-1", count: 1, worst: "LOW", cves: ["SAMPLE-CVE-NEW"] }]);
+  return [better, worse].map((c) => ({ candidate: `sample-df-candidates:${c.tag}`, source: `${src.tag}`, ...(({ verdict, text }) => ({ verdict, text }))(judgeCandidate(src, c)) }));
+};
 function containers(): Containers {
   const c = S.containerCheck, id = active("container");
   const base = { repo: "sample-lab-images", due: nextDue(c?.at, new Date(), 7), ...(id ? { job: { id } } : {}) };
   if (!c) return { ...base, checked: false };
   const offers = rebuildTargets(c.images, SAMPLE_BASE);
   return { ...base, checked: true, at: c.at, hasRepo: true, summary: containerSummary(c.images, 2, provenImages(S.lastContainerProof)), images: c.images, otherRepos: 2, base: SAMPLE_BASE, offers, set: rebuildSetText(offers),
-    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}) };
+    fresh: Date.now() - Date.parse(c.at) < 3_600_000, ...(S.lastContainerProof ? { proof: S.lastContainerProof } : {}),
+    proposals: c.images.map((i) => ({ i, f: proposeFix(i, "sample-lab-images", false, "sample-df-candidates", SAMPLE_BASE) })).filter((x) => x.f.kind !== "none")
+      .map(({ i, f }) => ({ tag: i.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), candidates: sampleCandidates(c.images) };
 }
 function containerCheck(): { jobId: string } {
   return start("container", () => ({ state: "running", kind: "check" }) satisfies ContainerJob, () => {
