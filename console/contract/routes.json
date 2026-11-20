@@ -211,6 +211,7 @@
     { "method": "POST", "path": "/v1/views/commands/delete", "owner": "console" },
     { "method": "GET", "path": "/v1/estate/resources", "owner": "console" },
     { "method": "GET", "path": "/v1/estate/resources/facets", "owner": "console" },
+    { "method": "GET", "path": "/v1/estate/targets", "owner": "console" },
     { "method": "POST", "path": "/v1/estate/compare", "owner": "console" }
   ]
 }
