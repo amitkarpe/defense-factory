@@ -35,3 +35,10 @@ test("an image Trivy reads clean is never a green row when Inspector found somet
   assert.notEqual(badge("b-current").tone, "ok");
   assert.match(badge("c-new").text, /Trivy found none: one source/);
 });
+
+test("the critical count is never one total of two sources: each source is named", () => {
+  const p = { checked: true, repo: "r", images: [none("a-old")], inspector: [hit("a-old")], offers: [], due: { overdue: false } } as never;
+  const t = containersFacts(p, new Date("2026-01-02T00:00:00Z")).tiles.find((x) => x.id === "open")!;
+  assert.equal(t.note, "Critical: 0 by Trivy, 1 by Inspector");
+  assert.equal(t.tone, "danger");
+});

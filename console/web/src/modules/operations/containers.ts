@@ -28,22 +28,20 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
   const images = p.images ?? [];
   const proven = provenImages(p.proof);
   // Two sources (Goal E): an image counts as "with vulnerabilities" when EITHER source found some, and as "could not be scanned" when
-  // either source could not read it (not proven, never clean). The critical count is the larger of the two reads of each image.
+  // either source could not read it (not proven, never clean).
   const all = [...images, ...(p.inspector ?? [])];
   const tags = [...new Set(all.map((i) => i.tag))];
   const of = (tag: string) => all.filter((i) => i.tag === tag);
   const open = tags.filter((t) => of(t).some((i) => i.scanned && i.total > 0));
-  const critical = tags.reduce(
-    (n, t) =>
-      n +
-      Math.max(
-        0,
-        ...of(t)
-          .filter((i) => i.scanned)
-          .map((i) => i.counts.CRITICAL ?? 0),
-      ),
-    0,
-  );
+  // The two sources do not name the same vulnerabilities, so their critical counts are never added or merged into one total: each is shown by its own name.
+  const crit = (list: { scanned: boolean; counts: { CRITICAL?: number } }[]) =>
+    list.filter((i) => i.scanned).reduce((n, i) => n + (i.counts.CRITICAL ?? 0), 0);
+  const trivyCritical = crit(images);
+  const inspectorCritical = crit(p.inspector ?? []);
+  const critical = trivyCritical + inspectorCritical;
+  const criticalNote = p.inspector?.length
+    ? `Critical: ${trivyCritical} by Trivy, ${inspectorCritical} by Inspector`
+    : `${critical} critical in all`;
   const unread = tags.filter((t) => of(t).some((i) => !i.scanned)).length;
   const offers = p.offers ?? [];
   const none = (id: string, label: string): Fact => ({
@@ -70,7 +68,7 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
           icon: 'security',
           value: String(open.length),
           tone: critical ? 'danger' : open.length ? 'warn' : 'plain',
-          note: unread ? `${plural(unread, 'image')} could not be scanned` : `${critical} critical in all`,
+          note: unread ? `${plural(unread, 'image')} could not be scanned` : criticalNote,
         },
         {
           id: 'rebuild',
