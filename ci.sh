@@ -5,6 +5,8 @@
 #                           when there is no emulator image, docker or aws CLI; docs/discovery/aws-emulator.md), build, browser tests
 #   DF_CI_PORT=4490         the first port of the browser tests (default 4490; the ports 4491 to 4494 stay empty: 4493 and 4494 are the bridge and the fake Cognito of the log test;
 #                           4497 and 4498 are the console page and the console server of Foundation M1; 4499 and 4500 are the page and server of the second shard of those tests)
+#   DF_CI_BROWSER_ARGS=--retries=2   extra Playwright arguments (default none). For a slow box (the Linux Dell is about 7 times slower than the Mac and
+#                           misses fixed 5 s waits); a test that passes on a retry is counted as "flaky" in the summary line
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #   ./ci.sh node-check      stop after the runtime check. The node on PATH must be 24 or newer; this script does not look for another.
 #
@@ -161,17 +163,17 @@ for p in "$CP" "$CS"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STO
 # Two shards in parallel (each has its own ports, build folder and database, so nothing is shared): ports + 7/+8 and + 9/+10.
 C2="$((PORT + 9))"; S2="$((PORT + 10))"
 for p in "$C2" "$S2"; do if curl -s -o /dev/null "127.0.0.1:$p/"; then echo "STOP: port $p is in use. Set DF_CI_PORT." >&2; exit 1; fi; done
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test --shard=1/2) > "$OUT/browser-console.log" 2>&1 & SHARD1=$!
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$C2" DF_CONSOLE_SERVER_PORT="$S2" DF_CONSOLE_DIR="$OUT/console-e2e-2" DF_CONSOLE_OUT="dist/demo-shard2" DF_E2E_OUT="$OUT/playwright-console-2" npx playwright test --shard=2/2) > "$OUT/browser-console-2.log" 2>&1 & SHARD2=$!
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e" DF_E2E_OUT="$OUT/playwright-console" npx playwright test --shard=1/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console.log" 2>&1 & SHARD1=$!
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$C2" DF_CONSOLE_SERVER_PORT="$S2" DF_CONSOLE_DIR="$OUT/console-e2e-2" DF_CONSOLE_OUT="dist/demo-shard2" DF_E2E_OUT="$OUT/playwright-console-2" npx playwright test --shard=2/2 ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-console-2.log" 2>&1 & SHARD2=$!
 RC1=0; RC2=0; wait "$SHARD1" || RC1=$?; wait "$SHARD2" || RC2=$?
 [ "$RC1" = 0 ] || { tail -60 "$OUT/browser-console.log"; exit 1; }
 [ "$RC2" = 0 ] || { tail -60 "$OUT/browser-console-2.log"; exit 1; }
 cat "$OUT/browser-console-2.log" >> "$OUT/browser-console.log"
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the console called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
-say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
+say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed|flaky)' "$OUT/browser-console.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
 # Goal 41 M1: pilot mode moved from the old page to the console. The same ports, the example inventory, no bridge.
 say "7d/7 Browser tests of the console in pilot mode (page on $CP, console server on $CS, the example inventory, no bridge)"
-(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }
+(cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-pilot" DF_E2E_OUT="$OUT/playwright-pilot" npx playwright test -c playwright.pilot.config.ts ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-pilot.log" 2>&1 || { tail -60 "$OUT/browser-pilot.log"; exit 1; }
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: pilot mode called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi
-say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed)' "$OUT/browser-pilot.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
+say "    $(grep -E '^ +[0-9]+ (passed|skipped|failed|flaky)' "$OUT/browser-pilot.log" | tr -s ' ' | tr '\n' ' ') aws calls: 0"
 say "Done. Every check passed. Commit: $COMMIT. Evidence: $OUT"
