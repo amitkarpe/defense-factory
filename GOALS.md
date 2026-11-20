@@ -9,7 +9,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**The order (Amit, 20 Nov 2026 11:57 SGT: "lets finish all goals first then start video"):** **F → C → D → Linux → V (the training video and its release).** Goal V's milestones 1 to 3 are done; milestones 4 and 5 wait until C, D and Linux are done. **Target (Amit, 12:20 SGT "it can be faster"): all done by Sun 22 Nov 2026.** Lanes run in parallel except the real-account lab runs, which never overlap.
+**The order (Amit, 20 Nov 2026 11:57 SGT: "lets finish all goals first then start video"):** **F → C → D → Linux → V (the training video and its release).** C, D and Linux are done and released; Goal V's milestones 1 to 5 are done (both films are on the private v0.5.0 release page); one question to Amit is open (a public copy). **Target (Amit, 12:20 SGT "it can be faster"): all done by Sun 22 Nov 2026.** Lanes run in parallel except the real-account lab runs, which never overlap.
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -131,7 +131,8 @@ States: **queued**, **active**, **done**. Authority and stop gates: `POLICY.md` 
 
 ## Questions for Amit
 
-- None open. Amit's own five-minute try of Goal 2 stays open; it blocks nothing.
+- **May the introduction video and the training video go on the public video-demo page?** Asked on [#510](https://github.com/amitkarpe/defense-factory/issues/510), 21 Nov 2026. Default: stay private. It blocks nothing.
+- Amit's own five-minute try of Goal 2 stays open; it blocks nothing.
 
 ## Progress
 
