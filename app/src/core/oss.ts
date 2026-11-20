@@ -11,6 +11,8 @@ export interface OssScan {
   total: number;
   /** One row for each asked CVE that is open on the server. `server` is filled in by the caller. */
   rows: Omit<Finding, "server">[];
+  /** Findings the answer left out: a scan with no CVE asked prints at most 200 rows and says how many more there were (`oss-capped N`). 0 when none. */
+  capped: number;
 }
 
 const SEVERITY: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low" };
@@ -48,7 +50,8 @@ export function parseOss(output: string): OssScan {
     if (fixed !== "-" && VERSION.test(fixed) && VERSION.test(installed) && /^[\d:]/.test(fixed)) row.packages.push({ name, installed: withEpoch(installed), fixed: withEpoch(fixed) });
     byCve.set(cve, row);
   }
-  return { total: Number(seen[2]), rows: [...byCve.values()] };
+  const cap = lines.map((l) => /^oss-capped (\d+)$/.exec(l)).find((m) => m);
+  return { total: Number(seen[2]), rows: [...byCve.values()], capped: cap ? Number(cap[1]) : 0 };
 }
 
 /** The `Cves` parameter of the command: at most 60 CVE numbers (a row is about 100 characters and Systems Manager keeps 24,000) in one run. Anything that is not a CVE number is dropped. */

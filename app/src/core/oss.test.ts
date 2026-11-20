@@ -33,7 +33,8 @@ test("parseOss: a failed run, an answer with no 'oss-scanned' line, and a scan t
   assert.throws(() => parseOss(""), /no answer that could be read/);
   assert.throws(() => parseOss("oss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /no answer that could be read/);
   assert.throws(() => parseOss("oss-scanned 0 0\n"), /no operating system package list/);
-  assert.deepEqual(parseOss("oss-scanned 1 12\noss-end 0\n"), { total: 12, rows: [] }); // a clean server: the scan ran, reached its end line and nothing is open
+  assert.deepEqual(parseOss("oss-scanned 1 12\noss-end 0\n"), { total: 12, rows: [], capped: 0 }); // a clean server: the scan ran, reached its end line and nothing is open
+  assert.equal(parseOss("oss-scanned 1 12\noss-capped 5573\noss-end 0\n").capped, 5573); // a cut tail is said, not hidden
   // Output cut short by Systems Manager: no end line, or fewer rows than the end line says, is an error.
   assert.throws(() => parseOss("oss-scanned 1 12\n"), /cut short \(no end line\)/);
   assert.throws(() => parseOss("oss-scanned 1 12\noss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /cut short/);
