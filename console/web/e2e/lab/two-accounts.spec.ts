@@ -38,11 +38,12 @@ test('two accounts: both cards are checked and fixed, light and dark; an unknown
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Accounts');
     for (const name of ['lab', 'amit']) {
       const c = card(page, name);
-      // Checked: counts show (a Not checked account shows none). Fixed: the account's own Audit line of the fix.
+      // Checked: counts show (a Not checked account shows none). Fixed: the account's own Audit line of the fix: the approval of the group
+      // (package → version on N servers) in that account's own log. The card lists who, what and when; the outcome text lives in each account's console.
       await expect(c).toContainText(/\d+ fail · \d+ pass/);
       await expect(c).not.toContainText('Not checked');
       await expect(c.getByRole('list', { name: `Audit lines of ${name}` })).toContainText(
-        /servers? fixed and checked/,
+        /approval by .+: \S+ → \S+ on \d+ servers?/,
       );
     }
     await page.setViewportSize({ width: 1280, height: 1100 });
