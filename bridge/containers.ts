@@ -177,8 +177,8 @@ export async function startContainerCheck(who: string, approval: Approval) {
   void (async () => {
     try {
       const made = await check();
-      ledger.record({ kind: "container-check", mode: "LAB", who, approval, what: "Container image check of this lab's repo (read-only)", outcome: containerSummary(made.images, made.otherRepos) });
-      log(`container check: ${containerSummary(made.images, made.otherRepos)}`);
+      ledger.record({ kind: "container-check", mode: "LAB", who, approval, what: "Container image check of this lab's repo (read-only)", outcome: containerSummary(made.images, made.otherRepos, [], made.inspector) });
+      log(`container check: ${containerSummary(made.images, made.otherRepos, [], made.inspector)}`);
     } catch (e) { job.error = clean((e as Error).message); log(`container check failed: ${job.error}`); }
     job.state = "done";
   })();

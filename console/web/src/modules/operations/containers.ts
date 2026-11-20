@@ -91,6 +91,19 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
     note: p.at ? 'Last check' : 'No check yet',
     ...(p.at ? { at: p.at } : {}),
   });
+  // The second source can overrule a clean read (Goal E): never green when Inspector found something or could not scan the image.
+  const disagree = (tag: string): { text: string; tone: 'danger' | 'warn' } | undefined => {
+    const second = (p.inspector ?? []).find((x) => x.tag === tag);
+    if (!second) return undefined;
+    if (!second.scanned)
+      return { text: 'Trivy found none · Inspector could not scan: not proven', tone: 'warn' };
+    return second.total
+      ? {
+          text: `Trivy found none · Inspector found ${plural(second.total, 'known vulnerability')}${second.counts.CRITICAL ? ` · ${second.counts.CRITICAL} critical` : ''}`,
+          tone: second.counts.CRITICAL ? 'danger' : 'warn',
+        }
+      : undefined;
+  };
   const rows: Row[] = images.map((i) => ({
     id: `${i.tag}-${i.digest}`,
     title: i.tag,
@@ -103,9 +116,11 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
             text: `${plural(i.total, 'known vulnerability')}${i.counts.CRITICAL ? ` · ${i.counts.CRITICAL} critical` : ''}`,
             tone: i.counts.CRITICAL ? 'danger' : 'warn',
           }
-        : proven.some((x) => x.tag === i.tag && x.digest === i.digest)
-          ? { text: 'Both checks agree: none known', tone: 'ok' }
-          : { text: `${i.source ?? 'Trivy'} found none: one source`, tone: 'info' },
+        : disagree(i.tag)
+          ? disagree(i.tag)!
+          : proven.some((x) => x.tag === i.tag && x.digest === i.digest)
+            ? { text: 'Both checks agree: none known', tone: 'ok' }
+            : { text: `${i.source ?? 'Trivy'} found none: one source`, tone: 'info' },
   }));
   const second: Row[] = (p.inspector ?? []).map((i) => ({
     id: `inspector-${i.tag}-${i.digest}`,

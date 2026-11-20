@@ -24,3 +24,14 @@ test("with no second source the tiles are what Trivy read", () => {
   assert.equal(t.value, "0");
   assert.match(t.note ?? "", /0 critical in all/);
 });
+
+test("an image Trivy reads clean is never a green row when Inspector found something or could not scan it", () => {
+  const p = { checked: true, repo: "r", images: [none("a-old"), none("b-current"), none("c-new")], inspector: [hit("a-old"), lost("b-current")], offers: [], due: { overdue: false } } as never;
+  const rows = containersFacts(p, new Date("2026-01-02T00:00:00Z")).panels[0].rows;
+  const badge = (tag: string) => rows.find((r) => r.title === tag)!.badge!;
+  assert.match(badge("a-old").text, /Inspector found 1 known vulnerability · 1 critical/);
+  assert.equal(badge("a-old").tone, "danger");
+  assert.match(badge("b-current").text, /Inspector could not scan: not proven/);
+  assert.notEqual(badge("b-current").tone, "ok");
+  assert.match(badge("c-new").text, /Trivy found none: one source/);
+});
