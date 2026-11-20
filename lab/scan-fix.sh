@@ -131,7 +131,7 @@ say "4/6 The console: drop the answer, Record, ask for the group of $PKG, approv
 say "5/6 Scan again and diff"
 scan "$OUT/scan-after.txt" || fail "the second scan did not give a whole answer."
 # What is gone ("<") and what is new (">"). The answer holds at most 200 rows (the document's cap), so when it was capped a row from the cut tail may
-# come in for each row that went: it must sort after every row the first answer held, and the "oss-capped" number must fall by the rows that went.
+# come in for each row that went (at most; the tail can run out): it must sort after every row the first answer held, and rows shown plus "oss-capped" must fall by at least the rows that went.
 python3 - "$OUT/scan-before.txt" "$OUT/scan-after.txt" "$PKG" > "$OUT/diff.txt" <<'PY' || fail "the two scans do not differ by the fix of $PKG alone (see $OUT/diff.txt)."
 import re, sys
 def read(path):
@@ -149,9 +149,11 @@ for r in new: print(">", "oss-finding", *r)
 bad = []
 if not gone: bad.append("no row is gone")
 if any(r[2] != pkg for r in gone): bad.append("a row of another package is gone")
-if len(new) != (len(gone) if cap_b else 0): bad.append(f"{len(new)} rows are new, {len(gone)} are gone, capped before: {cap_b}")
+# The cut tail can run out (fewer rows hidden than rows gone), and rows of the package can be hidden too: so no exact counts, but the totals
+# (rows shown + rows capped) must fall by at least the rows that went, and at most one row per gone row may come in from the tail.
+if len(new) > (min(len(gone), cap_b) if cap_b else 0): bad.append(f"{len(new)} rows are new, {len(gone)} are gone, capped before: {cap_b}")
 if new and any(key(r) <= max(map(key, before)) for r in new): bad.append("a new row sorts inside the first answer")
-if cap_b and cap_b - cap_a != len(gone): bad.append(f"oss-capped went from {cap_b} to {cap_a}, not down by {len(gone)}")
+if (len(before) + cap_b) - (len(after) + cap_a) < len(gone): bad.append(f"the total went from {len(before) + cap_b} to {len(after) + cap_a}, not down by {len(gone)}")
 print(f"# gone {len(gone)} ({pkg}), new {len(new)} (from the cut tail), capped {cap_b} -> {cap_a}, unchanged {len(before & after)}")
 if bad: print("# FAIL:", "; ".join(bad)); sys.exit(1)
 PY

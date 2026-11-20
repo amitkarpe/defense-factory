@@ -141,7 +141,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       try {
         if (inputs.length > 1) throw new Error(SCAN_ALONE);
         const scan = parseOss(text);
-        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.` });
+        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.${scan.capped ? ` ${scan.capped.toLocaleString("en-GB")} more findings with a fix are not in this answer (it holds 200 at most): fix these, then scan again.` : ""}` });
       } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
       continue;
     }
