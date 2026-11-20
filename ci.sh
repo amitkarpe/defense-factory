@@ -96,6 +96,7 @@ bash "$ROOT/lab/tools/test-reader-role-denies.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-ai-writes-readback.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-ai-path-snapshot.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-try-proof.sh" | tee -a "$OUT/lab-sh.log"
+bash "$ROOT/lab/tools/test-two-accounts.sh" | tee -a "$OUT/lab-sh.log"
 bash "$ROOT/lab/tools/test-emulator-host.sh" | tee -a "$OUT/lab-sh.log"
 node --test "$ROOT/lab/tools/leftovers.test.ts" > "$OUT/leftovers-tests.log" 2>&1 || { tail -40 "$OUT/leftovers-tests.log"; exit 1; }
 
