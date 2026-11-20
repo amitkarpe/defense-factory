@@ -66,3 +66,30 @@ test("a changed list is refused and nothing is written; the right list writes on
   const made = callsMade();
   assert.ok(made.length > 0 && made.every((c) => /^sts get-caller-identity/.test(c)), `only reads of the account: ${made.join(" | ")}`);
 });
+
+const writeCheck = (fixed: string) => writeFileSync(join(root, "containers", "last-check.json"), JSON.stringify({ at: new Date().toISOString(), repo: true, otherRepos: 0, base: BASE,
+  images: [scan("a-old", "Amazon Linux 2"), { ...scan("b-current", baseOs(BASE)), packages: [{ ...scan("x", "").packages[0], fixed }] }] }));
+
+test("the approval is bound to the proposed package versions: a rescan that changes a fixed version is a changed list", async () => {
+  writeCheck("3.0.8-1");
+  const one = await import("../../../bridge/containers.ts?first"); // a module copy of its own: the check is read from the file once per copy
+  const { proposalSet: first } = (await one.containersNow()) as { proposalSet: string };
+  writeCheck("3.0.9-1"); // same image, same tag, same kind, same candidate: only the version in the proposed line differs
+  const { containersNow, startContainerPropose, ContainerRefusal } = await import("../../../bridge/containers.ts?second");
+  const { proposalSet: second } = (await containersNow()) as { proposalSet: string };
+  assert.notEqual(first, second);
+  await assert.rejects(startContainerPropose({ set: first }, "Sample Manager", "TEST"), (e: unknown) => e instanceof ContainerRefusal && e.status === 409);
+});
+
+test("a write that fails half way keeps nothing: all files or none", async () => {
+  const { containersNow, startContainerPropose, ContainerRefusal, PROPOSALS } = await import("../../../bridge/containers.ts?third");
+  const { rmSync } = await import("node:fs");
+  writeCheck("3.0.8-1");
+  const names = readdirSync(PROPOSALS).sort(); // two files from the earlier test
+  assert.equal(names.length, 2);
+  rmSync(PROPOSALS, { recursive: true });
+  mkdirSync(join(PROPOSALS, names[1], "keep"), { recursive: true }); // the second destination is a non-empty directory: its rename must fail
+  const { proposalSet } = (await containersNow()) as { proposalSet: string };
+  await assert.rejects(startContainerPropose({ set: proposalSet }, "Sample Manager", "TEST"), (e: unknown) => e instanceof ContainerRefusal && /Nothing was kept/.test((e as Error).message));
+  assert.deepEqual(readdirSync(PROPOSALS), [names[1]], "no file of this call is left, and no temporary file");
+});

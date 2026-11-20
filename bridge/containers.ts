@@ -5,7 +5,7 @@
 
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
@@ -54,8 +54,9 @@ function lastCheck(): Check | null {
 
 /** The proposed fixes of the last check. The source is this lab's own repo and so is the candidate (a NEW tag; the old tag stays). */
 const fixesOf = (c: Check): FixProposal[] => (c.repo ? c.images.map((i) => proposeFix(i, REPO, true, REPO, c.base)).filter((f) => f.kind !== "none") : []);
-const keyOf = (fixes: FixProposal[]) => fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, candidate: `${f.candidate.repo}:${f.candidate.tag}` }));
-const proposalDigest = (fixes: FixProposal[]): string => createHash("sha256").update(proposalSetText(keyOf(fixes))).digest("hex");
+/** The files an approval would write: the name and the full text of each. The approval is bound to these, so a rescan that changes a package or a version is a changed list. */
+const madeOf = (c: Check, fixes: FixProposal[]) => fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""); return { path: proposalPath(PROPOSALS, file.name), text: file.text }; });
+const proposalDigest = (c: Check, fixes: FixProposal[]): string => createHash("sha256").update(proposalSetText(madeOf(c, fixes).map((m) => ({ tag: m.path, kind: "file", candidate: m.text })))).digest("hex");
 
 /** True when the repo carries this project's tag and this lab's Lab tag. Read on the repo itself, not on a list. */
 async function repoIsOurs(arn: string): Promise<boolean> {
@@ -144,7 +145,7 @@ export async function containersNow() {
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
   return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, otherRepos: c.otherRepos,
     base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}),
-    proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(fixes) };
+    proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(c, fixes) };
 }
 
 export function containerJob(id: string) {
@@ -257,13 +258,23 @@ export async function startContainerPropose(body: { set?: unknown }, who: string
   if (!c || !c.repo) throw new ContainerRefusal(409, "There is no check of this lab's repo yet. Check first.");
   if (Date.now() - Date.parse(c.at) >= FRESH_MS) throw new ContainerRefusal(409, "The last container check is more than an hour old. Check again, then approve.");
   const fixes = fixesOf(c);
-  if (typeof body.set !== "string" || body.set !== proposalDigest(fixes)) throw new ContainerRefusal(409, "The list of proposals changed. Look again, then approve.");
+  if (typeof body.set !== "string" || body.set !== proposalDigest(c, fixes)) throw new ContainerRefusal(409, "The list of proposals changed. Look again, then approve.");
   if (!fixes.length) throw new ContainerRefusal(400, "No image has a proposed fix.");
   // Every name is checked, and no two are the same, before the first file is written: an approval writes all of them or none.
-  const made = fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""); return { path: proposalPath(PROPOSALS, file.name), text: file.text }; });
+  const made = madeOf(c, fixes);
   if (new Set(made.map((m) => m.path)).size !== made.length) throw new ContainerRefusal(409, "Two proposals would have the same file name. Nothing was written.");
   mkdirSync(PROPOSALS, { recursive: true, mode: 0o700 });
-  const files = made.map((m) => { writeFileSync(m.path, m.text, { mode: 0o600 }); return m.path; });
+  // All-or-none: every file is written to a temporary name first, and only when all of them are written are they renamed into place. A failure removes what this call made.
+  const tmp = made.map((m) => `${m.path}.${randomUUID()}.tmp`), placed: string[] = [];
+  try {
+    made.forEach((m, i) => writeFileSync(tmp[i], m.text, { mode: 0o600, flag: "wx" }));
+    made.forEach((m, i) => { renameSync(tmp[i], m.path); placed.push(m.path); });
+  } catch (e) {
+    for (const t of tmp) rmSync(t, { force: true });
+    for (const f of placed) rmSync(f, { force: true });
+    throw new ContainerRefusal(500, `The proposal files could not be written (${(e as Error).message}). Nothing was kept.`);
+  }
+  const files = made.map((m) => m.path);
   const entry = ledger.record({ kind: "container-proposal", mode: "LAB", who, approval, what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`,
     outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
   log(`container proposals written: ${files.length} (${approval})`);
