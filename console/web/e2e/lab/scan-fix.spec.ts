@@ -3,9 +3,9 @@
 // the group of ONE package is asked for and approved, the real `update-packages` fix runs on the lab servers, and the Audit line names it.
 // lab/scan-fix.sh scans again afterwards and diffs the two answers. Runs only from there: DF_E2E_LAB=1, DF_SCANFIX=1, DF_SCANFIX_ANSWER
 // (the saved answer), DF_SCANFIX_PKG (the package) and DF_SCANFIX_OUT (the folder for the pictures and picked.txt).
-// Milestone 5: lab/scan-fix.sh then runs this file again with DF_SCANFIX_AFTER (the answer of the second scan): the second test reads
-// the answer of before and the answer of after on the Notice page, in light and dark, and compares their groups (nothing is fixed there).
-import { writeFileSync } from 'node:fs';
+// Milestone 5: the first test also reads the scan answer in light and dark BEFORE the fix and keeps its groups (groups-before.json). lab/scan-fix.sh then
+// runs this file again with DF_SCANFIX_AFTER (the answer of the second scan): the second test reads that answer in light and dark and compares the groups.
+import { readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { approveNewest, auditIds, auditLine, field, LAB, note, readNotice, signedIn } from './kit.ts';
 
@@ -23,6 +23,45 @@ test.skip(
 const shot = (page: Page, name: string): Promise<Buffer> =>
   page.screenshot({ path: `${OUT}/REAL-${name}.png`, fullPage: true });
 
+/** The fix groups a drawer shows ("openssl → 1:3.2.2-1.amzn2023" and so on), from its "Fix n" fields. Only the first 200 rows of a scan are read. */
+const groupsOf = async (drawer: Locator): Promise<string[]> =>
+  (
+    await drawer
+      .locator('dt', { hasText: /^Fix \d+ · / })
+      .locator('xpath=following-sibling::dd[1]')
+      .allInnerTexts()
+  ).map((t) =>
+    t
+      .replace(/\s+/g, ' ')
+      .replace(/ on \d+ servers? .*$/, '')
+      .trim(),
+  );
+
+/** The answer read in the drawer, light and dark (the look the person chose is saved as the switch in the header saves it, and the page is opened again).
+ * The picture is taller than the screen and the reading is at its top, so the groups show. Returns the drawer (in the look of the last one) and its groups. */
+async function readInBothLooks(
+  page: Page,
+  file: string,
+  when: 'before' | 'after',
+  last: 'light' | 'dark',
+): Promise<{ drawer: Locator; groups: string[] }> {
+  let out: { drawer: Locator; groups: string[] } | undefined;
+  for (const look of last === 'light' ? (['dark', 'light'] as const) : (['light', 'dark'] as const)) {
+    await page.evaluate((value) => localStorage.setItem('df-console-look', value), look);
+    const drawer = await readNotice(page, file);
+    await expect(page.locator('html')).toHaveClass(look === 'dark' ? /dark/ : /^((?!dark).)*$/);
+    await expect(drawer).toContainText('(one per CVE)');
+    out = { drawer, groups: await groupsOf(drawer) };
+    await page.setViewportSize({ width: 1280, height: 1800 });
+    await drawer
+      .getByRole('region', { name: 'What the reader found' })
+      .evaluate((el) => el.scrollIntoView({ block: 'start' }));
+    await page.screenshot({ path: `${OUT}/REAL-5-${when}-${look}.png` });
+    await page.setViewportSize({ width: 1280, height: 720 });
+  }
+  return out!;
+}
+
 test('scan-fix: a real fix closes one finding, and the Audit line names it', async ({ browser }) => {
   test.skip(!!AFTER, 'The re-scan run (DF_SCANFIX_AFTER) only reads the two answers.');
   test.setTimeout(60 * 60_000);
@@ -31,7 +70,9 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
   const known = await auditIds(kishore, /servers? fixed and checked/);
 
   // The scan answer, alone: it reads as a notice (in LIVE the bridge reads it with the scan reader).
-  const drawer = await readNotice(amit, ANSWER);
+  // Milestone 5: read in light and dark first, and keep its groups: after the fix the servers no longer need it, so the answer cannot be read for "before" again.
+  const { drawer, groups: before } = await readInBothLooks(amit, ANSWER, 'before', 'light');
+  writeFileSync(`${OUT}/groups-before.json`, JSON.stringify(before));
   await expect(drawer).toContainText('2 servers need a fix');
   await shot(amit, '1-scan-read');
 
@@ -69,41 +110,14 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
   );
 });
 
-/** The fix groups a drawer shows ("openssl → 1:3.2.2-1.amzn2023" and so on), from its "Fix n" fields. Only the first 200 rows of a scan are read. */
-const groupsOf = async (drawer: Locator): Promise<string[]> =>
-  (
-    await drawer
-      .locator('dt', { hasText: /^Fix \d+ · / })
-      .locator('xpath=following-sibling::dd[1]')
-      .allInnerTexts()
-  ).map((t) =>
-    t
-      .replace(/\s+/g, ' ')
-      .replace(/ on \d+ servers? .*$/, '')
-      .trim(),
-  );
-
 test('scan-fix: a re-scan read on the Notice page shows that finding gone and the others the same, in light and dark', async ({
   browser,
 }) => {
   test.skip(!AFTER, 'Set DF_SCANFIX_AFTER (the second scan answer) to run this (lab/scan-fix.sh does).');
   test.setTimeout(30 * 60_000);
   const amit = await signedIn(browser, 'Amit');
-  const read: Record<string, string[]> = {};
-  for (const [when, file] of [
-    ['before', ANSWER],
-    ['after', AFTER],
-  ] as const)
-    for (const look of ['light', 'dark'] as const) {
-      // The look the person chose, as the switch in the header saves it; the page is then opened again with it.
-      await amit.evaluate((value) => localStorage.setItem('df-console-look', value), look);
-      const drawer = await readNotice(amit, file);
-      await expect(amit.locator('html')).toHaveClass(look === 'dark' ? /dark/ : /^((?!dark).)*$/);
-      await expect(drawer).toContainText('(one per CVE)');
-      read[when] = await groupsOf(drawer);
-      await shot(amit, `5-${when}-${look}`);
-    }
-  const { before, after } = read;
+  const before = JSON.parse(readFileSync(`${OUT}/groups-before.json`, 'utf8')) as string[];
+  const { groups: after } = await readInBothLooks(amit, AFTER, 'after', 'light');
   expect(before.length, 'the first scan shows fix groups').toBeGreaterThan(0);
   const fixed = before.filter((g) => g.startsWith(`${PKG} → `));
   const others = before.filter((g) => !g.startsWith(`${PKG} → `));
