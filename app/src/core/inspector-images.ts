@@ -43,33 +43,42 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
   const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
   if (!report || typeof report !== "object") return failed(base, "The scan did not give an answer that could be read.");
   const status = report.imageScanStatus?.status;
-  if (status !== "COMPLETE") return failed(base, status ? `Inspector has not finished this image (status ${status}).` : "Inspector gave no scan status for this image.");
+  // Enhanced scanning (Inspector) reports "ACTIVE" for an image it scans and keeps scanning; the basic scanner reports "COMPLETE". Both are an answer.
+  if (status !== "COMPLETE" && status !== "ACTIVE") return failed(base, status ? `Inspector has not finished this image (status ${status}).` : "Inspector gave no scan status for this image.");
   const list = report.imageScanFindings?.enhancedFindings;
   // No list at all is not an empty list: only an array says "Inspector looked and these are all".
   if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");
   if (report.nextToken) return failed(base, "Inspector's answer is cut short (more pages exist): it is not counted, so it is not clean.");
-  const counts = zero(), byPkg = new Map<string, VulnPackage>();
+  const counts = zero(), byPkg = new Map<string, VulnPackage>(), seen = new Map<string, { sev: Sev; fixed: string }[]>();
   let platform = "";
   for (const f of list) {
     if (f?.status && f.status !== "ACTIVE") continue;
     const pkgs = f?.packageVulnerabilityDetails?.vulnerablePackages;
-    if (!f || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some((p) => !p?.name))
+    // A finding with no vulnerability id could not be compared with a candidate's findings later: it is unread, not counted.
+    if (!f || !Array.isArray(pkgs) || pkgs.length === 0 || pkgs.some((p) => !p?.name) || !f.packageVulnerabilityDetails?.vulnerabilityId)
       return failed(base, "A finding of this image could not be read: the image is not counted, so it is not clean.");
     platform ||= f.resources?.[0]?.details?.awsEcrContainerImage?.platform ?? "";
-    const s = sevOf(f.severity), cve = f.packageVulnerabilityDetails?.vulnerabilityId;
+    const s = sevOf(f.severity), cve = f.packageVulnerabilityDetails.vulnerabilityId;
+    counts[s]++; // one finding is one vulnerability, however many libraries it names
     for (const p of pkgs) {
-      counts[s]++;
       const installed = `${p.epoch ? `${p.epoch}:` : ""}${p.version ?? ""}${p.release ? `-${p.release}` : ""}`;
       const fixed = p.fixedInVersion ?? "";
       const key = `${p.name}|${installed}`, cur = byPkg.get(key);
-      if (!cur) byPkg.set(key, { name: p.name!, installed, fixed, count: 1, worst: s, cves: cve ? [cve] : [] });
+      seen.set(key, [...(seen.get(key) ?? []), { sev: s, fixed }]);
+      if (!cur) byPkg.set(key, { name: p.name!, installed, fixed, count: 1, worst: s, cves: [cve] });
       else {
         cur.count++;
         cur.worst = worse(cur.worst, s);
-        if (cve && !cur.cves!.includes(cve)) cur.cves!.push(cve);
-        if (fixed) cur.fixed = cur.fixed ? stricter(cur.fixed, fixed) : fixed;
+        if (!cur.cves!.includes(cve)) cur.cves!.push(cve);
       }
     }
+  }
+  // The version to reach is tied to the critical and high findings of the library (all findings when it has none): every one of them must name a fix, or no version is offered
+  // (a fix for a low finding is never offered as the fix for a critical one).
+  for (const [key, row] of byPkg) {
+    const all = seen.get(key)!, urgent = all.filter((x) => x.sev === "CRITICAL" || x.sev === "HIGH");
+    const rel = urgent.length ? urgent : all;
+    row.fixed = rel.every((x) => x.fixed) ? rel.map((x) => x.fixed).reduce((a, b) => stricter(a, b)) : "";
   }
   const packages = [...byPkg.values()].sort((a, b) => ORDER.indexOf(a.worst) - ORDER.indexOf(b.worst) || b.count - a.count || a.name.localeCompare(b.name));
   return { ...base, source: "Inspector", os: osOf(platform), scanned: true, counts, total: ORDER.reduce((n, k) => n + counts[k], 0), packages };

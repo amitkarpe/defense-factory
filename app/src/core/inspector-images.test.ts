@@ -66,3 +66,28 @@ test("the OS comes only from a platform that is known", () => {
   assert.equal(osOf("DEBIAN_12"), "");
   assert.equal(osOf(undefined), "");
 });
+
+test("an image Inspector scans with enhanced scanning (status ACTIVE) is read", () => {
+  const s = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")], "ACTIVE"));
+  assert.equal(s.scanned, true);
+  assert.equal(s.total, 1);
+});
+
+test("one finding that names two libraries is one vulnerability, and each library keeps its row", () => {
+  const two: InspectorFinding = finding("CVE-1", "libx", "1.0", "1.1", "HIGH");
+  two.packageVulnerabilityDetails!.vulnerablePackages!.push({ name: "liby", version: "2.0", release: "1.amzn2023", epoch: 0, fixedInVersion: "2.1" });
+  const s = read(report([two]));
+  assert.deepEqual([s.total, s.counts.HIGH, s.packages.length], [1, 1, 2]);
+});
+
+test("a finding with no vulnerability id is unread, never counted", () => {
+  const s = read(report([finding("", "zlib", "1.2", "1.3", "HIGH")]));
+  assert.equal(s.scanned, false);
+});
+
+test("a fixed version of a low finding is not offered as the fix of a critical one", () => {
+  const s = read(report([finding("CVE-1", "libz", "1.0", undefined, "CRITICAL"), finding("CVE-2", "libz", "1.0", "1.5", "LOW")]));
+  assert.deepEqual(s.packages.map((p) => [p.worst, p.fixed]), [["CRITICAL", ""]]);
+  const t = read(report([finding("CVE-1", "libz", "1.0", "1.4", "CRITICAL"), finding("CVE-3", "libz", "1.0", "1.6", "HIGH"), finding("CVE-2", "libz", "1.0", undefined, "LOW")]));
+  assert.equal(t.packages[0].fixed.includes("1.6"), true);
+});
