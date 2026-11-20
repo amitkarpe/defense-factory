@@ -37,10 +37,11 @@ calls() { wc -l < "$T/calls.log" | tr -d ' '; }
 # 1. The row. Ports from the table, AI off for lab2 only.
 out="$(DF_LAB_NAME=lab2 node "$LAB_DIR/tools/lab-name.ts" shell)"
 grep -q '^LAB=lab2$' <<< "$out" && grep -q '^STACK=defense-factory-lab-lab2$' <<< "$out" && grep -q '^AI=off$' <<< "$out" || fail "lab2 does not resolve with AI off: $out"
-for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).labs).filter((l) => l !== "lab2").join(" "))' "$LAB_DIR/labs.json"); do
+for lab in $(node -e 'console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1], "utf8")).labs).filter((l) => l !== "lab2" && l !== "amit").join(" "))' "$LAB_DIR/labs.json"); do
   DF_LAB_NAME="$lab" node "$LAB_DIR/tools/lab-name.ts" shell | grep -q '^AI=on$' || fail "lab $lab does not have the AI on"
 done
-ok "lab2 is in lab/labs.json with its own ports and the AI off; every other lab has the AI on"
+DF_LAB_NAME=amit node "$LAB_DIR/tools/lab-name.ts" shell | grep -q '^AI=off$' || fail "lab amit does not have the AI off"
+ok "lab2 and amit are in lab/labs.json with their own ports and the AI off; every other lab has the AI on"
 
 # 2. The bridge. Lab 2: no AWS call at all (not even a sign-in check); the gate and agentProblem() say the AI is off.
 reset
