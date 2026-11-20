@@ -34,6 +34,8 @@ export const BRIDGE_OPERATIONS = {
   'cost-tidy': { path: '/api/costs/tidy', readOnly: false },
   'container-check': { path: '/api/containers/check', readOnly: true },
   'container-rebuild': { path: '/api/containers/rebuild', readOnly: false },
+  // Goal E (#533): an approved fix becomes a proposed Dockerfile change, written as a file in a DF-owned folder. No push, no pull request.
+  'container-propose': { path: '/api/containers/propose', readOnly: false },
   'function-check': { path: '/api/functions/check', readOnly: true },
   'function-fix': { path: '/api/functions/fix', readOnly: false },
   // The fix run of a notice (slice 5). Recording a notice only reads: it writes the drop's log line, changes no server.

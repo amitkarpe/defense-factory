@@ -367,6 +367,8 @@ export interface Containers {
   base?: string | null; offers?: RebuildTarget[]; set?: string; fresh?: boolean; proof?: ContainerProof;
   /** Goal E (#533): one proposed fix per image with a critical or high finding (text only, nothing is built), and the verdict on each candidate that was scanned. */
   proposals?: { tag: string; kind: string; text: string; candidate: string }[];
+  /** The exact list of proposals that the page shows: an approval covers this list, and a changed list is refused. */
+  proposalSet?: string;
   candidates?: { candidate: string; source: string; verdict: "better" | "not-better" | "unread"; text: string }[];
 }
 export interface ContainerJob { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }

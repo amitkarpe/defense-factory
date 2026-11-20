@@ -5,9 +5,11 @@
 
 import { execFile } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
+import { proposalFile, proposalPath, proposalSetText } from "../app/src/core/image-proposal.ts";
 import { alasAdvisoryOf, alasFixedOf, feedReason, feedStaleDays } from "../app/src/core/alas.ts";
 import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, dbProblem, packageRows, provenImages, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, withDbCheck,
   type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
@@ -30,6 +32,8 @@ const DAYS = 7;   // the next check is due in 7 days
 const FRESH_MS = 60 * 60_000;
 /** What the Approve covers: the exact images (tag and digest) and the base. */
 const setDigest = (targets: RebuildTarget[]): string => createHash("sha256").update(rebuildSetText(targets)).digest("hex");
+/** Goal E (#533): the ONE folder that proposed Dockerfile changes are written to, next to the lab's log. Nothing else is written, and nothing is pushed. */
+export const PROPOSALS = process.env.DF_PROPOSALS_DIR ?? join(dirname(ledger.LEDGER_FILE), "proposals");
 /** This lab's own repo. A name that another lab or another project could not have. */
 export const REPO = `defense-factory-${LAB.name}-images`;
 
@@ -47,6 +51,12 @@ function lastCheck(): Check | null {
   if (last === undefined) { try { last = JSON.parse(readFileSync(LAST, "utf8")) as Check; } catch { last = null; } }
   return last;
 }
+
+/** The proposed fixes of the last check. The source is this lab's own repo and so is the candidate (a NEW tag; the old tag stays). */
+const fixesOf = (c: Check): FixProposal[] => (c.repo ? c.images.map((i) => proposeFix(i, REPO, true, REPO, c.base)).filter((f) => f.kind !== "none") : []);
+/** The files an approval would write: the name and the full text of each. The approval is bound to these, so a rescan that changes a package or a version is a changed list. */
+const madeOf = (c: Check, fixes: FixProposal[]) => fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""); return { path: proposalPath(PROPOSALS, file.name), text: file.text }; });
+const proposalDigest = (c: Check, fixes: FixProposal[]): string => createHash("sha256").update(proposalSetText(madeOf(c, fixes).map((m) => ({ tag: m.path, kind: "file", candidate: m.text })))).digest("hex");
 
 /** True when the repo carries this project's tag and this lab's Lab tag. Read on the repo itself, not on a list. */
 async function repoIsOurs(arn: string): Promise<boolean> {
@@ -131,10 +141,11 @@ export async function containersNow() {
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   const base = { repo: REPO, due: nextDue(c?.at, new Date(), DAYS), ...(running ? { job: { id: running[0] } } : {}) };
   if (!c) return { ...base, checked: false as const };
-  const offers = c.repo ? rebuildTargets(c.images, c.base) : [];
+  const offers = c.repo ? rebuildTargets(c.images, c.base) : [], fixes = fixesOf(c);
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
   return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, otherRepos: c.otherRepos,
-    base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}) };
+    base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}),
+    proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(c, fixes) };
 }
 
 export function containerJob(id: string) {
@@ -236,6 +247,39 @@ async function rebuildOne(t: RebuildTarget, oldFull: string, repoUri: string, to
     if (db.problem) after = { ...readTrivy(null, t.newTag, newDigest, new Date().toISOString(), true), error: db.problem };
   } catch (e) { after = { ...readTrivy(null, t.newTag, newDigest, new Date().toISOString(), true), error: clean((e as Error).message) }; }
   return { newDigest, after, db: db.updated ?? "" };
+}
+
+/** Goal E: one Approve turns the proposals the page showed into proposed Dockerfile changes: ONE text file each, in the DF-owned proposals folder. Nothing else:
+ *  no push, no pull request, no write to AWS or to any other repository. A person opens the pull request. It is quick, so it has no job. */
+export async function startContainerPropose(body: { set?: unknown }, who: string, approval: Approval) {
+  await checkAccount(true);
+  if (containersBusy()) throw new ContainerRefusal(409, "A check or a rebuild is already running.");
+  const c = lastCheck();
+  if (!c || !c.repo) throw new ContainerRefusal(409, "There is no check of this lab's repo yet. Check first.");
+  if (Date.now() - Date.parse(c.at) >= FRESH_MS) throw new ContainerRefusal(409, "The last container check is more than an hour old. Check again, then approve.");
+  const fixes = fixesOf(c);
+  if (typeof body.set !== "string" || body.set !== proposalDigest(c, fixes)) throw new ContainerRefusal(409, "The list of proposals changed. Look again, then approve.");
+  if (!fixes.length) throw new ContainerRefusal(400, "No image has a proposed fix.");
+  // Every name is checked, and no two are the same, before the first file is written: an approval writes all of them or none.
+  const made = madeOf(c, fixes);
+  if (new Set(made.map((m) => m.path)).size !== made.length) throw new ContainerRefusal(409, "Two proposals would have the same file name. Nothing was written.");
+  mkdirSync(PROPOSALS, { recursive: true, mode: 0o700 });
+  // All-or-none: every file is written to a temporary name first, and only when all of them are written are they renamed into place. A failure removes what this call made.
+  const files = made.map((m) => m.path), tmp = made.map((m) => `${m.path}.${randomUUID()}.tmp`), placed: string[] = [];
+  let entry: ReturnType<typeof ledger.record>;
+  try {
+    made.forEach((m, i) => writeFileSync(tmp[i], m.text, { mode: 0o600, flag: "wx" }));
+    made.forEach((m, i) => { renameSync(tmp[i], m.path); placed.push(m.path); });
+    // The log line is part of the same all-or-none: if it cannot be written, the files are removed too (a change is never left without its log line).
+    entry = ledger.record({ kind: "container-proposal", mode: "LAB", who, approval, what: `Write ${files.length === 1 ? "one proposed Dockerfile change" : `${files.length} proposed Dockerfile changes`} for ${fixes.map((f) => f.source.tag).join(", ")}`,
+      outcome: `Written as ${files.length === 1 ? "a file" : "files"} in the DF-owned folder: ${files.join(", ")}. Nothing was pushed, no pull request was opened, and no other repository was written. A person opens the pull request.` });
+  } catch (e) {
+    for (const t of tmp) rmSync(t, { force: true });
+    for (const f of placed) rmSync(f, { force: true });
+    throw new ContainerRefusal(500, `The proposal files could not be written (${(e as Error).message}). Nothing was kept.`);
+  }
+  log(`container proposals written: ${files.length} (${approval})`);
+  return { files, entryId: entry.id };
 }
 
 /** One Approve: rebuild the listed images of this lab's own repo on the newest Amazon Linux 2023 base as NEW tags, one at a time, then scan again and compare with the Amazon Linux advisories. */

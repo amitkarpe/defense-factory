@@ -7,6 +7,7 @@ import { FIX, type FixId } from '../../../../app/src/core/rules.ts';
 import { readImport } from '../../../../app/src/core/transfer.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { Refusal } from '../../kernel/auth.ts';
+import { writeProposal } from '../../kernel/proposals.ts';
 import { FIX_COMMANDS, FIX_SAMPLE, windowOf } from './fixes.ts';
 import { change, check, DECIDE, fields, nothing, seen, text } from './kinds.ts';
 import type { RequestView } from '../../kernel/journal.ts';
@@ -94,6 +95,12 @@ export const containerRebuild = change(
   (raw) => ({ set: seen(raw) }),
   () => 'containers:rebuild on the newest base',
 );
+// Goal E (#533): the approved proposals of the Containers card become proposed Dockerfile changes, as files in a DF-owned folder.
+export const containerPropose = change(
+  'container-propose',
+  (raw) => ({ set: seen(raw) }),
+  () => 'containers:write proposed Dockerfile changes as files',
+);
 export const functionCheck = check('function-check', 'functions:check');
 export const functionFix = change(
   'function-fix',
@@ -126,6 +133,7 @@ export const COMMANDS = [
   costTidy,
   containerCheck,
   containerRebuild,
+  containerPropose,
   functionCheck,
   functionFix,
   ...FIX_COMMANDS,
@@ -162,6 +170,11 @@ export const OPERATIONS_MOCK: Provider = {
   'container-rebuild': {
     apply: (input) => Promise.resolve(sampleOps.containerRebuild((input as { set: string }).set)),
   },
+  // MOCK writes ONE file per proposal into the proposals folder next to the sample's own data, and nothing else.
+  'container-propose': {
+    apply: (input) =>
+      Promise.resolve(sampleOps.containerPropose((input as { set: string }).set, writeProposal)),
+  },
   'function-check': { apply: () => Promise.resolve(sampleOps.functionCheck()) },
   'function-fix': {
     apply: (input) => Promise.resolve(sampleOps.functionFix((input as { set: string }).set)),
@@ -186,6 +199,7 @@ const NAMES: Record<string, string> = {
   'operations.cost-tidy': 'Delete leftovers',
   'operations.container-check': 'Check the container images',
   'operations.container-rebuild': 'Rebuild container images',
+  'operations.container-propose': 'Write proposed Dockerfile changes as files',
   'operations.function-check': 'Check the functions',
   'operations.function-fix': 'Fix functions',
   'operations.notice-drop': 'Record and match a notice',
