@@ -114,6 +114,13 @@ if [ -n "$TEARDOWN" ]; then
   exit 0
 fi
 
+# Goal D: before anything is made, one read-only look at everything this run needs (network, route to Systems Manager, instance profile, image, quota, ports).
+# A gap is a STOP with the whole list, so a run never fails one missing piece at a time.
+say "0/6 Preflight (read-only): everything this run needs, listed at once"
+"$HERE/preflight.sh" > "$LOGS/preflight.log" 2>&1 && pf=0 || pf=$?
+sed 's/^/    /' "$LOGS/preflight.log"
+[ "$pf" = 0 ] || fail "the preflight found a gap (list above, and in $LOGS/preflight.log). Nothing was made."
+
 if [ "$(stack)" = "NONE" ]; then
   say "1/6 Making the lab servers (5 to 10 minutes)"
   OWN=1

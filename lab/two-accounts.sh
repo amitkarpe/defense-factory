@@ -67,6 +67,17 @@ unset LAB_ACCT AMIT_ACCT
 EV="${OUT:-$HOME/.AGENTS-temp/defense-factory/d-m4/$(TZ=Asia/Singapore date +%Y%m%d-%H%M%S)}"
 mkdir -p "$(dirname "$EV")" && mkdir "$EV" 2>/dev/null || die "$EV already exists or cannot be made. Use a new folder."
 mkdir "$EV/page"
+amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" DF_LAB_VPC_NAME=amit-lab DF_LAB_SUBNET_NAME=public DF_LAB_INSTANCE_PROFILE=AmazonSSMRoleForInstancesQuickSetup "$@"; }
+# Step 0, before anything is made: the read-only preflight of both accounts, all gaps at once (lab/preflight.sh). Each account must have no stack of its own yet.
+export DF_PREFLIGHT_NEW_STACK=1
+pf_lab=0; pf_amit=0
+DF_LAB_NAME=main "$HERE/preflight.sh" > "$EV/preflight-lab.txt" 2>&1 || pf_lab=1
+amit_env env DF_LAB_NAME=amit "$HERE/preflight.sh" > "$EV/preflight-amit.txt" 2>&1 || pf_amit=1
+if [ "$pf_lab$pf_amit" != "00" ]; then
+  cat "$EV/preflight-lab.txt" "$EV/preflight-amit.txt" | sed 's/^/    /'
+  die "the preflight found a gap (the list above; $EV/preflight-*.txt). Nothing was made."
+fi
+say "0 preflight: no gap in either account (preflight-lab.txt, preflight-amit.txt)"
 STEPS_FILE="$EV/STEPS.txt"
 : > "$EV/negative-cases.txt"
 BAD=0
@@ -87,7 +98,6 @@ stop_console() { # stop_console <pid>
 to() { local f="$1"; shift; "$@" > "$f" 2>&1; } # to <file> <command...>: the command's output goes to a log
 # amit has no default network and no base stack: its own VPC "amit-lab", subnet "public" and the existing SSM instance profile of its
 # Quick Setup (names, not ids; the profile only has AmazonSSMManagedInstanceCore, like our own base) carry the lab servers. No IAM change in amit.
-amit_env() { DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE="$AMIT_FILE" DF_LAB_VPC_NAME=amit-lab DF_LAB_SUBNET_NAME=public DF_LAB_INSTANCE_PROFILE=AmazonSSMRoleForInstancesQuickSetup "$@"; }
 PAGE_HT=""
 
 # What amit must look like afterwards: this run's stack NONE, no instance, no volume, exactly the 2 old snapshots (by id), nothing else.
