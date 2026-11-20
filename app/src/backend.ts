@@ -2,7 +2,7 @@
 // sample data inside the browser, or the local bridge to the personal lab.
 
 import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
-import { isScan, matchScan } from "./core/oss.ts";
+import { isScan, matchScan, SCAN_ALONE } from "./core/oss.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
@@ -196,7 +196,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       // Sample data reads tables only: the real reason comes first for a picture or a text notice (validation #64).
       // A scan answer (Goal C, milestone 3) is read alone: the scanner decides who is affected, so it has no version maths to merge with a notice's rows.
       const scan = inputs.length === 1 && !pilot && isScan(inputs[0].text) ? matchScan(inputs[0].text) : null;
-      if (!scan && inputs.some((f) => isScan(f.text))) throw new Error("A scan answer is read alone. Drop it by itself, on sample data.");
+      if (!scan && inputs.some((f) => isScan(f.text))) throw new Error(SCAN_ALONE);
       const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT_SAMPLE}`] }
         : isTableFile(f.name, f.text) ? parseAdvisory(f.text, f.name) : { items: [], problems: [`${f.name}: ${TEXT_IN_LAB}`] }));
       const result = scan ? { items: scan.items, problems: [] as string[] } : mergeAdvisories(perFile);
@@ -218,7 +218,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
         outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
-        answers: pilotAnswers ?? inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
+        answers: pilotAnswers ?? inputs.map((f, i) => ({ file: f.name, rows: [], items: (scan ? scan.items : perFile[i].items).slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
       // A promoted fix type (validation #91/5): the lab may start it by itself; sample data never does. The page says why it waits.
       const promoted = lastPromotion(readLedger(store), "package", "MOCK");
       const auto = promoted?.kind === "promoted" && match.groups.length ? { skipped: autoPick(match.groups, promoted.earned?.limit ?? DEFAULT_LIMIT).why || SAMPLE_NO_AUTO } : null;

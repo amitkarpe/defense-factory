@@ -113,3 +113,6 @@ export function matchScan(text: string): { items: AdvisoryItem[]; match: MatchRe
   const items = itemsFromFindings(scan.rows);
   return { items, match: matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER }))) };
 }
+
+/** Sample data: a scan answer is read alone, and its record is too. */
+export const SCAN_ALONE = "A scan answer is read alone. Drop it by itself, on sample data.";

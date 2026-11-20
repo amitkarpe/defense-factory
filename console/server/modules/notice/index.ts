@@ -31,7 +31,7 @@ import {
   SAMPLE_FILE_NAME,
   SAMPLE_SERVERS,
 } from '../../../../app/src/core/samplenotice.ts';
-import { isScan, matchScan, SCANNER_SOURCE } from '../../../../app/src/core/oss.ts';
+import { isScan, matchScan, SCAN_ALONE, SCANNER_SOURCE } from '../../../../app/src/core/oss.ts';
 import { MAX_EML_BYTES, parseMail } from '../../../../app/src/core/eml.ts';
 import { isXlsx, xlsxToCsv } from '../../../../app/src/core/xlsx.ts';
 import type { Bridge } from '../../kernel/bridge.ts';
@@ -293,8 +293,11 @@ export const SCAN_SOURCE_LINE = `${SCANNER_SOURCE} scan, not a notice file.`;
 function readScan(name: string, text: string, order: number): NoticeRow {
   try {
     const { items, match } = matchScan(text);
+    const critical = criticalCves(items, new Map());
     return {
-      ...rowOf(name, order, items.length, match.groups, match.notHere, [], personOf(match), () => ''),
+      ...rowOf(name, order, items.length, match.groups, match.notHere, [], personOf(match), (g) =>
+        criticalWhy(g.cves, critical),
+      ),
       source: SCAN_SOURCE_LINE,
     };
   } catch (e) {
@@ -543,6 +546,8 @@ export function noticeModule(source?: Source): ServerModule {
         async (c) => {
           if (live) throw new Refusal(409, IN_LIVE);
           const { files, many } = filesOf(await c.req.json().catch(() => undefined));
+          // A scan answer is read alone (the record of it is): never offer a Record that is sure to fail.
+          if (files.length > 1 && files.some((f) => isScan(f.text))) throw new Refusal(400, SCAN_ALONE);
           const inv = pilot ? pilotInventory() : null;
           const reader = c.var.actor.role === READER.role;
           const rows: NoticeRow[] = [];

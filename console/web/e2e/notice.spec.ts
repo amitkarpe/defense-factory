@@ -918,3 +918,31 @@ test('Notice: a Trivy scan that was cut short is refused with its own words, nev
   await expect(found).toContainText('The scan answer was cut short');
   await expect(found).not.toContainText('Nothing to fix');
 });
+
+test('Notice: a scan with a critical finding says so before recording, and a scan with another file is refused', async ({
+  page,
+}) => {
+  await open(page, '/notice');
+  await page.getByRole('button', { name: 'Read a notice' }).click();
+  const drawer = page.getByRole('dialog');
+  const input = drawer.getByLabel('Or choose a file (CSV, JSON or text), or several files (Excel too)');
+  const scan = {
+    name: 'critical.oss.txt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      'oss-scanned 1 9\noss-finding CVE-2025-31498 CRITICAL curl 0:8.3.0-1 0:8.5.0-1\noss-end 1\n',
+    ),
+  };
+  await input.setInputFiles(scan);
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  const found = drawer.getByRole('region', { name: 'What the reader found' });
+  await expect(found).toContainText('It needs two approvals.');
+  // A scan and another file in one read: refused, so no Record is offered that would fail.
+  await input.setInputFiles([
+    scan,
+    { name: 'a.csv', mimeType: 'text/csv', buffer: Buffer.from('cve,package\n') },
+  ]);
+  await drawer.getByRole('button', { name: 'Read', exact: true }).click();
+  await expect(drawer).toContainText('A scan answer is read alone');
+  await expect(drawer.getByRole('button', { name: 'Record it to fix it' })).toHaveCount(0);
+});
