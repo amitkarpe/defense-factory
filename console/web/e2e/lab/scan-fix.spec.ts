@@ -3,13 +3,16 @@
 // the group of ONE package is asked for and approved, the real `update-packages` fix runs on the lab servers, and the Audit line names it.
 // lab/scan-fix.sh scans again afterwards and diffs the two answers. Runs only from there: DF_E2E_LAB=1, DF_SCANFIX=1, DF_SCANFIX_ANSWER
 // (the saved answer), DF_SCANFIX_PKG (the package) and DF_SCANFIX_OUT (the folder for the pictures and picked.txt).
+// Milestone 5: lab/scan-fix.sh then runs this file again with DF_SCANFIX_AFTER (the answer of the second scan): the second test reads
+// the answer of before and the answer of after on the Notice page, in light and dark, and compares their groups (nothing is fixed there).
 import { writeFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import { approveNewest, auditIds, auditLine, field, LAB, note, readNotice, signedIn } from './kit.ts';
 
 const OUT = process.env.DF_SCANFIX_OUT ?? '';
 const ANSWER = process.env.DF_SCANFIX_ANSWER ?? '';
 const PKG = process.env.DF_SCANFIX_PKG ?? '';
+const AFTER = process.env.DF_SCANFIX_AFTER ?? '';
 
 test.skip(
   !LAB || !process.env.DF_SCANFIX || !OUT || !ANSWER || !PKG,
@@ -21,6 +24,7 @@ const shot = (page: Page, name: string): Promise<Buffer> =>
   page.screenshot({ path: `${OUT}/REAL-${name}.png`, fullPage: true });
 
 test('scan-fix: a real fix closes one finding, and the Audit line names it', async ({ browser }) => {
+  test.skip(!!AFTER, 'The re-scan run (DF_SCANFIX_AFTER) only reads the two answers.');
   test.setTimeout(60 * 60_000);
   const amit = await signedIn(browser, 'Amit');
   const kishore = await signedIn(browser, 'Kishore');
@@ -62,5 +66,66 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
   writeFileSync(
     `${OUT}/picked.txt`,
     `package: ${PKG}\ngroup: ${label}\naudit line: ${text.replace(/\s+/g, ' ')}\n\nproof:\n${proofText}\n`,
+  );
+});
+
+/** The fix groups a drawer shows ("openssl → 1:3.2.2-1.amzn2023" and so on), from its "Fix n" fields. Only the first 200 rows of a scan are read. */
+const groupsOf = async (drawer: Locator): Promise<string[]> =>
+  (
+    await drawer
+      .locator('dt', { hasText: /^Fix \d+ · / })
+      .locator('xpath=following-sibling::dd[1]')
+      .allInnerTexts()
+  ).map((t) =>
+    t
+      .replace(/\s+/g, ' ')
+      .replace(/ on \d+ servers? .*$/, '')
+      .trim(),
+  );
+
+test('scan-fix: a re-scan read on the Notice page shows that finding gone and the others the same, in light and dark', async ({
+  browser,
+}) => {
+  test.skip(!AFTER, 'Set DF_SCANFIX_AFTER (the second scan answer) to run this (lab/scan-fix.sh does).');
+  test.setTimeout(30 * 60_000);
+  const amit = await signedIn(browser, 'Amit');
+  const read: Record<string, string[]> = {};
+  for (const [when, file] of [
+    ['before', ANSWER],
+    ['after', AFTER],
+  ] as const)
+    for (const look of ['light', 'dark'] as const) {
+      // The look the person chose, as the switch in the header saves it; the page is then opened again with it.
+      await amit.evaluate((value) => localStorage.setItem('df-console-look', value), look);
+      const drawer = await readNotice(amit, file);
+      await expect(amit.locator('html')).toHaveClass(look === 'dark' ? /dark/ : /^((?!dark).)*$/);
+      await expect(drawer).toContainText('(one per CVE)');
+      read[when] = await groupsOf(drawer);
+      await shot(amit, `5-${when}-${look}`);
+    }
+  const { before, after } = read;
+  expect(before.length, 'the first scan shows fix groups').toBeGreaterThan(0);
+  const fixed = before.filter((g) => g.startsWith(`${PKG} → `));
+  const others = before.filter((g) => !g.startsWith(`${PKG} → `));
+  expect(fixed, `the group of ${PKG} is in the first scan`).not.toHaveLength(0);
+  expect(
+    after.filter((g) => g.startsWith(`${PKG} → `)),
+    `the group of ${PKG} is gone`,
+  ).toEqual([]);
+  expect(others.length, 'a package that was not fixed is in the first scan').toBeGreaterThan(0);
+  for (const g of others) expect(after, `${g} stays`).toContain(g);
+  writeFileSync(
+    `${OUT}/picked-rescan.txt`,
+    [
+      `package fixed: ${PKG}`,
+      `groups before (${before.length}): ${before.join(' | ')}`,
+      `groups after (${after.length}): ${after.join(' | ')}`,
+      `gone: ${fixed.join(' | ')}`,
+      `not fixed, still there: ${others[0]}`,
+      `unchanged: ${others.length} of ${others.length} other groups`,
+      `new in after: ${after.filter((g) => !before.includes(g)).join(' | ') || 'none'}`,
+      'Groups are compared inside the first 200 rows of a scan answer (its cap).',
+      '',
+    ].join('\n'),
   );
 });

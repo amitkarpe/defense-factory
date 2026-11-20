@@ -1,5 +1,5 @@
 #!/bin/bash
-# Defense Factory: Goal C, milestone 4 (#444). A real fix closes exactly one scanner finding, with nobody clicking.
+# Defense Factory: Goal C, milestones 4 and 5 (#444). A real fix closes exactly one scanner finding, with nobody clicking.
 #
 #   lab/scan-fix.sh --lab main --pkg curl-minimal            Prints the plan and starts nothing (exit 0).
 #   lab/scan-fix.sh --lab main --pkg curl-minimal --run      The real run, in the personal lab (profile lab).
@@ -10,7 +10,8 @@
 # Notice page, Record, ask for the one package group, approve once, the real fix runs, the Audit line names it
 # (console/web/e2e/lab/scan-fix.spec.ts) -> scan again -> diff the two answers: exactly the rows of that package are gone -> delete the lab
 # and read it back (only a stack this run made). The teardown runs even when a step fails. Not part of lab/e2e.sh: it is its own run.
-# Evidence: scan-before.txt, scan-after.txt, diff.txt, picked.txt (the Audit line and its proof), REAL-*.png, STEPS.txt, logs/.
+# Goal C M5: before the teardown the same console reads scan-before and scan-after on the Notice page, light and dark (REAL-5-*.png): that package's group is gone, the others stay (picked-rescan.txt).
+# Evidence: scan-before.txt, scan-after.txt, diff.txt, picked.txt (the Audit line and its proof), picked-rescan.txt, REAL-*.png, STEPS.txt, logs/.
 set -uo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -165,6 +166,12 @@ print(f"# gone {len(gone)} ({pkg}), new {len(new)} (from the cut tail), capped {
 if bad: print("# FAIL:", "; ".join(bad)); sys.exit(1)
 PY
 say "    $(tail -1 "$OUT/diff.txt")"
+
+say "    The console reads both answers, light and dark (the lab console is still up)"
+(cd "$ROOT/console/web" && DF_E2E_LAB=1 DF_SCANFIX=1 DF_SCANFIX_OUT="$OUT" DF_SCANFIX_ANSWER="$OUT/scan-before.txt" DF_SCANFIX_AFTER="$OUT/scan-after.txt" DF_SCANFIX_PKG="$PKG" \
+  DF_CONSOLE_PORT="$PAGE_PORT" DF_E2E_PEOPLE="$HT_OUT/test-people.json" DF_E2E_OUT="$LOGS/playwright-rescan" \
+  npx playwright test -c playwright.lab.config.ts e2e/lab/scan-fix.spec.ts) 2>&1 | tee "$LOGS/browser-rescan.log"
+[ "${PIPESTATUS[0]}" = 0 ] || fail "the console did not show the fix in the re-scan (see $LOGS/browser-rescan.log)."
 
 say "6/6 Teardown"
 teardown || exit 1
