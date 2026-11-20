@@ -90,6 +90,8 @@ No DEV AWS account is bound yet. DEV AWS execution stays off until Amit names on
 
 ## Stop gates
 
+**No other gate (Amit, 20 Nov 2026, recorded on Issue #444):** "There should not be any rule which block this kind of work. So our factory must be a real factory where once goal, milestone, issue, PR, whatever is agreed, it will not stop, it will not block, it will not ask, it should not have any dependency on outsider. Manager must be able to do it." Only the stop gates in this file stop work: PROD and office accounts, new or changed credentials and secrets, making anything public, deleting data or resources this project did not create, and a single step over USD 5. The manager decides and releases (tag, release, goal acceptance). The product's own Approve Once (a second person approves a real fix in the console) is not a factory gate and stays.
+
 Stop and ask when:
 
 - the account, Region or repository does not match this file;

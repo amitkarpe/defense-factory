@@ -2,7 +2,7 @@
 
 **Goal C ([#444](https://github.com/amitkarpe/defense-factory/issues/444)): the Trivy scan of a server is read on the console like a notice. One approved fix closes one finding on the real lab servers. A second scan, read on the same page, shows that finding gone and the others the same.**
 
-Tag candidate: the merge of this close-out. No tag is made here; the tag waits for Amit's look at the pictures (release protocol, step 3).
+Tagged by the manager at the merge of this close-out (`b42a229`), private, 20 Nov 2026 (release protocol, step 4).
 
 **A person can now** (each step proven in the personal lab, `main`)
 - Drop a **scan answer** on the Notice page. It reads as a notice: fix groups, "N servers need a fix", and the source named as "Trivy (open source) scan, not a notice file". *M3, M4.*
