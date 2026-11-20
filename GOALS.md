@@ -9,14 +9,14 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-**The order (Amit, 20 Nov 2026 11:57 SGT: "lets finish all goals first then start video"):** **F → C → D → Linux → V (the training video and its release).** Goal V's milestones 1 to 3 are done; milestones 4 and 5 wait until C, D and Linux are done.
+**The order (Amit, 20 Nov 2026 11:57 SGT: "lets finish all goals first then start video"):** **F → C → D → Linux → V (the training video and its release).** Goal V's milestones 1 to 3 are done; milestones 4 and 5 wait until C, D and Linux are done. **Target (Amit, 12:20 SGT "it can be faster"): all done by Sun 22 Nov 2026.** Lanes run in parallel except the real-account lab runs, which never overlap.
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
 | 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Released** (v0.5.0, 20 Nov 2026); acceptance said by Amit, 20 Nov 2026 11:55 SGT ("approve, accept", via the chief of staff). M1 to M6 merged |
-| 2 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | **Current. Accepted by Amit** (20 Nov 2026 11:55 SGT). Milestones 1 (#414, merged #520) and 2 (`scan-oss` proven in the lab) done; milestone 3 (a Trivy finding as a notice row, no AWS) in build |
-| 3 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | After C |
-| 4 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | After D |
+| 2 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | **Current. Accepted by Amit** (20 Nov 2026 11:55 SGT). Milestones 1 (#414, #520), 2 (`scan-oss` proven in the lab), 3 (a Trivy finding as a notice row, #522) and 4 (a real fix closes one finding, #523; lab run: libtasn1 gone, teardown `NONE`) merged; milestone 5 (the re-scan on the console, light and dark, release note) in build |
+| 3 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | Milestones 1 and 2 merged (#521, no AWS: the Accounts page). Milestones 3 and 4 (the real `lab` and `amit` accounts, under USD 100 a month in total, warn near 70) run after C's lab run, so lab runs never overlap |
+| 4 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | Built in parallel (no AWS) on the Linux box and merged (#525, Mac CI exit 0, Codex clean). Amit's acceptance is pending |
 | 5 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Paused by Amit** (11:57 SGT). Milestones 1 to 3 done: the introduction video (90.8 s, private); the training script is **approved** (Amit, 11:55 SGT; [video-factory PR #95](https://github.com/amitkarpe/video-factory/pull/95) at `32f7763`). Milestones 4 (record and build) and 5 (private release page) start after Linux |
 
 The manager keeps this table true. Each v0.N.0 release gets the pictures, Amit's look, then a short film (`docs/RELEASES.md`).
