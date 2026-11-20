@@ -10,6 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
 import { proposalFile, proposalPath, proposalSetText } from "../app/src/core/image-proposal.ts";
+import { readInspector, type InspectorImageReport } from "../app/src/core/inspector-images.ts";
 import { alasAdvisoryOf, alasFixedOf, feedReason, feedStaleDays } from "../app/src/core/alas.ts";
 import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, dbProblem, packageRows, provenImages, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, withDbCheck,
   type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
@@ -39,7 +40,7 @@ export const REPO = `defense-factory-${LAB.name}-images`;
 
 export class ContainerRefusal extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-interface Check { at: string; /** When Trivy's database was updated, as read at this check. */ db?: string; repo: boolean; images: ImageScan[]; otherRepos: number; /** The newest Amazon Linux 2023 base when the check ran: what a rebuild would use. */ base?: string }
+interface Check { at: string; /** Goal E (#533): what Amazon Inspector says about the same images (a second source). Absent when it was not read. */ inspector?: ImageScan[]; /** When Trivy's database was updated, as read at this check. */ db?: string; repo: boolean; images: ImageScan[]; otherRepos: number; /** The newest Amazon Linux 2023 base when the check ran: what a rebuild would use. */ base?: string }
 interface Job { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }
 const jobs = new Map<string, Job>();
 let last: Check | null | undefined;
@@ -103,6 +104,16 @@ export async function newestBase(): Promise<string | undefined> {
   } catch { return undefined; }
 }
 
+/** Goal E (#533): what Amazon Inspector says about one image: ONE read-only call. Any failure (not subscribed, not scanned yet, unreadable) is "could not be scanned", never "no finding". */
+export async function inspectorScan(tag: string, digest: string, pushed: string): Promise<ImageScan> {
+  try {
+    return readInspector(await aws<InspectorImageReport>(["ecr", "describe-image-scan-findings", "--repository-name", REPO, "--image-id", `imageDigest=${digest}`], 120_000), tag, digest, pushed);
+  } catch (e) {
+    const why = clean((e as Error).message).split("\n")[0].slice(0, 200);
+    return { ...readInspector(null, tag, digest, pushed), error: `Inspector gave no answer for this image: ${why}` };
+  }
+}
+
 /** Reads the lab's repo and scans its images. Read-only. */
 async function check(): Promise<Check> {
   await checkAccount(true);
@@ -110,7 +121,7 @@ async function check(): Promise<Check> {
   const mine = (repos ?? []).find((r) => r.n === REPO);
   const own = !!mine && await repoIsOurs(mine.arn);
   const otherRepos = (repos ?? []).filter((r) => r.n !== REPO || !own).length;
-  const images: ImageScan[] = [];
+  const images: ImageScan[] = [], inspector: ImageScan[] = [];
   if (mine && own) {
     const rows = await aws<{ digest: string; pushed: string; tags: string[] | null }[]>(["ecr", "describe-images", "--repository-name", REPO,
       "--query", "imageDetails[].{digest:imageDigest,pushed:imagePushedAt,tags:imageTags}"]);
@@ -122,12 +133,15 @@ async function check(): Promise<Check> {
         catch (e) { scan = { ...readTrivy(null, tag, row.digest, row.pushed), error: clean((e as Error).message) }; }
         log(`container check ${tag}: ${scan.scanned ? `${scan.total} findings` : `not scanned (${scan.error})`}`);
         images.push(scan);
+        const second = await inspectorScan(tag, row.digest, row.pushed);
+        log(`container check ${tag} (Inspector): ${second.scanned ? `${second.total} findings` : `not scanned (${second.error})`}`);
+        inspector.push(second);
       }
     }
   }
   // The database date is read at every check, not only at a rebuild: a database that is no source makes every scan "could not be scanned" (Issue #136, F5).
   const db = images.some((i) => i.scanned) ? trivyDb() : {};
-  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images: images.map((i) => withDbCheck(i, db.problem)), otherRepos, ...(db.updated ? { db: db.updated } : {}), base: await newestBase() };
+  const made: Check = { at: new Date().toISOString(), repo: !!mine && own, images: images.map((i) => withDbCheck(i, db.problem)), ...(inspector.length ? { inspector } : {}), otherRepos, ...(db.updated ? { db: db.updated } : {}), base: await newestBase() };
   last = made;
   mkdirSync(DIR, { recursive: true });
   writeFileSync(LAST, JSON.stringify(made));
@@ -143,7 +157,7 @@ export async function containersNow() {
   if (!c) return { ...base, checked: false as const };
   const offers = c.repo ? rebuildTargets(c.images, c.base) : [], fixes = fixesOf(c);
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
-  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, otherRepos: c.otherRepos,
+  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof)), images: c.images, ...(c.inspector ? { inspector: c.inspector } : {}), otherRepos: c.otherRepos,
     base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}),
     proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(c, fixes) };
 }

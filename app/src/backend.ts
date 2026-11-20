@@ -363,6 +363,8 @@ export const labRuleJob = ops(sampleOps.ruleJob, (id: string) => call<RuleJob>(`
 export interface Containers {
   repo: string; checked: boolean; due: { at: string; overdue: boolean }; job?: { id: string };
   at?: string; hasRepo?: boolean; summary?: string; images?: ImageScan[]; otherRepos?: number;
+  /** Goal E (#533): what Amazon Inspector says about the same images, a second source (read-only). Absent when it was not read. */
+  inspector?: ImageScan[];
   /** The newest Amazon Linux 2023 base, the images that can be rebuilt on it, the digest of that set, whether the check is fresh, and the last proof. */
   base?: string | null; offers?: RebuildTarget[]; set?: string; fresh?: boolean; proof?: ContainerProof;
   /** Goal E (#533): one proposed fix per image with a critical or high finding (text only, nothing is built), and the verdict on each candidate that was scanned. */

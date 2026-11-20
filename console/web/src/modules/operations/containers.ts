@@ -93,6 +93,20 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
           ? { text: 'Both checks agree: none known', tone: 'ok' }
           : { text: `${i.source ?? 'Trivy'} found none: one source`, tone: 'info' },
   }));
+  const second: Row[] = (p.inspector ?? []).map((i) => ({
+    id: `inspector-${i.tag}-${i.digest}`,
+    title: i.tag,
+    text: i.scanned ? `${i.os || 'OS not read'} · ${i.digest}` : (i.error ?? 'Inspector gave no answer.'),
+    at: i.pushed,
+    badge: !i.scanned
+      ? { text: 'Could not be scanned', tone: 'danger' }
+      : i.total
+        ? {
+            text: `${plural(i.total, 'known vulnerability')}${i.counts.CRITICAL ? ` · ${i.counts.CRITICAL} critical` : ''}`,
+            tone: i.counts.CRITICAL ? 'danger' : 'warn',
+          }
+        : { text: 'Inspector found none: one source', tone: 'info' },
+  }));
   const plan: Row[] = offers.map((o) => ({
     id: o.tag,
     title: `${o.tag} → ${o.newTag}`,
@@ -131,6 +145,16 @@ export function containersFacts(p: Containers, now = new Date()): CardFacts {
         rows,
         empty: p.checked ? 'No image in the repo.' : notYet,
       },
+      ...(second.length
+        ? [
+            {
+              title: 'Amazon Inspector, second source',
+              hint: plural(second.length, 'image'),
+              rows: second,
+              empty: '',
+            },
+          ]
+        : []),
       ...(proposals.length
         ? [
             {
