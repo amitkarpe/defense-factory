@@ -52,12 +52,15 @@ test('Audit: the mock log in the server’s order, a filter, the search and the 
 }) => {
   await page.goto('/lines');
   await page.getByRole('link', { name: 'Audit' }).click();
+  // The Lines grid is already on the page: wait for the Audit page itself, or `loaded` is satisfied by the old grid (CI failed twice on this, 21 Nov 2026).
+  await page.waitForURL(/\/audit/);
   await loaded(page, 5000);
   await expect(page.getByText('Mock · sample data')).toBeVisible();
   const all = await ask(request, '?limit=12');
   expect(all.total).toBe(12_000);
   await expect(total(page)).toHaveText('12,000 lines');
-  expect(await ids(page, 0, 12)).toEqual(all.data.map((e) => e.id));
+  // Poll: the old Lines grid can still be on the page (rows `line-…`) for a moment after the link is clicked, with the same "12,000 lines".
+  await expect.poll(() => ids(page, 0, 12), { timeout: 5000 }).toEqual(all.data.map((e) => e.id));
   expect(await findings(page)).toEqual([]);
   await shot(page, 'audit-list');
 
