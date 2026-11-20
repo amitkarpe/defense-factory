@@ -31,7 +31,13 @@ export function fakeBridge(answer: () => Response | Promise<Response>) {
 export const person = (name: string, role: string) => () => Response.json({ name, role, email: null });
 
 /** `more`: other test modules for this server, beside the demo module. */
-export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: ServerModule[] = []) {
+export function server(
+  mode: Mode,
+  ask?: typeof fetch,
+  auth?: AuthPort,
+  more: ServerModule[] = [],
+  targets?: { name: string; bridgeUrl: string }[],
+) {
   const demo = demoModule();
   const config = mode === 'MOCK' ? { mode } : { mode, bridgeUrl: 'http://127.0.0.1:4401' };
   const modules = [demo.module, ...more];
@@ -40,7 +46,8 @@ export function server(mode: Mode, ask?: typeof fetch, auth?: AuthPort, more: Se
   const built = createApp({
     mode,
     auth: auth ?? authFor(config, ask),
-    bridge: mode === 'LIVE' ? bridgePort({ bridgeUrl: 'http://127.0.0.1:4401', fetch: ask }) : undefined,
+    bridge:
+      mode === 'LIVE' ? bridgePort({ bridgeUrl: 'http://127.0.0.1:4401', targets, fetch: ask }) : undefined,
     modules,
     hosts: [HOST, 'localhost:4408'],
     origins: [ORIGIN, 'http://localhost:4407'],

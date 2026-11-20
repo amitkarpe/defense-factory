@@ -4,7 +4,7 @@ import type { ServerModule } from '../../kernel/module.ts';
 import type { Resource } from '../../../contract/estate.ts';
 import { seed } from './seed.ts';
 import { parseImport, compareImport } from './import.ts';
-import { sampleRun } from './targets.ts';
+import { liveRun, sampleRun } from './targets.ts';
 export const estateModule: ServerModule = {
   id: 'estate',
   actions: namedActions({ read: ['estate.read', 'estate.compare'], write: [] }),
@@ -15,7 +15,11 @@ export const estateModule: ServerModule = {
       };
       kit.get('/v1/estate/resources', 'estate.read', locked);
       kit.get('/v1/estate/resources/facets', 'estate.read', locked);
-      kit.get('/v1/estate/targets', 'estate.read', locked);
+      // Goal D M3: the one LIVE read here. Each bridge is read-only; nothing is stored.
+      kit.get('/v1/estate/targets', 'estate.read', async (c) => {
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        return c.json(await liveRun(c.var.bridge));
+      });
       kit.query('/v1/estate/compare', 'estate.compare', locked);
       return;
     }
