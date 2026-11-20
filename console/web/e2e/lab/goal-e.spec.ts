@@ -5,7 +5,7 @@
 // repository and no pull request is opened. "Could not be scanned" is NOT PROVEN, never clean: the spec checks that the page says so.
 //
 // Run by hand after: lab/lab.sh containers plant (DF_LAB_PROFILE=amit), lab/hand-trial.sh (same profile, DF_PROPOSALS_DIR set), and
-//   DF_E2E_LAB=1 DF_E2E_GOALE=1 DF_E2E_PEOPLE=<test-people.json of the trial> DF_PROPOSALS_DIR=<same folder> DF_E2E_SHOTS=<folder>
+//   DF_E2E_LAB=1 DF_E2E_GOALE=1 DF_E2E_PEOPLE=<the trial's test people file> DF_PROPOSALS_DIR=<same folder> DF_E2E_SHOTS=<folder>
 //   DF_CONSOLE_PORT=<page port> npx playwright test e2e/lab/goal-e.spec.ts
 import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
