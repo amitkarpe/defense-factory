@@ -22,6 +22,7 @@ test('a MOCK preview can have one more name under .localhost, and nothing else',
     'http://127.0.0.1:4400',
     'http://localhost:4400',
     'http://df.localhost:4400',
+    'http://df.localhost',
   ]);
   const bad: Record<string, string>[] = [
     // Never in LIVE.

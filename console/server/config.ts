@@ -83,7 +83,8 @@ export function readConfig(
     mode,
     port: server,
     hosts: both(server),
-    origins: both(page, 'http://'),
+    // A preview behind the shared front door (local-hub, port 80) is opened as http://<name>, with no port: allow that origin too.
+    origins: [...both(page, 'http://'), ...(name === undefined ? [] : [`http://${name}`])],
     pagePort: page,
     auth,
     dir,
