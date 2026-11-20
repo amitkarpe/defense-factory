@@ -14,8 +14,8 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 | Order | Goal | Issue | State |
 |---|---|---|---|
 | 1 | **F** — AI explains a row (v0.5.0) | [#467](https://github.com/amitkarpe/defense-factory/issues/467) | **Released** (v0.5.0, 20 Nov 2026); **not accepted yet**. M1 to M6 merged; M5 and M6 lab proofs on #467; pictures seen by Amit. Waiting only: Amit's goal-level acceptance (09:00 card). Work moved on to V |
-| 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Current.** Storyboard of the introduction video is approved; milestone 1 rechecks it against the v0.5.0 console. The training script needs Amit's approval before any recording |
-| 3 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | Ready (milestone 1 needs no AWS) |
+| 2 | **V** — films: introduction video (managers, CXO) and training video (ops engineers) | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Current.** Milestones 1 and 2 done (the introduction video, 90.8 s, private, 20 Nov 2026). Milestone 3: the training script is final and reviewed ([video-factory PR #95](https://github.com/amitkarpe/video-factory/pull/95)); **waiting for Amit's word** before any recording |
+| 3 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | **Started** (20 Nov 2026) while Goal V waits on Amit's word: milestone 1 (#414, no AWS) in review |
 | 4 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | After C |
 | 5 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | After D |
 
