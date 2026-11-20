@@ -12,7 +12,11 @@ export function AccountsView({ kit }: { kit: ViewKit }) {
   useEffect(() => {
     let current = true;
     kit.get<TargetRun>(`/v1/estate/targets${search ? `?${search}` : ''}`).then(
-      (r) => current && setRun(r),
+      (r) => {
+        if (!current) return;
+        setError('');
+        setRun(r);
+      },
       (e: Error) => current && setError(e.message),
     );
     return () => {
@@ -41,15 +45,17 @@ export function AccountsView({ kit }: { kit: ViewKit }) {
               )}
             </p>
             {t.state === 'not-checked' && <p>{t.reason}</p>}
-            <ItemList
-              empty="No finding to show for this target."
-              rows={t.findings.map((f) => ({
-                id: f.key,
-                title: f.resource,
-                text: f.key,
-                badge: { text: f.status, tone: f.status === 'FAIL' ? 'warn' : 'ok' },
-              }))}
-            />
+            {t.state === 'checked' && (
+              <ItemList
+                empty="No finding to show for this target."
+                rows={t.findings.map((f) => ({
+                  id: f.key,
+                  title: f.resource,
+                  text: f.key,
+                  badge: { text: f.status, tone: f.status === 'FAIL' ? 'warn' : 'ok' },
+                }))}
+              />
+            )}
             <h3>Audit lines of {t.target}</h3>
             <ul aria-label={`Audit lines of ${t.target}`}>
               {t.audit.map((l, i) => (
