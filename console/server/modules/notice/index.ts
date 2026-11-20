@@ -31,6 +31,7 @@ import {
   SAMPLE_FILE_NAME,
   SAMPLE_SERVERS,
 } from '../../../../app/src/core/samplenotice.ts';
+import { isScan, matchScan, SCAN_ALONE, SCANNER_SOURCE } from '../../../../app/src/core/oss.ts';
 import { MAX_EML_BYTES, parseMail } from '../../../../app/src/core/eml.ts';
 import { isXlsx, xlsxToCsv } from '../../../../app/src/core/xlsx.ts';
 import type { Bridge } from '../../kernel/bridge.ts';
@@ -283,8 +284,33 @@ const readTable = (name: string, text: string) =>
       ? parseAdvisory(text, name)
       : { items: [], problems: [`${name}: ${TEXT_IN_LAB}`] };
 
+export const SCAN_SOURCE_LINE = `${SCANNER_SOURCE} scan, not a notice file.`;
+
+/**
+ * A scan answer (the lines of `scan-oss`) read as a notice: each finding becomes a row, and the same groups as a notice's
+ * are made from it. A scan that failed or was cut short is refused with the scan reader's own words, never read as "no finding".
+ */
+function readScan(name: string, text: string, order: number): NoticeRow {
+  try {
+    const { items, match } = matchScan(text);
+    const critical = criticalCves(items, new Map());
+    return {
+      ...rowOf(name, order, items.length, match.groups, match.notHere, [], personOf(match), (g) =>
+        criticalWhy(g.cves, critical),
+      ),
+      source: SCAN_SOURCE_LINE,
+    };
+  } catch (e) {
+    return {
+      ...rowOf(name, order, 0, [], [], [`${name}: ${(e as Error).message}`], [], () => ''),
+      source: SCAN_SOURCE_LINE,
+    };
+  }
+}
+
 /** One notice, as the old page reads one file on sample data. */
 export function readNotice(name: string, text: string, order = 0, sampleLog: LedgerEntry[] = []): NoticeRow {
+  if (isScan(text)) return readScan(name, text, order);
   const read = readTable(name, text);
   const result = mergeAdvisories([read]);
   // Memory (Goal 41 on sample data): what an earlier sample fix confirmed stays off the list, as in LIVE. The servers
@@ -520,6 +546,8 @@ export function noticeModule(source?: Source): ServerModule {
         async (c) => {
           if (live) throw new Refusal(409, IN_LIVE);
           const { files, many } = filesOf(await c.req.json().catch(() => undefined));
+          // A scan answer is read alone (the record of it is): never offer a Record that is sure to fail.
+          if (files.length > 1 && files.some((f) => isScan(f.text))) throw new Refusal(400, SCAN_ALONE);
           const inv = pilot ? pilotInventory() : null;
           const reader = c.var.actor.role === READER.role;
           const rows: NoticeRow[] = [];

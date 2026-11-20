@@ -2,6 +2,7 @@
 // sample data inside the browser, or the local bridge to the personal lab.
 
 import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
+import { isScan, matchScan, SCAN_ALONE } from "./core/oss.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
@@ -193,12 +194,16 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
       // An inventory that cannot be read must not be replaced by an empty one: that would call every package "not ours".
       if (pilot && !pilot.servers.length) throw new Error(pilot.problems.join(" "));
       // Sample data reads tables only: the real reason comes first for a picture or a text notice (validation #64).
+      // A scan answer (Goal C, milestone 3) is read alone: the scanner decides who is affected, so it has no version maths to merge with a notice's rows.
+      const scan = inputs.length === 1 && !pilot && isScan(inputs[0].text) ? matchScan(inputs[0].text) : null;
+      if (!scan && inputs.some((f) => isScan(f.text))) throw new Error(SCAN_ALONE);
       const perFile = inputs.map((f) => (looksBinary(f.text) ? { items: [], problems: [`${f.name}: ${NOT_TEXT_SAMPLE}`] }
         : isTableFile(f.name, f.text) ? parseAdvisory(f.text, f.name) : { items: [], problems: [`${f.name}: ${TEXT_IN_LAB}`] }));
-      const result = mergeAdvisories(perFile);
+      const result = scan ? { items: scan.items, problems: [] as string[] } : mergeAdvisories(perFile);
       result.problems.unshift(...extraProblems);
       // Memory: what an earlier sample fix already confirmed stays off the list.
-      const handledFound = sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
+      // A scan is the scanner's own word that a server is open now, so an earlier sample fix does not hide it (the read path applies no memory either).
+      const handledFound = scan ? scan.match : sampleHandled(matchAdvisory(result.items, servers), readLedger(store));
       const found = pilot ? pilotMatch(result.items, handledFound, pilot, await loadPilotAlas(result.items.map((i) => i.cve)), new Date(), await loadPilotOsv(partCves(result.items, pilot))) : handledFound;
       // The critical path, as in the lab (Goal 8): a CVE number that the notice rates critical needs two approvals.
       // Sample data has no CISA list to check, so only the rating counts here.
@@ -214,7 +219,7 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
         outcome: !result.items.length && unread ? `Could not be read. A person reads it. ${result.problems[0]}`
           : `${plural(result.items.length, "item")} read, ${plural(countServers(match.groups), "server")} affected${handled ? `, ${plural(handled, "fix")} already handled` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}`,
         // The items of each file, so that a search by CVE number or package finds this drop.
-        answers: pilotAnswers ?? inputs.map((f, i) => ({ file: f.name, rows: [], items: perFile[i].items.slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
+        answers: pilotAnswers ?? inputs.map((f, i) => ({ file: f.name, rows: [], items: (scan ? scan.items : perFile[i].items).slice(0, 60).map((x) => ({ cve: x.cve, pkg: x.pkg, fixedVersion: x.fixedVersion, severity: x.severity })) })) });
       // A promoted fix type (validation #91/5): the lab may start it by itself; sample data never does. The page says why it waits.
       const promoted = lastPromotion(readLedger(store), "package", "MOCK");
       const auto = promoted?.kind === "promoted" && match.groups.length ? { skipped: autoPick(match.groups, promoted.earned?.limit ?? DEFAULT_LIMIT).why || SAMPLE_NO_AUTO } : null;
