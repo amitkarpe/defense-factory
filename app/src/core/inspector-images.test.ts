@@ -55,10 +55,15 @@ test("an image that Inspector did not finish, or answered in part, is never an i
   assert.match(line, /Inspector found no known vulnerability in 1 image \(one source; not an all-clear yet\)/);
 });
 
-test("an image read from Inspector can be offered for a rebuild, a failed read cannot", () => {
+test("an image read from Inspector is never offered for a base rebuild (it gives no exact base release)", () => {
   const open = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")]));
-  assert.deepEqual(rebuildTargets([open], "2023.12.20261109.0").map((t) => t.newTag), ["app-old-on-2023.12.20261109.0"]);
+  assert.deepEqual(rebuildTargets([open], "2023.12.20261109.0"), []);
   assert.deepEqual(rebuildTargets([read(report([], "FAILED"))], "2023.12.20261109.0"), []);
+});
+
+test('Inspector\'s "NotAvailable" is no fixed version', () => {
+  const s = read(report([finding("CVE-1", "zlib", "1.2", "NotAvailable", "CRITICAL")]));
+  assert.equal(s.packages[0].fixed, "");
 });
 
 test("the OS comes only from a platform that is known", () => {

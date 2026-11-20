@@ -50,3 +50,11 @@ test("a candidate or a source that was not read is unread, never better", () => 
   assert.equal(judgeCandidate(old, img("c", "", [], false)).verdict, "unread");
   assert.equal(judgeCandidate(img("o", "", [], false), img("c", "x", [])).verdict, "unread");
 });
+
+test("an Inspector image gets no base bump, and a too long tag gets no package upgrade", () => {
+  const ins = { ...old, source: "Inspector" as const };
+  const a = proposeFix(ins, "app", false, "df-candidates", BASE);
+  assert.deepEqual([a.kind, a.packages], ["package-upgrade", [{ name: "openssl", to: "3-2" }]]);
+  const longTag = img("x".repeat(118), `Amazon Linux ${BASE.split(".").slice(0, 3).join(".")}`, [{ name: "openssl", fixed: "3-2", worst: "HIGH", cves: ["CVE-3"] }]);
+  assert.equal(proposeFix(longTag, "app", false, "df-candidates", BASE).kind, "none");
+});

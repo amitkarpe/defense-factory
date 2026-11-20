@@ -129,12 +129,12 @@ export const newTagOf = (tag: string, base: string): string => `${tag}-on-${base
 export interface RebuildTarget { tag: string; digest: string; newTag: string; base: string; total: number }
 
 /**
- * The images that can be rebuilt: scanned, with at least one known vulnerability, not on the newest base yet, not already a rebuild ("-on-"),
+ * The images that can be rebuilt (Trivy-scanned: Inspector gives no exact base release, so its images are never offered here): scanned, with at least one known vulnerability, not on the newest base yet, not already a rebuild ("-on-"),
  * and the new tag is not taken. Without a readable newest base, nothing is offered.
  */
 export function rebuildTargets(images: ImageScan[], base: string | undefined): RebuildTarget[] {
   if (!base || !BASE_TAG.test(base)) return [];
-  return images.filter((i) => i.scanned && i.total > 0 && i.os !== baseOs(base) && !i.tag.includes("-on-") && newTagOf(i.tag, base).length <= 128 && !images.some((x) => x.tag === newTagOf(i.tag, base)))
+  return images.filter((i) => i.scanned && i.total > 0 && i.source !== "Inspector" && i.os !== baseOs(base) && !i.tag.includes("-on-") && newTagOf(i.tag, base).length <= 128 && !images.some((x) => x.tag === newTagOf(i.tag, base)))
     .map((i) => ({ tag: i.tag, digest: i.digest, newTag: newTagOf(i.tag, base), base, total: i.total }));
 }
 

@@ -38,13 +38,15 @@ export function proposeFix(scan: ImageScan, sourceRepo: string, sourceOwned: boo
   if (!sourceOwned && candidateRepo === sourceRepo) return none(source, "A candidate would go into a repository that DF does not own: refused.");
   if (!candidateRepo) return none(source, "No DF-owned repository is named for the candidate.");
   const onBase = !!newestBase && BASE_TAG.test(newestBase);
-  if (onBase && scan.os !== baseOs(newestBase!) && !scan.tag.includes("-on-")) {
+  // Inspector names only the major release ("Amazon Linux 2023"), never the exact base: a base bump cannot be judged from it, so none is proposed.
+  if (onBase && scan.source !== "Inspector" && scan.os !== baseOs(newestBase!) && !scan.tag.includes("-on-")) {
     const tag = newTagOf(scan.tag, newestBase!);
     if (tag.length <= 128) return { kind: "base-bump", reason: `Rebuild on the newest Amazon Linux base (${newestBase}).`, source, candidate: { repo: candidateRepo, tag }, packages: [] };
   }
   const fixable = scan.packages.filter((p) => p.fixed && (p.worst === "CRITICAL" || p.worst === "HIGH")).slice(0, 5);
   if (fixable.length) {
     const tag = `${scan.tag}-fix-${scan.digest.slice(0, 8)}`;
+    if (tag.length > 128) return none(source, "The new tag would be too long: no proposal.");
     return { kind: "package-upgrade", reason: `Upgrade ${fixable.length === 1 ? "one library" : `${fixable.length} libraries`} to the version that fixes them.`, source, candidate: { repo: candidateRepo, tag }, packages: fixable.map((p) => ({ name: p.name, to: p.fixed })) };
   }
   return none(source, "No fixed version is known for the critical and high findings.");

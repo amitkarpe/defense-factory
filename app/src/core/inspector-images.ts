@@ -62,7 +62,8 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
     counts[s]++; // one finding is one vulnerability, however many libraries it names
     for (const p of pkgs) {
       const installed = `${p.epoch ? `${p.epoch}:` : ""}${p.version ?? ""}${p.release ? `-${p.release}` : ""}`;
-      const fixed = p.fixedInVersion ?? "";
+      // Inspector writes the literal "NotAvailable" when no fix exists: that is no version.
+      const fixed = !p.fixedInVersion || /^notavailable$/i.test(p.fixedInVersion.trim()) ? "" : p.fixedInVersion;
       const key = `${p.name}|${installed}`, cur = byPkg.get(key);
       seen.set(key, [...(seen.get(key) ?? []), { sev: s, fixed }]);
       if (!cur) byPkg.set(key, { name: p.name!, installed, fixed, count: 1, worst: s, cves: [cve] });
