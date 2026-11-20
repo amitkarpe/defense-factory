@@ -3,7 +3,8 @@
 // A scan that did not see an operating system package list, or that printed no "oss-scanned" line, is NOT a clean server: it is an error.
 
 import type { AdvisoryItem, Severity } from "./advisory.ts";
-import type { Finding } from "./lab.ts";
+import { matchFindings, type Finding } from "./lab.ts";
+import type { MatchResult } from "./match.ts";
 
 export interface OssScan {
   /** All open vulnerabilities that Trivy found on the server, asked for or not. Like the finding count of Amazon Inspector. */
@@ -95,4 +96,20 @@ export function itemsFromFindings(findings: Omit<Finding, "server">[], source: s
     if (!open || (!open.fixedVersion && next.fixedVersion)) byCve.set(f.cve, next);
   }
   return [...byCve.values()];
+}
+
+/** The sample server that a scan answer is read as: the answer names none (the bridge adds the server in the lab). */
+export const SCAN_SERVER = "lab-web-1";
+
+/** Sample data: does this text look like the answer of the scan command? */
+export const isScan = (text: string): boolean => text.trimStart().startsWith("oss-");
+
+/**
+ * Sample data (Goal C, milestone 3): a scan answer as a match, the way the lab makes one from its scanner's findings.
+ * Throws the scan reader's own words when the scan failed or was cut short: that is never "no finding".
+ */
+export function matchScan(text: string): { items: AdvisoryItem[]; match: MatchResult } {
+  const scan = parseOss(text);
+  const items = itemsFromFindings(scan.rows);
+  return { items, match: matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER }))) };
 }
