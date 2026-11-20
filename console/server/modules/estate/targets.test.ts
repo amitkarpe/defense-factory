@@ -81,7 +81,7 @@ test('LIVE: each target is read apart, and a bridge that refuses is Not checked 
   assert.ok(one.targets[0].audit.includes('2026-11-20T01:00:00Z Mei: fixed web'));
 });
 
-test('a command carries a target: the bridge of that target runs it; an unknown target is a 400 and nothing is stored or sent', async () => {
+test('a command carries a target: an unknown target is a 400 and nothing is stored or sent; a second account bridge is sent no command', async () => {
   const b = bridges();
   const s = server('LIVE', b.ask, undefined, [estateModule, operationsModule()], TARGETS);
   const ask = (target: string | undefined, key: string) =>
@@ -100,20 +100,20 @@ test('a command carries a target: the bridge of that target runs it; an unknown 
     false,
   );
 
+  // A session is one bridge's memory: a command for a second account is stopped in the console (the command ends as
+  // refused) and nothing at all is sent to that bridge. Its own console, signed in there, makes the change.
   const amit = await ask('amit', 'to-amit');
   assert.equal(amit.status, 200);
-  const sent = b.calls.filter((c) => c.method === 'POST' && c.path !== '/api/signin/me');
-  assert.deepEqual(
-    sent.map((c) => c.port),
-    ['4471'],
+  assert.equal(
+    b.calls.filter((c) => c.method === 'POST' && c.path !== '/api/signin/me' && c.port === '4471').length,
+    0,
   );
-  assert.equal(JSON.parse(sent[0].body ?? '{}').target, undefined, 'the target is not sent on');
 
   const dflt = await ask(undefined, 'to-default');
   assert.equal(dflt.status, 200);
   assert.deepEqual(
     b.calls.filter((c) => c.method === 'POST' && c.path !== '/api/signin/me').map((c) => c.port),
-    ['4471', '4431'],
+    ['4431'],
   );
 });
 
@@ -136,4 +136,59 @@ test('config: DF_TARGETS maps a target to its lab row; no setting is one target;
   assert.throws(() => readConfig({ ...env, DF_TARGETS: 'lab=main,lab=amit' }, table), /twice/);
   assert.throws(() => readConfig({ ...env, DF_TARGETS: 'Lab Main' }, table), /DF_TARGETS must look like/);
   assert.throws(() => readConfig({ DF_LAB_NAME: 'main', DF_TARGETS: 'lab=main' }, table), /LIVE only/);
+});
+
+test('a second account: no session token goes to its bridge, and a change there is refused (P1 on #528)', async () => {
+  const b = bridges();
+  const bridge = bridgePort({ bridgeUrl: TARGETS[0].bridgeUrl, targets: TARGETS, fetch: b.ask })(
+    'token-of-lab',
+  );
+  await bridge.at('amit').health();
+  await bridge.health();
+  const seen: Record<string, string | undefined> = {};
+  const ask = (async (url: string | URL | Request, init?: RequestInit) => {
+    seen[new URL(String(url)).port] = (init?.headers as Record<string, string>)['x-df-session'];
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  const two = bridgePort({ bridgeUrl: TARGETS[0].bridgeUrl, targets: TARGETS, fetch: ask })('token-of-lab');
+  await two.health();
+  await two.at('amit').health();
+  assert.deepEqual(seen, { '4431': 'token-of-lab', '4471': undefined });
+  assert.throws(() => two.at('amit').post('restart' as never, {}), { status: 409 });
+});
+
+test('LIVE: an unscanned server makes its account Not checked, never a PASS (P1 on #528)', async () => {
+  const ask = (async (url: string | URL | Request) => {
+    const u = new URL(String(url));
+    if (u.port === '4471' && u.pathname === '/api/servers')
+      return Response.json({ servers: [{ name: 'new', findings: 0, scanned: false }] });
+    const found = answers[`${u.port}${u.pathname}`];
+    return found ? Response.json(found) : Response.json({ ok: true });
+  }) as typeof fetch;
+  const run = await liveRun(
+    bridgePort({ bridgeUrl: TARGETS[0].bridgeUrl, targets: TARGETS, fetch: ask })(undefined),
+  );
+  assert.equal(run.targets[0].state, 'checked');
+  assert.deepEqual([run.targets[1].state, run.targets[1].findings], ['not-checked', []]);
+  assert.match(run.targets[1].reason, /not scanned yet/);
+});
+
+test('LIVE: no read but health starts on an account whose health failed (P1 on #528)', async () => {
+  const b = bridges();
+  const wrong = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(String(url));
+    if (u.port === '4471' && u.pathname === '/api/health') {
+      b.calls.push({ port: u.port, path: u.pathname });
+      return Response.json({ error: 'Wrong account.' }, { status: 403 });
+    }
+    return b.ask(url, init);
+  }) as typeof fetch;
+  const run = await liveRun(
+    bridgePort({ bridgeUrl: TARGETS[0].bridgeUrl, targets: TARGETS, fetch: wrong })(undefined),
+  );
+  assert.equal(run.targets[1].state, 'not-checked');
+  assert.deepEqual(
+    b.calls.filter((c) => c.port === '4471').map((c) => c.path),
+    ['/api/health'],
+  );
 });

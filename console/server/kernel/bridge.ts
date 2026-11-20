@@ -115,7 +115,7 @@ export function bridgePort(options: {
       // Every other answer it gave is "could not do this": "does not answer" is only a refused connection above.
       throw new Refusal(503, BRIDGE_FAILED);
     };
-  const build = (base: string, token: string | undefined): Bridge => {
+  const build = (base: string, token: string | undefined, second = false): Bridge => {
     const call = (path: Parameters<ReturnType<typeof callAt>>[0], body: unknown, token?: string) =>
       callAt(base)(path, body, token);
     return {
@@ -123,14 +123,27 @@ export function bridgePort(options: {
       at: (target) => {
         const found = targets.find((t) => t.name === target);
         if (!found) throw new Refusal(400, 'Unknown target.');
-        return build(found.bridgeUrl, token);
+        // A session is a memory of ONE bridge: another bridge cannot know it. So a second account's bridge gets no
+        // token, and a change there is refused (it needs that account's own console and sign-in).
+        return build(
+          found.bridgeUrl,
+          found.bridgeUrl === targets[0].bridgeUrl ? token : undefined,
+          found.bridgeUrl !== targets[0].bridgeUrl,
+        );
       },
       ledger: () => call('/api/ledger', undefined, token),
       servers: () => call('/api/servers', undefined, token),
       match: (files) => call('/api/match', { files, readOnly: true }, token),
       feeds: () => call('/api/feeds', undefined, token),
       card: (card) => call(`/api/${card}`, undefined, token),
-      post: (operation, body) => call(BRIDGE_OPERATIONS[operation].path, body, token),
+      post: (operation, body) => {
+        if (second)
+          throw new Refusal(
+            409,
+            'A change in this account is made in its own console, signed in there. This console reads it only.',
+          );
+        return call(BRIDGE_OPERATIONS[operation].path, body, token);
+      },
       job: (card, id) => {
         if (!JOB_ID.test(id)) throw new Refusal(400, 'Name the job.');
         return call(`/api/${card}/jobs/${id}`, undefined, token);

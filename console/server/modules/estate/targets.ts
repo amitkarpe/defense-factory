@@ -65,11 +65,19 @@ export async function liveRun(bridge: Bridge): Promise<TargetRun> {
   const read = await Promise.all(
     names.map(async (name) => {
       const at = bridge.at(name);
-      const [health, servers, ledger] = await Promise.allSettled([at.health(), at.servers(), at.ledger()]);
+      // The health read checks the account first: no other read starts on an account that did not pass it.
+      const [health] = await Promise.allSettled([at.health()]);
+      const none = Promise.reject(new Error('account not checked'));
+      none.catch(() => undefined);
+      const [servers, ledger] =
+        health.status === 'fulfilled'
+          ? await Promise.allSettled([at.servers(), at.ledger()])
+          : await Promise.allSettled([none, none]);
       return { name, health, servers, ledger };
     }),
   );
   const seen = new Map(read.map((r) => [r.name, r]));
+  const unscanned = new Set<string>();
   const known = new Map(
     read.map((r) => {
       const region = r.health.status === 'fulfilled' ? String(asObject(r.health.value).region ?? '') : '';
@@ -77,6 +85,11 @@ export async function liveRun(bridge: Bridge): Promise<TargetRun> {
         if (r.health.status !== 'fulfilled' || r.servers.status !== 'fulfilled') throw new Error('not read');
         const list = asObject(r.servers.value).servers;
         if (!Array.isArray(list)) throw new Error('not read');
+        // A server whose scan did not finish (no Inspector coverage, or the scan still runs) is not a PASS: the account is not checked.
+        if (list.some((x) => asObject(x).scanned === false)) {
+          unscanned.add(r.name);
+          throw new Error('scan not finished');
+        }
         return list.map((x) => ({
           rule: LIVE_RULE,
           resource: String(asObject(x).name ?? ''),
@@ -104,7 +117,12 @@ export async function liveRun(bridge: Bridge): Promise<TargetRun> {
         target: r.target,
         region: r.region,
         state: r.state,
-        reason: r.state === 'checked' ? '' : 'The bridge of this account did not answer, or refused it.',
+        reason:
+          r.state === 'checked'
+            ? ''
+            : unscanned.has(r.target)
+              ? 'A server of this account is not scanned yet, so the account is not checked.'
+              : 'The bridge of this account did not answer, or refused it.',
         counts: r.counts,
         findings: r.findings.map((f) => ({ key: f.key, resource: f.resource, status: f.status })),
         audit: [...r.audit, ...lines],
