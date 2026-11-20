@@ -46,6 +46,8 @@ export function runServer(options: { modules: ServerModule[]; provider?: Provide
     const server = serve({ fetch: app.fetch, hostname: '127.0.0.1', port: config.port }, () =>
       console.log(`Console server ready on 127.0.0.1:${config.port} (${config.mode})`),
     );
+    // Node closes an idle connection after 5 s. A client that reuses it after a slow answer (the audit search takes 4 s on a slow Linux box) gets ECONNRESET.
+    if ('keepAliveTimeout' in server) server.keepAliveTimeout = 65_000;
     // A port that is in use is known only after the start: the same words, and the same exit.
     server.on('error', stop);
     for (const signal of ['SIGTERM', 'SIGINT'] as const) {

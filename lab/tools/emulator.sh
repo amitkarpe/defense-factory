@@ -8,8 +8,8 @@
 #   emulator.sh check   exit 0 when the image and the aws CLI are there, else print one SKIP line and exit 3 (ci.sh uses this)
 #   emulator.sh pull    pull the pinned Floci image once (about 370 MB)
 #
-# THIS MAC ONLY. Floci starts real Lambda and EC2 containers, so it needs the Docker socket (-v /var/run/docker.sock). A process with the socket
-# controls Docker on the host. `up` therefore refuses on anything but macOS, and this script must never be used on an office host.
+# THIS MAC ONLY, unless DF_EMULATOR_LINUX=1 (Goal Linux, Issue #434; off by default, set it only on your own Linux box). Floci starts real Lambda and EC2 containers, so it needs the Docker socket (-v /var/run/docker.sock). A process with the socket
+# controls Docker on the host. `up` therefore refuses on anything but macOS (or Linux with the flag), and this script must never be used on an office host.
 # It never gets real credentials: it refuses to start while AWS_PROFILE or real keys are set (the one value allowed is the sentinel that ./ci.sh sets,
 # "df-ci-no-aws", which names no profile). The keys it hands out are Floci's public fake ones (test/test, which Floci maps to account 000000000000).
 # No lab, no ports 4400/4401, no real AWS call. Plain Docker (no OrbStack-only feature): the port is opened to 127.0.0.1 only, memory is 2 GB.
@@ -29,6 +29,8 @@ SENTINEL="df-ci-no-aws"
 # The path inside the Docker engine (its VM), not a file on this Mac: Docker Desktop and OrbStack both keep the socket there.
 SOCK=/var/run/docker.sock
 
+# macOS always; Linux only when the owner set DF_EMULATOR_LINUX=1 (the Docker socket can control the host, so it is off by default).
+host_ok() { [ "$(uname -s)" = Darwin ] || { [ "$(uname -s)" = Linux ] && [ "${DF_EMULATOR_LINUX:-}" = 1 ]; }; }
 have_image() { command -v docker >/dev/null 2>&1 && docker image inspect "$IMAGE" >/dev/null 2>&1; }
 SKIP_LINE="SKIP: no Floci image (run: lab/tools/emulator.sh pull; needs docker). The emulator tests did not run."
 
@@ -65,6 +67,7 @@ env_lines() {
 
 case "$cmd" in
   check)
+    host_ok || { echo "SKIP: this host is $(uname -s); the emulator runs on the owner's Mac, or on Linux with DF_EMULATOR_LINUX=1. The emulator tests did not run (partial)."; exit 3; }
     # The tests drive Floci with the aws CLI, so that is needed too.
     if ! sh -c 'command -v aws' >/dev/null 2>&1; then echo "SKIP: no aws CLI on PATH. The emulator tests did not run."; exit 3; fi
     if have_image; then echo "emulator: Floci, docker image $IMAGE"; exit 0; fi
@@ -74,7 +77,7 @@ case "$cmd" in
     docker pull "$IMAGE" >/dev/null && echo "pulled $IMAGE" ;;
   up)
     refuse_real_credentials
-    [ "$(uname -s)" = Darwin ] || { echo "STOP: the emulator mounts the Docker socket and runs on the owner's Mac only, never on another host (this one is $(uname -s))." >&2; exit 1; }
+    host_ok || { echo "STOP: the emulator mounts the Docker socket and runs on the owner's Mac only (or Linux with DF_EMULATOR_LINUX=1), never on another host (this one is $(uname -s))." >&2; exit 1; }
     have_image || { echo "$SKIP_LINE" >&2; exit 3; }
     docker info >/dev/null 2>&1 || { echo "STOP: Docker is not running. Start it and run again." >&2; exit 1; }
     if [ -f "$DIR/port" ] && [ "$("$0" status)" != "down" ]; then echo "STOP: an emulator for lab $LAB_NAME is already up (port $(cat "$DIR/port")). Run: emulator.sh down" >&2; exit 1; fi
