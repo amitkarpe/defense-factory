@@ -8,7 +8,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
+import { candidatesOf, proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
 import { proposalFile, proposalPath, proposalSetText } from "../app/src/core/image-proposal.ts";
 import { readInspector, type InspectorImageReport } from "../app/src/core/inspector-images.ts";
 import { alasAdvisoryOf, alasFixedOf, feedReason, feedStaleDays } from "../app/src/core/alas.ts";
@@ -158,7 +158,7 @@ export async function containersNow() {
   if (!c) return { ...base, checked: false as const };
   const offers = c.repo ? rebuildTargets(c.images, c.base) : [], fixes = fixesOf(c);
   const proof = ledger.readAll().reverse().find((e) => e.kind === "container-fix" && e.containers)?.containers;
-  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof), c.inspector), images: c.images, ...(c.inspector ? { inspector: c.inspector } : {}), otherRepos: c.otherRepos,
+  return { ...base, checked: true as const, at: c.at, hasRepo: c.repo, summary: containerSummary(c.images, c.otherRepos, provenImages(proof), c.inspector), images: c.images, ...(c.inspector ? { inspector: c.inspector, candidates: candidatesOf(c.inspector) } : {}), otherRepos: c.otherRepos,
     base: c.base ?? null, offers, set: setDigest(offers), fresh: Date.now() - Date.parse(c.at) < FRESH_MS, ...(proof ? { proof } : {}),
     proposals: fixes.map((f) => ({ tag: f.source.tag, kind: f.kind, text: f.reason, candidate: `${f.candidate.repo}:${f.candidate.tag}` })), proposalSet: proposalDigest(c, fixes) };
 }

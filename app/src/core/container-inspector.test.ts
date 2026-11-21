@@ -10,7 +10,7 @@ const root = mkdtempSync(join(tmpdir(), "df-inspector-"));
 const calls = join(root, "aws-calls");
 const good = {
   imageScanStatus: { status: "ACTIVE" },
-  imageScanFindings: { enhancedFindings: [{ severity: "HIGH", status: "ACTIVE",
+  imageScanFindings: { imageScanCompletedAt: "2026-01-01T00:00:00Z", enhancedFindings: [{ severity: "HIGH", status: "ACTIVE",
     packageVulnerabilityDetails: { vulnerabilityId: "CVE-2026-0001", vulnerablePackages: [{ name: "zlib", version: "1.2", release: "1.amzn2023", epoch: 0, fixedInVersion: "1.3" }] },
     resources: [{ details: { awsEcrContainerImage: { platform: "AMAZON_LINUX_2023" } } }] }] },
 };

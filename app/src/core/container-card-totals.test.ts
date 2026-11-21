@@ -7,8 +7,8 @@ import { readInspector } from "./inspector-images.ts";
 import type { ImageScan } from "./containers.ts";
 
 const none = (tag: string): ImageScan => ({ tag, digest: "d", pushed: "2026-01-01T00:00:00Z", source: "Trivy", os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] });
-const hit = (tag: string): ImageScan => ({ ...readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: { enhancedFindings: [{ severity: "CRITICAL", status: "ACTIVE", packageVulnerabilityDetails: { vulnerabilityId: "CVE-1", vulnerablePackages: [{ name: "zlib", version: "1", fixedInVersion: "2" }] } }] } }, tag, "sha256:aaaa", "2026-01-01T00:00:00Z") });
-const lost = (tag: string): ImageScan => readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: {} }, tag, "sha256:bbbb", "2026-01-01T00:00:00Z");
+const hit = (tag: string): ImageScan => ({ ...readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: { imageScanCompletedAt: "2026-01-01T00:00:00Z", enhancedFindings: [{ severity: "CRITICAL", status: "ACTIVE", packageVulnerabilityDetails: { vulnerabilityId: "CVE-1", vulnerablePackages: [{ name: "zlib", version: "1", fixedInVersion: "2" }] } }] } }, tag, "sha256:aaaa", "2026-01-01T00:00:00Z") });
+const lost = (tag: string): ImageScan => readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: { imageScanCompletedAt: "2026-01-01T00:00:00Z" } }, tag, "sha256:bbbb", "2026-01-01T00:00:00Z");
 
 test("a finding or a failed scan of the second source shows in the tiles, not only in its own panel", () => {
   const p = { checked: true, repo: "r", images: [none("a-old"), none("b-current")], inspector: [hit("a-old"), lost("b-current")], offers: [], due: { overdue: false } } as never;
