@@ -2,9 +2,9 @@
 
 **Goal E ([#533](https://github.com/amitkarpe/defense-factory/issues/533)): the console finds the known vulnerabilities in the images of a lab repo with Trivy and, as a second source, Amazon Inspector. It proposes one fix per image from a fixed table, builds a candidate under a NEW tag, and judges the candidate by one fixed rule. The result is a proposed Dockerfile change as a FILE. Defense Factory never pushes and never opens a pull request in another repo.**
 
-**Not tagged yet.** The DF manager tags after this close-out merges and the two pictures below are shown to Amit (release protocol: a notice, the manager does not wait). Private. Draft of 21 Nov 2026.
+Private release. The two pictures below are MOCK stills; the real-lab pictures are kept out of Git.
 
-**A person can now** (milestones 1 to 4 in MOCK and in tests; milestone 5 in the real personal lab account `amit`)
+**A person can now** (milestones 1 to 3 in MOCK and in tests; milestones 4 and 5 against the real personal lab account `amit`: M4 a read-only Inspector proof, M5 the whole loop)
 - Read each image from **two sources**: Trivy and **Amazon Inspector**. The tiles and rows count both. A Trivy-clean image is never green over an Inspector finding, and never over an Inspector read that failed. *M1, M4.*
 - Get **one proposed fix per image** from a fixed table (rebuild on the newest Amazon Linux base, or upgrade the named packages). It is text only: nothing is built. *M2.*
 - Approve **one file per image** in a Defense Factory folder, with the words "did NOT push this". *M3.*
