@@ -2,7 +2,7 @@
 
 **Goal E ([#533](https://github.com/amitkarpe/defense-factory/issues/533)): the console finds the known vulnerabilities in the images of a lab repo with Trivy and, as a second source, Amazon Inspector. It proposes one fix per image from a fixed table, builds a candidate under a NEW tag, and judges the candidate by one fixed rule. The result is a proposed Dockerfile change as a FILE. Defense Factory never pushes and never opens a pull request in another repo.**
 
-**Not tagged yet.** The tag is for the DF manager to make after Amit has looked at the two pictures below (release protocol). Draft of 21 Nov 2026.
+**Not tagged yet.** The DF manager tags after this close-out merges and the two pictures below are shown to Amit (release protocol: a notice, the manager does not wait). Private. Draft of 21 Nov 2026.
 
 **A person can now** (milestones 1 to 4 in MOCK and in tests; milestone 5 in the real personal lab account `amit`)
 - Read each image from **two sources**: Trivy and **Amazon Inspector**. The tiles and rows count both. A Trivy-clean image is never green over an Inspector finding, and never over an Inspector read that failed. *M1, M4.*
@@ -22,7 +22,7 @@
 
 **Blast radius**
 - **Touched:** the Containers page and its bridge reader (`bridge/containers.ts`, `app/src/core/inspector-images.ts`, `image-fix.ts`, `image-proposal.ts`), the lab trial (`console/web/e2e/lab/goal-e.spec.ts`, `lab/tools/inspector-read.ts`).
-- **Not touched:** `POLICY.md`, the fixed commands, any other repo. **No IAM change.** Only read calls on Inspector and the registry; the one write is the candidate image in the lab's own repo.
+- **Not touched:** `POLICY.md`, the fixed commands, any other repo. **No IAM change.** Writes, all in the lab's own account and read back: the candidate image in the lab's own repo, and a temporary change of the registry scanning rule (enhanced scanning on, put back at teardown; the saved copy equals the restored rule).
 - **Account:** the profile `lab` cannot enable Inspector (`SubscriptionRequiredException`), so the real run used `amit`. A registry scanning rule was changed for the run and put back; read back equal to the saved copy.
 - **Teardown read back:** lab repo count **0**; registry rule restored; own console processes stopped (ports free); no `df-*` containers. Left on purpose: Inspector keeps the findings of deleted images until it closes them (its own housekeeping), the old `amit` stacks and snapshots (not ours), cached `amazonlinux` images on the Mac.
 - **Cost:** a few cents of lab time and Inspector scanning.
