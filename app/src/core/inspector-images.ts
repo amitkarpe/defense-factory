@@ -14,13 +14,22 @@ export interface InspectorFinding {
     vulnerabilityId?: string;
     vulnerablePackages?: { name?: string; version?: string; release?: string; epoch?: number; fixedInVersion?: string }[] | null;
   } | null;
-  resources?: { details?: { awsEcrContainerImage?: { platform?: string } } }[] | null;
+  resources?: { details?: { awsEcrContainerImage?: { platform?: string; imageHash?: string } } }[] | null;
 }
 export interface InspectorImageReport {
   imageScanStatus?: { status?: string; description?: string };
   imageScanFindings?: { enhancedFindings?: InspectorFinding[] | null; imageScanCompletedAt?: string } | null;
   /** Present when the answer has more pages: this reader got only the first, so it must not call the image clean or counted. */
   nextToken?: string | null;
+}
+
+/** Goal E: a clean image comes back from the registry with no `enhancedFindings` list at all, so the registry cannot tell "clean" from "never scanned".
+ * Inspector's own API can: this is that second read (coverage of the repo plus ALL findings of the repo). The bridge makes both calls; both are read-only.
+ * The findings are sorted to the image HERE, by the hash each finding carries (in whatever form: "sha256:<hex>" or bare hex), so a filter written in the wrong form can never
+ * return "nothing" for an image that has findings. A finding that names no image hash cannot be placed, so the whole read is not counted. */
+export interface InspectorSecondRead {
+  coverage: { resourceId?: string; scanStatus?: { statusCode?: string } }[] | null | undefined;
+  findings: InspectorFinding[] | null | undefined;
 }
 
 const ORDER: Sev[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
@@ -43,7 +52,7 @@ const failed = (base: Pick<ImageScan, "tag" | "digest" | "pushed">, error: strin
  * less than this long ago is not counted: a partial list would look like a smaller (or empty) list, and "better" or "clean" would be judged on it. */
 export const SETTLE_MS = 60 * 60_000;
 
-export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string, now: Date = new Date()): ImageScan {
+export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string, now: Date = new Date(), second?: InspectorSecondRead): ImageScan {
   const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
   if (!report || typeof report !== "object") return failed(base, "The scan did not give an answer that could be read.");
   const status = report.imageScanStatus?.status;
@@ -52,7 +61,15 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
   const done = Date.parse(report.imageScanFindings?.imageScanCompletedAt ?? "");
   if (Number.isNaN(done)) return failed(base, "Inspector gave no time for when this scan finished: it cannot be told whether the list is complete, so it is not counted.");
   if (now.getTime() - done < SETTLE_MS) return failed(base, `Inspector finished this image ${Math.max(0, Math.round((now.getTime() - done) / 60_000))} minutes ago and may still be adding findings: it is not counted yet, so it is not clean. Read again after an hour.`);
-  const list = report.imageScanFindings?.enhancedFindings;
+  let list = report.imageScanFindings?.enhancedFindings;
+  // No list from the registry: the second read may stand in, but only when Inspector's coverage says THIS digest is actively scanned (an image Inspector never scanned also has no findings).
+  if (!Array.isArray(list) && second) {
+    const hex = digest.replace(/^sha256:/, "");
+    const covered = Array.isArray(second.coverage) && hex.length === 64 && second.coverage.some((c) => c?.scanStatus?.statusCode === "ACTIVE" && !!c.resourceId?.includes(hex));
+    const all = second.findings;
+    const placed = Array.isArray(all) && all.every((f) => !!f?.resources?.some((r) => r?.details?.awsEcrContainerImage?.imageHash));
+    if (covered && placed) list = all!.filter((f) => f.resources!.some((r) => r?.details?.awsEcrContainerImage?.imageHash?.includes(hex)));
+  }
   // No list at all is not an empty list: only an array says "Inspector looked and these are all".
   if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");
   if (report.nextToken) return failed(base, "Inspector's answer is cut short (more pages exist): it is not counted, so it is not clean.");
