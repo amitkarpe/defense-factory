@@ -14,7 +14,7 @@ export interface InspectorFinding {
     vulnerabilityId?: string;
     vulnerablePackages?: { name?: string; version?: string; release?: string; epoch?: number; fixedInVersion?: string }[] | null;
   } | null;
-  resources?: { details?: { awsEcrContainerImage?: { platform?: string } } }[] | null;
+  resources?: { details?: { awsEcrContainerImage?: { platform?: string; imageHash?: string } } }[] | null;
 }
 export interface InspectorImageReport {
   imageScanStatus?: { status?: string; description?: string };
@@ -24,7 +24,9 @@ export interface InspectorImageReport {
 }
 
 /** Goal E: a clean image comes back from the registry with no `enhancedFindings` list at all, so the registry cannot tell "clean" from "never scanned".
- * Inspector's own API can: this is that second read (coverage of the repo plus the findings of this one image). The bridge makes both calls; both are read-only. */
+ * Inspector's own API can: this is that second read (coverage of the repo plus ALL findings of the repo). The bridge makes both calls; both are read-only.
+ * The findings are sorted to the image HERE, by the hash each finding carries (in whatever form: "sha256:<hex>" or bare hex), so a filter written in the wrong form can never
+ * return "nothing" for an image that has findings. A finding that names no image hash cannot be placed, so the whole read is not counted. */
 export interface InspectorSecondRead {
   coverage: { resourceId?: string; scanStatus?: { statusCode?: string } }[] | null | undefined;
   findings: InspectorFinding[] | null | undefined;
@@ -64,7 +66,9 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
   if (!Array.isArray(list) && second) {
     const hex = digest.replace(/^sha256:/, "");
     const covered = Array.isArray(second.coverage) && hex.length === 64 && second.coverage.some((c) => c?.scanStatus?.statusCode === "ACTIVE" && !!c.resourceId?.includes(hex));
-    if (covered && Array.isArray(second.findings)) list = second.findings;
+    const all = second.findings;
+    const placed = Array.isArray(all) && all.every((f) => !!f?.resources?.some((r) => r?.details?.awsEcrContainerImage?.imageHash));
+    if (covered && placed) list = all!.filter((f) => f.resources!.some((r) => r?.details?.awsEcrContainerImage?.imageHash?.includes(hex)));
   }
   // No list at all is not an empty list: only an array says "Inspector looked and these are all".
   if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");

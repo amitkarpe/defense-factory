@@ -112,11 +112,10 @@ export async function inspectorScan(tag: string, digest: string, pushed: string)
     // A clean image has no list in the registry's answer: ask Inspector itself (read-only; the CLI follows every page). Any failure here leaves the first answer as it is: NOT PROVEN.
     let second: InspectorSecondRead | undefined;
     if (!Array.isArray(report?.imageScanFindings?.enhancedFindings)) {
-      const hex = digest.replace(/^sha256:/, "");
       try {
         const [cov, found] = await Promise.all([
           aws<{ coveredResources?: InspectorSecondRead["coverage"] }>(["inspector2", "list-coverage", "--filter-criteria", JSON.stringify({ ecrRepositoryName: [{ comparison: "EQUALS", value: REPO }] })], 120_000),
-          aws<{ findings?: InspectorFinding[] }>(["inspector2", "list-findings", "--filter-criteria", JSON.stringify({ ecrImageHash: [{ comparison: "PREFIX", value: hex }] })], 120_000),
+          aws<{ findings?: InspectorFinding[] }>(["inspector2", "list-findings", "--filter-criteria", JSON.stringify({ ecrImageRepositoryName: [{ comparison: "EQUALS", value: REPO }] })], 120_000),
         ]);
         second = { coverage: cov?.coveredResources, findings: found?.findings };
       } catch { second = undefined; }

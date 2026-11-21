@@ -122,10 +122,16 @@ test("Goal E: a clean image (no list from the registry) is clean only when Inspe
   const hex = "ab".repeat(32), r = report(undefined);
   const rd = (second: Parameters<typeof readInspector>[5]) => readInspector(r, "cand", `sha256:${hex}`, "2026-11-12T00:00:00Z", new Date("2026-11-13T00:00:00Z"), second);
   const cov = { resourceId: `repo/sha256:${hex}`, scanStatus: { statusCode: "ACTIVE" } };
+  const mine = (f: InspectorFinding, h = `sha256:${hex}`): InspectorFinding => ({ ...f, resources: [{ details: { awsEcrContainerImage: { platform: "AMAZON_LINUX_2023", imageHash: h } } }] });
   const ok = rd({ coverage: [cov], findings: [] });
   assert.equal(ok.scanned && ok.total === 0, true);
-  const withOne = rd({ coverage: [cov], findings: [finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")] });
-  assert.equal(withOne.scanned && withOne.total === 1, true);
+  const withOne = rd({ coverage: [cov], findings: [mine(finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")), mine(finding("CVE-9", "zlib", "1.2", "1.3", "HIGH"), "sha256:" + "cd".repeat(32))] });
+  assert.equal(withOne.scanned && withOne.total === 1, true); // the finding of another image of the repo is not this image's
+  // a finding that names no image hash cannot be placed: the read is not counted
+  assert.equal(rd({ coverage: [cov], findings: [finding("CVE-2", "zlib", "1.2", "1.3", "HIGH", { resources: [] })] }).scanned, false);
+  // findings of other images only: this one has none
+  const others = rd({ coverage: [cov], findings: [mine(finding("CVE-9", "zlib", "1.2", "1.3", "HIGH"), "sha256:" + "cd".repeat(32))] });
+  assert.equal(others.scanned && others.total === 0, true);
   for (const second of [
     undefined,
     { coverage: [], findings: [] },
