@@ -117,3 +117,23 @@ test("a scan that finished less than an hour ago is not counted: Inspector may s
   const none = readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: { enhancedFindings: [] } }, "t", "sha256:aa", "x");
   assert.equal(none.scanned, false); // no completion time: never counted
 });
+
+test("Goal E: a clean image (no list from the registry) is clean only when Inspector's own coverage says this digest is actively scanned", () => {
+  const hex = "ab".repeat(32), r = report(undefined);
+  const rd = (second: Parameters<typeof readInspector>[5]) => readInspector(r, "cand", `sha256:${hex}`, "2026-11-12T00:00:00Z", new Date("2026-11-13T00:00:00Z"), second);
+  const cov = { resourceId: `repo/sha256:${hex}`, scanStatus: { statusCode: "ACTIVE" } };
+  const ok = rd({ coverage: [cov], findings: [] });
+  assert.equal(ok.scanned && ok.total === 0, true);
+  const withOne = rd({ coverage: [cov], findings: [finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")] });
+  assert.equal(withOne.scanned && withOne.total === 1, true);
+  for (const second of [
+    undefined,
+    { coverage: [], findings: [] },
+    { coverage: [{ ...cov, scanStatus: { statusCode: "INACTIVE" } }], findings: [] },
+    { coverage: [{ ...cov, resourceId: "repo/sha256:" + "cd".repeat(32) }], findings: [] },
+    { coverage: [cov], findings: undefined },
+    { coverage: null, findings: [] },
+  ]) assert.equal(rd(second).scanned, false);
+  // a young read stays "not yet", even with a second read
+  assert.equal(readInspector(r, "cand", `sha256:${hex}`, "x", new Date("2026-11-12T00:10:00Z"), { coverage: [cov], findings: [] }).scanned, false);
+});

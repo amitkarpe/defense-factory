@@ -23,6 +23,13 @@ export interface InspectorImageReport {
   nextToken?: string | null;
 }
 
+/** Goal E: a clean image comes back from the registry with no `enhancedFindings` list at all, so the registry cannot tell "clean" from "never scanned".
+ * Inspector's own API can: this is that second read (coverage of the repo plus the findings of this one image). The bridge makes both calls; both are read-only. */
+export interface InspectorSecondRead {
+  coverage: { resourceId?: string; scanStatus?: { statusCode?: string } }[] | null | undefined;
+  findings: InspectorFinding[] | null | undefined;
+}
+
 const ORDER: Sev[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 const zero = (): Record<Sev, number> => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
 /** Inspector's INFORMATIONAL and UNTRIAGED are not a rating DF can act on: they count as UNKNOWN, never as low. */
@@ -43,7 +50,7 @@ const failed = (base: Pick<ImageScan, "tag" | "digest" | "pushed">, error: strin
  * less than this long ago is not counted: a partial list would look like a smaller (or empty) list, and "better" or "clean" would be judged on it. */
 export const SETTLE_MS = 60 * 60_000;
 
-export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string, now: Date = new Date()): ImageScan {
+export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string, now: Date = new Date(), second?: InspectorSecondRead): ImageScan {
   const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
   if (!report || typeof report !== "object") return failed(base, "The scan did not give an answer that could be read.");
   const status = report.imageScanStatus?.status;
@@ -52,7 +59,13 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
   const done = Date.parse(report.imageScanFindings?.imageScanCompletedAt ?? "");
   if (Number.isNaN(done)) return failed(base, "Inspector gave no time for when this scan finished: it cannot be told whether the list is complete, so it is not counted.");
   if (now.getTime() - done < SETTLE_MS) return failed(base, `Inspector finished this image ${Math.max(0, Math.round((now.getTime() - done) / 60_000))} minutes ago and may still be adding findings: it is not counted yet, so it is not clean. Read again after an hour.`);
-  const list = report.imageScanFindings?.enhancedFindings;
+  let list = report.imageScanFindings?.enhancedFindings;
+  // No list from the registry: the second read may stand in, but only when Inspector's coverage says THIS digest is actively scanned (an image Inspector never scanned also has no findings).
+  if (!Array.isArray(list) && second) {
+    const hex = digest.replace(/^sha256:/, "");
+    const covered = Array.isArray(second.coverage) && hex.length === 64 && second.coverage.some((c) => c?.scanStatus?.statusCode === "ACTIVE" && !!c.resourceId?.includes(hex));
+    if (covered && Array.isArray(second.findings)) list = second.findings;
+  }
   // No list at all is not an empty list: only an array says "Inspector looked and these are all".
   if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");
   if (report.nextToken) return failed(base, "Inspector's answer is cut short (more pages exist): it is not counted, so it is not clean.");

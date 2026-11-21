@@ -10,7 +10,7 @@ import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { candidatesOf, proposeFix, type FixProposal } from "../app/src/core/image-fix.ts";
 import { proposalFile, proposalPath, proposalSetText } from "../app/src/core/image-proposal.ts";
-import { readInspector, type InspectorImageReport } from "../app/src/core/inspector-images.ts";
+import { readInspector, type InspectorFinding, type InspectorImageReport, type InspectorSecondRead } from "../app/src/core/inspector-images.ts";
 import { alasAdvisoryOf, alasFixedOf, feedReason, feedStaleDays } from "../app/src/core/alas.ts";
 import { BASE_TAG, baseOs, containerOutcome, containerProofOk, containerSummary, dbProblem, packageRows, provenImages, readTrivy, rebuildSetText, rebuildTargets, rebuildWhat, withDbCheck,
   type ContainerProof, type ImageProof, type ImageScan, type RebuildResult, type RebuildTarget, type TrivyReport } from "../app/src/core/containers.ts";
@@ -108,7 +108,20 @@ export async function newestBase(): Promise<string | undefined> {
 /** Goal E (#533): what Amazon Inspector says about one image: ONE read-only call. Any failure (not subscribed, not scanned yet, unreadable) is "could not be scanned", never "no finding". */
 export async function inspectorScan(tag: string, digest: string, pushed: string): Promise<ImageScan> {
   try {
-    return readInspector(await aws<InspectorImageReport>(["ecr", "describe-image-scan-findings", "--repository-name", REPO, "--image-id", `imageDigest=${digest}`], 120_000), tag, digest, pushed);
+    const report = await aws<InspectorImageReport>(["ecr", "describe-image-scan-findings", "--repository-name", REPO, "--image-id", `imageDigest=${digest}`], 120_000);
+    // A clean image has no list in the registry's answer: ask Inspector itself (read-only; the CLI follows every page). Any failure here leaves the first answer as it is: NOT PROVEN.
+    let second: InspectorSecondRead | undefined;
+    if (!Array.isArray(report?.imageScanFindings?.enhancedFindings)) {
+      const hex = digest.replace(/^sha256:/, "");
+      try {
+        const [cov, found] = await Promise.all([
+          aws<{ coveredResources?: InspectorSecondRead["coverage"] }>(["inspector2", "list-coverage", "--filter-criteria", JSON.stringify({ ecrRepositoryName: [{ comparison: "EQUALS", value: REPO }] })], 120_000),
+          aws<{ findings?: InspectorFinding[] }>(["inspector2", "list-findings", "--filter-criteria", JSON.stringify({ ecrImageHash: [{ comparison: "PREFIX", value: hex }] })], 120_000),
+        ]);
+        second = { coverage: cov?.coveredResources, findings: found?.findings };
+      } catch { second = undefined; }
+    }
+    return readInspector(report, tag, digest, pushed, new Date(), second);
   } catch (e) {
     const why = clean((e as Error).message).split("\n")[0].slice(0, 200);
     return { ...readInspector(null, tag, digest, pushed), error: `Inspector gave no answer for this image: ${why}` };
