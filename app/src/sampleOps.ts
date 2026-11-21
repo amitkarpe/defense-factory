@@ -317,7 +317,7 @@ const sampleImages = (): ImageScan[] => [
   { tag: "sample-b-current", digest: "c07d44aa91e2", pushed: ago(1), os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: 0, packages: [] },
   // Goal E (#533, M1): two invented images read from Inspector's answer, by the same reader the lab will use. One is complete with no finding
   // (one source: not an all-clear), one is not finished yet (could not be scanned: never "no finding").
-  readInspector({ imageScanStatus: { status: "COMPLETE" }, imageScanFindings: { enhancedFindings: [] } }, "sample-c-inspector", "sha256:77aa10b3c5d2e9f0", ago(2)),
+  readInspector({ imageScanStatus: { status: "COMPLETE" }, imageScanFindings: { imageScanCompletedAt: ago(2), enhancedFindings: [] } }, "sample-c-inspector", "sha256:77aa10b3c5d2e9f0", ago(2)),
   readInspector({ imageScanStatus: { status: "PENDING" }, imageScanFindings: null }, "sample-d-pending", "sha256:9e41bb02d7c8a613", ago(0.2)),
 ];
 /** The invented newest base. */
