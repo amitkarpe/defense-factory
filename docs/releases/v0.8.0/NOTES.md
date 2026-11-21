@@ -28,11 +28,11 @@
 - **Cost:** a few cents of lab time and Inspector scanning.
 - **Not proven:** a real "after" count from Inspector for the candidate (see above). Lab 2 ([#475](https://github.com/amitkarpe/defense-factory/issues/475)) and a standing approval are not part of this goal.
 
-**Visual.** The real lab, not MOCK. The account number is not in either picture.
+**Visual.** The Containers page in MOCK, with invented images (no AWS, no image digests of the lab), light and dark: two sources, one proposed fix per image, and two candidates judged by the fixed rule (one better, one not better). The real run is proven in the lab and in its evidence on the Issue, not in these stills; its real-lab pictures are kept out of Git.
 
-| Found | Candidate built |
+| Light | Dark |
 |---|---|
-| ![Containers: a-old with 590 findings by Trivy and 397 by Inspector, b-current could not be scanned](goal-e-1-found.png) | ![Containers: the candidate image is listed, Inspector could not scan it: not proven, never clean](goal-e-2-candidate.png) |
+| ![Containers in MOCK: images read by Trivy and Inspector, one proposed fix, a better and a not-better candidate](goal-e-m2-candidates-light.png) | ![The same, dark](goal-e-m2-candidates-dark.png) |
 
 **Links:** [Goal E #533](https://github.com/amitkarpe/defense-factory/issues/533) · PRs [#535](https://github.com/amitkarpe/defense-factory/pull/535) (M1, M2), [#537](https://github.com/amitkarpe/defense-factory/pull/537) (M3), [#538](https://github.com/amitkarpe/defense-factory/pull/538) (M4) and the close-out PR.
 
