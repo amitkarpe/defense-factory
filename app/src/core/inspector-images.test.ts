@@ -121,7 +121,9 @@ test("a scan that finished less than an hour ago is not counted: Inspector may s
 test("Goal E: a clean image (no list from the registry) is clean only when Inspector's own coverage says this digest is actively scanned", () => {
   const hex = "ab".repeat(32), r = report(undefined);
   const rd = (second: Parameters<typeof readInspector>[5]) => readInspector(r, "cand", `sha256:${hex}`, "2026-11-12T00:00:00Z", new Date("2026-11-13T00:00:00Z"), second);
-  const cov = { resourceId: `repo/sha256:${hex}`, scanStatus: { statusCode: "ACTIVE" } };
+  const cov = { resourceId: `repo/sha256:${hex}`, lastScannedAt: "2026-11-12T00:00:00Z", scanStatus: { statusCode: "ACTIVE", reason: "SUCCESSFUL" } };
+  // as read in the real lab: a finished push scan of a SCAN_ON_PUSH repository is INACTIVE with this reason
+  assert.equal(rd({ coverage: [{ ...cov, scanStatus: { statusCode: "INACTIVE", reason: "SCAN_FREQUENCY_SCAN_ON_PUSH" } }], findings: [] }).scanned, true);
   const mine = (f: InspectorFinding, h = `sha256:${hex}`): InspectorFinding => ({ ...f, resources: [{ details: { awsEcrContainerImage: { platform: "AMAZON_LINUX_2023", imageHash: h } } }] });
   const ok = rd({ coverage: [cov], findings: [] });
   assert.equal(ok.scanned && ok.total === 0, true);
@@ -135,7 +137,8 @@ test("Goal E: a clean image (no list from the registry) is clean only when Inspe
   for (const second of [
     undefined,
     { coverage: [], findings: [] },
-    { coverage: [{ ...cov, scanStatus: { statusCode: "INACTIVE" } }], findings: [] },
+    { coverage: [{ ...cov, scanStatus: { statusCode: "INACTIVE", reason: "UNSUPPORTED_OS" } }], findings: [] },
+    { coverage: [{ ...cov, lastScannedAt: undefined }], findings: [] },
     { coverage: [{ ...cov, resourceId: "repo/sha256:" + "cd".repeat(32) }], findings: [] },
     { coverage: [cov], findings: undefined },
     { coverage: null, findings: [] },
