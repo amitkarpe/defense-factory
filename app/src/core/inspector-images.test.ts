@@ -12,7 +12,7 @@ const finding = (id: string, pkg: string, version: string, fix: string | undefin
   ...extra,
 });
 const report = (list: InspectorFinding[] | null | undefined, status = "COMPLETE", more?: string): InspectorImageReport => ({
-  imageScanStatus: { status }, imageScanFindings: { enhancedFindings: list }, ...(more ? { nextToken: more } : {}),
+  imageScanStatus: { status }, imageScanFindings: { enhancedFindings: list, imageScanCompletedAt: "2026-11-12T00:00:00Z" }, ...(more ? { nextToken: more } : {}),
 });
 const read = (r: InspectorImageReport | null | undefined) => readInspector(r, "app-old", "sha256:0123456789abcdef", "2026-11-12T00:00:00Z");
 
@@ -95,4 +95,25 @@ test("a fixed version of a low finding is not offered as the fix of a critical o
   assert.deepEqual(s.packages.map((p) => [p.worst, p.fixed]), [["CRITICAL", ""]]);
   const t = read(report([finding("CVE-1", "libz", "1.0", "1.4", "CRITICAL"), finding("CVE-3", "libz", "1.0", "1.6", "HIGH"), finding("CVE-2", "libz", "1.0", undefined, "LOW")]));
   assert.equal(t.packages[0].fixed.includes("1.6"), true);
+});
+
+test("the summary line names what Inspector found and could not scan, so it never says 'none' over a second source", () => {
+  const trivyClean = { ...read(report([])), source: "Trivy" as const, tag: "a-old" };
+  const found = read(report([finding("CVE-1", "zlib", "1.2", "1.3", "CRITICAL")]));
+  const unread = { ...read(report([], "PENDING")), tag: "b-current" };
+  const line = containerSummary([trivyClean], 0, [], [{ ...found, tag: "a-old" }, unread]);
+  assert.match(line, /Amazon Inspector found known vulnerabilities in 1 image: a-old \(1, 1 critical\)/);
+  assert.match(line, /Amazon Inspector could not scan 1 image: b-current\. That is not an all-clear/);
+  assert.doesNotMatch(containerSummary([trivyClean], 0), /Amazon Inspector/);
+});
+
+test("a scan that finished less than an hour ago is not counted: Inspector may still be adding findings", () => {
+  const r = report([finding("CVE-1", "zlib", "1.2", "1.3", "HIGH")]);
+  const at = (iso: string) => readInspector({ ...r, imageScanFindings: { ...r.imageScanFindings, imageScanCompletedAt: iso } }, "app-old", "sha256:0123456789abcdef", "2026-11-12T00:00:00Z", new Date("2026-11-12T01:30:00Z"));
+  const fresh = at("2026-11-12T01:00:00Z");
+  assert.equal(fresh.scanned, false);
+  assert.match(fresh.error ?? "", /30 minutes ago and may still be adding findings: it is not counted yet, so it is not clean/);
+  assert.equal(at("2026-11-12T00:30:00Z").scanned, true); // exactly an hour ago: settled
+  const none = readInspector({ imageScanStatus: { status: "ACTIVE" }, imageScanFindings: { enhancedFindings: [] } }, "t", "sha256:aa", "x");
+  assert.equal(none.scanned, false); // no completion time: never counted
 });

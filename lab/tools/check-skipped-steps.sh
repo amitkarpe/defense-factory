@@ -7,10 +7,11 @@
 #   try-proof.spec.ts — not a step of this run; lab/try-proof.sh runs it (the hand trial of Goal B, with its own people).
 #   scan-fix.spec.ts — not a step of this run; lab/scan-fix.sh runs it (Goal C M4, one real fix, with its own scan answer).
 #   two-accounts.spec.ts — not a step of this run; lab/two-accounts.sh runs it (Goal D M4, two real accounts on one page).
+#   goal-e.spec.ts — not a step of this run; it needs Amazon Inspector in the lab account and runs by hand (Goal E M5, #533, with lab/hand-trial.sh).
 set -euo pipefail
 log="${1:?}"
 dir="${2:?}"
-allow=" signin.spec.ts signin-password.spec.ts lab-source.spec.ts mailbox.spec.ts try-proof.spec.ts scan-fix.spec.ts two-accounts.spec.ts "
+allow=" signin.spec.ts signin-password.spec.ts lab-source.spec.ts mailbox.spec.ts try-proof.spec.ts scan-fix.spec.ts two-accounts.spec.ts goal-e.spec.ts "
 bad=0
 for spec in "$dir"/*.spec.ts; do
   base="$(basename "$spec")"

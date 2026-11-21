@@ -39,12 +39,19 @@ const failed = (base: Pick<ImageScan, "tag" | "digest" | "pushed">, error: strin
   ({ ...base, source: "Inspector", os: "", scanned: false, error, counts: zero(), total: 0, packages: [] });
 
 /** Reads one image's Inspector answer. Only ACTIVE findings count (a suppressed or closed finding is not an open one). */
-export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string): ImageScan {
+/** Inspector keeps ADDING findings after the registry says the scan is complete (seen: 58, then 397, with the same completion time). A read of an image that finished
+ * less than this long ago is not counted: a partial list would look like a smaller (or empty) list, and "better" or "clean" would be judged on it. */
+export const SETTLE_MS = 60 * 60_000;
+
+export function readInspector(report: InspectorImageReport | null | undefined, tag: string, digest: string, pushed: string, now: Date = new Date()): ImageScan {
   const base = { tag, digest: digest.replace(/^sha256:/, "").slice(0, 12), pushed };
   if (!report || typeof report !== "object") return failed(base, "The scan did not give an answer that could be read.");
   const status = report.imageScanStatus?.status;
   // Enhanced scanning (Inspector) reports "ACTIVE" for an image it scans and keeps scanning; the basic scanner reports "COMPLETE". Both are an answer.
   if (status !== "COMPLETE" && status !== "ACTIVE") return failed(base, status ? `Inspector has not finished this image (status ${status}).` : "Inspector gave no scan status for this image.");
+  const done = Date.parse(report.imageScanFindings?.imageScanCompletedAt ?? "");
+  if (Number.isNaN(done)) return failed(base, "Inspector gave no time for when this scan finished: it cannot be told whether the list is complete, so it is not counted.");
+  if (now.getTime() - done < SETTLE_MS) return failed(base, `Inspector finished this image ${Math.max(0, Math.round((now.getTime() - done) / 60_000))} minutes ago and may still be adding findings: it is not counted yet, so it is not clean. Read again after an hour.`);
   const list = report.imageScanFindings?.enhancedFindings;
   // No list at all is not an empty list: only an array says "Inspector looked and these are all".
   if (!Array.isArray(list)) return failed(base, "Inspector's answer has no findings list.");

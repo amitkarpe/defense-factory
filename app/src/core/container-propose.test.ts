@@ -109,3 +109,20 @@ test("if the log line cannot be written, the files are removed too: a change is 
   } finally { chmod(ledger.LEDGER_FILE, 0o600); }
   assert.deepEqual(readdirSync(PROPOSALS), [], "no proposal file and no temporary file is left");
 });
+
+test("a finding only Amazon Inspector reports still gets one proposal (Trivy read the image clean)", async () => {
+  const clean = { ...scan("b-current", baseOs(BASE)), counts: { ...zero }, total: 0, packages: [] };
+  const second = { ...scan("b-current", baseOs(BASE)), source: "Inspector" as const, counts: { ...zero, HIGH: 1 }, total: 1, packages: [{ ...scan("x", "").packages[0], worst: "HIGH" as const, count: 1 }] };
+  writeFileSync(join(root, "containers", "last-check.json"), JSON.stringify({ at: new Date().toISOString(), repo: true, otherRepos: 0, base: BASE, images: [clean], inspector: [second] }));
+  const { containersNow } = await load("fifth");
+  const { proposals } = (await containersNow()) as { proposals: { tag: string; kind: string }[] };
+  assert.deepEqual(proposals.map((p) => [p.tag, p.kind]), [["b-current", "package-upgrade"]]);
+});
+
+test("a candidate image is judged against its source from the same Inspector read (live, not only sample mode)", async () => {
+  const { candidatesOf } = await import("./image-fix.ts");
+  const mk = (tag: string, ids: string[]): ImageScan => ({ tag, digest: "d", pushed: "2026-01-01T00:00:00Z", source: "Amazon Inspector", os: "Amazon Linux 2023", scanned: true, counts: { CRITICAL: 0, HIGH: ids.length, MEDIUM: 0, LOW: 0, UNKNOWN: 0 }, total: ids.length, packages: [{ name: "zlib", version: "1", cves: ids }] } as never);
+  const out = candidatesOf([mk("app-old", ["CVE-1", "CVE-2"]), mk("app-old-on-2023.9.1", ["CVE-1"]), mk("lonely-on-2023.9.1", [])]);
+  assert.equal(out.length, 1); // a candidate with no source in the read is not judged
+  assert.deepEqual([out[0].candidate, out[0].source, out[0].verdict], ["app-old-on-2023.9.1", "app-old", "better"]);
+});

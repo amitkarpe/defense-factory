@@ -74,3 +74,17 @@ export function judgeCandidate(before: ImageScan, after: ImageScan): CandidateVe
   if (a.criticalHigh >= b.criticalHigh) return { verdict: "not-better", text: `Not better: critical and high findings went from ${b.criticalHigh} to ${a.criticalHigh}.`, before: b, after: a, newFindings };
   return { verdict: "better", text: `Better: critical and high findings went from ${b.criticalHigh} to ${a.criticalHigh}, and there is no new finding.`, before: b, after: a, newFindings };
 }
+
+/** Goal E (#533): before and after for every candidate image in a read. A candidate's tag is `<source tag>-on-<base>` (see `newTagOf`); its source is the scan with the tag before `-on-`. Both must be in the same read. */
+export function candidatesOf(scans: ImageScan[]): { candidate: string; source: string; verdict: CandidateVerdict["verdict"]; text: string }[] {
+  const out: { candidate: string; source: string; verdict: CandidateVerdict["verdict"]; text: string }[] = [];
+  for (const after of scans) {
+    const at = after.tag.lastIndexOf("-on-");
+    if (at <= 0) continue;
+    const source = scans.find((s) => s.tag === after.tag.slice(0, at));
+    if (!source) continue;
+    const j = judgeCandidate(source, after);
+    out.push({ candidate: after.tag, source: source.tag, verdict: j.verdict, text: j.text });
+  }
+  return out;
+}
