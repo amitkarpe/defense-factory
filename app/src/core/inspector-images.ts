@@ -28,9 +28,16 @@ export interface InspectorImageReport {
  * The findings are sorted to the image HERE, by the hash each finding carries (in whatever form: "sha256:<hex>" or bare hex), so a filter written in the wrong form can never
  * return "nothing" for an image that has findings. A finding that names no image hash cannot be placed, so the whole read is not counted. */
 export interface InspectorSecondRead {
-  coverage: { resourceId?: string; scanStatus?: { statusCode?: string } }[] | null | undefined;
+  coverage: { resourceId?: string; lastScannedAt?: string; scanStatus?: { statusCode?: string; reason?: string } }[] | null | undefined;
   findings: InspectorFinding[] | null | undefined;
 }
+
+/** Seen in the real lab (Goal E): an image of a SCAN_ON_PUSH repository whose push scan finished is "INACTIVE / SCAN_FREQUENCY_SCAN_ON_PUSH" in coverage, with a lastScannedAt,
+ * even while it has 397 findings. So "scanned" is: a scan time, and a status of ACTIVE or that one reason. Any other INACTIVE reason (unsupported OS, too big...) is not scanned. */
+const scannedOnce = (c: NonNullable<InspectorSecondRead["coverage"]>[number] | undefined): boolean => {
+  const st = c?.scanStatus;
+  return !!c?.lastScannedAt && !Number.isNaN(Date.parse(c.lastScannedAt)) && (st?.statusCode === "ACTIVE" || (st?.statusCode === "INACTIVE" && st.reason === "SCAN_FREQUENCY_SCAN_ON_PUSH"));
+};
 
 const ORDER: Sev[] = ["CRITICAL", "HIGH", "MEDIUM", "LOW", "UNKNOWN"];
 const zero = (): Record<Sev, number> => ({ CRITICAL: 0, HIGH: 0, MEDIUM: 0, LOW: 0, UNKNOWN: 0 });
@@ -65,7 +72,7 @@ export function readInspector(report: InspectorImageReport | null | undefined, t
   // No list from the registry: the second read may stand in, but only when Inspector's coverage says THIS digest is actively scanned (an image Inspector never scanned also has no findings).
   if (!Array.isArray(list) && second) {
     const hex = digest.replace(/^sha256:/, "");
-    const covered = Array.isArray(second.coverage) && hex.length === 64 && second.coverage.some((c) => c?.scanStatus?.statusCode === "ACTIVE" && !!c.resourceId?.includes(hex));
+    const covered = Array.isArray(second.coverage) && hex.length === 64 && second.coverage.some((c) => scannedOnce(c) && !!c.resourceId?.includes(hex));
     const all = second.findings;
     const placed = Array.isArray(all) && all.every((f) => !!f?.resources?.some((r) => r?.details?.awsEcrContainerImage?.imageHash));
     if (covered && placed) list = all!.filter((f) => f.resources!.some((r) => r?.details?.awsEcrContainerImage?.imageHash?.includes(hex)));
