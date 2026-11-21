@@ -109,3 +109,12 @@ test("if the log line cannot be written, the files are removed too: a change is 
   } finally { chmod(ledger.LEDGER_FILE, 0o600); }
   assert.deepEqual(readdirSync(PROPOSALS), [], "no proposal file and no temporary file is left");
 });
+
+test("a finding only Amazon Inspector reports still gets one proposal (Trivy read the image clean)", async () => {
+  const clean = { ...scan("b-current", baseOs(BASE)), counts: { ...zero }, total: 0, packages: [] };
+  const second = { ...scan("b-current", baseOs(BASE)), source: "Inspector" as const, counts: { ...zero, HIGH: 1 }, total: 1, packages: [{ ...scan("x", "").packages[0], worst: "HIGH" as const, count: 1 }] };
+  writeFileSync(join(root, "containers", "last-check.json"), JSON.stringify({ at: new Date().toISOString(), repo: true, otherRepos: 0, base: BASE, images: [clean], inspector: [second] }));
+  const { containersNow } = await load("fifth");
+  const { proposals } = (await containersNow()) as { proposals: { tag: string; kind: string }[] };
+  assert.deepEqual(proposals.map((p) => [p.tag, p.kind]), [["b-current", "package-upgrade"]]);
+});

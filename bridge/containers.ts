@@ -54,7 +54,8 @@ function lastCheck(): Check | null {
 }
 
 /** The proposed fixes of the last check. The source is this lab's own repo and so is the candidate (a NEW tag; the old tag stays). */
-const fixesOf = (c: Check): FixProposal[] => (c.repo ? c.images.map((i) => proposeFix(i, REPO, true, REPO, c.base)).filter((f) => f.kind !== "none") : []);
+// One proposal per image tag. Trivy's read comes first; when it gives none (clean, or unread) the Amazon Inspector read of the SAME tag is tried, so a finding only the second source reports still enters the flow (Goal E).
+const fixesOf = (c: Check): FixProposal[] => (c.repo ? c.images.map((i) => { const f = proposeFix(i, REPO, true, REPO, c.base); const second = c.inspector?.find((x) => x.tag === i.tag); return f.kind === "none" && second ? proposeFix(second, REPO, true, REPO, c.base) : f; }).filter((f) => f.kind !== "none") : []);
 /** The files an approval would write: the name and the full text of each. The approval is bound to these, so a rescan that changes a package or a version is a changed list. */
 const madeOf = (c: Check, fixes: FixProposal[]) => fixes.map((f) => { const file = proposalFile(f, "LAB", c.base ?? ""); return { path: proposalPath(PROPOSALS, file.name), text: file.text }; });
 const proposalDigest = (c: Check, fixes: FixProposal[]): string => createHash("sha256").update(proposalSetText(madeOf(c, fixes).map((m) => ({ tag: m.path, kind: "file", candidate: m.text })))).digest("hex");
