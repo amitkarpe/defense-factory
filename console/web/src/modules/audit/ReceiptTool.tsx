@@ -47,6 +47,8 @@ export function ReceiptTool() {
             event.currentTarget.value = '';
             if (!file) return;
             const mine = ++generation.current;
+            // The old receipt goes at once: while the new file is read, no stale receipt is shown as the current choice.
+            setRaw(null);
             if (file.size > RECEIPT_MAX_CHARS) {
               setTooBig(true);
               setRaw(null);

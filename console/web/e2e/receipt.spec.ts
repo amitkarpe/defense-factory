@@ -186,3 +186,17 @@ test('Receipt reader: a form that names both a server and an image is refused, n
   await expect(verdict).toContainText('Name a server or an image, not both.');
   await expect(verdict).not.toContainText('about this asset');
 });
+
+test('Receipt reader: choosing another file removes the old receipt while the new one is read', async ({
+  page,
+}) => {
+  const dialog = await openReader(page);
+  await choose(page, fixture('12-').receipt);
+  await expect(dialog.locator('[data-part="receipt-says"]')).toBeVisible();
+  await page.evaluate(() => {
+    File.prototype.text = () => new Promise(() => undefined);
+  });
+  await choose(page, fixture('11-').receipt);
+  await expect(dialog.locator('[data-part="receipt-says"]')).toHaveCount(0);
+  await expect(dialog.locator('[data-part="receipt-verdict"]')).toHaveCount(0);
+});
