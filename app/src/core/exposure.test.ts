@@ -11,8 +11,8 @@ const TABLE = [
   `udp   UNCONN 0 0 [::1]:323 [::]:* users:(("chronyd",pid=900,fd=6))`,
   `tcp   LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=700,fd=14))`,
   `tcp   LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:(("app",pid=1500,fd=7))`,
-  `OWNER sshd openssh-server`,
-  `OWNER chronyd chrony`,
+  `OWNER 1200 openssh-server`,
+  `OWNER 900 chrony`,
   `END 6`,
 ].join("\n");
 
@@ -45,7 +45,7 @@ test("a cut or odd table is refused, never read as fewer listeners", () => {
   const first = TABLE.split("\n");
   const cut = [first[0], first[1], first[8]].join("\n"); // two rows then END 6
   const odd = [...first.slice(0, 2), "tcp LISTEN 0 128 0.0.0.0:99999 0.0.0.0:*", first[8]].join("\n");
-  for (const bad of [cut, odd, "tcp LISTEN 0 128 0.0.0.0:22\nEND 1", "tcp ESTAB 0 0 0.0.0.0:22 0.0.0.0:*\nEND 1", "udp LISTEN 0 0 0.0.0.0:53 0.0.0.0:*\nEND 1", `tcp LISTEN 0 128 :22 0.0.0.0:* users:(("a",pid=1,fd=1))\nEND 1`, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* junk\nEND 1", "tcp LISTEN 0 128 127.999.999.999:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 not-an-address:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 [12::zz]:22 [::]:*\nEND 1", 7 as never]) {
+  for (const bad of [cut, odd, "tcp LISTEN 0 128 0.0.0.0:22\nEND 1", "tcp ESTAB 0 0 0.0.0.0:22 0.0.0.0:*\nEND 1", "udp LISTEN 0 0 0.0.0.0:53 0.0.0.0:*\nEND 1", `tcp LISTEN 0 128 :22 0.0.0.0:* users:(("a",pid=1,fd=1))\nEND 1`, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* junk\nEND 1", `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",garbage\nEND 1`, `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))junk\nEND 1`, `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3),junk)\nEND 1`, "tcp LISTEN 0 128 127.999.999.999:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 not-an-address:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 [12::zz]:22 [::]:*\nEND 1", 7 as never]) {
     const r = parseListeners(bad);
     assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
   }
@@ -69,22 +69,31 @@ test("lines: one per port, the wider scope wins, and the limits are stated", () 
 });
 
 test("two separate addresses on one port are both named, and a wildcard hides none (Codex P2s on #562)", () => {
-  const r = parseListeners(["tcp LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 10.0.2.9:8080 0.0.0.0:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:((\"app\",pid=1,fd=5))", "OWNER app myapp", "END 3"].join("\n"));
+  const r = parseListeners(["tcp LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 10.0.2.9:8080 0.0.0.0:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:((\"app\",pid=1,fd=5))", "OWNER 1 myapp", "END 3"].join("\n"));
   assert.ok(r.ok);
   if (!r.ok) return;
   assert.deepEqual(listenersOf(r.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), one address (10.0.1.5)", "app: port 8080 (tcp), one address (10.0.2.9)", "app: port 8080 (tcp), this machine only"]);
   // A wildcard does not hide a narrower binding of the same port, in either address family (Codex P2 round 2).
-  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 [::1]:8080 [::]:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"app\",pid=1,fd=6))", "OWNER app myapp", "END 3"].join("\n"));
+  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 [::1]:8080 [::]:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"app\",pid=1,fd=6))", "OWNER 1 myapp", "END 3"].join("\n"));
   assert.ok(w.ok);
   if (w.ok) assert.deepEqual(listenersOf(w.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), all addresses", "app: port 8080 (tcp), this machine only"]);
 });
 
 test("a missing process never takes an owner, and two processes of one package keep their own lines (Codex P2s round 4 on #562)", () => {
-  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:9000 0.0.0.0:*", "tcp LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:((\"unknown\",pid=2,fd=3))", "OWNER unknown strangepkg", "END 2"].join("\n"));
+  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:9000 0.0.0.0:*", "tcp LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:((\"unknown\",pid=2,fd=3))", "OWNER 2 strangepkg", "END 2"].join("\n"));
   assert.ok(r.ok);
   if (!r.ok) return;
   assert.deepEqual(listenersOf(r.listeners, "strangepkg").map((l) => l.port), [9001]);
-  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"front\",pid=1,fd=3))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"back\",pid=2,fd=4))", "OWNER front suite", "OWNER back suite", "END 2"].join("\n"));
+  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"front\",pid=1,fd=3))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"back\",pid=2,fd=4))", "OWNER 1 suite", "OWNER 2 suite", "END 2"].join("\n"));
   assert.ok(w.ok);
   if (w.ok) assert.deepEqual(listenersOf(w.listeners, "suite").map(listenerLine), ["back: port 8080 (tcp), all addresses", "front: port 8080 (tcp), all addresses"]);
+});
+
+test("ownership is by process id, not by name (Codex P2s round 5 on #562)", () => {
+  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:3000 0.0.0.0:* users:((\"node\",pid=10,fd=3))", "tcp LISTEN 0 128 127.0.0.1:3001 0.0.0.0:* users:((\"node\",pid=11,fd=3))", "tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"nginx\",pid=5,fd=3),(\"nginx\",pid=6,fd=3))", "OWNER 10 appone", "OWNER 11 apptwo", "OWNER 5 nginx", "END 3"].join("\n"));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(listenersOf(r.listeners, "appone").map((l) => l.port), [3000]);
+  assert.deepEqual(listenersOf(r.listeners, "apptwo").map((l) => l.port), [3001]);
+  assert.deepEqual(listenersOf(r.listeners, "nginx").map((l) => l.port), [80]);
 });

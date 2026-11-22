@@ -14,12 +14,14 @@ export interface Listener {
   scope: Scope;
   /** The process name, or "unknown" when the table did not give one. */
   process: string;
+  /** The process id the table gave; ownership is by this, never by the name (two "node" processes can belong to different packages). */
+  pid?: number;
   /** The package that owns the process, when an OWNER line named it. */
   pkg?: string;
 }
 
 /**
- * The document prints the rows of `ss -H -lntup`, then one `OWNER <process> <package>` line per process, then `END <n>`
+ * The document prints the rows of `ss -H -lntup`, then one `OWNER <pid> <package>` line per process id, then `END <n>`
  * where n is the number of socket rows. Without that end line (or with a different n) the read was cut and is refused.
  */
 export function parseListeners(text: string): { ok: true; listeners: Listener[] } | { ok: false; message: string } {
@@ -28,24 +30,21 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
   const last = lines[lines.length - 1] ?? "";
   const end = /^END (\d{1,5})$/.exec(last);
   if (!end) return { ok: false, message: "The socket table has no end line, so it may be cut. Not read." };
-  const owners = new Map<string, string>();
+  const owners = new Map<number, string>();
   const listeners: Listener[] = [];
-  // A row with no process column is "unknown" and never takes an owner: a real process may also be called "unknown" (Codex P2 round 4 on #562).
-  const named = new Set<Listener>();
   for (const line of lines.slice(0, -1)) {
-    const o = /^OWNER (\S{1,64}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
-    if (o) { owners.set(o[1], o[2]); continue; }
+    const o = /^OWNER (\d{1,8}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
+    if (o) { owners.set(Number(o[1]), o[2]); continue; }
     const row = parseRow(line);
     if (!row) return { ok: false, message: "A line of the socket table was not understood. Not read." };
-    listeners.push(row.listener);
-    if (row.named) named.add(row.listener);
+    listeners.push(row);
   }
   if (listeners.length !== Number(end[1])) return { ok: false, message: "The socket table has fewer rows than its end line says, so it was cut. Not read." };
-  return { ok: true, listeners: listeners.map((l) => (named.has(l) && owners.has(l.process) ? { ...l, pkg: owners.get(l.process) } : l)) };
+  return { ok: true, listeners: listeners.map((l) => (l.pid !== undefined && owners.has(l.pid) ? { ...l, pkg: owners.get(l.pid) } : l)) };
 }
 
 // Netid State Recv-Q Send-Q Local:Port Peer:Port [Process]. -H hides the header; the process column is only there for the owner.
-function parseRow(line: string): { listener: Listener; named: boolean } | null {
+function parseRow(line: string): Listener | null {
   const f = line.split(/\s+/);
   if (f.length < 6 || f.length > 7) return null;
   const [netid, state, , , local] = f;
@@ -58,9 +57,11 @@ function parseRow(line: string): { listener: Listener; named: boolean } | null {
   const address = local.slice(0, at).replace(/^\[(.*)\]$/, "$1").replace(/%[A-Za-z0-9._-]+$/, "");
   // A real address (or the wildcard "*") only: corrupt text is refused, never given a scope (Codex P2 round 3 on #562).
   if (address !== "*" && isIP(address) === 0) return null;
-  const proc = f[6] ? /^users:\(\("([^"]{1,64})",/.exec(f[6])?.[1] : undefined;
-  if (f[6] && !proc) return null;
-  return { listener: { proto: netid, port, address, scope: scopeOf(address), process: proc ?? "unknown" }, named: proc !== undefined };
+  // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
+  // them; the first is used.
+  const col = f[6] ? /^users:\(\("([^"]{1,64})",pid=(\d{1,8}),fd=\d{1,6}\)(?:,\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\))*\)$/.exec(f[6]) : null;
+  if (f[6] && !col) return null;
+  return { proto: netid, port, address, scope: scopeOf(address), process: col ? col[1] : "unknown", ...(col ? { pid: Number(col[2]) } : {}) };
 }
 
 /** All addresses: 0.0.0.0, ::, *. This machine only: 127.x.x.x, ::1. Anything else is one named address. */
