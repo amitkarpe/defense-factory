@@ -417,6 +417,48 @@ Resources:
                   print("oss-end", len(rows))
                   PY
 
+  # Goal J (#561): where a service listens. READ ONLY: it prints this server's own socket table and the package that owns each listening
+  # program. It changes nothing (no package, no file, no setting, no firewall). It does not read firewalls, security groups or routes.
+  Listeners:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-listeners"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Reads the listening sockets of this server (ss) and the package that owns each listening program (rpm). Changes nothing.
+        mainSteps:
+          - action: aws:runShellScript
+            name: listeners
+            inputs:
+              timeoutSeconds: "60"
+              runCommand:
+                - set -u
+                - 'out=$(ss -H -lntup 2>/dev/null) || { echo "listeners-error ss"; exit 1; }'
+                - |
+                  if [ -n "$out" ]; then rows=$(printf '%s\n' "$out" | wc -l | tr -d ' '); else rows=0; fi
+                  # Systems Manager keeps 24,000 characters: a longer table is refused here, never cut, so the end line stays true.
+                  if [ "$(printf '%s' "$out" | wc -c)" -gt 18000 ]; then echo "listeners-error too many sockets"; exit 1; fi
+                  [ "$rows" -gt 0 ] && printf '%s\n' "$out"
+                  for p in $(printf '%s\n' "$out" | grep -o 'pid=[0-9]*' | cut -d= -f2 | sort -un); do
+                    # A listener that exited since ss ran is gone (skipped). One still running whose program or owner cannot be read is NOT skipped:
+                    # the whole read fails, so a missing OWNER line only ever means "no package owns this program" (Codex P2 on #563).
+                    exe=$(readlink -f /proc/$p/exe 2>/dev/null) || { [ -d /proc/$p ] && { echo "listeners-error exe $p"; exit 1; }; continue; }
+                    # An interpreter (python, java, node, a shell ...) is not the service: its package would be the wrong owner, and a guess from the
+                    # command line can pick a config or preload file. So no OWNER line is printed: the owner is unknown, and the page counts it so
+                    # (Codex P2 rounds 2 and 3 on #563).
+                    case "${exe##*/}" in python*|java|node|nodejs|perl*|ruby*|php*|lua*|bash|sh|dash|zsh) continue;; esac
+                    pkg=$(rpm -qf --qf '%{NAME}\n' "$exe" 2>/dev/null | head -n 1)
+                    # "file /x is not owned by any package" has spaces: that is a real answer (no package). Nothing at all is a failed read.
+                    [ -n "$pkg" ] || { echo "listeners-error rpm $p"; exit 1; }
+                    case "$pkg" in *" "*) continue;; esac
+                    echo "OWNER $p $pkg"
+                  done
+                  echo "END $rows"
+
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
   # nothing. It covers the servers of this stack (two to eight) and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.

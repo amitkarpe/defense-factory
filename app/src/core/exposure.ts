@@ -78,7 +78,9 @@ function parseRow(line: string): Listener[] | null {
   if (ip !== "*" && isIP(ip) === 0) return null;
   // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
   // them: one listener for each holder, so no owning package is left out (Codex P2 round 6 on #562).
-  const base = { proto: netid, port, address, scope: scopeOf(ip) } as const;
+  // A wildcard bound to one interface (0.0.0.0%eth0) is not "all addresses": it is one named binding (promised in the #562 reply).
+  const scope = zone && scopeOf(ip) === "all" ? "address" : scopeOf(ip);
+  const base = { proto: netid, port, address, scope } as const;
   if (!proc) return [{ ...base, process: "unknown" }];
   const entry = /\("([^"]{1,64})",pid=(\d{1,8}),fd=\d{1,6}\)/g;
   if (!/^users:\(\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\)(?:,\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\))*\)$/.test(proc)) return null;
@@ -118,4 +120,24 @@ export function listenersOf(all: Listener[], pkg: string): Listener[] {
   }
   const rank: Record<Scope, number> = { all: 0, address: 1, local: 2 };
   return [...by.values()].sort((a, b) => a.port - b.port || a.proto.localeCompare(b.proto) || rank[a.scope] - rank[b.scope] || a.address.localeCompare(b.address));
+}
+
+/** What one server gave back, as the page reads it. A read that did not finish or did not parse is "not read", never "nothing listens". */
+export type ServerExposure =
+  | { name: string; read: true; listeners: Listener[]; lines: string[] }
+  | { name: string; read: false; message: string };
+
+/** `run` is the answer of the read-only `listeners` command: its status, what it printed and a short reason. */
+export function exposureFromRun(name: string, run: { status: string; output: string; error?: string }): ServerExposure {
+  if (run.status !== "Success") return { name, read: false, message: `Not read: the listening-sockets read of ${name} did not finish (${run.status}${run.error ? `: ${run.error.slice(0, 160)}` : ""}).` };
+  const parsed = parseListeners(run.output);
+  if (!parsed.ok) return { name, read: false, message: `Not read: ${parsed.message}` };
+  // One line for each (program, protocol, port, scope), as for one package; the same program on IPv4 and IPv6 is one line.
+  const lines = [...new Set(parsed.listeners.map(listenerLine))];
+  return { name, read: true, listeners: parsed.listeners, lines };
+}
+
+/** Listeners whose owning package is not known (no package owns the program, or it is an interpreter whose script is not packaged). A package lookup says how many, so it never claims "no listener" for them. */
+export function unownedOf(all: Listener[]): Listener[] {
+  return listenersOf(all.filter((l) => l.pkg === undefined).map((l) => ({ ...l, pkg: "" })), "");
 }

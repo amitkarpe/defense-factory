@@ -16,7 +16,7 @@ export const portsOf = (e: LabEntry): number[] => [e.page, e.bridge, e.bridge + 
 export interface LabTable { default: string; maxStacks: number; ttlHours: number; labs: Record<string, LabEntry> }
 
 /** The fixed Systems Manager commands of one stack. Each stack has its own, so two labs never share one. */
-export const DOCUMENT_KINDS = ["update-packages", "check-packages", "undo-update", "health", "scan-now", "scan-oss"] as const;
+export const DOCUMENT_KINDS = ["update-packages", "check-packages", "undo-update", "health", "scan-now", "scan-oss", "listeners"] as const;
 export type DocumentKind = (typeof DOCUMENT_KINDS)[number];
 
 export interface Lab {
