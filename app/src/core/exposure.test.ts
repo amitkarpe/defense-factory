@@ -29,7 +29,7 @@ test("a whole table is read: ports, scope, owner package", () => {
 });
 
 test("scope follows the address", () => {
-  for (const [a, s] of [["0.0.0.0", "all"], ["::", "all"], ["*", "all"], ["127.0.0.1", "local"], ["127.9.9.9", "local"], ["::1", "local"], ["10.0.1.5", "address"], ["127.0.0.1.evil", "address"]] as const) assert.equal(scopeOf(a), s, a);
+  for (const [a, s] of [["0.0.0.0", "all"], ["::", "all"], ["*", "all"], ["127.0.0.1", "local"], ["127.9.9.9", "local"], ["::1", "local"], ["10.0.1.5", "address"], ["127.0.0.1.evil", "address"], ["::ffff:0.0.0.0", "all"], ["::ffff:127.0.0.1", "local"], ["::FFFF:10.0.1.5", "address"]] as const) assert.equal(scopeOf(a), s, a);
 });
 
 test("an empty table with its end line is read as no listener; without the end line it is refused", () => {

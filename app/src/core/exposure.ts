@@ -83,6 +83,9 @@ function parseRow(line: string): Listener[] | null {
 
 /** All addresses: 0.0.0.0, ::, *. This machine only: 127.x.x.x, ::1. Anything else is one named address. */
 export function scopeOf(address: string): Scope {
+  // An IPv4 address carried inside IPv6 (::ffff:0.0.0.0, ::ffff:127.0.0.1) has the scope of its IPv4 part (Codex P2 round 9 on #562).
+  const mapped = /^::ffff:(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})$/i.exec(address);
+  if (mapped) return scopeOf(mapped[1]);
   if (address === "0.0.0.0" || address === "::" || address === "*") return "all";
   if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === "::1") return "local";
   return "address";
