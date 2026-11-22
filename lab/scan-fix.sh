@@ -8,7 +8,7 @@
 #   lab/scan-fix.sh --lab main --teardown --out DIR          Tears down a lab that --keep left (only a stack that run made, DIR/kept.txt) and reads it back.
 #
 # Steps: make the lab (two servers) unless its stack is already there -> start the lab console (lab/hand-trial.sh) -> run the `scan-oss` document
-# on server a with no CVE asked (every finding that has a fix and is HIGH or CRITICAL) and save the answer -> drop that answer alone on the
+# on server a with no CVE asked (every finding, of every rating, with or without a fix) and save the answer -> drop that answer alone on the
 # Notice page, Record, ask for the one package group, approve once, the real fix runs, the Audit line names it
 # (console/web/e2e/lab/scan-fix.spec.ts) -> scan again -> diff the two answers: exactly the rows of that package are gone -> delete the lab
 # and read it back (only a stack this run made). The teardown runs even when a step fails. Not part of lab/e2e.sh: it is its own run.
@@ -194,7 +194,9 @@ def read(path):
         if w[:1] == ["oss-capped"]: capped = int(w[1])
     return rows, capped
 (before, cap_b), (after, cap_a), pkg = read(sys.argv[1]), read(sys.argv[2]), sys.argv[3]
-key = lambda r: (r[1] != "CRITICAL", r[0], r[2])
+# The same order as the scan command (servers.yaml): rating, then with a fix before without, then CVE and package.
+rank = {"CRITICAL": 0, "HIGH": 1, "UNKNOWN": 1, "MEDIUM": 2, "LOW": 3}
+key = lambda r: (rank.get(r[1], 1), r[4] == "-", r[0], r[2])
 gone, new = sorted(before - after), sorted(after - before)
 for r in gone: print("<", "oss-finding", *r)
 for r in new: print(">", "oss-finding", *r)
