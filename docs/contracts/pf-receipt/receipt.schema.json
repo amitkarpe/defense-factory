@@ -8,7 +8,7 @@
     "source": {
       "type": "object",
       "required": ["product", "repository", "commit"],
-      "properties": { "product": { "const": "PF" }, "repository": { "type": "string", "minLength": 1 }, "commit": { "type": "string", "minLength": 1 } }
+      "properties": { "product": { "const": "PF" }, "repository": { "type": "string", "pattern": "\\S", "maxLength": 200 }, "commit": { "type": "string", "pattern": "\\S", "maxLength": 200 } }
     },
     "cves": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,7}$" } },
     "target": {
@@ -17,14 +17,14 @@
           "type": "object",
           "required": ["kind", "account", "region", "name"],
           "properties": {
-            "kind": { "const": "server" }, "account": { "type": "string", "minLength": 1 }, "region": { "type": "string", "minLength": 1 },
-            "name": { "type": "string", "minLength": 1 }, "package": { "type": "string" }, "version": { "type": "string" }
+            "kind": { "const": "server" }, "account": { "type": "string", "pattern": "\\S", "maxLength": 64 }, "region": { "type": "string", "pattern": "\\S", "maxLength": 64 },
+            "name": { "type": "string", "pattern": "\\S", "maxLength": 128 }, "package": { "type": "string", "pattern": "\\S", "maxLength": 200 }, "version": { "type": "string", "pattern": "\\S", "maxLength": 200 }
           }
         },
         {
           "type": "object",
           "required": ["kind", "repository", "digest"],
-          "properties": { "kind": { "const": "image" }, "repository": { "type": "string", "minLength": 1 }, "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } }
+          "properties": { "kind": { "const": "image" }, "repository": { "type": "string", "pattern": "\\S", "maxLength": 300 }, "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } }
         }
       ]
     },
@@ -35,9 +35,9 @@
       "required": ["state"],
       "properties": { "state": { "enum": ["fixed", "not-fixed", "unknown"] }, "at": { "type": "string", "format": "date-time" } }
     },
-    "evidenceRef": { "type": "string", "minLength": 1, "maxLength": 300 },
+    "evidenceRef": { "type": "string", "pattern": "\\S", "maxLength": 300 },
     "kev": { "enum": ["yes", "no", "unknown"] },
-    "kevRevision": { "type": "string" },
+    "kevRevision": { "type": "string", "pattern": "\\S", "maxLength": 200 },
     "epss": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
     "epssDay": { "type": "string", "format": "date" }
   }

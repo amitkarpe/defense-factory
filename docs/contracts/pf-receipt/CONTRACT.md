@@ -12,7 +12,7 @@ Goal L, Issue [#569](https://github.com/amitkarpe/defense-factory/issues/569). A
 | `target` | A **server** `{ kind: "server", account, region, name, package?, version? }` or an **image** `{ kind: "image", repository, digest }`. An image **must** have a `sha256:` digest. |
 | `observedAt` | When the proof was observed: a real RFC 3339 date-time with a zone (a day alone is refused, and a day that does not exist, such as 30 February, is refused). |
 | `proof` | `positive` (the flaw was demonstrated), `negative` (it was not), or `inconclusive` (the probe failed or the target was not scanned). |
-| `remediation` | `{ state: "fixed" \| "not-fixed" \| "unknown", at? }`. |
+| `remediation` | `{ state: "fixed" \| "not-fixed" \| "unknown", at? }`. A positive proof observed after a `fixed` time contradicts it: refused. |
 | `evidenceRef` | Where PF keeps the transcript. |
 | `kev`, `kevRevision` | Optional. `yes` / `no` / `unknown`. A missing value means unknown, never "not listed". |
 | `epss`, `epssDay` | Optional. `null` or a number from 0 to 1, with the day of the score (`epssDay`, a real calendar day such as 2026-11-19; a time is refused). A missing value is never 0. |

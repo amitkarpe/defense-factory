@@ -83,6 +83,8 @@ export function parseReceipt(v: unknown): Parsed {
   const r = v.remediation;
   if (!isObj(r) || (r.state !== "fixed" && r.state !== "not-fixed" && r.state !== "unknown")) return no("the remediation state is missing or wrong.");
   if (r.at !== undefined && !time(r.at)) return no("the remediation time is not a time.");
+  // A positive proof observed AFTER the claimed fix contradicts "fixed": refused, never shown as history.
+  if (v.proof === "positive" && r.state === "fixed" && typeof r.at === "string" && Date.parse(r.at) < Date.parse(v.observedAt)) return no("a positive proof was observed after the claimed fix.");
   if (!text(v.evidenceRef, 300)) return no("it names no evidence.");
   if (v.kev !== undefined && v.kev !== "yes" && v.kev !== "no" && v.kev !== "unknown") return no("KEV is not yes, no or unknown.");
   if (v.kevRevision !== undefined && !text(v.kevRevision)) return no("the KEV revision is not text.");

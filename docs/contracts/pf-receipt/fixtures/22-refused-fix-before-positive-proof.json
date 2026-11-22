@@ -1,0 +1,34 @@
+{
+  "name": "22-refused-fix-before-positive-proof",
+  "note": "A positive proof observed after the claimed fix contradicts \"fixed\": refused.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl",
+      "version": "3.0.7-1"
+    },
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "fixed",
+      "at": "2026-11-19T04:00:00Z"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "expect": {
+    "parse": "refused"
+  }
+}
