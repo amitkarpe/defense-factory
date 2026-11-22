@@ -1,5 +1,6 @@
 // The Operations pages (docs/foundation/M4.md): the old Operations cards, under "Operations".
 // M5: their fixed commands as buttons, and Approvals, where a manager who did not ask decides a change.
+import type { Deferral } from '../../../../contract/deferrals.ts';
 import type {
   Containers,
   Costs,
@@ -223,10 +224,16 @@ export const operationsPages: PageModule = {
       title: 'Patching',
       icon: PatchIcon,
       group: 'operations',
-      View: cardView<Patching>('patching', 'Patching', (a) => patchingFacts(a), {
-        commands: patchingCommands,
-        job: (a) => a.job?.id,
-      }),
+      View: cardView<Patching>(
+        'patching',
+        'Patching',
+        (a, x) => patchingFacts(a, new Date(), x as { data?: Deferral[] } | null),
+        {
+          commands: patchingCommands,
+          also: '/v1/deferrals/items',
+          job: (a) => a.job?.id,
+        },
+      ),
     },
     {
       kind: 'view',
