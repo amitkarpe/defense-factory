@@ -8,6 +8,7 @@ import { noticeModule } from './notice/index.ts';
 import { OPERATIONS_MOCK, operationsModule } from './operations/index.ts';
 import { peopleModule } from './people/index.ts';
 import { profileModule } from './profile/index.ts';
+import { MOCK_PROVIDER as DEFERRALS_MOCK, deferralsModule } from './deferrals/index.ts';
 import { estateModule } from './estate/index.ts';
 import { viewsModule } from './views/index.ts';
 
@@ -21,7 +22,8 @@ export const MODULES: ServerModule[] = [
   profileModule(),
   viewsModule,
   estateModule,
+  deferralsModule,
 ];
 
 /** MOCK: the modules' providers. Each changes nothing outside this process. */
-export const MOCK_PROVIDER = { ...AUTOMATION_MOCK, ...OPERATIONS_MOCK };
+export const MOCK_PROVIDER = { ...AUTOMATION_MOCK, ...OPERATIONS_MOCK, ...DEFERRALS_MOCK };

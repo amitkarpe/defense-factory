@@ -20,6 +20,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
+import { ENDED_ALREADY, endedIn, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type LedgerEntry, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
@@ -478,6 +479,43 @@ function replied(body: { dropId?: string; file?: string }) {
   if (log0.some((e) => e.kind === "replied" && e.notice === dropId && e.what === file)) throw new Refusal(409, "The reply was already marked as sent.");
   ledger.record({ kind: "replied", mode: "LAB", who: who(), approval: APPROVAL, notice: dropId, what: file, outcome: "A person sent the reply to the team that sent the notice. This tool sent nothing." });
   return { ok: true };
+}
+
+/**
+ * A person records that they wait on one "Defer for now" row until a day (Goal I, #556). One line in the log; nothing runs
+ * and nothing is sent. The finding stays open. The call is made again from the evidence the person saw; a row that is not
+ * "Defer for now" is refused. One standing deferral per row.
+ */
+function deferralRecord(body: unknown) {
+  const parsed = parseRecord(body);
+  if (!parsed.ok) throw new Refusal(400, parsed.message);
+  const r = parsed.value;
+  if (!deferrable(r.evidence)) throw new Refusal(409, NOT_DEFER);
+  // A record whose key already stands here is an answer, not an error: the console may have lost the first answer (a restart
+  // between this line and its own copy). It gets the fact that is in the ledger, and keeps that copy.
+  const standingNow = standingIn(ledger.readAll().filter((e) => e.mode === "LAB")).find((d) => d.key === r.key);
+  if (standingNow) return { ok: true, deferral: standingNow };
+  const deferral: DeferralNote = { id: newId().replaceAll("-", ""), key: r.key, label: r.label, reason: r.reason, until: untilOf(new Date(), r.days), evidence: r.evidence };
+  const line = ledger.record({ kind: "deferred", mode: "LAB", who: who(), approval: APPROVAL, what: r.label, deferral,
+    outcome: `A person decided to wait on this row until ${deferral.until.slice(0, 10)}. The finding stays open. Nothing was sent or changed on a server.` });
+  return { ok: true, deferral: { ...deferral, who: line.who, at: line.at } };
+}
+
+/** A person ends a deferral before its day. One line; the row is read again by the call rule. */
+function deferralEnd(body: { id?: string; note?: string }) {
+  const id = String(body.id ?? ""), note = String(body.note ?? "Ended by a person.").slice(0, 200).trim() || "Ended by a person.";
+  const log0 = ledger.readAll().filter((e) => e.mode === "LAB");
+  const found = log0.find((e) => e.kind === "deferred" && e.deferral?.id === id);
+  if (!found?.deferral) throw new Refusal(404, NO_DEFERRAL);
+  if (!standingIn(log0).some((d) => d.id === id)) {
+    // Ended already: if the console lost that answer, it gets the ended fact again and closes its own copy.
+    const ended = endedIn(log0, id);
+    if (ended) return { ok: true, deferral: ended };
+    throw new Refusal(409, ENDED_ALREADY);
+  }
+  const line = ledger.record({ kind: "deferral-ended", mode: "LAB", who: who(), approval: APPROVAL, what: found.deferral.label,
+    deferral: { ...found.deferral, endNote: note }, outcome: `A person ended the deferral. Reason: ${note}` });
+  return { ok: true, deferral: { ...found.deferral, endNote: note, who: line.who, at: line.at } };
 }
 
 async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: FixGroup[], ids: Map<string, string>, entryId: string, names: RunNames) {
@@ -1246,6 +1284,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
+    if (path === "/api/deferrals/record") return deferralRecord(body);
+    if (path === "/api/deferrals/end") return deferralEnd(body);
     if (path === "/api/fleet") return setFleet(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);

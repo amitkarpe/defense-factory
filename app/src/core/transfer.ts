@@ -52,6 +52,7 @@ export const AUDIT_PAGE = 25;
 
 export const EXPORT_FORMAT = "defense-factory-memory";
 export const MAX_IMPORT_ENTRIES = 5000;
+// "deferred" and "deferral-ended" (Goal I) are not imported, like "fleet-setting": a deferral is one console's own decision, and a copy on another Mac would stand there with no way to end it (Codex P2 on #557).
 const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "container-proposal", "function-check", "function-fix", "approved-1", "replied", "promoted", "demoted", "explained"];
 const OUTCOMES = ["fix", "hosted", "not-ours", "person", "safe", "handled"];
 
