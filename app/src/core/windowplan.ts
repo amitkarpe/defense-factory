@@ -1,6 +1,10 @@
 // One consolidated change window, counted against the ungrouped plan (Goal K, milestone 1, Issue #567). Pure, no node: module (the page bundles it).
-// It COUNTS from the Patch-now rows. It measures no downtime and claims no minutes saved; nothing starts from it, and a fix keeps its own Approve.
-// Baseline (version 1): one change for each (row, server) pair, as the Approve rules work today. A window is one change for each server.
+// It COUNTS from the fixes of a notice (the fix groups of a match). It measures no downtime and claims no minutes saved; nothing starts from it,
+// and a fix keeps its own Approve.
+// Baseline (version 1): one change for each (fix, server) pair, because a notice fix is asked, approved and run by itself, and a fix of the type
+// "package with a restart" restarts the server when it ends. It is NOT used for the Patch Manager rows of the Patching page: that install already
+// runs the whole approved list once for each server (bridge/patching.ts startInstall), so its baseline is already one change for each server
+// (Codex P1 on #568). A window is one change for each server.
 import { restartGroups, type PlanRow, type RestartNeed } from "./restartgroups.ts";
 
 export const WINDOW_RULE_VERSION = 1;
@@ -9,9 +13,9 @@ export const WINDOW_RULE_VERSION = 1;
 export interface PlanCount { changes: number; restarts: number; possible: number }
 export interface WindowCompare {
   servers: number;
-  /** Each Patch-now row is its own change on each server that has it. */
+  /** Each fix is its own change on each server that has it. */
   ungrouped: PlanCount;
-  /** One change for each server; one restart for a server that any row says needs one. */
+  /** One change for each server; one restart for a server that any fix says needs one. */
   window: PlanCount;
 }
 
@@ -45,4 +49,4 @@ const part = (c: PlanCount): string => `${n(c.changes, "change")}, ${n(c.restart
 /** The one line the page shows. */
 export const compareLine = (c: WindowCompare): string => `Ungrouped: ${part(c.ungrouped)}. One window: ${part(c.window)}.`;
 export const WINDOW_NOTE =
-  "Counted from the rows on this page, not measured. It says nothing about minutes of downtime. A restart need that is not known is shown as \"possible\", so a count is at most. Nothing starts from this list; a fix keeps its own Approve.";
+  "Counted from the fixes of this notice, not measured. It says nothing about minutes of downtime. A restart need that is not known is shown as \"possible\", so a count is at most. Nothing starts from this list; a fix keeps its own Approve.";

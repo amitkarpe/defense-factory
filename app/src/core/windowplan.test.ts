@@ -1,4 +1,4 @@
-// Goal K, milestone 1 (#567): the window counts are pure, deterministic and never larger than the ungrouped plan.
+// Goal K, milestone 1 (#567): the window counts (the input is the fixes of a notice) are pure, deterministic and never larger than the ungrouped plan.
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -13,13 +13,13 @@ test("no rows: all zero", () => {
   assert.deepEqual([c.servers, c.ungrouped, c.window], [0, { changes: 0, restarts: 0, possible: 0 }, { changes: 0, restarts: 0, possible: 0 }]);
   assert.equal(compareLine(c), "Ungrouped: 0 changes, 0 restarts. One window: 0 changes, 0 restarts.");
 });
-test("one server in three restart rows: three changes and restarts ungrouped, one of each in a window", () => {
+test("one server in three restart fixes: three changes and restarts ungrouped, one of each in a window", () => {
   const c = compareWindow([R("a", [S("s1")], "yes"), R("b", [S("s1")], "yes"), R("c", [S("s1")], "yes")]);
   assert.deepEqual(c.ungrouped, { changes: 3, restarts: 3, possible: 0 });
   assert.deepEqual(c.window, { changes: 1, restarts: 1, possible: 0 });
   assert.equal(compareLine(c), "Ungrouped: 3 changes, 3 restarts. One window: 1 change, 1 restart.");
 });
-test("a row on two servers is two changes; the window is one change for each server", () => {
+test("a fix on two servers is two changes; the window is one change for each server", () => {
   const c = compareWindow([R("a", [S("s1"), S("s2")], "yes"), R("b", [S("s2")], "no")]);
   assert.deepEqual(c.ungrouped, { changes: 3, restarts: 2, possible: 0 });
   assert.deepEqual(c.window, { changes: 2, restarts: 2, possible: 0 });
