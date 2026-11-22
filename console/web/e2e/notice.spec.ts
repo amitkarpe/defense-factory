@@ -905,10 +905,12 @@ test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-scan-light');
-  await page.emulateMedia({ colorScheme: 'dark' });
+  // The look is pinned to light by the test setup, so switch the page's own dark class (emulating the media would change nothing).
+  await page.evaluate(() => document.documentElement.classList.add('dark'));
+  await expect(page.locator('html')).toHaveClass(/dark/);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-scan-dark');
-  await page.emulateMedia({ colorScheme: 'light' });
+  await page.evaluate(() => document.documentElement.classList.remove('dark'));
   await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
   await expect(note(page, 'Recorded.')).toBeVisible();
   // The restart group starts unticked: only the openssl and zlib groups are asked for (a finding with no fix is never asked for).

@@ -114,8 +114,9 @@ const rowOf = (
     };
   });
   // Goal H (#551): a finding with no fixed version gets the call "No fix yet: watch", most severe first. It is never a patch to apply.
+  // An unknown rating counts as High (the call rule never defers it), so it sorts with High.
   const sevRank = (s?: string): number =>
-    ['critical', 'high', 'medium', 'low', 'unknown'].indexOf(s ?? 'unknown');
+    ({ critical: 0, high: 1, unknown: 1, medium: 2, low: 3 })[s ?? 'unknown'] ?? 1;
   const unfixed = needs
     .filter((p) => p.noFix)
     .sort(
