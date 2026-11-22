@@ -9,9 +9,11 @@ import {
   NOT_DEFER,
   NO_DEFERRAL,
   deferrable,
+  deferralState,
   parseRecord,
   untilOf,
   type DeferralFact,
+  type DeferralState,
   type DeferralNote,
 } from '../../../../app/src/core/deferral.ts';
 import type { Deferral, DeferralEvidence, DeferralRecord } from '../../../contract/deferrals.ts';
@@ -53,6 +55,11 @@ const shown = (r: Stored): Deferral => ({
   endNote: r.end_note,
   evidence: JSON.parse(r.evidence) as DeferralEvidence,
 });
+/** A standing row, read now: the day can reopen it here. A change of the evidence is read by the page, which has the row's evidence now. */
+const readNow = (r: Stored, now: Date): Deferral & { state: DeferralState } => {
+  const d = shown(r);
+  return { ...d, state: deferralState(d, now) };
+};
 
 const bad = (words: string): never => {
   throw new Refusal(400, words);
@@ -174,9 +181,10 @@ export const deferralsModule: ServerModule = {
   routes(kit) {
     // The standing deferrals and the 50 most recent that ended. Reading changes nothing.
     kit.get('/v1/deferrals/items', 'deferrals.read', (c) => {
+      const now = new Date();
       const open = c.var.read
         .all<Stored>('SELECT * FROM deferrals_items WHERE ended_at IS NULL ORDER BY until, id')
-        .map(shown);
+        .map((r) => readNow(r, now));
       const ended = c.var.read
         .all<Stored>(
           'SELECT * FROM deferrals_items WHERE ended_at IS NOT NULL ORDER BY ended_at DESC, id LIMIT 50',

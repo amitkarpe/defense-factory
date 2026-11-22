@@ -126,3 +126,29 @@ test('one row has one standing deferral; ending it lets a new one be recorded', 
   assert.equal(after.ended[0].endNote, 'Patched in the window.');
   assert.equal((await send(s, '/v1/deferrals/commands/record', BEN, row())).status, 200);
 });
+
+test('M2: a deferral whose day has passed is read as reopened, and one that stands is not', async () => {
+  const s = fresh();
+  await send(s, '/v1/deferrals/commands/record', BEN, row());
+  await send(
+    s,
+    '/v1/deferrals/commands/record',
+    BEN,
+    row({ key: 'patch:i-0b:curl', label: 'curl on lab-web-2' }),
+  );
+  type Item = { key: string; until: string; state: { state: string; why?: string } };
+  const read = async () =>
+    ((await (await s.call('/v1/deferrals/items', BEN)).json()) as { data: Item[] }).data;
+  assert.deepEqual(
+    (await read()).map((d) => d.state.state),
+    ['standing', 'standing'],
+  );
+  s.store.tx((tx) =>
+    tx.run("UPDATE deferrals_items SET until = '2026-01-01T00:00:00.000Z' WHERE key = 'patch:i-0a:zlib'"),
+  );
+  const after = await read();
+  assert.equal(after.find((d) => d.key === 'patch:i-0a:zlib')!.state.why, 'expired');
+  assert.equal(after.find((d) => d.key === 'patch:i-0b:curl')!.state.state, 'standing');
+  // Reading writes nothing: the day reopens the row on read, and no line is made until a person acts.
+  assert.equal(lines(s, 'deferrals.end'), 0);
+});
