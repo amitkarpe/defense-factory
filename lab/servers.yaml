@@ -344,6 +344,11 @@ Resources:
             default: ""
             # Only letters, digits, space and minus: safe inside the quotes below. (A pattern that counts each CVE number is too big for the agent's regular-expression engine.)
             allowedPattern: "^[A-Za-z0-9 -]*$"
+          Offset:
+            type: String
+            description: "With no CVE asked: skip this many rows of the sorted list first (Goal H, #551), to read the next page of at most 200 rows. 0 is the first page."
+            default: "0"
+            allowedPattern: "^[0-9]{1,5}$"
         mainSteps:
           - action: aws:runShellScript
             name: scan
@@ -362,9 +367,10 @@ Resources:
                   fi
                 - $t/trivy rootfs --cache-dir $t/cache --scanners vuln --pkg-types os --skip-dirs /proc,/sys,/dev,/run,/var/lib/defense-factory --format json --quiet -o $t/last.json / >$t/last.log 2>&1 || { echo "oss-error scan $(tail -c 300 $t/last.log | tr '\n' ' ')"; exit 1; }
                 - |
-                  python3 - "{{ Cves }}" <<'PY'
-                  import json, sys
+                  python3 - "{{ Cves }}" "{{ Offset }}" <<'PY'
+                  import hashlib, json, sys
                   want = set(sys.argv[1].split())
+                  offset = int(sys.argv[2])
                   data = json.load(open("/var/lib/defense-factory/trivy/last.json"))
                   # Only results of the operating system package list count: a scan with no such result is not a clean server.
                   results = [r for r in (data.get("Results") or []) if r.get("Class") == "os-pkgs" and r.get("Type")]
@@ -387,7 +393,10 @@ Resources:
                       # No CVE asked (Goal C, milestone 4): every finding that has a fix and is HIGH or CRITICAL, once for each CVE and package,
                       # critical first. At most 200 rows (about 100 characters each; Systems Manager keeps 24,000), so the end line stays true.
                       pick = [line(v) for v in vulns if v.get("Severity") in ("CRITICAL", "HIGH") and line(v)[5] != "-"]
-                      rows = sorted(set(pick), key=lambda x: (x[2] != "CRITICAL", x[1], x[3]))
+                      rows = sorted(set(pick), key=lambda x: (x[2] != "CRITICAL", x[1], x[3], x))  # the whole row last: the same order on every page run
+                      # A page is only one part of the list: every page names the whole list by this digest, so the merge can refuse pages of two scans.
+                      print("oss-digest", hashlib.sha256("\n".join(" ".join(r) for r in rows).encode()).hexdigest()[:32])
+                      rows = rows[offset:]
                   # At most 200 rows AND at most 20,000 characters (the trailer needs room), so long names cannot push the end line past what Systems Manager keeps.
                   total_rows, size, kept = len(rows), 0, []
                   for row in rows if not want else []:
