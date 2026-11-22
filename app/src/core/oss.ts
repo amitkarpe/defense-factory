@@ -144,3 +144,39 @@ export function matchScan(text: string): { items: AdvisoryItem[]; match: MatchRe
 
 /** Sample data: a scan answer is read alone, and its record is too. */
 export const SCAN_ALONE = "A scan answer is read alone. Drop it by itself, on sample data.";
+
+// ---------- Goal H, milestone 2 (#551): every row, page by page ----------
+/** At most this many rows in a merged answer (about 100 characters each: 200 KB, under the 256 KB limit of the console). */
+export const SCAN_ROW_CEILING = 2000;
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * Joins the pages of one scan (the `scan-oss` document with an `Offset`, 200 rows a page) into ONE answer that `parseOss` reads.
+ * A page that failed or was cut short throws (never "no more findings"). Pages of different scans do not mix: the totals must be
+ * the same on every page and no row may come twice, else the server changed between pages and the scan must run again.
+ * Rows over `ceiling`, and the rows the last page left out, are counted in `oss-capped`: nothing is dropped without a number.
+ */
+export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILING): string {
+  if (!pages.length) throw new Error("No scan page to merge.");
+  const parsed = pages.map((p) => parseOss(p));
+  const first = parsed[0];
+  const rows: string[] = [];
+  const seen = new Set<string>();
+  pages.forEach((p, i) => {
+    if (parsed[i].total !== first.total || !same(parsed[i].counts, first.counts)) throw new Error("The pages of the scan do not belong together (the totals differ). Scan again.");
+    for (const line of p.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("oss-finding "))) {
+      if (seen.has(line)) throw new Error("The pages of the scan overlap (a row came twice): the server changed between pages. Scan again.");
+      seen.add(line); rows.push(line);
+    }
+    if (i < pages.length - 1 && !parsed[i].capped) throw new Error("A scan page that has no more rows is followed by another page. Scan again.");
+  });
+  const head = /^oss-scanned \d+ \d+$/m.exec(pages[0].split("\n").map((l) => l.trim()).join("\n"))![0];
+  const kept = rows.slice(0, ceiling);
+  const left = parsed[parsed.length - 1].capped + (rows.length - kept.length);
+  const c = first.counts;
+  return [
+    head,
+    ...(c ? [`oss-counts ${c.distinct} ${c.critical} ${c.high} ${c.medium} ${c.low} ${c.unknown} ${c.withFix} ${c.noFix} ${c.cves}`] : []),
+    ...kept, ...(left ? [`oss-capped ${left}`] : []), `oss-end ${kept.length}`,
+  ].join("\n") + "\n";
+}
