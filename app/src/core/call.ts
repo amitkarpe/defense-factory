@@ -27,8 +27,8 @@ export const callLine = (a: CallAnswer): string => `${CALL_WORDS[a.call]}: ${a.r
 
 /** Said on the page and in the release: what the call does NOT cover (Pro review of #545). */
 export const CALL_LIMITS = "Network exposure not assessed. Installed here; affected version not confirmed. Prioritising only: a deferred row stays an open finding.";
-/** The input is already filtered before any call is made; omitted findings are never counted as deferred or resolved. */
-export const INPUT_FILTERED = "Calls cover only what was read: scanner findings rated High or Critical with a fixed version (at most 200 rows), and notice rows that match a server. Other findings are not in these counts and are not deferred or resolved.";
+/** Calls are made only for the rows named here; omitted findings are never counted as deferred or resolved. */
+export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows), scanner findings rated High or Critical with a fixed version (at most 200 rows), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
 
 const HIGH = /^(critical|high|important)$/i;
 const KNOWN = /^(critical|high|important|moderate|medium|low|minor|negligible)$/i;

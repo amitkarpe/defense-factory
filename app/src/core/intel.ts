@@ -157,7 +157,7 @@ const readAtText = (iso: string | null): string => {
   return d && !Number.isNaN(d.getTime()) ? `${dayText(iso!)} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC` : "";
 };
 const sourceText = (name: string, s: IntelSourceState): string => {
-  if (!s.ok && !s.readAt) return `${name} not read`;
+  if (!s.readAt) return `${name} not read`; // also when there was nothing to read (no CVE numbers)
   const at = readAtText(s.readAt);
   return `${name}${s.revision ? ` ${s.revision}` : ""} read${at ? ` ${at}` : ""}${s.fromCache ? " (from cache)" : ""}${s.ok ? "" : ", partly not read"}`;
 };

@@ -113,3 +113,7 @@ test("intelAgeLine says what was read, when, and from where; nothing is never a 
   assert.equal(line, "Exploit intel: CISA list 2026.11.19 read 22 Nov 2026 01:20 UTC (from cache); EPSS read 22 Nov 2026 01:20 UTC, partly not read.");
   assert.match(intelAgeLine({ kev: { readAt: null, fromCache: false, ok: false }, epss: { readAt: null, fromCache: false, ok: false } }), /CISA list not read; EPSS not read/);
 });
+
+test("intelAgeLine: a source with nothing read (no CVE numbers) says not read, never read", () => {
+  assert.match(intelAgeLine({ kev: { readAt: null, fromCache: false, ok: true }, epss: { readAt: null, fromCache: false, ok: true } }), /CISA list not read; EPSS not read/);
+});
