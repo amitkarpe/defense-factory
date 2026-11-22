@@ -45,8 +45,6 @@ export function namesOn(e: LedgerEntry): string[] {
 export function filterLog(entries: LedgerEntry[], kind: string, who: string): LedgerEntry[] {
   return entries.filter((e) => (!kind || e.kind === kind) && (!who || namesOn(e).includes(who)));
 }
-/** How many lines the Audit shows before "Show more". */
-export const AUDIT_PAGE = 25;
 
 // ---------- export and import ----------
 

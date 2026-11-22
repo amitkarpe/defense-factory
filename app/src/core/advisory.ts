@@ -62,7 +62,6 @@ const ALIASES: Record<keyof Omit<AdvisoryItem, "source" | "ecosystem" | "ghsa" |
 
 /** The column names we read, for people: the first name of each column. Other common names are accepted too. */
 export const COLUMNS = "cve, package, fixed_version, severity, title";
-export const COLUMN_HELP = `Columns we read: ${COLUMNS}. Other names are accepted too, for example cve_id, package_name, fixed_in.`;
 
 function norm(key: string): string {
   return key.trim().replace(/([a-z0-9])([A-Z])/g, "$1_$2").toLowerCase().replace(/[\s-]+/g, "_");
@@ -199,9 +198,6 @@ export function namesColumns(text: string): boolean {
   const header = (splitCsv(text)[0] ?? []).map(norm);
   return MICROSOFT.every((h) => header.includes(h)) || header.filter((h) => KNOWN.has(h)).length >= 2;
 }
-
-/** A reason that is about the columns of a table that was read: only then does the column hint help. */
-export const isColumnProblem = (problem: string): boolean => /: (the first line must name the columns|no column for )/.test(problem);
 
 /** Reads one advisory file. `source` is the file name, shown to the user. */
 export function parseAdvisory(text: string, source: string): ParseResult {

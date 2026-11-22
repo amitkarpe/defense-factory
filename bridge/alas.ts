@@ -97,11 +97,3 @@ export function loadAlas(file = alasFile(), now = Date.now()): AlasFeed | null {
     return null;
   }
 }
-
-/** Only the entries for these CVE numbers: small enough to send to the pilot page. */
-export function alasFor(feed: AlasFeed, cves: string[]): Pick<AlasFeed, "index" | "advisory" | "newestUpdated"> {
-  const want = new Set(cves.map((c) => c.toUpperCase()));
-  const only = <T>(all: Record<string, T> | undefined): Record<string, T> =>
-    Object.fromEntries(Object.entries(all ?? {}).filter(([key]) => want.has(key.slice(key.lastIndexOf("|") + 1))));
-  return { index: only(feed.index), advisory: only(feed.advisory), ...(feed.newestUpdated ? { newestUpdated: feed.newestUpdated } : {}) };
-}

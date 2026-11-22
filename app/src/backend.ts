@@ -9,17 +9,14 @@ import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/im
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
 import type { ContainerProof, ImageScan, RebuildResult, RebuildTarget } from "./core/containers.ts";
 import type { FixResult, FixTarget, FnScan, FunctionProof } from "./core/functions.ts";
-import type { FixId, FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
+import type { FixOffer, RuleCounts, RuleFixResult, RuleGroup, RuleProof, RuleSeverity } from "./core/rules.ts";
 import type { LabServer } from "./core/lab.ts";
 import { countServers, matchAdvisory, type FixGroup, type MatchResult, type Server } from "./core/match.ts";
-import { useEffect } from "react";
 import { makePlan, runPlan, type FixProvider, type Mode, type Plan, type TargetResult } from "./core/run.ts";
-import type { Person } from "./core/people.ts";
-import type { Trail } from "./core/trail.ts";
-import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Approval, type LedgerEntry, type Proof, type Store } from "./core/ledger.ts";
+import { addEntry, leftOutOf, notFixed, leftOutSum, leftOutText, OPERATOR, readLedger, summarize, unreadRows, updateEntry, type Proof, type Store } from "./core/ledger.ts";
 import { sampleHandled } from "./core/memory.ts";
 import { answersFor, type NoticeAnswer } from "./core/notice.ts";
-import { parseInventory, type Inventory } from "./core/inventory.ts";
+import type { Inventory } from "./core/inventory.ts";
 import { fleetSettings, restartGate, windowText, type FleetSettings, type RestartWindow } from "./core/fleet.ts";
 import { pilotMatch } from "./core/pilot.ts";
 import type { AlasFeed } from "./core/alas.ts";
@@ -29,7 +26,7 @@ import { autoPick, DEFAULT_LIMIT, lastPromotion, type FixType, type TypeRecord }
 import type { Timing } from "./core/timing.ts";
 import { sampleOps } from "./sampleOps.ts";
 import { plural } from "./core/plural.ts";
-import { isSampleProof, SAMPLE_DOER, SAMPLE_FIRST_APPROVED, SAMPLE_FIRST_DECLINED, SAMPLE_FIRST_ENDED, SAMPLE_FIRST_WAITS, SAMPLE_NO_AUTO, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
+import { SAMPLE_DOER, SAMPLE_FIRST_APPROVED, SAMPLE_FIRST_DECLINED, SAMPLE_FIRST_ENDED, SAMPLE_FIRST_WAITS, SAMPLE_NO_AUTO, SAMPLE_TEAM_LEADER } from "./core/sample.ts";
 import { criticalCves, criticalWhy } from "./core/critical.ts";
 import { lostContact, pollJob, pollWait } from "./core/polling.ts";
 export { lostContact, pollJob, pollWait };
@@ -90,17 +87,6 @@ export interface Backend {
 /** Sample runs pause briefly. */
 const SAMPLE_PAUSE_MS = 700;
 
-/** The pilot inventory that `npm run pilot` serves, or null when there is none (the plain dev server answers with the page itself). A file that cannot be read is an inventory with no server. */
-export async function loadPilot(fetcher: typeof fetch = fetch): Promise<Inventory | null> {
-  let res: Response;
-  try { res = await fetcher("/pilot-inventory.json", { cache: "no-store" }); } catch { return null; }
-  if (res.status === 404 || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
-  const refuse = (why: string): Inventory => ({ servers: [], register: null, problems: [`The pilot inventory file cannot be read: ${why} Fix the file and reload.`] });
-  if (!res.ok) return refuse(await res.json().then((b: { error?: unknown }) => (typeof b.error === "string" ? b.error : "")).catch(() => "") || `the server answered ${res.status}.`);
-  const inv = parseInventory(await res.text());
-  return inv.servers.length ? inv : refuse(inv.problems.join(" "));
-}
-
 /**
  * The Amazon Linux advisories (ALAS) for these CVE numbers, from the file that `npm run pilot` serves, or undefined: no cache file, no answer, or not JSON.
  * Only public CVE numbers leave the page, and only to this Mac. No ALAS means no second source: a row that the notice alone would close stays with a person.
@@ -140,7 +126,6 @@ export async function pilotFeeds(fetcher: typeof fetch = fetch): Promise<FeedFac
 }
 
 /** The same for the lab bridge: the ALAS cache age and the last ask of Amazon Inspector's closed findings. */
-export const labFeeds = (): Promise<FeedFacts | null> => call<FeedFacts>("/api/feeds").then((f) => f, () => null);
 
 export async function loadPilotOsv(cves: string[], fetcher: typeof fetch = fetch): Promise<OsvFeed | undefined> {
   const ids = [...new Set(cves.filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c)))];
@@ -273,8 +258,6 @@ export function sampleBackend(servers: Server[], provider: () => FixProvider, st
 
 let person = "";
 let session = "";
-/** The session of the person who signed in with a passkey (Goal 27). While it is set, the name is never sent: the bridge takes it from the session. */
-export const setSession = (token: string): void => { session = token; };
 export const signedIn = (): boolean => session !== "";
 /** The name picked at the top of the page (Goal 8). The bridge checks it against the people list of this Mac. */
 export const setPerson = (name: string): void => { person = name; };
@@ -292,21 +275,9 @@ async function call<T>(path: string, body?: unknown, as?: string): Promise<T> {
   return data as T;
 }
 
-export interface LabHealth { ok: boolean; approval: Approval; approver: string; region: string; commandsSent?: number; /** The AWS role the bridge works as, or null when it works as the lab user. */ role?: string | null }
-export const labHealth = (): Promise<LabHealth | null> => call<LabHealth>("/api/health").then((h) => (h.ok ? h : null), () => null);
 export const labServers = (): Promise<LabServer[]> => call<{ servers: LabServer[] }>("/api/servers").then((d) => d.servers);
-export const labLedger = (): Promise<LedgerEntry[]> => call<{ entries: LedgerEntry[] }>("/api/ledger").then((d) => d.entries, () => []);
-/** AWS's own record of one log line (Goal 15): CloudTrail event history. Read-only. */
-export const labTrail = (entryId: string): Promise<Trail> => call<Trail>(`/api/trail?entry=${encodeURIComponent(entryId)}`);
-/** The people list of this Mac (Goal 8). `file` is false when there is none: then the page works with one unnamed operator.
- * `signin`: a passkey is registered, so every change needs a signed-in person (Goal 27). `registered`: the names that have one. */
-export interface PeopleList { file: boolean; people: Person[]; problems: string[]; signin?: boolean; registered?: string[]; password?: boolean }
-export const labPeople = (): Promise<PeopleList> => call<PeopleList>("/api/people").catch(() => ({ file: false, people: [], problems: [] }));
 /** A person says that the reply for a notice was sent. It writes one log line; nothing is sent. */
-export const labReplied = (dropId: string, file: string): Promise<void> => call("/api/replied", { dropId, file }).then(() => undefined);
 /** The memory as one file (the lab log), and the way back. The import only adds lines; a line that is already here is skipped. */
-export const labExport = (): Promise<unknown> => call<unknown>("/api/memory/export");
-export const labImport = (file: unknown): Promise<{ added: number; skipped: number; refused: number }> => call("/api/memory/import", { file });
 
 /**
  * The Operations cards call the functions below. In the lab they go to the bridge. On sample data (Issue #77) the page answers from invented data:
@@ -315,9 +286,7 @@ export const labImport = (file: unknown): Promise<{ added: number; skipped: numb
 let opsSample = false;
 export const setOpsSample = (on: boolean): void => { opsSample = on; };
 /** The origin of what the Operations cards show: MOCK on sample data, LAB in the lab. */
-export const opsMode = (): Mode => (opsSample ? "MOCK" : "LAB");
 /** The origin of a saved proof: from the proof itself, so it never changes when the page changes between sample data and the lab. */
-export const proofMode = (proof: { doer: string }): Mode => (isSampleProof(proof) ? "MOCK" : "LAB");
 const ops = <A extends unknown[], T>(sample: (...a: A) => T | Promise<T>, real: (...a: A) => Promise<T>) =>
   (...a: A): Promise<T> => (opsSample ? Promise.resolve().then(() => sample(...a)) : real(...a));
 
@@ -335,10 +304,6 @@ export interface Patching {
   scope?: { account: string; region: string };
 }
 export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
-export const labPatching = ops(sampleOps.patching, () => call<Patching>("/api/patching"));
-export const labPatchScan = ops(sampleOps.patchScan, () => call<{ jobId: string }>("/api/patching/scan", {}));
-export const labPatchInstall = ops(sampleOps.patchInstall, (set: string, restart: boolean, windowReason?: string) => call<{ jobId: string }>("/api/patching/install", { set, restart, ...(windowReason ? { windowReason } : {}) }));
-export const labPatchJob = ops(sampleOps.patchJob, (id: string) => call<PatchJob>(`/api/patching/jobs/${id}`));
 
 /** The monthly image (Operations tab). Reads; one click makes an image; Approve replaces the servers; roll-back; delete old images. */
 export interface Images {
@@ -348,11 +313,6 @@ export interface Images {
 }
 export interface ImageJob { kind: "make" | "replace" | "roll-back" | "delete"; state: "running" | "done"; note: string; results: ReplaceResult[]; proof?: ImageProof; outcome?: string; ok?: boolean; entryId: string }
 export const labImages = ops(sampleOps.images, () => call<Images>("/api/images"));
-export const labImageMake = ops(sampleOps.imageMake, () => call<{ jobId: string }>("/api/images/make", {}));
-export const labImageReplace = ops(sampleOps.imageReplace, (image: string) => call<{ jobId: string }>("/api/images/replace", { image }));
-export const labImageRollback = ops(sampleOps.imageRollback, () => call<{ jobId: string }>("/api/images/rollback", {}));
-export const labImageDelete = ops(sampleOps.imageDelete, () => call<{ jobId: string }>("/api/images/delete", {}));
-export const labImageJob = ops(sampleOps.imageJob, (id: string) => call<ImageJob>(`/api/images/jobs/${id}`));
 
 /** Rule checks (Operations tab). Prowler reads the lab account; Approve runs fixed fixes on this project's own resources. */
 export interface Rules {
@@ -361,10 +321,6 @@ export interface Rules {
   rest?: { rule: string; title: string; severity: RuleSeverity; service: string; count: number }[]; restRules?: number; fresh?: boolean;
 }
 export interface RuleJob { kind: "check" | "fix"; state: "running" | "done"; note: string; results: RuleFixResult[]; proof?: RuleProof; outcome?: string; ok?: boolean; entryId: string }
-export const labRules = ops(sampleOps.rules, () => call<Rules>("/api/rules"));
-export const labRuleCheck = ops(sampleOps.ruleCheck, () => call<{ jobId: string }>("/api/rules/check", {}));
-export const labRuleFix = ops(sampleOps.ruleFix, (set: string, fixes: FixId[]) => call<{ jobId: string }>("/api/rules/fix", { set, fixes }));
-export const labRuleJob = ops(sampleOps.ruleJob, (id: string) => call<RuleJob>(`/api/rules/jobs/${id}`));
 
 /** Container images (Operations tab). One click scans the images of this lab's own repo with Trivy; other repos are counted, not scanned. */
 export interface Containers {
@@ -381,10 +337,6 @@ export interface Containers {
   candidates?: { candidate: string; source: string; verdict: "better" | "not-better" | "unread"; text: string }[];
 }
 export interface ContainerJob { state: "running" | "done"; error?: string; kind?: "check" | "rebuild"; results?: RebuildResult[]; proof?: ContainerProof; outcome?: string; ok?: boolean; entryId?: string }
-export const labContainers = ops(sampleOps.containers, () => call<Containers>("/api/containers"));
-export const labContainerCheck = ops(sampleOps.containerCheck, () => call<{ jobId: string }>("/api/containers/check", {}));
-export const labContainerRebuild = ops(sampleOps.containerRebuild, (set: string) => call<{ jobId: string }>("/api/containers/rebuild", { set }));
-export const labContainerJob = ops(sampleOps.containerJob, (id: string) => call<ContainerJob>(`/api/containers/jobs/${id}`));
 
 /** Lambda functions (Operations tab). One click reads this lab's own functions and scans their code (Trivy and OSV); other functions are counted, never touched. */
 export interface Functions {
@@ -394,10 +346,6 @@ export interface Functions {
   target?: string; offers?: FixTarget[]; set?: string; fresh?: boolean; proof?: FunctionProof;
 }
 export interface FunctionJob { state: "running" | "done"; error?: string; kind?: "check" | "fix"; results?: FixResult[]; proof?: FunctionProof; outcome?: string; ok?: boolean; entryId?: string }
-export const labFunctions = ops(sampleOps.functions, () => call<Functions>("/api/functions"));
-export const labFunctionCheck = ops(sampleOps.functionCheck, () => call<{ jobId: string }>("/api/functions/check", {}));
-export const labFunctionFix = ops(sampleOps.functionFix, (set: string) => call<{ jobId: string }>("/api/functions/fix", { set }));
-export const labFunctionJob = ops(sampleOps.functionJob, (id: string) => call<FunctionJob>(`/api/functions/jobs/${id}`));
 
 /** Cost and tidy-up (Operations tab). One click reads the lab account; Approve deletes this project's own leftovers. */
 export type ShownWaste = Omit<Waste, "ref">;
@@ -407,117 +355,11 @@ export interface Costs {
   gaps?: { kind: string; missing: number; of: number }[]; fresh?: boolean; listFile?: string;
 }
 export interface CostJob { state: "running" | "done"; results: TidyResult[]; proof?: TidyProof; outcome?: string; ok?: boolean; entryId: string }
-export const labCosts = ops(sampleOps.costs, () => call<Costs>("/api/costs"));
-export const labCostCheck = ops(sampleOps.costCheck, () => call<Costs>("/api/costs/check", {}));
-export const labTidy = ops(sampleOps.tidy, (set: string) => call<{ jobId: string }>("/api/costs/tidy", { set }));
-export const labCostJob = ops(sampleOps.costJob, (id: string) => call<CostJob>(`/api/costs/jobs/${id}`));
 
 /** Earned automation (Operations tab): the record of each fix type, and who may promote. */
 export interface Earned { types: TypeRecord[]; /** Learned scanner timing per fix type (Goal 17). */ timings: Timing[]; rule: { fixes: number; runs: number }; defaultLimit: number; maxLimit: number; named: boolean; managers: string[] }
-export const labEarned = ops(sampleOps.earned, () => call<Earned>("/api/earned"));
-export const labPromote = ops(sampleOps.promote, (type: FixType, limit: number) => call("/api/earned/promote", { type, limit }).then(() => undefined));
-export const labDemote = ops(sampleOps.demote, (type: FixType) => call("/api/earned/demote", { type }).then(() => undefined));
 
 /** Fleet settings (Operations tab, Goal 33): the batch size, and who may change it. */
 export interface FleetChange { batchSize?: number; window?: RestartWindow | null }
 export interface Fleet { settings: FleetSettings; named: boolean; managers: string[] }
-export const labFleet = ops(sampleOps.fleet, () => call<Fleet>("/api/fleet"));
 /** A manager changes the batch size and/or the restart window (`window: null` clears it). */
-export const labSetFleet = ops(sampleOps.setFleet, (change: FleetChange) => call("/api/fleet", change).then(() => undefined));
-
-const wait = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
-/** The log line of the fix that a proof belongs to. */
-const entryOf = (entries: LedgerEntry[], proof: Proof) => entries.find((e) => e.kind === "approved"
-  && e.proof?.plan.digest === proof.plan.digest && e.proof.plan.createdAt === proof.plan.createdAt);
-
-/** Stops a follower when the page that started it is gone (`signal` aborted): the run itself goes on in the bridge, only the reads stop. */
-const left = (signal?: AbortSignal): void => { if (signal?.aborted) throw new DOMException("The page left this tab.", "AbortError"); };
-/** True for the stop that `left` throws: a page that is gone has nothing to show. */
-export const isLeft = (e: unknown): boolean => (e as Error)?.name === "AbortError";
-
-/** Follows a run in the bridge until its proof is there. */
-async function follow(runId: string, onUpdate: (results: TargetResult[]) => void, signal?: AbortSignal): Promise<Proof> {
-  let misses = 0;
-  for (;;) {
-    await wait(pollWait(misses));
-    left(signal);
-    try {
-      const run = await call<{ state: string; results: TargetResult[]; proof?: Proof }>(`/api/runs/${runId}`);
-      left(signal);
-      misses = 0;
-      onUpdate(run.results);
-      if (run.state === "done" && run.proof) return run.proof;
-    } catch (e) {
-      left(signal);   // a read that fails after the page left is a stop, not an error to show
-      // The run goes on in the bridge even if the page loses it. Never start it again from here.
-      if (lostContact(++misses)) throw new Error(`The page lost contact with the run. Look in Audit before doing anything else. (${(e as Error).message})`);
-    }
-  }
-}
-
-export function labBackend(): Backend {
-  return {
-    mode: "LAB",
-    async drop(inputs, extraProblems, names = []) {
-      // The bridge puts the page's reasons first in the answer and in the log line.
-      const answer = await call<DropAnswer>("/api/match", { files: inputs, problems: extraProblems, names });
-      // A bridge from older code does not send them back: the page's reasons are never lost.
-      answer.problems.unshift(...extraProblems.filter((p) => !answer.problems.includes(p)));
-      return answer;
-    },
-    async approve(answer, chosen, onUpdate, windowReason, signal) {
-      // The bridge builds the plan again from its own copy of the list. The page only names the groups.
-      const r = await call<{ runId?: string } & Partial<PendingFix>>("/api/runs", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), ...(windowReason ? { windowReason } : {}) });
-      if (r.pendingId) return r as PendingFix; // a critical fix: it waits for the management approval
-      return follow(r.runId!, onUpdate, signal);
-    },
-    async second(pending, manager, onUpdate, windowReason, signal) {
-      const { runId } = await call<{ runId: string }>("/api/runs/second", { pendingId: pending.pendingId, ...(windowReason ? { windowReason } : {}) }, manager);
-      return follow(runId, onUpdate, signal);
-    },
-    followRun: (runId, onUpdate, signal) => follow(runId, onUpdate, signal),
-    async declineSecond(pending, reason) { await call("/api/runs/second/decline", { pendingId: pending.pendingId, reason }); },
-    async decline(answer, chosen, reason) {
-      await call("/api/decline", { matchId: answer.matchId, groupIds: chosen.map((g) => g.id), reason });
-    },
-    // Read from the log on disk, so it also works after a reload of the page or a restart of the bridge.
-    latest: (proof) => labLedger().then((entries) => entryOf(entries, proof)?.proof ?? null),
-    proofById: (entryId) => labLedger().then((entries) => entries.find((e) => e.id === entryId)?.proof ?? null),
-    async confirm(answer, outcome) { await call("/api/answers", { matchId: answer.matchId, outcome }); },
-    inbox: () => call<Inbox>("/api/inbox"),
-    async inboxRead(name) {
-      const { data } = await call<{ data: string }>("/api/inbox/read", { name });
-      return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-    },
-    async inboxDone(names) { await call("/api/inbox/done", { names }); },
-    inboxPull: () => call<{ fetched: number; seen: number; skipped: number }>("/api/inbox/pull", {}),
-    async readScan(file) {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 32_768) binary += String.fromCharCode(...bytes.subarray(i, i + 32_768));
-      const r = await call<{ text: string; skipped?: number }>("/api/scan", { name: file.name, data: btoa(binary) });
-      return { text: r.text, skipped: r.skipped ?? 0 };
-    },
-    async rollBack(proof) {
-      const entry = entryOf(await labLedger(), proof);
-      if (!entry) throw new Error("This fix is not in the log. Nothing was rolled back.");
-      await call("/api/rollbacks", { entryId: entry.id });
-    },
-  };
-}
-
-/**
- * A proof can still change after the fix: the scanner's second check arrives minutes later, and a
- * roll-back takes a moment. While either is open, read the newest copy from the log. Reads only.
- */
-export function useProofUpdates(backend: Backend, proof: Proof | null, onNewer: (proof: Proof) => void): void {
-  const rolling = !!proof?.undo?.some((u) => u.state === "running");
-  const open = rolling || proof?.scanner?.state === "waiting";
-  useEffect(() => {
-    if (!open || !proof || !backend.latest) return;
-    const timer = setInterval(() => {
-      void backend.latest!(proof).then((p) => { if (p && JSON.stringify(p) !== JSON.stringify(proof)) onNewer(p); }, () => undefined);
-    }, rolling ? 4000 : 15_000);
-    return () => clearInterval(timer);
-  }, [backend, proof, open, rolling, onNewer]);
-}
