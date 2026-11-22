@@ -11,7 +11,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 - **Reads** a security notice, a mail file or a scanner finding, finds the affected servers and container images, and says why.
 - **Calls** each missing patch from the CISA list and EPSS (Patch now, Plan, check evidence, Defer). The call is advice; call rule v1.
-- **Fixes** with a fixed list of commands, **Approve once** (a critical fix needs a second approval from a manager, when a people list is set), a re-check and a proof page. A stopped fix rolls back.
+- **Fixes** with a fixed list of commands, **Approve once** (a critical fix needs a second approval from a manager, when a people list is set), a re-check and a proof page. A stopped fix offers a roll-back, which a person asks for and approves.
 - **Explains** a row with sources and writes nothing. It shows where a program listens on a server (local sockets only), and reads one PF proof receipt as context.
 - **Reads two accounts**; each change is made in that account's own console.
 - **Never** calls a thing "safe", "reachable" or "exploitable" that it did not prove. **NOT PROVEN** limits are in the table below and in each release's notes.
