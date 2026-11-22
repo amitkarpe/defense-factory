@@ -1,0 +1,69 @@
+// Safety rules (Goal J, #561): a socket table is read exactly or refused; scope is decided by the address; the lines never
+// claim more than the table says.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { EXPOSURE_LIMITS, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
+
+const TABLE = [
+  `tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1200,fd=3))`,
+  `tcp   LISTEN 0 128 [::]:22 [::]:* users:(("sshd",pid=1200,fd=4))`,
+  `udp   UNCONN 0 0 127.0.0.1:323 0.0.0.0:* users:(("chronyd",pid=900,fd=5))`,
+  `udp   UNCONN 0 0 [::1]:323 [::]:* users:(("chronyd",pid=900,fd=6))`,
+  `tcp   LISTEN 0 4096 127.0.0.53%lo:53 0.0.0.0:* users:(("systemd-resolve",pid=700,fd=14))`,
+  `tcp   LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:(("app",pid=1500,fd=7))`,
+  `OWNER sshd openssh-server`,
+  `OWNER chronyd chrony`,
+  `END 6`,
+].join("\n");
+
+test("a whole table is read: ports, scope, owner package", () => {
+  const r = parseListeners(TABLE);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(r.listeners.map((l) => [l.process, l.port, l.scope, l.pkg]), [
+    ["sshd", 22, "all", "openssh-server"], ["sshd", 22, "all", "openssh-server"],
+    ["chronyd", 323, "local", "chrony"], ["chronyd", 323, "local", "chrony"],
+    ["systemd-resolve", 53, "local", undefined], ["app", 8080, "address", undefined],
+  ]);
+  assert.equal(r.listeners[4].address, "127.0.0.53");
+});
+
+test("scope follows the address", () => {
+  for (const [a, s] of [["0.0.0.0", "all"], ["::", "all"], ["*", "all"], ["127.0.0.1", "local"], ["127.9.9.9", "local"], ["::1", "local"], ["10.0.1.5", "address"], ["127.0.0.1.evil", "address"]] as const) assert.equal(scopeOf(a), s, a);
+});
+
+test("an empty table with its end line is read as no listener; without the end line it is refused", () => {
+  const ok = parseListeners("END 0");
+  assert.ok(ok.ok && ok.listeners.length === 0);
+  for (const bad of ["", "\n", `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))`]) {
+    const r = parseListeners(bad);
+    assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
+  }
+});
+
+test("a cut or odd table is refused, never read as fewer listeners", () => {
+  const first = TABLE.split("\n");
+  const cut = [first[0], first[1], first[8]].join("\n"); // two rows then END 6
+  const odd = [...first.slice(0, 2), "tcp LISTEN 0 128 0.0.0.0:99999 0.0.0.0:*", first[8]].join("\n");
+  for (const bad of [cut, odd, "tcp LISTEN 0 128 0.0.0.0:22\nEND 1", "tcp ESTAB 0 0 0.0.0.0:22 0.0.0.0:*\nEND 1", "udp LISTEN 0 0 0.0.0.0:53 0.0.0.0:*\nEND 1", `tcp LISTEN 0 128 :22 0.0.0.0:* users:(("a",pid=1,fd=1))\nEND 1`, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* junk\nEND 1", 7 as never]) {
+    const r = parseListeners(bad);
+    assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
+  }
+});
+
+test("a row with no process column still reads, as unknown", () => {
+  const r = parseListeners("tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:*\nEND 1");
+  assert.ok(r.ok && r.listeners[0].process === "unknown");
+});
+
+test("lines: one per port, the wider scope wins, and the limits are stated", () => {
+  const r = parseListeners(TABLE);
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(listenersOf(r.listeners, "openssh-server").map(listenerLine), ["sshd: port 22 (tcp), all addresses"]);
+  assert.deepEqual(listenersOf(r.listeners, "chrony").map(listenerLine), ["chronyd: port 323 (udp), this machine only"]);
+  assert.deepEqual(listenersOf(r.listeners, "zlib"), []);
+  assert.equal(listenerLine({ proto: "tcp", port: 8080, address: "10.0.1.5", scope: "address", process: "app" }), "app: port 8080 (tcp), one address (10.0.1.5)");
+  assert.match(EXPOSURE_LIMITS, /not proof/);
+  assert.doesNotMatch(EXPOSURE_LIMITS + listenerLine(r.listeners[0]), /safe|exploitable|reachable from/i);
+});

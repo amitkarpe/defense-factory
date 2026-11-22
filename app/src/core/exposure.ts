@@ -1,0 +1,87 @@
+// Local exposure (Goal J, milestone 1, Issue #561). Pure: it reads the text of a server's own socket table and says, for each
+// listener, the port and whether it listens on all addresses, on this machine only, or on one address.
+// It is LOCAL only: firewalls, security groups and routes are not read, so it never says "reachable from the network",
+// "safe" or "exploitable". It never changes the call (call rule v1). Cut or odd text is refused, never read as "no listener".
+
+export type Scope = "all" | "local" | "address";
+export interface Listener {
+  proto: "tcp" | "udp";
+  port: number;
+  /** The address as the socket table prints it, without the interface suffix (127.0.0.53%lo becomes 127.0.0.53). */
+  address: string;
+  scope: Scope;
+  /** The process name, or "unknown" when the table did not give one. */
+  process: string;
+  /** The package that owns the process, when an OWNER line named it. */
+  pkg?: string;
+}
+
+/**
+ * The document prints the rows of `ss -H -lntup`, then one `OWNER <process> <package>` line per process, then `END <n>`
+ * where n is the number of socket rows. Without that end line (or with a different n) the read was cut and is refused.
+ */
+export function parseListeners(text: string): { ok: true; listeners: Listener[] } | { ok: false; message: string } {
+  if (typeof text !== "string") return { ok: false, message: "The socket table was not text." };
+  const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
+  const last = lines[lines.length - 1] ?? "";
+  const end = /^END (\d{1,5})$/.exec(last);
+  if (!end) return { ok: false, message: "The socket table has no end line, so it may be cut. Not read." };
+  const owners = new Map<string, string>();
+  const listeners: Listener[] = [];
+  for (const line of lines.slice(0, -1)) {
+    const o = /^OWNER (\S{1,64}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
+    if (o) { owners.set(o[1], o[2]); continue; }
+    const row = parseRow(line);
+    if (!row) return { ok: false, message: "A line of the socket table was not understood. Not read." };
+    listeners.push(row);
+  }
+  if (listeners.length !== Number(end[1])) return { ok: false, message: "The socket table has fewer rows than its end line says, so it was cut. Not read." };
+  return { ok: true, listeners: listeners.map((l) => (owners.has(l.process) ? { ...l, pkg: owners.get(l.process) } : l)) };
+}
+
+// Netid State Recv-Q Send-Q Local:Port Peer:Port [Process]. -H hides the header; the process column is only there for the owner.
+function parseRow(line: string): Listener | null {
+  const f = line.split(/\s+/);
+  if (f.length < 6 || f.length > 7) return null;
+  const [netid, state, , , local] = f;
+  if (netid !== "tcp" && netid !== "udp") return null;
+  if (netid === "tcp" ? state !== "LISTEN" : state !== "UNCONN") return null;
+  const at = local.lastIndexOf(":");
+  if (at < 1) return null;
+  const port = Number(local.slice(at + 1));
+  if (!/^\d{1,5}$/.test(local.slice(at + 1)) || port < 1 || port > 65535) return null;
+  const address = local.slice(0, at).replace(/^\[(.*)\]$/, "$1").replace(/%[A-Za-z0-9._-]+$/, "");
+  if (!address) return null;
+  const proc = f[6] ? /^users:\(\("([^"]{1,64})",/.exec(f[6])?.[1] : undefined;
+  if (f[6] && !proc) return null;
+  return { proto: netid, port, address, scope: scopeOf(address), process: proc ?? "unknown" };
+}
+
+/** All addresses: 0.0.0.0, ::, *. This machine only: 127.x.x.x, ::1. Anything else is one named address. */
+export function scopeOf(address: string): Scope {
+  if (address === "0.0.0.0" || address === "::" || address === "*") return "all";
+  if (/^127\.\d{1,3}\.\d{1,3}\.\d{1,3}$/.test(address) || address === "::1") return "local";
+  return "address";
+}
+
+const SCOPE_WORDS: Record<Scope, string> = { all: "all addresses", local: "this machine only", address: "one address" };
+
+/** One plain line: "sshd: port 22 (tcp), all addresses". */
+export function listenerLine(l: Listener): string {
+  return `${l.process}: port ${l.port} (${l.proto}), ${SCOPE_WORDS[l.scope]}${l.scope === "address" ? ` (${l.address})` : ""}`;
+}
+
+/** Said next to every exposure line: what was and was not read. */
+export const EXPOSURE_LIMITS = "Only the server's own socket table was read. Firewalls and security groups were not, so this is not proof that anyone can reach it.";
+
+/** The listeners of one package, one line per port (a service on IPv4 and IPv6 of the same port is one line, the wider scope wins). */
+export function listenersOf(all: Listener[], pkg: string): Listener[] {
+  const rank: Record<Scope, number> = { local: 0, address: 1, all: 2 };
+  const by = new Map<string, Listener>();
+  for (const l of all.filter((x) => x.pkg === pkg)) {
+    const k = `${l.proto}:${l.port}`;
+    const seen = by.get(k);
+    if (!seen || rank[l.scope] > rank[seen.scope]) by.set(k, l);
+  }
+  return [...by.values()].sort((a, b) => a.port - b.port || a.proto.localeCompare(b.proto));
+}
