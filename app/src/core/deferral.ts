@@ -2,7 +2,7 @@
 // time, with a reason. Pure: the rules are here, so the bridge, the console and the tests use the same ones.
 // It is NOT "safe": the finding stays open, it does not satisfy the 72-hour reply or the 7-day close clock, and the AI path never records one.
 import { callFor, type CallInput } from "./call.ts";
-import { readIntelList, type CveIntel } from "./intel.ts";
+import { CVE_ID, readIntelList, type CveIntel } from "./intel.ts";
 
 export const DEFER_DEFAULT_DAYS = 7;
 export const DEFER_MAX_DAYS = 30;
@@ -37,7 +37,7 @@ function strictIntel(raw: unknown): CveIntel[] | null {
   const out: CveIntel[] = [];
   for (const row of raw as { cve?: unknown; kev?: { state?: unknown }; epss?: { state?: unknown } }[]) {
     const cve = typeof row?.cve === "string" ? row.cve.trim().toUpperCase() : "";
-    const got = read.get(cve);
+    const got = CVE_ID.test(cve) ? read.get(cve) : undefined;
     if (!got || got.kev.state !== row.kev?.state || got.epss.state !== row.epss?.state) return null;
     out.push(got);
   }
@@ -91,6 +91,12 @@ type Line = { kind: string; deferral?: DeferralNote; who: string; at: string };
 export function standingIn(log: readonly Line[]): DeferralFact[] {
   const ended = new Set(log.filter((e) => e.kind === "deferral-ended" && e.deferral).map((e) => e.deferral!.id));
   return log.filter((e) => e.kind === "deferred" && e.deferral && !ended.has(e.deferral.id)).map((e) => ({ ...e.deferral!, who: e.who, at: e.at }));
+}
+
+/** The "deferral-ended" fact for one deferral id, if the log has it (newest first). A console that lost the answer is given it again. */
+export function endedIn(log: readonly Line[], id: string): DeferralFact | undefined {
+  const e = [...log].reverse().find((l) => l.kind === "deferral-ended" && l.deferral?.id === id);
+  return e?.deferral ? { ...e.deferral, who: e.who, at: e.at } : undefined;
 }
 
 export const ALREADY = "This row is already deferred. End that deferral first.";

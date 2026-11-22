@@ -20,7 +20,7 @@ import { askRegister, parseRegister, MAX_REGISTER_BYTES, type Register } from ".
 import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
-import { ALREADY, ENDED_ALREADY, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
+import { ENDED_ALREADY, endedIn, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type LedgerEntry, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
@@ -491,7 +491,10 @@ function deferralRecord(body: unknown) {
   if (!parsed.ok) throw new Refusal(400, parsed.message);
   const r = parsed.value;
   if (!deferrable(r.evidence)) throw new Refusal(409, NOT_DEFER);
-  if (standingIn(ledger.readAll().filter((e) => e.mode === "LAB")).some((d) => d.key === r.key)) throw new Refusal(409, ALREADY);
+  // A record whose key already stands here is an answer, not an error: the console may have lost the first answer (a restart
+  // between this line and its own copy). It gets the fact that is in the ledger, and keeps that copy.
+  const standingNow = standingIn(ledger.readAll().filter((e) => e.mode === "LAB")).find((d) => d.key === r.key);
+  if (standingNow) return { ok: true, deferral: standingNow };
   const deferral: DeferralNote = { id: newId().replaceAll("-", ""), key: r.key, label: r.label, reason: r.reason, until: untilOf(new Date(), r.days), evidence: r.evidence };
   const line = ledger.record({ kind: "deferred", mode: "LAB", who: who(), approval: APPROVAL, what: r.label, deferral,
     outcome: `A person decided to wait on this row until ${deferral.until.slice(0, 10)}. The finding stays open. Nothing was sent or changed on a server.` });
@@ -504,7 +507,12 @@ function deferralEnd(body: { id?: string; note?: string }) {
   const log0 = ledger.readAll().filter((e) => e.mode === "LAB");
   const found = log0.find((e) => e.kind === "deferred" && e.deferral?.id === id);
   if (!found?.deferral) throw new Refusal(404, NO_DEFERRAL);
-  if (!standingIn(log0).some((d) => d.id === id)) throw new Refusal(409, ENDED_ALREADY);
+  if (!standingIn(log0).some((d) => d.id === id)) {
+    // Ended already: if the console lost that answer, it gets the ended fact again and closes its own copy.
+    const ended = endedIn(log0, id);
+    if (ended) return { ok: true, deferral: ended };
+    throw new Refusal(409, ENDED_ALREADY);
+  }
   const line = ledger.record({ kind: "deferral-ended", mode: "LAB", who: who(), approval: APPROVAL, what: found.deferral.label,
     deferral: { ...found.deferral, endNote: note }, outcome: `A person ended the deferral. Reason: ${note}` });
   return { ok: true, deferral: { ...found.deferral, endNote: note, who: line.who, at: line.at } };

@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readImport } from "./transfer.ts";
-import { DEFER_MAX_DAYS, deferrable, parseRecord, standingIn, untilOf } from "./deferral.ts";
+import { DEFER_MAX_DAYS, deferrable, endedIn, parseRecord, standingIn, untilOf } from "./deferral.ts";
 
 const quiet = { cve: "CVE-2026-0001", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.002, percentile: 0.1, date: "2026-11-22" } };
 const evidence = { affected: "yes", severity: "Moderate", intel: [quiet] };
@@ -19,7 +19,7 @@ test("a wrong record is a sentence, not a crash", () => {
     rec({ evidence: null }), rec({ evidence: { affected: "maybe", intel: [] } }), rec({ evidence: { affected: "yes", intel: [{}] } }),
     // Codex P1 on #557: an unknown state, a score outside 0..1, a bad CVE, a repeated CVE or a non-list never reach the call rule.
     rec({ evidence: { ...evidence, intel: [{ ...quiet, kev: { state: "maybe" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "odd" } }] } }),
-    rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 7, percentile: 0.1, date: "2026-11-22" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "" }] } }),
+    rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 7, percentile: 0.1, date: "2026-11-22" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "" }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "ABC" }] } }),
     rec({ evidence: { ...evidence, intel: [quiet, quiet] } }), rec({ evidence: { ...evidence, intel: "x" } }),
     // Codex P1 (round 2): a field of the wrong kind is refused, not dropped.
     rec({ evidence: { ...evidence, hasFix: "false" } }), rec({ evidence: { ...evidence, severity: 5 } })]) {
@@ -42,6 +42,9 @@ test("a deferral stands until it is ended", () => {
   ];
   assert.deepEqual(standingIn(log).map((d) => d.id), ["b"]);
   assert.equal(untilOf(new Date("2026-11-22T00:00:00Z"), 7), "2026-11-29T00:00:00.000Z");
+  // Codex P1 (round 3): a console that lost the answer to "end" is given the ended fact again.
+  assert.deepEqual(endedIn(log, "a"), { ...note("a"), who: "Mei", at: "t3" });
+  assert.equal(endedIn(log, "b"), undefined);
 });
 
 test("no fix is not deferrable, and a deferral line is not imported (Codex P2 on #557)", () => {
