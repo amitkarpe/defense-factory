@@ -155,7 +155,7 @@ function patchInstall(set: string, restart: boolean, windowReason?: string): { j
     () => ({ kind: "install", state: "running", results: targets.map((b, i) => ({ server: b.name, status: i === 0 ? "installing" : "waiting", note: "" })), entryId: "" } satisfies PatchJob),
     () => {
       const before = S.boxes.map(stateOf), startedAt = new Date().toISOString();
-      for (const b of targets) { b.pending = restart ? 0 : missingFor(b).filter((p) => p.security).length; b.patched = true; b.scanned = { op: "Install", at: new Date().toISOString() }; }
+      for (const b of targets) { b.pending = restart ? 0 : missingFor(b).filter((p) => SAMPLE_RESTART.has(p.name)).length; b.patched = true; b.scanned = { op: "Install", at: new Date().toISOString() }; }
       const after = S.boxes.map(stateOf), results = targets.map((b) => ({ server: b.name, status: "installed" as const, note: "" }));
       const proof: PatchProof = { before, after, results, restart, patches: missing.length, startedAt, finishedAt: new Date().toISOString(), approver: OPERATOR, approval: "HUMAN", doer: DOER, reviewer: REVIEWER };
       S.lastInstallAt = proof.finishedAt; S.lastScanAt = proof.finishedAt; S.lastPatchProof = proof;
