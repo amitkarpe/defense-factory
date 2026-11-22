@@ -1,0 +1,37 @@
+{
+  "name": "12-image-same-digest",
+  "note": "The same repository and digest binds.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "image",
+      "repository": "sample/web",
+      "digest": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+    },
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "asset": {
+    "kind": "image",
+    "repository": "sample/web",
+    "digest": "sha256:a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1"
+  },
+  "expect": {
+    "parse": "ok",
+    "binding": "this-asset",
+    "historical": false
+  }
+}

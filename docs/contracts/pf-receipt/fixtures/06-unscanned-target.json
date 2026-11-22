@@ -1,0 +1,43 @@
+{
+  "name": "06-unscanned-target",
+  "note": "A target PF could not scan: inconclusive and fix state unknown.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl",
+      "version": "3.0.7-1"
+    },
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "inconclusive",
+    "remediation": {
+      "state": "unknown"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "asset": {
+    "kind": "server",
+    "account": "sample-lab",
+    "region": "ap-southeast-1",
+    "name": "sample-server-a",
+    "package": "openssl",
+    "version": "3.0.7-1"
+  },
+  "expect": {
+    "parse": "ok",
+    "binding": "this-asset",
+    "historical": false
+  }
+}

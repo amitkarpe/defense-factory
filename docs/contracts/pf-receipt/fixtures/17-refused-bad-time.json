@@ -1,0 +1,33 @@
+{
+  "name": "17-refused-bad-time",
+  "note": "A time that is not a time: refused.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl",
+      "version": "3.0.7-1"
+    },
+    "observedAt": "yesterday",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "expect": {
+    "parse": "refused"
+  }
+}
