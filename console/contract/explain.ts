@@ -9,6 +9,7 @@
 //  3. The bridge calls the reader, never the browser or the console server. The console asks the bridge (`notice-explain`).
 //     When the reader is off or fails, the `by: 'fields'` text above stays and the page says it was not the AI.
 //  4. The reply carries the trace id of the reader's call, so a person can find it. The page shows it as plain text.
+import { intelSummary } from '../../app/src/core/intel.ts';
 import type { SourcedPart } from '../../app/src/core/sources.ts';
 import { TEXT_IN_LAB } from '../../app/src/core/advisory.ts';
 import type { NoticeRow } from './notice.ts';
@@ -82,10 +83,13 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
     what.push(
       `${count(row.items, 'row')} read${per}; ${count(row.servers, 'server')} ${row.servers === 1 ? 'needs' : 'need'} a fix.`,
     );
-  for (const fix of row.fixes)
+  for (const fix of row.fixes) {
     what.push(
       `${fix.pkg} → ${fix.fixedVersion} (${fix.cves}) on ${count(fix.servers, 'server')}; urgency ${fix.urgency}.`,
     );
+    // Goal G (#545): what the CISA list and EPSS say about this fix. A source that was not read says so.
+    if (fix.intel?.length) what.push(`Exploit intel for ${fix.pkg}: ${intelSummary(fix.intel)}.`);
+  }
   if (row.notHere.length) what.push(`No server has ${row.notHere.join(', ')}.`);
   if (row.answers)
     what.push(
