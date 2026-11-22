@@ -7,7 +7,7 @@ import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { cveChunks, itemsFromFindings, NO_PACKAGE, parseCisaList, parseOss, SCANNER_SOURCE, withEpoch } from "./oss.ts";
+import { cveChunks, itemsFromFindings, NO_PACKAGE, parseCisaList, parseOss, SCANNER_SOURCE, scanCoverage, withEpoch } from "./oss.ts";
 import { matchFindings, type Finding } from "./lab.ts";
 
 const OK = `oss-scanned 1 6539
@@ -33,7 +33,7 @@ test("parseOss: a failed run, an answer with no 'oss-scanned' line, and a scan t
   assert.throws(() => parseOss(""), /no answer that could be read/);
   assert.throws(() => parseOss("oss-finding CVE-2025-15467 HIGH openssl 1:1-1 1:2-2\n"), /no answer that could be read/);
   assert.throws(() => parseOss("oss-scanned 0 0\n"), /no operating system package list/);
-  assert.deepEqual(parseOss("oss-scanned 1 12\noss-end 0\n"), { total: 12, rows: [], capped: 0 }); // a clean server: the scan ran, reached its end line and nothing is open
+  assert.deepEqual(parseOss("oss-scanned 1 12\noss-end 0\n"), { total: 12, rows: [], capped: 0, counts: null, printed: 0 }); // a clean server: the scan ran, reached its end line and nothing is open
   assert.equal(parseOss("oss-scanned 1 12\noss-capped 5573\noss-end 0\n").capped, 5573); // a cut tail is said, not hidden
   // Output cut short by Systems Manager: no end line, or fewer rows than the end line says, is an error.
   assert.throws(() => parseOss("oss-scanned 1 12\n"), /cut short \(no end line\)/);
@@ -193,4 +193,30 @@ test("the sample scan file reads as 1 fix group, 1 restart group and 1 row for a
   const m = matchFindings(itemsFromFindings(scan.rows), scan.rows.map((r) => ({ ...r, server: "lab-web-1" })));
   assert.deepEqual(m.groups.map((g) => [g.pkg, g.restart]), [["openssl", false], ["kernel", true]]);
   assert.equal(m.needsPerson?.length, 1);
+});
+
+// ---------- Goal H, milestone 1 (#551): the scanner's own totals ----------
+const COUNTS = "oss-counts 12 1 3 4 3 1 5 7 9\n"; // distinct, critical, high, medium, low, unknown, with fix, no fix, CVE numbers
+const withCounts = (line: string) => OK.replace("oss-finding CVE-2025-15467 HIGH openssl ", `${line}oss-finding CVE-2025-15467 HIGH openssl `);
+
+test("parseOss: the oss-counts line is read; an answer with no line, or a line that does not add up, has no totals (not 0)", () => {
+  assert.deepEqual(parseOss(withCounts(COUNTS)).counts, { distinct: 12, critical: 1, high: 3, medium: 4, low: 3, unknown: 1, withFix: 5, noFix: 7, cves: 9 });
+  assert.equal(parseOss(OK).counts, null); // an older scan answer
+  assert.equal(parseOss(withCounts("oss-counts 12 1 3 4 3 2 5 7 9\n")).counts, null); // severities add up to 13, not 12
+  assert.equal(parseOss(withCounts("oss-counts 12 1 3 4 3 1 5 6 9\n")).counts, null); // with fix and no fix add up to 11
+  assert.equal(parseOss(withCounts("oss-counts 12 1 3 4 3 1 5 7 13\n")).counts, null); // more CVE numbers than findings
+  assert.equal(parseOss(withCounts("oss-counts 99999 1 3 4 3 1 5 7 9\n")).counts, null); // more findings than the scanner counted in all (6539)
+  assert.equal(parseOss(withCounts("oss-counts 12 1 3 4\n")).counts, null); // too few numbers
+  assert.equal(parseOss(withCounts("oss-counts 12 1 3 4 3 -1 5 7 9\n")).counts, null);
+});
+
+test("scanCoverage: says what the scanner found in all and what this answer leaves out; no totals is said, not guessed", () => {
+  const scan = parseOss(withCounts("oss-counts 6539 12 1480 3100 1854 93 2300 4239 2433\n"));
+  assert.equal(scan.printed, 4);
+  assert.equal(scanCoverage(scan), "The scanner found 6,539 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,854 low, 93 unknown; 2,300 have a fix and 4,239 have none. This answer holds 4 of them; 6,535 are not in it.");
+  assert.match(scanCoverage(parseOss(OK)), /totals were not read, so how many findings this answer leaves out is not known/);
+  assert.doesNotMatch(scanCoverage(parseOss(OK)), /\b0\b/);
+  // nothing left out: no "are not in it"
+  const all = parseOss("oss-scanned 1 4\noss-counts 4 0 4 0 0 0 4 0 4\noss-finding CVE-2025-1 HIGH a 1-1 1-2\noss-finding CVE-2025-2 HIGH a 1-1 1-2\noss-finding CVE-2025-3 HIGH a 1-1 1-2\noss-finding CVE-2025-4 HIGH a 1-1 1-2\noss-end 4\n");
+  assert.match(scanCoverage(all), /This answer holds 4 of them\.$/);
 });

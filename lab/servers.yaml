@@ -375,6 +375,12 @@ Resources:
                   def line(v):
                       return ("oss-finding", v["VulnerabilityID"], v.get("Severity", "UNKNOWN"), v["PkgName"], v.get("InstalledVersion", "-") or "-", (v.get("FixedVersion", "") or "-").split(",")[0].strip() or "-")
                   vulns = [v for r in results for v in r.get("Vulnerabilities") or [] if v.get("PkgName") and v.get("VulnerabilityID")]
+                  # The totals of the whole server (Goal H, #551), once for each CVE and package, whatever is printed below. parseOss checks that they add up.
+                  uniq = {(v["VulnerabilityID"], v["PkgName"]): v for v in vulns}.values()
+                  sev = [v.get("Severity") for v in uniq]
+                  fixed = sum(1 for v in uniq if (v.get("FixedVersion", "") or "-").split(",")[0].strip() not in ("", "-"))
+                  known = [sum(1 for s in sev if s == k) for k in ("CRITICAL", "HIGH", "MEDIUM", "LOW")]
+                  print("oss-counts", len(uniq), *known, len(uniq) - sum(known), fixed, len(uniq) - fixed, len({v["VulnerabilityID"] for v in uniq}))
                   if want:
                       rows = [line(v) for v in vulns if v["VulnerabilityID"] in want]
                   else:

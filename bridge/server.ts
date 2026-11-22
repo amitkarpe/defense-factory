@@ -9,7 +9,7 @@ import { closedFixed, closedFixedOf } from "../app/src/core/inspector.ts";
 import { NO_ALAS_REASON, NO_INSPECTOR_REASON, alasAdvisoryOf, alasFixedOf, noteRows, noteStaleFeed, otherFixedOf, safeBecause, feedStaleDays, feedReason } from "../app/src/core/alas.ts";
 import { loadAlas } from "./alas.ts";
 import { applyNoAction, noActionNotice, type NoActionSaid } from "../app/src/core/noaction.ts";
-import { isScan, itemsFromFindings, parseOss, SCAN_ALONE } from "../app/src/core/oss.ts";
+import { isScan, itemsFromFindings, parseOss, SCAN_ALONE, scanCoverage } from "../app/src/core/oss.ts";
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
@@ -121,6 +121,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const parsed: ReturnType<typeof parseAdvisory>[] = [];
   const perFile: Parameters<typeof answersFor>[0] = [];
   const notes: AgentNote[] = [];
+  let coverage: string | undefined; // a scan answer: what the scanner found in all (Goal H)
   const read = (name: string, result: ReturnType<typeof parseAdvisory>, more: Partial<Parameters<typeof answersFor>[0][number]> = {}) => {
     parsed.push(result); perFile.push({ file: name, items: result.items, ...more });
   };
@@ -142,7 +143,8 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       try {
         if (inputs.length > 1) throw new Error(SCAN_ALONE);
         const scan = parseOss(text);
-        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.${scan.capped ? ` ${scan.capped.toLocaleString("en-GB")} more findings with a fix are not in this answer (it holds 200 at most): fix these, then scan again.` : ""}` });
+        coverage = scanCoverage(scan);
+        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.${scan.capped ? ` ${scan.capped.toLocaleString("en-GB")} more findings with a fix are not in this answer (it holds 200 at most): fix these, then scan again.` : ""} ${scanCoverage(scan)}` });
       } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
       continue;
     }
@@ -285,7 +287,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
-  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
+  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, ...(coverage ? { coverage } : {}), register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
   const outcomes = showOutcomes(answers);
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
@@ -300,7 +302,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
   // A notice recorded from the console (recordOnly) never starts one: the console asks a manager (M5, PR #270).
   const auto = startsByItself({ recordOnly }) ? await autoStart(m) : null;
-  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, ...(coverage ? { coverage } : {}), register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
 }
 
 /**

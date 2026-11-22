@@ -37,6 +37,8 @@ export interface NoticeRow {
   problems: string[];
   /** Goal C (milestone 3): set when the file was a scan of one server, not a notice: the words that name the scanner as the source. */
   source?: string;
+  /** Goal H (#551): for a scan, what the scanner found on the server in all, and how much of it this answer holds. A total that was not read says so. */
+  coverage?: string;
   /** Servers where a person must check a package (the matcher could not decide). */
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
