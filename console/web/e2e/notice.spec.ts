@@ -14,6 +14,9 @@ test('Notice: the sample notices, the detail, and a pasted notice', async ({ pag
   await row(page, 0).getByRole('button').click();
   const detail = page.getByRole('dialog');
   await expect(detail).toContainText('openssl → 3.0.7');
+  // Goal G M1 (#545): each fix names the CISA list and EPSS (MOCK shows invented fixture numbers).
+  await expect(detail).toContainText('Exploit intel for curl');
+  await expect(detail).toContainText('EPSS');
   await shot(page, 'notice-detail');
   await page.keyboard.press('Escape');
   await expect(detail).toBeHidden();

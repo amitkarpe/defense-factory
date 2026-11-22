@@ -22,6 +22,8 @@ for (const look of ['light', 'dark'] as const) {
     await expect(servers.getByText('10 patches missing · 6 security')).toBeVisible();
     const missing = page.getByRole('region', { name: 'Missing patches' });
     await expect(missing.getByText('sample-openssl 3.0.9-1')).toBeVisible();
+    // Goal G M1 (#545): the CISA list and EPSS on each patch row (MOCK shows invented fixture numbers).
+    await expect(missing).toContainText('On the CISA list since 12 Oct 2026 · EPSS 58%');
     // A reader sees no button: the commands are for ops and managers (M5).
     await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
       0,

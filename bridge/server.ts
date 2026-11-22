@@ -42,7 +42,8 @@ import { batchSizeProblem, batchSizeText, fleetSettings, windowDecision, windowP
 import { batchesOf, healthProblem, stillStarting, type Batch, type HealthFacts } from "../app/src/core/batches.ts";
 import { hooks } from "./autohooks.ts";
 import { autoPick, autoWhy, startsByItself, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
-import { knownExploited } from "./aws.ts";
+import { knownExploited, scannerKind } from "./aws.ts";
+import { kevLookup, readIntel } from "./intel.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
@@ -254,11 +255,17 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   }
   // The critical path (Goal 8): a CVE number that the notice or the scanner rates critical, or that is on the CISA list of flaws that attackers use.
   // A CVE that could not be checked against the CISA list is treated as critical: two approvals, and never an automatic start (Codex P1 on PR 55 and PR 62).
-  const lookup = await knownExploited(cves).catch(() => ({ exploited: new Map<string, string>(), unknown: cves }));
+  // Goal G M1: one read of the CISA list and EPSS serves both the critical path and the intel shown (Codex P2 on PR 546): with the open-source
+  // scanner the two can no longer disagree, and the public feed is read once. With Inspector the critical path keeps its own per-CVE source.
+  const intelRead = await readIntel([...cves, ...match.groups.flatMap((g) => g.cves)]);
+  const lookup = await (await scannerKind() === "oss" ? Promise.resolve(kevLookup(cves, intelRead.intel)) : knownExploited(cves))
+    .catch(() => ({ exploited: new Map<string, string>(), unknown: cves }));
   const critical = criticalCves([...merged.items, ...findings], lookup.exploited, lookup.unknown);
   if (critical.length) {
     match = { ...match, groups: match.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) };
   }
+  // Goal G M1: the CISA list and EPSS for the CVE numbers the fix groups name. Read-only, cached, never throws; a source not read says so.
+  const { intel, sources: intelSources } = intelRead;
   const answers = answersFor(perFile, match);
   for (const a of answers) {
     const mine = critical.filter((c) => perFile.find((f) => f.file === a.file)?.items.some((i) => i.cve === c.cve));
@@ -278,7 +285,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
-  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
+  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
   const outcomes = showOutcomes(answers);
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
@@ -293,7 +300,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
   // A notice recorded from the console (recordOnly) never starts one: the console asks a manager (M5, PR #270).
   const auto = startsByItself({ recordOnly }) ? await autoStart(m) : null;
-  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
 }
 
 /**

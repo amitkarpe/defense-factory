@@ -6,6 +6,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { mergeMissing, nextDue, patchOutcome, patchSetText, patchSummary, readPatchState, PATCH_DOCUMENT,
   type MissingPatch, type PatchProof, type PatchResult, type PatchState } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
+import { readIntel } from "./intel.ts";
 import { checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
@@ -64,9 +65,12 @@ export async function patchingNow() {
   const lastInstall = lines.find((e) => e.kind === "patched" && e.patch);
   const scanTimes = [lines.find((e) => e.kind === "patch-scan")?.at, schedule?.lastRun, ...servers.filter((s) => s.operation === "Scan").map((s) => s.at)]
     .filter((t): t is string => !!t && !Number.isNaN(Date.parse(t))).sort();
+  // Goal G M1: exploit intel for the CVE numbers of the shown patches (a separate list: MissingPatch feeds the patch-set digest and stays as it was).
+  const shown = missing.slice(0, SHOWN);
+  const { intel, sources: intelSources } = await readIntel(shown.flatMap((m) => m.cves));
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   return {
-    servers, missing: missing.slice(0, SHOWN), patches: missing.length, set: digest(missing), summary: patchSummary(servers),
+    servers, missing: shown, intel, intelSources, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
     schedule, lastScanAt: scanTimes.at(-1), lastInstallAt: lastInstall?.patch?.finishedAt, lastProof: lastInstall?.patch,
     due: nextDue(lastInstall?.patch?.finishedAt),
     ...(running ? { job: { id: running[0], kind: running[1].kind } } : {}),

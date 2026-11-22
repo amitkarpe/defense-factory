@@ -3,6 +3,7 @@
 
 import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
 import { isScan, matchScan, SCAN_ALONE } from "./core/oss.ts";
+import type { CveIntel } from "./core/intel.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
 import type { ImageProof, LabImage, ReplaceResult, ServerImage } from "./core/images.ts";
 import type { TidyProof, TidyResult, Waste } from "./core/costs.ts";
@@ -326,6 +327,8 @@ export interface Patching {
   schedule: { expression: string; lastRun?: string; status?: string } | null;
   lastScanAt?: string; lastInstallAt?: string; lastProof?: PatchProof; due: { at: string; overdue: boolean };
   job?: { id: string; kind: "scan" | "install" };
+  /** Goal G (#545): the CISA list and EPSS for the CVE numbers of the shown patches. Absent from an older bridge: then nothing was read. */
+  intel?: CveIntel[];
 }
 export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
 export const labPatching = ops(sampleOps.patching, () => call<Patching>("/api/patching"));
