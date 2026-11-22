@@ -107,3 +107,11 @@ test("kevLookup: the critical path sees what the page shows; unread or missing i
   assert.deepEqual([...r.exploited], [["CVE-2024-3094", "2024-03-29"]]);
   assert.deepEqual(r.unknown, ["CVE-2023-0002", "CVE-2023-0003"]);
 });
+
+test("a dead EPSS feed is asked once, not once per batch (Codex P1 on PR 549)", async () => {
+  const many = Array.from({ length: 300 }, (_, i) => `CVE-2024-${String(10000 + i)}`);
+  const f = fake({ epssDown: true });
+  const a = await readIntel(many, { fetch: f.f, now: () => T0, dir: dir() });
+  assert.equal(f.calls.filter((c) => c.includes("first.org")).length, 1);
+  assert.ok(a.intel.every((i) => i.epss.state === "not-read"));
+});

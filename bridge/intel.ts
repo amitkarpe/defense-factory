@@ -82,14 +82,16 @@ async function epssScores(ask: typeof fetch, now: number, dir: string, cves: str
   let failed = false, usedOld = false, newest = 0;
   for (let i = 0; i < todo.length; i += EPSS_BATCH) {
     const batch = todo.slice(i, i + EPSS_BATCH);
-    try {
-      const got = parseEpss(await getJson(ask, epssUrl(batch)));
-      for (const c of batch) { const s = got.get(c); file[c] = s ? { at: now, ...s } : { at: now }; take(c); }
-      newest = now;
-    } catch {
-      failed = true;
-      for (const c of batch) if (usable(c, EPSS_STALE_OK_MS)) { take(c); stale.add(c); usedOld = true; }
+    // After one failed read the rest are not asked: with a dead feed, 60 batches of 30 s would hold the page for half an hour (Codex P1 on PR 549).
+    if (!failed) {
+      try {
+        const got = parseEpss(await getJson(ask, epssUrl(batch)));
+        for (const c of batch) { const s = got.get(c); file[c] = s ? { at: now, ...s } : { at: now }; take(c); }
+        newest = now;
+        continue;
+      } catch { failed = true; }
     }
+    for (const c of batch) if (usable(c, EPSS_STALE_OK_MS)) { take(c); stale.add(c); usedOld = true; }
   }
   if (todo.length && newest) writeJson(dir, "epss.json", file);
   const ok = cves.length === 0 || cves.every((c) => asked.has(c));
