@@ -60,6 +60,8 @@ export function parseRecord(raw: unknown): Parsed<DeferralRecord> {
   const e = raw.evidence;
   const evidenceMessage = "Send the evidence the call was made on.";
   if (!isObject(e) || (e.affected !== "yes" && e.affected !== "no" && e.affected !== "unknown") || !Array.isArray(e.intel) || e.intel.length > 500) return { ok: false, message: evidenceMessage };
+  // A field that is present but of the wrong kind is refused, never dropped: "hasFix":"false" dropped would read as "a fix exists" (Codex P1 on #557).
+  if ((e.severity !== undefined && typeof e.severity !== "string") || (e.hasFix !== undefined && typeof e.hasFix !== "boolean")) return { ok: false, message: evidenceMessage };
   const intel = strictIntel(e.intel);
   if (!intel) return { ok: false, message: evidenceMessage };
   const evidence: DeferralEvidence = {
