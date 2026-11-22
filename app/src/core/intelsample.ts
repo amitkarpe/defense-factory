@@ -32,3 +32,9 @@ export const sampleIntel = (keys: string[]): CveIntel[] =>
     const row = TABLE[cve] ?? [null, [0.002, 0.4]];
     return { cve, kev: row[0] ? { state: "listed", since: row[0] } : { state: "not-listed" }, epss: row[1] ? scored(row[1][0], row[1][1]) : { state: "no-score" } };
   });
+
+/** MOCK: invented read times and catalog version, so the page can show how old the evidence is. */
+export const SAMPLE_INTEL_SOURCES = {
+  kev: { revision: "2026.11.19", readAt: "2026-11-21T22:30:00.000Z", fromCache: false, ok: true },
+  epss: { readAt: "2026-11-21T22:30:00.000Z", fromCache: false, ok: true },
+};

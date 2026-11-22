@@ -22,6 +22,17 @@ export function Lead(props: { children: ReactNode }) {
   return <p className="-mt-2 mb-4 text-muted-foreground md:-mt-3">{props.children}</p>;
 }
 
+/** Goal G (#545): short lines under the lead (how old the evidence is, what is not assessed). */
+export function LeadNote(props: { lines: string[] }) {
+  return (
+    <div className="mb-4 space-y-1 text-sm text-muted-foreground" data-testid="call-note">
+      {props.lines.map((line) => (
+        <p key={line}>{line}</p>
+      ))}
+    </div>
+  );
+}
+
 /** A row of buttons under the lead: the page's commands (M5). */
 export function Actions(props: { children: ReactNode }) {
   return <div className="mb-4 flex flex-wrap items-center gap-2">{props.children}</div>;

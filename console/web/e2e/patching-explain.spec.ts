@@ -154,6 +154,14 @@ for (const { panel, kind, open } of ROWS) {
     );
     // The plain reading stays next to the AI's.
     await expect(drawer.getByRole('region', { name: 'In plain words' })).toBeVisible();
+    // Goal G M2 (#545): a finding carries its fixed call (so the AI repeats it, never decides it), with the limits stated.
+    if (kind === 'scanner finding') {
+      // No intel list arrives in this test, so the call says what is missing and is never a Defer.
+      expect(String(sent.facts?.state)).toContain('Plan: check missing evidence:');
+      await expect(drawer.getByRole('region', { name: 'In plain words' })).toContainText(
+        'Network exposure not assessed',
+      );
+    }
   });
 }
 

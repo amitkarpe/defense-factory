@@ -11,7 +11,7 @@ import { baseOs, containerOutcome, containerProofOk, containerSummary, newTagOf,
 import { fixSetText as fnSetText, fixTargets as fnTargets, fixWhat as fnWhat, functionOutcome, functionProofOk, functionSummary, libRows, runtimeRow, TARGET_RUNTIME, type FnProof, type FnScan, type FunctionProof } from "./core/functions.ts";
 import { findWaste, monthly, tagGaps, tidyOutcome, tidyProofOk, tidySetText, tidyTargets, wasteSummary, type RawCosts, type TidyProof, type Waste } from "./core/costs.ts";
 import { addEntry, OPERATOR, readLedger, type LedgerEntry, type Store } from "./core/ledger.ts";
-import { sampleIntel } from "./core/intelsample.ts";
+import { sampleIntel, SAMPLE_INTEL_SOURCES } from "./core/intelsample.ts";
 import { nextDue, patchOutcome, patchSetText, patchSummary, type MissingPatch, type PatchProof, type PatchState } from "./core/patching.ts";
 import { countRules, fixOffers, fixSetText, fixTargets, groupFails, personGroups, ruleFixWhat, ruleOutcome, ruleProofOk, ruleRows, ruleSummary, type FixId, type RuleFinding, type RuleProof, type RuleSeverity } from "./core/rules.ts";
 import { CLEAN_FIXES, CLEAN_RUNS, DEFAULT_LIMIT, FIX_TYPES, lastPromotion, MAX_LIMIT, recordText, type Promotion, type TypeRecord } from "./core/earned.ts";
@@ -115,7 +115,7 @@ const missingList = (): MissingPatch[] => CATALOG.map(({ onB: _onB, ...p }) => (
 
 function patching(): Patching {
   const states = S.boxes.map(stateOf), missing = missingList(), id = active("patch");
-  return { servers: states, missing, intel: sampleIntel(missing.flatMap((m) => m.cves)), patches: missing.length, set: patchSetText(missing), summary: patchSummary(states),
+  return { servers: states, missing, intel: sampleIntel(missing.flatMap((m) => m.cves)), intelSources: SAMPLE_INTEL_SOURCES, patches: missing.length, set: patchSetText(missing), summary: patchSummary(states),
     schedule: { expression: "cron(0 2 ? * MON *)", lastRun: S.lastScanAt, status: "Success" },
     lastScanAt: S.lastScanAt, lastInstallAt: S.lastInstallAt, lastProof: S.lastPatchProof, due: nextDue(S.lastInstallAt),
     ...(id ? { job: { id, kind: kindOf.get(id) as "scan" | "install" } } : {}) };

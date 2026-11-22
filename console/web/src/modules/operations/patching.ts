@@ -2,7 +2,14 @@
 // A server that was never scanned is "Not checked", never green: a scan that did not run is no all-clear.
 import type { Patching } from '../../../../contract/operations.ts';
 import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
-import { intelOfCves, intelSummary, readIntelList } from '../../../../../app/src/core/intel.ts';
+import {
+  callFor,
+  callLine,
+  CALL_LIMITS,
+  INPUT_FILTERED,
+  type CallAnswer,
+} from '../../../../../app/src/core/call.ts';
+import { intelAgeLine, intelOfCves, intelSummary, readIntelList } from '../../../../../app/src/core/intel.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import {
@@ -106,15 +113,29 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
     explain: serverRow(s, installOffered(p)),
   }));
   const by = readIntelList(p.intel);
-  const patches: Row[] = p.missing.map((m) => ({
-    id: `${m.name} ${m.version}`,
-    title: `${m.name} ${m.version}`,
-    text: [m.servers.join(', '), m.cves.join(', '), intelSummary(intelOfCves(m.cves, by))]
-      .filter(Boolean)
-      .join(' · '),
-    badge: { text: m.severity || (m.security ? 'Security' : 'Other'), tone: SEVERITY[m.severity] ?? 'plain' },
-    explain: findingRow(m, installOffered(p)),
-  }));
+  const patches: Row[] = p.missing.map((m) => {
+    const intel = intelOfCves(m.cves, by);
+    const summary = intelSummary(intel);
+    // Installed on the servers that miss it: "affected here" is yes when a server is named, else not known.
+    const call: CallAnswer | null = callFor({
+      affected: m.servers.length ? 'yes' : 'unknown',
+      severity: m.severity,
+      intel,
+    });
+    return {
+      id: `${m.name} ${m.version}`,
+      title: `${m.name} ${m.version}`,
+      text: [m.servers.join(', '), m.cves.join(', '), summary, call ? callLine(call) : '']
+        .filter(Boolean)
+        .join(' · '),
+      badge: {
+        text: m.severity || (m.security ? 'Security' : 'Other'),
+        tone: SEVERITY[m.severity] ?? 'plain',
+      },
+      ...(call ? { call: call.call } : {}),
+      explain: findingRow(m, installOffered(p), { call, intel: summary }),
+    };
+  });
   if (p.patches > p.missing.length)
     patches.push({
       id: 'more',
@@ -151,6 +172,9 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
       },
     ],
     running: !!p.job,
+    ...(patches.some((r) => r.call)
+      ? { callNote: [intelAgeLine(p.intelSources), CALL_LIMITS, INPUT_FILTERED] }
+      : {}),
     ...(p.servers.length ? {} : { empty: 'No lab server is running. Nothing to patch.' }),
   };
 }

@@ -147,3 +147,20 @@ export function intelSummary(list: CveIntel[]): string {
   const epssPart = scores.length ? `EPSS ${epssPercent(Math.max(...scores))}${list.length > 1 ? (unreadCount ? ` (highest of those read; ${unreadCount} not read)` : " (highest)") : ""}` : unreadEpss ? "EPSS not read" : "EPSS: no score yet";
   return `${kevPart} · ${epssPart}`;
 }
+
+// ---------- how old the evidence is (what the bridge read, and when) ----------
+export interface IntelSourceState { revision?: string; readAt: string | null; fromCache: boolean; ok: boolean }
+export interface IntelSources { kev: IntelSourceState; epss: IntelSourceState }
+
+const readAtText = (iso: string | null): string => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime()) ? `${dayText(iso!)} ${String(d.getUTCHours()).padStart(2, "0")}:${String(d.getUTCMinutes()).padStart(2, "0")} UTC` : "";
+};
+const sourceText = (name: string, s: IntelSourceState): string => {
+  if (!s.readAt) return `${name} not read`; // also when there was nothing to read (no CVE numbers)
+  const at = readAtText(s.readAt);
+  return `${name}${s.revision ? ` ${s.revision}` : ""} read${at ? ` ${at}` : ""}${s.fromCache ? " (from cache)" : ""}${s.ok ? "" : ", partly not read"}`;
+};
+/** One plain line for a page: which sources were read, when, and whether from the cache. A missing answer says "not read". */
+export const intelAgeLine = (s?: IntelSources | null): string =>
+  s?.kev && s?.epss ? `Exploit intel: ${sourceText("CISA list", s.kev)}; ${sourceText("EPSS", s.epss)}.` : "Exploit intel: not read.";
