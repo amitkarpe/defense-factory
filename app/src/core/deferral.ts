@@ -1,0 +1,74 @@
+// A deferral (Goal I, Issue #556): a person's recorded decision to wait on one row whose call is "Defer for now", for a
+// time, with a reason. Pure: the rules are here, so the bridge, the console and the tests use the same ones.
+// It is NOT "safe": the finding stays open, it does not satisfy the 72-hour reply or the 7-day close clock, and the AI path never records one.
+import { callFor, type CallInput } from "./call.ts";
+
+export const DEFER_DEFAULT_DAYS = 7;
+export const DEFER_MAX_DAYS = 30;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What the call was made on, kept so a later reading can tell what changed. */
+export type DeferralEvidence = Pick<CallInput, "affected" | "severity" | "hasFix" | "intel">;
+
+/** What a person sends to record a deferral. */
+export interface DeferralRecord { key: string; label: string; reason: string; days: number; evidence: DeferralEvidence }
+/** The note a ledger line carries ("deferred" and "deferral-ended"). */
+export interface DeferralNote { id: string; key: string; label: string; reason: string; until: string; evidence?: DeferralEvidence; /** On "deferral-ended": why. */ endNote?: string }
+
+/** The stable identity of a row: a word, a colon, then letters, digits and . _ : @ / + - (at most 200). */
+const KEY = /^[a-z]{3,12}:[A-Za-z0-9._:@/+-]{1,200}$/;
+const CONTROL = /[\u0000-\u001f]/;
+const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+const word = (v: unknown, max: number): string | null => {
+  const s = typeof v === "string" ? v.trim() : "";
+  return s && s.length <= max && !CONTROL.test(s) ? s : null;
+};
+
+export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
+
+/** The record a person sent, checked. A wrong one gets one plain sentence. The days default to 7 and stop at 30. */
+export function parseRecord(raw: unknown): Parsed<DeferralRecord> {
+  if (!isObject(raw)) return { ok: false, message: "Give the row, a reason and the days." };
+  const days = raw.days === undefined ? DEFER_DEFAULT_DAYS : raw.days;
+  if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > DEFER_MAX_DAYS) return { ok: false, message: `The days are 1 to ${DEFER_MAX_DAYS}.` };
+  const key = word(raw.key, 210);
+  if (!key || !KEY.test(key)) return { ok: false, message: "Name the row." };
+  const label = word(raw.label, 120);
+  if (!label) return { ok: false, message: "Name the row in words." };
+  const reason = word(raw.reason, 300);
+  if (!reason) return { ok: false, message: "Give a reason (up to 300 characters)." };
+  const e = raw.evidence;
+  const evidenceMessage = "Send the evidence the call was made on.";
+  if (!isObject(e) || (e.affected !== "yes" && e.affected !== "no" && e.affected !== "unknown") || !Array.isArray(e.intel) || e.intel.length > 500) return { ok: false, message: evidenceMessage };
+  const evidence: DeferralEvidence = {
+    affected: e.affected,
+    ...(typeof e.severity === "string" ? { severity: e.severity.slice(0, 40) } : {}),
+    ...(typeof e.hasFix === "boolean" ? { hasFix: e.hasFix } : {}),
+    intel: e.intel as DeferralEvidence["intel"],
+  };
+  // The call is made again here, from the evidence the person saw. A shape that breaks it is a wrong record, not a crash.
+  try { callFor({ ...evidence }); } catch { return { ok: false, message: evidenceMessage }; }
+  return { ok: true, value: { key, label, reason, days, evidence } };
+}
+
+/** Only a row whose call is "Defer for now" can be deferred. It stops a mistake; the person who records it is the one who decides. */
+export const NOT_DEFER = 'Only a row whose call is "Defer for now" can be deferred. Read the row again.';
+export const deferrable = (evidence: DeferralEvidence): boolean => callFor({ ...evidence })?.call === "defer";
+
+/** When a deferral recorded at `at` for `days` stops standing (ISO, UTC). */
+export const untilOf = (at: Date, days: number): string => new Date(at.getTime() + days * DAY_MS).toISOString();
+
+/** What the bridge answers, and what the console keeps: one deferral, as it was recorded. */
+export interface DeferralFact extends DeferralNote { who: string; at: string }
+
+type Line = { kind: string; deferral?: DeferralNote; who: string; at: string };
+
+/** The deferrals that stand in a log: a "deferred" line with no "deferral-ended" line for the same id after it. Newest last. */
+export function standingIn(log: readonly Line[]): DeferralFact[] {
+  const ended = new Set(log.filter((e) => e.kind === "deferral-ended" && e.deferral).map((e) => e.deferral!.id));
+  return log.filter((e) => e.kind === "deferred" && e.deferral && !ended.has(e.deferral.id)).map((e) => ({ ...e.deferral!, who: e.who, at: e.at }));
+}
+
+export const ALREADY = "This row is already deferred. End that deferral first.";
+export const NO_DEFERRAL = "This deferral is not here. Refresh the page.";
+export const ENDED_ALREADY = "This deferral has ended already.";

@@ -1,0 +1,38 @@
+// Safety rules (Goal I, #556): a deferral is only for a row whose call is "Defer for now"; the days stop at 30; a wrong
+// record is one plain sentence, never a crash; the standing deferrals of a log are the ones not ended.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { DEFER_MAX_DAYS, deferrable, parseRecord, standingIn, untilOf } from "./deferral.ts";
+
+const quiet = { cve: "CVE-2026-0001", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.002, day: "2026-11-22" } };
+const evidence = { affected: "yes", severity: "Moderate", intel: [quiet] };
+const rec = (over: Record<string, unknown> = {}) => ({ key: "patch:i-0a:zlib", label: "zlib on web-1", reason: "Waiting for the window.", evidence, ...over });
+
+test("a good record is read, the days default to 7", () => {
+  const r = parseRecord(rec());
+  assert.ok(r.ok && r.value.days === 7 && r.value.key === "patch:i-0a:zlib");
+});
+
+test("a wrong record is a sentence, not a crash", () => {
+  for (const bad of [null, [], rec({ days: 0 }), rec({ days: DEFER_MAX_DAYS + 1 }), rec({ days: 1.5 }), rec({ key: "x" }), rec({ label: "" }), rec({ reason: " " }), rec({ reason: "a".repeat(301) }),
+    rec({ evidence: null }), rec({ evidence: { affected: "maybe", intel: [] } }), rec({ evidence: { affected: "yes", intel: [{}] } })]) {
+    const r = parseRecord(bad);
+    assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
+  }
+});
+
+test("only a Defer row can be deferred", () => {
+  assert.equal(deferrable(evidence as never), true);
+  assert.equal(deferrable({ ...evidence, intel: [{ ...quiet, kev: { state: "listed", since: "2026-11-01" } }] } as never), false);
+});
+
+test("a deferral stands until it is ended", () => {
+  const note = (id: string) => ({ id, key: `patch:${id}`, label: id, reason: "r", until: untilOf(new Date("2026-11-22T00:00:00Z"), 7) });
+  const log = [
+    { kind: "deferred", deferral: note("a"), who: "Ben", at: "t1" },
+    { kind: "deferred", deferral: note("b"), who: "Mei", at: "t2" },
+    { kind: "deferral-ended", deferral: note("a"), who: "Mei", at: "t3" },
+  ];
+  assert.deepEqual(standingIn(log).map((d) => d.id), ["b"]);
+  assert.equal(untilOf(new Date("2026-11-22T00:00:00Z"), 7), "2026-11-29T00:00:00.000Z");
+});
