@@ -4,7 +4,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { EPSS_STALE_OK_MS, KEV_FRESH_MS, KEV_STALE_OK_MS, readIntel } from "./intel.ts";
+import { EPSS_STALE_OK_MS, KEV_FRESH_MS, KEV_STALE_OK_MS, kevLookup, readIntel } from "./intel.ts";
 
 const KEV = { catalogVersion: "2026.11.19", dateReleased: "2026-11-19T15:30:00.000Z", vulnerabilities: [{ cveID: "CVE-2024-3094", dateAdded: "2024-03-29" }] };
 const epssBody = (cves: string[]) => ({ status: "OK", data: cves.filter((c) => c === "CVE-2024-3094" || c === "CVE-2023-0001").map((cve) => ({ cve, epss: cve === "CVE-2024-3094" ? "0.86" : "0.00043", percentile: "0.5", date: "2026-11-21" })) });
@@ -94,4 +94,15 @@ test("an empty list reads no feed at all (Codex P2 on PR 546)", async () => {
   assert.equal(calls, 0);
   assert.deepEqual(a.intel, []);
   assert.deepEqual(a.tooMany, []);
+});
+
+test("kevLookup: the critical path sees what the page shows; unread or missing is unknown, never clear (Codex P2 on PR 546)", () => {
+  const intel = [
+    { cve: "CVE-2024-3094", kev: { state: "listed", since: "2024-03-29" }, epss: { state: "not-read" } },
+    { cve: "CVE-2023-0001", kev: { state: "not-listed" }, epss: { state: "not-read" } },
+    { cve: "CVE-2023-0002", kev: { state: "not-read" }, epss: { state: "not-read" } },
+  ] as const;
+  const r = kevLookup(["CVE-2024-3094", "CVE-2023-0001", "CVE-2023-0002", "CVE-2023-0003"], [...intel]);
+  assert.deepEqual([...r.exploited], [["CVE-2024-3094", "2024-03-29"]]);
+  assert.deepEqual(r.unknown, ["CVE-2023-0002", "CVE-2023-0003"]);
 });

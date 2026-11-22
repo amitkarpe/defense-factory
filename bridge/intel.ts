@@ -107,3 +107,14 @@ export async function readIntel(cvesIn: unknown[], deps: IntelDeps = {}): Promis
   const intel = intelFor(all, kev.list, epss.scores, epss.asked, { kev: kev.stale, epss: epss.stale });
   return { intel, sources: { kev: kev.state, epss: epss.state }, tooMany: all.slice(MAX_CVES) };
 }
+
+/** The critical path's view of the CISA list, taken from an intel read: listed -> the day; anything not read (or not asked) is "unknown", so it counts as critical. */
+export function kevLookup(cves: string[], intel: CveIntel[]): { exploited: Map<string, string>; unknown: string[] } {
+  const by = new Map(intel.map((i) => [i.cve, i]));
+  const exploited = new Map<string, string>(), unknown: string[] = [];
+  for (const c of new Set(cves)) {
+    const k = by.get(c)?.kev;
+    if (k?.state === "listed") exploited.set(c, k.since); else if (k?.state !== "not-listed") unknown.push(c);
+  }
+  return { exploited, unknown };
+}
