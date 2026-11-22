@@ -24,12 +24,12 @@ Status: INITIALIZED
 
 ## Active Work
 
-- Goal M ([#574](https://github.com/amitkarpe/defense-factory/issues/574)): a delete-first tidy, no new features. Then hold until Amit or the chief of staff sends a goal.
+- Goal M ([#574](https://github.com/amitkarpe/defense-factory/issues/574)): a delete-first tidy, no new features. Done (23 Nov 2026). Hold until Amit or the chief of staff sends a goal.
 - Blocker: none.
 
 ## Next Action
 
-- Finish Goal M, then hold. Times for people are in SGT.
+- Hold: no goal is queued. Times for people are in SGT.
 
 ## Restart
 

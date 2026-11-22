@@ -10,7 +10,7 @@ It records the goal; it grants no authority (`POLICY.md` does). It follows the s
 One calm page for cloud security work, on a personal lab (never a company, office or PROD account):
 
 - **Reads** a security notice, a mail file or a scanner finding, finds the affected servers and container images, and says why.
-- **Calls** each missing patch from the CISA list and EPSS (Patch now, Plan, check evidence, Defer). The call is advice; call rule v1.
+- **Calls** the missing patches it shows (the first 300; the rest get no call and are counted as neither deferred nor resolved) from the CISA list and EPSS (Patch now, Plan, check evidence, Defer). The call is advice; call rule v1.
 - **Fixes** with a fixed list of commands, **Approve once** (a critical fix needs a second approval from a manager, when a people list is set), a re-check and a proof page. A stopped fix offers a roll-back, which a person asks for and approves.
 - **Explains** a row with sources and writes nothing. It shows where a program listens on a server (local sockets only), and reads one PF proof receipt as context.
 - **Reads two accounts**; each change is made in that account's own console.
@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to L are done; the chief of staff set Goal M (23 Nov 2026).
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done; nothing is queued.
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to L 
 | 10 | **J** — where a flawed service listens (local exposure) | [#561](https://github.com/amitkarpe/defense-factory/issues/561) | **Done**, [v0.12.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.12.0) (22 Nov 2026). Local socket table only, never "reachable". [Notes](docs/releases/v0.12.0/NOTES.md). |
 | 11 | **K** — one consolidated change window | [#567](https://github.com/amitkarpe/defense-factory/issues/567) | **Closed without code, not planned** (22 Nov 2026): the premise did not hold (every approved run is already one change for each server). No release. |
 | 12 | **L** — import one PF proof receipt (contract only, no PF code) | [#569](https://github.com/amitkarpe/defense-factory/issues/569) | **Done**, [v0.13.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.13.0) (23 Nov 2026). **NOT PROVEN:** no compatible real PF receipt exists, so the PF-to-DF closure is unproven. [Notes](docs/releases/v0.13.0/NOTES.md). |
-| 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Current** (23 Nov 2026, the chief of staff): this page true, dead code removed, one summary page. Then hold. |
+| 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Done** (23 Nov 2026): this page made true (#575), dead code and 11 unused pictures removed (#576, no lost behavior: `./ci.sh` green), one private summary page of v0.9.0 to v0.13.0. Now on hold until Amit or the chief of staff sends a goal. |
 
 *Later, only if Amit asks:* a real consolidated change window (a run that applies several approved fixes and restarts each server once, with its own Approve). It is a new write path, so it is not a goal today (see #567). Optional items 21 to 23 of `docs/FUTURE.md` stay Amit's decisions.
 
@@ -50,6 +50,7 @@ The manager keeps this table true. Each v0.N.0 release gets the pictures, the ma
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 23 Nov 2026 (SGT), **Goal M done** (#574): this page made true (#575); dead code, unused exports and 11 pictures deleted (#576, 245 lines, `./ci.sh` green); a private summary page of v0.9.0 to v0.13.0 for Amit. No new features. On hold.
 - 23 Nov 2026, 01:20 SGT — [#569](https://github.com/amitkarpe/defense-factory/issues/569) Goal L done: v0.13.0 (PRs #571 to #573). Real lab run bound a receipt to one real server and not its twin, zero AWS-changing calls; no compatible real PF receipt exists, so the closure is NOT PROVEN.
 - 22 Nov 2026, 21:55 SGT — [#561](https://github.com/amitkarpe/defense-factory/issues/561) Goal J milestones 1 to 5 done (PRs #562 to #565 and this release pull request). M4 real lab run in the personal lab: sshd listens on all addresses, systemd-networkd on one address, chronyd on this machine only; 12 SSM commands, all read-only; lab read back clean; it found and fixed a blank live page (`node:net` in the bundle). Limits: local socket table only; a shared library says an empty list is not proof. Notes: [v0.12.0](docs/releases/v0.12.0/NOTES.md). Tagged v0.12.0 after the merge.
 - 22 Nov 2026, 17:35 SGT — [#556](https://github.com/amitkarpe/defense-factory/issues/556) Goal I milestones 1 to 5 done (PRs #557 to #559 and this release pull request). M4 real lab run in the personal lab: Defer for now is 0 on the real Patching page (99 rows, all Important; recording on one refused 409); a deferral on a real Medium scanner row recorded, read back after a console restart, ended; zero changing commands (4 to 4); lab read back clean. Limit: the page's own button was not used on a real row (none can be deferred). Notes: [v0.11.0](docs/releases/v0.11.0/NOTES.md). Tagged v0.11.0 after the merge.
