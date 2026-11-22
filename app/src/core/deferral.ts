@@ -1,7 +1,7 @@
 // A deferral (Goal I, Issue #556): a person's recorded decision to wait on one row whose call is "Defer for now", for a
 // time, with a reason. Pure: the rules are here, so the bridge, the console and the tests use the same ones.
 // It is NOT "safe": the finding stays open, it does not satisfy the 72-hour reply or the 7-day close clock, and the AI path never records one.
-import { callFor, type CallInput } from "./call.ts";
+import { CALL_WORDS, callFor, type CallInput } from "./call.ts";
 import { CVE_ID, readIntelList, type CveIntel } from "./intel.ts";
 
 export const DEFER_DEFAULT_DAYS = 7;
@@ -111,3 +111,26 @@ export function endedIn(log: readonly Line[], id: string): DeferralFact | undefi
 export const ALREADY = "This row is already deferred. End that deferral first.";
 export const NO_DEFERRAL = "This deferral is not here. Refresh the page.";
 export const ENDED_ALREADY = "This deferral has ended already.";
+
+/** Goal I M2: is a deferral still standing? It reopens by itself when its day passes or the evidence it was made on changes. */
+export type DeferralState = { state: "standing" } | { state: "reopened"; why: "expired" | "changed"; words: string };
+
+/** What the call was made on, in a form that two readings can be compared by: the facts, not the daily EPSS number. */
+const fingerprint = (e: DeferralEvidence): string => JSON.stringify([e.affected, (e.severity ?? "").trim().toLowerCase(), e.hasFix ?? true,
+  e.intel.map((i) => i.cve).sort(), e.intel.filter((i) => i.kev.state === "listed").map((i) => i.cve).sort()]);
+
+/**
+ * `now` against the day, then `current` (the evidence the row has now, when it was read again) against the evidence at the time.
+ * Reopened is a reading, not a record: the log gets a line only when a person acts. The call rule is not changed by it.
+ * A row not read again (current absent) cannot show a change, so only the day reopens it.
+ */
+export function deferralState(d: { until: string; evidence: DeferralEvidence }, now: Date, current?: DeferralEvidence | null): DeferralState {
+  const until = Date.parse(d.until);
+  if (Number.isNaN(until) || now.getTime() >= until) return { state: "reopened", why: "expired", words: `Reopened: the wait ended on ${d.until.slice(0, 10)}. Look at the row again.` };
+  if (!current) return { state: "standing" };
+  let answer: ReturnType<typeof callFor>;
+  try { answer = callFor({ ...current }); } catch { return { state: "reopened", why: "changed", words: "Reopened: the evidence could not be read again. Look at the row." }; }
+  if (answer?.call !== "defer") return { state: "reopened", why: "changed", words: `Reopened: the evidence changed. ${answer ? `The call is now "${CALL_WORDS[answer.call]}".` : "The row is no longer affected."}` };
+  if (fingerprint(current) !== fingerprint(d.evidence)) return { state: "reopened", why: "changed", words: "Reopened: the evidence changed (the rating, the fix, or the CVE list). Look at the row again." };
+  return { state: "standing" };
+}

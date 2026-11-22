@@ -53,3 +53,27 @@ test("no fix is not deferrable, and a deferral line is not imported (Codex P2 on
   const r = readImport({ format: "defense-factory-memory", version: 1, entries: [line] }, new Set());
   assert.deepEqual([r.add.length, r.refused], [0, 1]);
 });
+
+import { deferralState } from "./deferral.ts";
+const day = (s: string) => new Date(`${s}T00:00:00Z`);
+test("M2: a deferral reopens when its day passes or the evidence changes, and not before", () => {
+  const d = { until: "2026-11-29T00:00:00.000Z", evidence: evidence as never };
+  const listed = { ...evidence, intel: [{ ...quiet, kev: { state: "listed", since: "2026-11-25" } }] };
+  const rows: [string, Date, unknown, string][] = [
+    ["before the day, not read again", day("2026-11-28"), undefined, "standing"],
+    ["before the day, the same evidence", day("2026-11-28"), evidence, "standing"],
+    ["before the day, only the EPSS number moved", day("2026-11-28"), { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 0.004, day: "2026-11-27" } }] }, "standing"],
+    ["on the day", day("2026-11-29"), undefined, "expired"],
+    ["after the day", day("2026-12-05"), evidence, "expired"],
+    ["the CVE went on the CISA list", day("2026-11-25"), listed, "changed"],
+    ["the rating moved", day("2026-11-25"), { ...evidence, severity: "Low" }, "changed"],
+    ["a new CVE joined", day("2026-11-25"), { ...evidence, intel: [quiet, { ...quiet, cve: "CVE-2026-0009" }] }, "changed"],
+    ["no longer installed", day("2026-11-25"), { ...evidence, affected: "no" }, "changed"],
+    ["junk evidence", day("2026-11-25"), { affected: "yes", intel: [{}] }, "changed"],
+  ];
+  for (const [name, now, current, want] of rows) {
+    const s = deferralState(d, now, current as never);
+    assert.equal(s.state === "standing" ? "standing" : s.why, want, name);
+  }
+  assert.equal(deferralState({ until: "bad", evidence: evidence as never }, day("2026-11-25")).state, "reopened");
+});
