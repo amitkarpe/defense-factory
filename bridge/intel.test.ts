@@ -75,17 +75,18 @@ test("feeds down with an old cache: used while not too old, then not read", asyn
   assert.equal(late.intel[0].epss.state, "not-read");
 });
 
-test("a damaged cache file is no cache; a cache from the future is no cache; more than 200 CVEs: the rest are not read", async () => {
+test("a damaged cache file is no cache; a cache from the future is no cache; more than 3000 CVEs: the rest are not read", async () => {
   const d = dir(); writeFileSync(join(d, "kev.json"), "{not json"); writeFileSync(join(d, "epss.json"), "[]");
   const a = await readIntel(["CVE-2024-3094"], { fetch: fake().f, now: () => T0, dir: d });
   assert.equal(a.intel[0].kev.state, "listed");
   writeFileSync(join(d, "kev.json"), JSON.stringify({ at: T0 + 3600_000, added: [["CVE-2024-3094", "2024-03-29"]] }));
   const b = fake(); await readIntel(["CVE-2024-3094"], { fetch: b.f, now: () => T0, dir: d });
   assert.ok(b.calls.some((c) => c.includes("cisa.gov")));
-  const many = Array.from({ length: 205 }, (_, i) => `CVE-2024-${String(1000 + i)}`);
+  const many = Array.from({ length: 3005 }, (_, i) => `CVE-2024-${String(10000 + i)}`);
   const c = await readIntel(many, { fetch: fake().f, now: () => T0, dir: dir() });
-  assert.equal(c.tooMany.length, 5); assert.equal(c.intel.length, 205);
-  assert.equal(c.intel[204].epss.state, "not-read");
+  assert.equal(c.tooMany.length, 5); assert.equal(c.intel.length, 3005);
+  assert.equal(c.intel[3004].epss.state, "not-read");
+  assert.equal(c.sources.epss.ok, false); // the page says "partly not read"
 });
 
 test("an empty list reads no feed at all (Codex P2 on PR 546)", async () => {
