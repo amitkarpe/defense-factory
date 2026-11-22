@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { exposureFromRun } from '../../../../../app/src/core/exposure.ts';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
-import { listenLines } from './exposure.ts';
+import { LIBRARY_NOTE, listenLines } from './exposure.ts';
 
 test('the sample: one server read, one not read, the limits last', () => {
   const lines = listenLines(
@@ -26,7 +26,7 @@ test('a package with no listener says so, and counts the unknown owners', () => 
   const lines = listenLines('openssh-server', ['srv'], { servers: [one], limits: 'LIMITS' }).map(
     (l) => l.text,
   );
-  assert.match(lines[0], /^srv: no listening socket of openssh-server was found/);
+  assert.match(lines[0], /^srv: no listening program of the package openssh-server was found/);
   assert.match(lines[0], /1 listener of this server has an unknown owner/);
   assert.equal(lines.at(-1), 'LIMITS');
 });
@@ -47,4 +47,11 @@ test('the sample: a server answers the same whichever servers were asked for (Co
     onlyB[0],
     both.find((s) => s.name === 'sample-server-b'),
   );
+});
+
+test('the library note is always there, before the limits (Codex P1 on #564)', () => {
+  const lines = listenLines('openssl-libs', [], { servers: [], limits: 'LIMITS' }).map((l) => l.text);
+  assert.deepEqual(lines, [LIBRARY_NOTE, 'LIMITS']);
+  assert.match(LIBRARY_NOTE, /load this package as a library/);
+  assert.match(LIBRARY_NOTE, /does not mean nothing uses it/);
 });

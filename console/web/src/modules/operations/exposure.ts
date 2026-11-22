@@ -14,7 +14,11 @@ export interface ListenLine {
   quiet?: boolean;
 }
 
-/** One line group for each of these servers, then the limits. */
+/** Said under every read: a server is matched to a package by the package that owns the program's file, not by the libraries it loads (Codex P1 on #564). */
+export const LIBRARY_NOTE =
+  'Only programs that this package itself owns are matched. A program from another package can still load this package as a library, so this list can be incomplete and an empty list does not mean nothing uses it.';
+
+/** One line group for each of these servers, then the library note and the limits. */
 export function listenLines(
   pkg: string,
   servers: readonly string[],
@@ -30,7 +34,11 @@ export function listenLines(
       ? ` ${plural(unknown, 'listener')} of this server ${unknown === 1 ? 'has' : 'have'} an unknown owner (a program from no package, or a script run by an interpreter).`
       : '';
     if (mine.length) return unknown ? [...mine, { text: `${name}:${unsure}`, quiet: true }] : mine;
-    return [{ text: `${name}: no listening socket of ${pkg} was found in its own socket table.${unsure}` }];
+    return [
+      {
+        text: `${name}: no listening program of the package ${pkg} was found in its own socket table.${unsure}`,
+      },
+    ];
   });
-  return [...lines, { text: answer.limits, quiet: true }];
+  return [...lines, { text: LIBRARY_NOTE, quiet: true }, { text: answer.limits, quiet: true }];
 }
