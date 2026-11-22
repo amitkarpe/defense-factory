@@ -9,7 +9,7 @@ export type Scope = "all" | "local" | "address";
 export interface Listener {
   proto: "tcp" | "udp";
   port: number;
-  /** The address as the socket table prints it, without the interface suffix (127.0.0.53%lo becomes 127.0.0.53). */
+  /** The address as the socket table prints it, without brackets and with its interface zone (fe80::1%eth0). */
   address: string;
   scope: Scope;
   /** The process name, or "unknown" when the table did not give one. */
@@ -69,12 +69,16 @@ function parseRow(line: string): Listener[] | null {
   if (at < 1) return null;
   const port = Number(local.slice(at + 1));
   if (!/^\d{1,5}$/.test(local.slice(at + 1)) || port < 1 || port > 65535) return null;
-  const address = local.slice(0, at).replace(/%[A-Za-z0-9._-]+$/, "").replace(/^\[(.*)\]$/, "$1");
+  // The interface zone (%eth0) stays in the address, so two interfaces are two bindings; the IP itself is checked and classified without it
+  // (Codex P2 round 10 on #562). The brackets go.
+  const zone = /%[A-Za-z0-9._-]+$/.exec(local.slice(0, at))?.[0] ?? "";
+  const ip = local.slice(0, at - zone.length).replace(/^\[(.*)\]$/, "$1");
+  const address = ip + zone;
   // A real address (or the wildcard "*") only: corrupt text is refused, never given a scope (Codex P2 round 3 on #562).
-  if (address !== "*" && isIP(address) === 0) return null;
+  if (ip !== "*" && isIP(ip) === 0) return null;
   // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
   // them: one listener for each holder, so no owning package is left out (Codex P2 round 6 on #562).
-  const base = { proto: netid, port, address, scope: scopeOf(address) } as const;
+  const base = { proto: netid, port, address, scope: scopeOf(ip) } as const;
   if (!proc) return [{ ...base, process: "unknown" }];
   const entry = /\("([^"]{1,64})",pid=(\d{1,8}),fd=\d{1,6}\)/g;
   if (!/^users:\(\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\)(?:,\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\))*\)$/.test(proc)) return null;
