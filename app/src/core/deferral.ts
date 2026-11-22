@@ -30,15 +30,24 @@ const word = (v: unknown, max: number): string | null => {
  * would change (an unknown state, a score outside 0..1, a bad day, a repeated CVE) refuses the whole record: a malformed
  * row must never reach the call rule, where an unknown state would look like "no exploit evidence" (Codex P1 on #557).
  */
+const flat = (x: unknown): string => (x && typeof x === "object" ? JSON.stringify(x, Object.keys(x).sort()) : String(x));
+const realDay = (d: unknown): boolean => {
+  if (typeof d !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(d)) return false;
+  const t = new Date(`${d}T00:00:00Z`);
+  return !Number.isNaN(t.getTime()) && t.toISOString().startsWith(d);
+};
+
 function strictIntel(raw: unknown): CveIntel[] | null {
   if (!Array.isArray(raw) || raw.length > 500) return null;
   const read = readIntelList(raw);
   if (read.size !== raw.length) return null;
   const out: CveIntel[] = [];
-  for (const row of raw as { cve?: unknown; kev?: { state?: unknown }; epss?: { state?: unknown } }[]) {
+  for (const row of raw as { cve?: unknown; kev?: unknown; epss?: unknown }[]) {
     const cve = typeof row?.cve === "string" ? row.cve.trim().toUpperCase() : "";
     const got = CVE_ID.test(cve) ? read.get(cve) : undefined;
-    if (!got || got.kev.state !== row.kev?.state || got.epss.state !== row.epss?.state) return null;
+    // The whole row must be the row the reader makes (nothing dropped, changed or added), and its days must be real days.
+    if (!got || Object.keys(row).sort().join() !== "cve,epss,kev" || flat(got.kev) !== flat(row.kev) || flat(got.epss) !== flat(row.epss)) return null;
+    if ((got.kev.state === "listed" && !realDay(got.kev.since)) || (got.epss.state === "scored" && !realDay(got.epss.date))) return null;
     out.push(got);
   }
   return out;

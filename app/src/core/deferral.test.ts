@@ -19,7 +19,7 @@ test("a wrong record is a sentence, not a crash", () => {
     rec({ evidence: null }), rec({ evidence: { affected: "maybe", intel: [] } }), rec({ evidence: { affected: "yes", intel: [{}] } }),
     // Codex P1 on #557: an unknown state, a score outside 0..1, a bad CVE, a repeated CVE or a non-list never reach the call rule.
     rec({ evidence: { ...evidence, intel: [{ ...quiet, kev: { state: "maybe" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "odd" } }] } }),
-    rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 7, percentile: 0.1, date: "2026-11-22" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "" }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "ABC" }] } }),
+    rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 7, percentile: 0.1, date: "2026-11-22" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "" }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "ABC" }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 0.002, percentile: 0.1, date: "2026-99-99" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, kev: { state: "listed", since: "2026-02-30" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, extra: 1, kev: { state: "not-listed", note: "x" } }] } }),
     rec({ evidence: { ...evidence, intel: [quiet, quiet] } }), rec({ evidence: { ...evidence, intel: "x" } }),
     // Codex P1 (round 2): a field of the wrong kind is refused, not dropped.
     rec({ evidence: { ...evidence, hasFix: "false" } }), rec({ evidence: { ...evidence, severity: 5 } })]) {
