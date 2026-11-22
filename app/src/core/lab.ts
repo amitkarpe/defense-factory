@@ -11,6 +11,8 @@ export interface Finding {
   cve: string;
   severity: Severity;
   packages: { name: string; installed: string; fixed: string }[];
+  /** Goal H (#551): a scanner finding with no fixed version still names its package. */
+  unfixedPackage?: string;
 }
 
 export interface LabServer { name: string; online: boolean; scanned: boolean; findings: number; launched: string }
@@ -58,8 +60,10 @@ export function matchFindings(items: AdvisoryItem[], findings: Finding[]): Match
         // The scanner sees it, but there is nothing to install yet.
         const key = `${f.server}|${item.pkg.toLowerCase()}`;
         const open = noFix.get(key);
-        if (open) { if (!open.cves.includes(f.cve)) open.cves.push(f.cve); }
-        else noFix.set(key, { server: f.server, pkg: item.pkg, reason: "No fixed version exists yet.", cves: [f.cve] });
+        if (open) {
+          if (!open.cves.includes(f.cve)) open.cves.push(f.cve);
+          if (open.severity && RANK[f.severity] > RANK[open.severity]) open.severity = f.severity;
+        } else noFix.set(key, { server: f.server, pkg: item.pkg, reason: "No fixed version exists yet.", cves: [f.cve], noFix: true, severity: f.severity });
         continue;
       }
       const names = f.packages.map((p) => p.name);

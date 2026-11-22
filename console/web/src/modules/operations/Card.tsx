@@ -63,7 +63,7 @@ const ICONS: Record<IconName, Icon> = {
   notChecked: NotCheckedIcon,
 };
 /** The order of the call filter buttons: the most urgent first. */
-const CALL_ORDER: Call[] = ['patch-now', 'investigate', 'plan', 'defer'];
+const CALL_ORDER: Call[] = ['patch-now', 'investigate', 'plan', 'defer', 'no-fix'];
 /** How often a page reads its card again while work runs on the old page. */
 export const AGAIN_MS = 5000;
 const withTime = (rows: Row[]) =>
@@ -222,7 +222,9 @@ export function cardView<A>(
         {f.callNote && <LeadNote lines={f.callNote} />}
         {callCounts && (
           <Actions>
-            {(['all', ...CALL_ORDER] as const).map((c) => (
+            {(['all', ...CALL_ORDER] as const)
+              .filter((c) => c !== 'no-fix' || callCounts['no-fix'] > 0) // Goal H: a button for "No fix yet: watch" only when a row has it
+              .map((c) => (
               <Button
                 key={c}
                 look={callFilter === c ? 'primary' : 'plain'}

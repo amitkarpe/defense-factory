@@ -5,8 +5,8 @@
 import { dayText, epssPercent, EPSS_NOW, EPSS_PLAN, type CveIntel } from "./intel.ts";
 
 export const CALL_RULE_VERSION = 1;
-export type Call = "patch-now" | "plan" | "investigate" | "defer";
-export const CALL_WORDS: Record<Call, string> = { "patch-now": "Patch now", plan: "Plan", investigate: "Plan: check missing evidence", defer: "Defer for now" };
+export type Call = "patch-now" | "plan" | "investigate" | "defer" | "no-fix";
+export const CALL_WORDS: Record<Call, string> = { "patch-now": "Patch now", plan: "Plan", investigate: "Plan: check missing evidence", defer: "Defer for now", "no-fix": "No fix yet: watch" };
 export { EPSS_NOW, EPSS_PLAN };
 
 /** Installed here and the affected version not confirmed ("yes"), not installed or not affected ("no"), or not known ("unknown"). */
@@ -15,6 +15,8 @@ export interface CallInput {
   affected: Affected;
   /** The rating of the notice or the scanner ("Critical", "high", "Important", ...); empty means not known. */
   severity?: string;
+  /** Goal H (#551): false when the scanner lists no fixed version. Nothing can be applied, so the call is "No fix yet: watch". Absent means a fix exists. */
+  hasFix?: boolean;
   /** Intel per CVE number. Evidence that is too old to lower concern already arrives as "not-read" (see `intelFor`). */
   intel: CveIntel[];
 }
@@ -28,7 +30,7 @@ export const callLine = (a: CallAnswer): string => `${CALL_WORDS[a.call]}: ${a.r
 /** Said on the page and in the release: what the call does NOT cover (Pro review of #545). */
 export const CALL_LIMITS = "Network exposure not assessed. Installed here; affected version not confirmed. Prioritising only: a deferred row stays an open finding.";
 /** Calls are made only for the rows named here; omitted findings are never counted as deferred or resolved. */
-export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows), scanner findings rated High or Critical with a fixed version (at most 200 rows), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
+export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows), scanner findings of every rating, with or without a fixed version (at most 2,000 rows; the scan page says how many it leaves out), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
 
 const HIGH = /^(critical|high|important)$/i;
 const KNOWN = /^(critical|high|important|moderate|medium|low|minor|negligible)$/i;
@@ -43,6 +45,12 @@ export function callFor(row: CallInput): CallAnswer | null {
   const scores = row.intel.flatMap((i) => (i.epss.state === "scored" ? [{ cve: i.cve, score: i.epss.score }] : []));
   const top = scores.reduce<{ cve: string; score: number } | null>((a, s) => (!a || s.score > a.score ? s : a), null);
 
+  // Goal H (#551): a finding with no fixed version is never "Patch now" (there is no patch to apply) and is never closed: it stays open and is watched.
+  if (row.hasFix === false) {
+    const sev = row.severity?.trim() ? ` Rated ${row.severity.trim().toLowerCase()} by the scanner.` : "";
+    const cisa = listed.length ? ` ${listed[0].cve} is on the CISA list, so look for the vendor's other protection now.` : "";
+    return { call: "no-fix", reason: `No fixed version exists yet, so there is nothing to apply.${sev}${cisa} Still an open finding: check again for a fix.` };
+  }
   if (row.affected === "unknown") {
     const hint = listed.length ? ` ${listed[0].cve} is on the CISA list, so check this first.` : "";
     return { call: "investigate", reason: `We cannot confirm the package is installed here.${hint}` };

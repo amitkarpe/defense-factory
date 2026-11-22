@@ -390,10 +390,12 @@ Resources:
                   if want:
                       rows = [line(v) for v in vulns if v["VulnerabilityID"] in want]
                   else:
-                      # No CVE asked (Goal C, milestone 4): every finding that has a fix and is HIGH or CRITICAL, once for each CVE and package,
-                      # critical first. At most 200 rows (about 100 characters each; Systems Manager keeps 24,000), so the end line stays true.
-                      pick = [line(v) for v in vulns if v.get("Severity") in ("CRITICAL", "HIGH") and line(v)[5] != "-"]
-                      rows = sorted(set(pick), key=lambda x: (x[2] != "CRITICAL", x[1], x[3], x))  # the whole row last: the same order on every page run
+                      # No CVE asked (Goal H, milestone 3): every finding, of every rating and with or without a fixed version, once for each CVE
+                      # and package, most severe first (a finding with a fix before one without, in the same rating). 200 rows a page (about 100
+                      # characters each; Systems Manager keeps 24,000), so the end line stays true; the next pages are read with Offset.
+                      pick = [line(v) for v in vulns]
+                      rank = {"CRITICAL": 0, "HIGH": 1, "MEDIUM": 2, "LOW": 3}
+                      rows = sorted(set(pick), key=lambda x: (rank.get(x[2], 4), x[5] == "-", x[1], x[3], x))  # the whole row last: the same order on every page run
                       # A page is only one part of the list: every page names the whole list by this digest, so the merge can refuse pages of two scans.
                       print("oss-digest", hashlib.sha256("\n".join(" ".join(r) for r in rows).encode()).hexdigest()[:32])
                       rows = rows[offset:]

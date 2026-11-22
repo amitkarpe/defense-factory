@@ -92,7 +92,10 @@ export function explainNotice(row: NoticeRow, viewer: Viewer): Explanation {
     if (fix.intel?.length) what.push(`Exploit intel for ${fix.pkg}: ${intelSummary(fix.intel)}.`);
     if (fix.call) what.push(`Call for ${fix.pkg}: ${callLine(fix.call)}`);
   }
-  if (row.fixes.some((f) => f.call)) what.push(CALL_LIMITS);
+  // Goal H (#551): findings with no fixed version: nothing to apply, each still open.
+  for (const w of row.watch ?? []) what.push(`No fix yet: ${w.pkg} on ${w.server} (${w.cves}); rated ${w.severity}. ${callLine(w.call)}`);
+  if (row.watchTotal) what.push(`${row.watchTotal - (row.watch?.length ?? 0)} more findings have no fixed version.`);
+  if (row.fixes.some((f) => f.call) || row.watch?.length) what.push(CALL_LIMITS);
   if (row.notHere.length) what.push(`No server has ${row.notHere.join(', ')}.`);
   if (row.answers)
     what.push(

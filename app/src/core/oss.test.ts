@@ -187,12 +187,12 @@ test("scan row, restart: a kernel finding is a restart group, so it starts untic
   assert.equal(m.groups[0].restart, true);
 });
 
-test("the sample scan file reads as 1 fix group, 1 restart group and 1 row for a person", () => {
+test("the sample scan file reads as 2 fix groups (a Medium one too), 1 restart group and 2 findings with no fix", () => {
   const text = readFileSync(new URL("../../../lab/scenarios/trivy-scan-sample.oss.txt", import.meta.url), "utf8");
   const scan = parseOss(text);
   const m = matchFindings(itemsFromFindings(scan.rows), scan.rows.map((r) => ({ ...r, server: "lab-web-1" })));
-  assert.deepEqual(m.groups.map((g) => [g.pkg, g.restart]), [["openssl", false], ["kernel", true]]);
-  assert.equal(m.needsPerson?.length, 1);
+  assert.deepEqual(m.groups.map((g) => [g.pkg, g.restart]), [["openssl", false], ["zlib", false], ["kernel", true]]);
+  assert.deepEqual(m.needsPerson?.map((p) => [p.pkg, p.severity, p.noFix]).sort(), [["glibc", "low", true], ["nss", "high", true]]);
 });
 
 // ---------- Goal H, milestone 1 (#551): the scanner's own totals ----------
@@ -264,4 +264,15 @@ test("mergeScanPages: rows are cut by bytes too, and every row dropped is in the
   const merged = parseOss(mergeScanPages([page(0, 200, 250), page(200, 200, 50), page(400, 50, 0)], 2000, 5000));
   assert.ok(merged.printed < 450 && merged.printed > 0);
   assert.equal(merged.printed + merged.capped, 450);
+});
+
+// ---------- Goal H, milestone 3 (#551): the finding with no fixed version keeps its package, rating and a "no fix" mark ----------
+test("a scanner finding with no fixed version names its package, and the matcher marks it no-fix with the scanner's rating", () => {
+  const scan = parseOss("oss-scanned 1 3\noss-finding CVE-2026-33333 HIGH nss 3.90-1 -\noss-finding CVE-2026-11111 LOW glibc 2.34-1 -\noss-finding CVE-2026-22222 MEDIUM zlib 1.2.11-1 1.2.11-5\noss-end 3\n");
+  const items = itemsFromFindings(scan.rows);
+  assert.deepEqual(items.map((i) => i.pkg).sort(), ["glibc", "nss", "zlib"]);
+  const match = matchFindings(items, scan.rows.map((r) => ({ ...r, server: "s1" })));
+  assert.equal(match.groups.length, 1); // only zlib has something to install
+  const noFix = match.needsPerson.filter((p) => p.noFix);
+  assert.deepEqual(noFix.map((p) => [p.pkg, p.severity]).sort(), [["glibc", "low"], ["nss", "high"]]);
 });

@@ -5,7 +5,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { NoticeFix, NoticeRow, NoticeSources, NoticeState } from '../../../contract/notice.ts';
+import type { NoticeFix, NoticeRow, NoticeSources, NoticeState, NoticeWatch } from '../../../contract/notice.ts';
 import { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
 export { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
 import {
@@ -25,6 +25,7 @@ import {
   type FixGroup,
   type Handled,
   type MatchResult,
+  type PersonItem,
 } from '../../../../app/src/core/match.ts';
 import {
   SAMPLE_ADVISORY_CSV,
@@ -38,7 +39,7 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
-import { callFor } from '../../../../app/src/core/call.ts';
+import { callFor, type CallAnswer } from '../../../../app/src/core/call.ts';
 import { intelOfCves, readIntelList, type CveIntel } from '../../../../app/src/core/intel.ts';
 import { sampleIntel } from '../../../../app/src/core/intelsample.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
@@ -72,6 +73,9 @@ const STATES: Record<NoticeState, string> = {
 // The group keeps only its urgency: urgent is critical, soon is high or not known (treated as high, so never a Defer), routine is medium or low.
 const RATING: Record<FixGroup['urgency'], string> = { urgent: 'Critical', soon: 'High', routine: 'Moderate' };
 
+/** At most this many no-fix findings are listed on a row; the rest are counted in `watchTotal`. */
+const WATCH_MAX = 50;
+
 const rowOf = (
   name: string,
   order: number,
@@ -82,6 +86,7 @@ const rowOf = (
   person: string[],
   critical: (g: FixGroup) => string,
   intelOf: (cves: string[]) => CveIntel[],
+  needs: PersonItem[] = [],
 ): NoticeRow => {
   const fixes: NoticeFix[] = groups.map((g) => {
     const intel = intelOf(g.cves);
@@ -102,6 +107,23 @@ const rowOf = (
       ...(call ? { call } : {}),
     };
   });
+  // Goal H (#551): a finding with no fixed version gets the call "No fix yet: watch", most severe first. It is never a patch to apply.
+  const sevRank = (s?: string): number => ['critical', 'high', 'medium', 'low', 'unknown'].indexOf(s ?? 'unknown');
+  const unfixed = needs
+    .filter((p) => p.noFix)
+    .sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.pkg.localeCompare(b.pkg) || a.server.localeCompare(b.server));
+  const watch: NoticeWatch[] = unfixed.slice(0, WATCH_MAX).map((p) => {
+    const intel = intelOf(p.cves);
+    const severity = p.severity ?? 'unknown';
+    return {
+      pkg: p.pkg,
+      server: p.server,
+      cves: p.cves.join(', '),
+      severity,
+      intel,
+      call: callFor({ affected: 'yes', hasFix: false, severity: severity === 'unknown' ? '' : severity, intel }) as CallAnswer,
+    };
+  });
   const state: NoticeState =
     (!items && problems.length) || (!fixes.length && person.length)
       ? 'person'
@@ -119,6 +141,7 @@ const rowOf = (
     notHere,
     problems,
     person,
+    ...(watch.length ? { watch, ...(unfixed.length > watch.length ? { watchTotal: unfixed.length } : {}) } : {}),
   };
 };
 
@@ -232,6 +255,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     [...personOf(match), ...unread],
     (g) => g.critical ?? '',
     (cves) => intelOfCves(cves, readIntelList(a.intel)),
+    match.needsPerson ?? [],
   );
   // Goal 41, slice 2.2: the four answers, "handled before" and "the same notice as", as the old review card showed them.
   // Only counts and the lines built from names, CVE numbers and days: no free text and no path of the notice.
@@ -327,6 +351,7 @@ function readScan(name: string, text: string, order: number): NoticeRow {
         personOf(match),
         (g) => criticalWhy(g.cves, critical),
         sampleIntel,
+        match.needsPerson,
       ),
       source: SCAN_SOURCE_LINE,
       coverage,

@@ -885,22 +885,34 @@ test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its
   const found = drawer.getByRole('region', { name: 'What the reader found' });
   await expect(found).toContainText('Fixes found');
   await expect(found).toContainText('Trivy (open source) scan, not a notice file.');
-  // One fix (openssl), one restart group (kernel), one finding with no fix that a person reads.
+  // Two fixes (openssl High, zlib Medium: Goal H, every rating), one restart group (kernel), two findings with no fix that a person reads.
   await expect(found).toContainText('openssl → 3.2.2-1.amzn2023.0.4');
+  await expect(found).toContainText('zlib → 1.2.11-5.amzn2023');
   await expect(found).toContainText('kernel → 6.1.180-225.360.amzn2023');
-  await expect(found).toContainText('package not named by the scan (CVE-2026-11111)');
-  await expect(found).toContainText('No fixed version exists yet.');
+  await expect(found).toContainText('glibc. No fixed version exists yet.');
+  // Goal H (#551): a finding with no fixed version keeps its package and gets the call "No fix yet: watch", never Patch now; most severe first.
+  await expect(found).toContainText(
+    'nss on lab-web-1 (CVE-2026-33333). No fix yet: watch: No fixed version exists yet, so there is nothing to apply. Rated high by the scanner.',
+  );
+  await expect(found).toContainText('glibc on lab-web-1 (CVE-2026-11111). No fix yet: watch');
+  await expect(found).toContainText('Still an open finding: check again for a fix.');
   // Goal H (#551): the scanner's own totals for the whole server, and how much of it this answer holds.
   await expect(found).toContainText(
-    'The scanner found 6,585 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,900 low, 93 unknown; 2,300 have a fix and 4,285 have none. This answer holds 4 of them; 6,581 are not in it.',
+    'The scanner found 6,585 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,900 low, 93 unknown; 2,300 have a fix and 4,285 have none. This answer holds 6 of them; 6,579 are not in it.',
   );
+  // Goal H (#551): the pictures show the "No fix yet: watch" lines, in both looks.
+  await found.getByText('nss on lab-web-1').first().scrollIntoViewIfNeeded();
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-scan-light');
+  await page.emulateMedia({ colorScheme: 'dark' });
+  expect(await findings(page)).toEqual([]);
+  await shot(page, 'notice-scan-dark');
+  await page.emulateMedia({ colorScheme: 'light' });
   await drawer.getByRole('button', { name: 'Record it to fix it' }).click();
   await expect(note(page, 'Recorded.')).toBeVisible();
-  // The restart group starts unticked: only the openssl group is asked for.
-  await drawer.getByRole('button', { name: 'Ask to fix 1 group' }).click();
+  // The restart group starts unticked: only the openssl and zlib groups are asked for (a finding with no fix is never asked for).
+  await drawer.getByRole('button', { name: 'Ask to fix 2 groups' }).click();
   await page.keyboard.press('Escape');
   await page.goto('/approvals');
   await expect(row(page, 0)).toContainText('Fix a notice');
