@@ -89,6 +89,19 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       ...(f.intel?.length ? [{ label: `Exploit intel ${i + 1}`, value: intelSummary(f.intel) }] : []),
       ...(f.call ? [{ label: `Call ${i + 1}`, value: callLine(f.call) }] : []),
     ]),
+    // Goal H (#551): findings with no fixed version. Nothing to apply: the call is "No fix yet: watch", and each stays open.
+    ...(n.watch ?? []).map((w, i) => ({
+      label: `No fix yet ${i + 1} · ${w.severity}`,
+      value: `${w.pkg} on ${w.server} (${w.cves}). ${callLine(w.call)}`,
+    })),
+    ...(n.watchTotal
+      ? [
+          {
+            label: 'No fix yet, more',
+            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed.`,
+          },
+        ]
+      : []),
     // Pilot mode (Goal 41): the four answers of the notice, as the old pilot page counted them.
     ...(n.answers
       ? [

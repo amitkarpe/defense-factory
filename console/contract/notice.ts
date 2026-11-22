@@ -17,6 +17,17 @@ export interface NoticeFix {
   call?: CallAnswer;
 }
 
+/** Goal H (#551): a scanner finding with no fixed version, on one server: nothing to apply; the call is "No fix yet: watch". */
+export interface NoticeWatch {
+  pkg: string;
+  server: string;
+  cves: string;
+  /** The scanner's rating: critical, high, medium, low or unknown. */
+  severity: string;
+  intel?: CveIntel[];
+  call: CallAnswer;
+}
+
 export type NoticeState = 'fixes' | 'nothing' | 'person';
 
 /** One notice, read as the old page reads it on sample data. */
@@ -39,6 +50,10 @@ export interface NoticeRow {
   source?: string;
   /** Goal H (#551): for a scan, what the scanner found on the server in all, and how much of it this answer holds. A total that was not read says so. */
   coverage?: string;
+  /** Goal H (#551): findings with no fixed version, one line each (at most 50), most severe first. */
+  watch?: NoticeWatch[];
+  /** Goal H (#551): how many findings with no fixed version there are in all, when more than `watch` shows. */
+  watchTotal?: number;
   /** Servers where a person must check a package (the matcher could not decide). */
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */

@@ -42,7 +42,7 @@ export interface FixGroup {
   critical?: string;
 }
 
-export interface PersonItem { server: string; pkg: string; reason: string; cves: string[] }
+export interface PersonItem { server: string; pkg: string; reason: string; cves: string[]; /** Goal H (#551): the scanner lists no fixed version; its rating. */ noFix?: true; severity?: Severity }
 
 /**
  * How many items need a person: one per package, however many servers have it. The page lists each server on its own line,

@@ -336,11 +336,11 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: "2.2"
-        description: Scans this server with Trivy (open source) and prints one line for each asked CVE that is open here (with no CVE asked, the findings that have a fix and are high or critical, at most 200). Changes no package.
+        description: Scans this server with Trivy (open source) and prints one line for each asked CVE that is open here (with no CVE asked, every finding of every rating, with or without a fix, most severe first, 200 rows a page). Changes no package.
         parameters:
           Cves:
             type: String
-            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding that has a fix and is HIGH or CRITICAL (at most 200, critical first)."
+            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding of every rating, with or without a fixed version (critical first, then high and not rated, medium, low; with a fix before without in a rating), 200 rows a page."
             default: ""
             # Only letters, digits, space and minus: safe inside the quotes below. (A pattern that counts each CVE number is too big for the agent's regular-expression engine.)
             allowedPattern: "^[A-Za-z0-9 -]*$"
@@ -390,10 +390,13 @@ Resources:
                   if want:
                       rows = [line(v) for v in vulns if v["VulnerabilityID"] in want]
                   else:
-                      # No CVE asked (Goal C, milestone 4): every finding that has a fix and is HIGH or CRITICAL, once for each CVE and package,
-                      # critical first. At most 200 rows (about 100 characters each; Systems Manager keeps 24,000), so the end line stays true.
-                      pick = [line(v) for v in vulns if v.get("Severity") in ("CRITICAL", "HIGH") and line(v)[5] != "-"]
-                      rows = sorted(set(pick), key=lambda x: (x[2] != "CRITICAL", x[1], x[3], x))  # the whole row last: the same order on every page run
+                      # No CVE asked (Goal H, milestone 3): every finding, of every rating and with or without a fixed version, once for each CVE
+                      # and package, most severe first (a finding with a fix before one without, in the same rating). 200 rows a page (about 100
+                      # characters each; Systems Manager keeps 24,000), so the end line stays true; the next pages are read with Offset.
+                      pick = [line(v) for v in vulns]
+                      # A rating the scanner did not give (UNKNOWN) ranks with HIGH: the console treats it as high, so it must never fall to the end of a capped list.
+                      rank = {"CRITICAL": 0, "HIGH": 1, "UNKNOWN": 1, "MEDIUM": 2, "LOW": 3}
+                      rows = sorted(set(pick), key=lambda x: (rank.get(x[2], 1), x[5] == "-", x[1], x[3], x))  # the whole row last: the same order on every page run
                       # A page is only one part of the list: every page names the whole list by this digest, so the merge can refuse pages of two scans.
                       print("oss-digest", hashlib.sha256("\n".join(" ".join(r) for r in rows).encode()).hexdigest()[:32])
                       rows = rows[offset:]
