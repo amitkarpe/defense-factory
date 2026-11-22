@@ -13,7 +13,7 @@ const HOUR = 3600_000;
 export const KEV_FRESH_MS = 6 * HOUR, KEV_STALE_OK_MS = 24 * HOUR;
 export const EPSS_FRESH_MS = 24 * HOUR, EPSS_STALE_OK_MS = 72 * HOUR;
 /** The most CVE numbers one read answers; the rest are "not read". */
-export const MAX_CVES = 200;
+export const MAX_CVES = 3000; // the real lab run (Goal G, M4) listed 2433 CVE numbers on 99 patches: at 200, 65 of 99 rows read "EPSS not read"
 const TIMEOUT_MS = 30_000;
 
 export const intelDir = (env: NodeJS.ProcessEnv = process.env): string => env.DF_INTEL_DIR || join(homedir(), ".AGENTS-temp", "defense-factory", "intel");
@@ -82,14 +82,16 @@ async function epssScores(ask: typeof fetch, now: number, dir: string, cves: str
   let failed = false, usedOld = false, newest = 0;
   for (let i = 0; i < todo.length; i += EPSS_BATCH) {
     const batch = todo.slice(i, i + EPSS_BATCH);
-    try {
-      const got = parseEpss(await getJson(ask, epssUrl(batch)));
-      for (const c of batch) { const s = got.get(c); file[c] = s ? { at: now, ...s } : { at: now }; take(c); }
-      newest = now;
-    } catch {
-      failed = true;
-      for (const c of batch) if (usable(c, EPSS_STALE_OK_MS)) { take(c); stale.add(c); usedOld = true; }
+    // After one failed read the rest are not asked: with a dead feed, 60 batches of 30 s would hold the page for half an hour (Codex P1 on PR 549).
+    if (!failed) {
+      try {
+        const got = parseEpss(await getJson(ask, epssUrl(batch)));
+        for (const c of batch) { const s = got.get(c); file[c] = s ? { at: now, ...s } : { at: now }; take(c); }
+        newest = now;
+        continue;
+      } catch { failed = true; }
     }
+    for (const c of batch) if (usable(c, EPSS_STALE_OK_MS)) { take(c); stale.add(c); usedOld = true; }
   }
   if (todo.length && newest) writeJson(dir, "epss.json", file);
   const ok = cves.length === 0 || cves.every((c) => asked.has(c));
@@ -105,7 +107,9 @@ export async function readIntel(cvesIn: unknown[], deps: IntelDeps = {}): Promis
   if (!all.length) return { intel: [], sources: { kev: { readAt: null, fromCache: false, ok: true }, epss: { readAt: null, fromCache: false, ok: true } }, tooMany: [] };
   const [kev, epss] = await Promise.all([kevList(ask, now, dir), epssScores(ask, now, dir, cves)]);
   const intel = intelFor(all, kev.list, epss.scores, epss.asked, { kev: kev.stale, epss: epss.stale });
-  return { intel, sources: { kev: kev.state, epss: epss.state }, tooMany: all.slice(MAX_CVES) };
+  // Numbers beyond the cap were not asked: say so ("partly not read"), never "EPSS read".
+  const tooMany = all.slice(MAX_CVES);
+  return { intel, sources: { kev: kev.state, epss: tooMany.length ? { ...epss.state, ok: false } : epss.state }, tooMany };
 }
 
 /** The critical path's view of the CISA list, taken from an intel read: listed -> the day; anything not read (or not asked) is "unknown", so it counts as critical. */
