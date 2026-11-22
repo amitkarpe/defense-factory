@@ -11,8 +11,8 @@ export interface Finding {
   cve: string;
   severity: Severity;
   packages: { name: string; installed: string; fixed: string }[];
-  /** Goal H (#551): a scanner finding with no fixed version still names its package. */
-  unfixedPackage?: string;
+  /** Goal H (#551): the packages of this CVE that the scanner gives no fixed version for (all of them, also next to packages that have a fix). */
+  unfixedPackages?: string[];
 }
 
 export interface LabServer { name: string; online: boolean; scanned: boolean; findings: number; launched: string }
@@ -56,16 +56,17 @@ export function matchFindings(items: AdvisoryItem[], findings: Finding[]): Match
     const hits = byCve.get(item.cve);
     if (!hits?.length) { notHere.add(`${item.pkg} (${item.cve})`); continue; }
     for (const f of hits) {
-      if (!f.packages.length) {
-        // The scanner sees it, but there is nothing to install yet.
-        const key = `${f.server}|${item.pkg.toLowerCase()}`;
+      // The scanner sees it, but there is nothing to install yet: one watch entry for each package with no fix.
+      const unfixed = f.unfixedPackages?.length ? f.unfixedPackages : f.packages.length ? [] : [item.pkg];
+      for (const name of unfixed) {
+        const key = `${f.server}|${name.toLowerCase()}`;
         const open = noFix.get(key);
         if (open) {
           if (!open.cves.includes(f.cve)) open.cves.push(f.cve);
           if (open.severity && RANK[f.severity] > RANK[open.severity]) open.severity = f.severity;
-        } else noFix.set(key, { server: f.server, pkg: item.pkg, reason: "No fixed version exists yet.", cves: [f.cve], noFix: true, severity: f.severity });
-        continue;
+        } else noFix.set(key, { server: f.server, pkg: name, reason: "No fixed version exists yet.", cves: [f.cve], noFix: true, severity: f.severity });
       }
+      if (!f.packages.length) continue;
       const names = f.packages.map((p) => p.name);
       // The group is named after the advisory's package when the scanner lists it, else the shortest name.
       const lead = names.find((n) => n.toLowerCase() === item.pkg.toLowerCase()) ?? [...names].sort((a, b) => a.length - b.length || a.localeCompare(b))[0];

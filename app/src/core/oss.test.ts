@@ -276,3 +276,12 @@ test("a scanner finding with no fixed version names its package, and the matcher
   const noFix = match.needsPerson.filter((p) => p.noFix);
   assert.deepEqual(noFix.map((p) => [p.pkg, p.severity]).sort(), [["glibc", "low"], ["nss", "high"]]);
 });
+
+// Codex P1 on #554: one CVE with a package that has a fix and packages that have none keeps every unfixed package.
+test("one CVE with a fixed package and two unfixed packages: one fix group, and a no-fix entry for each unfixed package", () => {
+  const scan = parseOss("oss-scanned 1 3\noss-finding CVE-2026-44444 HIGH openssl 3.0-1 3.0-5\noss-finding CVE-2026-44444 HIGH openssl-libs 3.0-1 -\noss-finding CVE-2026-44444 HIGH openssl-devel 3.0-1 -\noss-end 3\n");
+  assert.deepEqual(scan.rows[0].unfixedPackages, ["openssl-libs", "openssl-devel"]);
+  const match = matchFindings(itemsFromFindings(scan.rows), scan.rows.map((r) => ({ ...r, server: "s1" })));
+  assert.equal(match.groups.length, 1);
+  assert.deepEqual(match.needsPerson.filter((p) => p.noFix).map((p) => p.pkg).sort(), ["openssl-devel", "openssl-libs"]);
+});

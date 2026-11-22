@@ -55,7 +55,7 @@ export function parseOss(output: string): OssScan {
     const row = byCve.get(cve) ?? { cve, severity: SEVERITY[sev] ?? "unknown", packages: [] };
     // A finding with no fixed version is still a finding; it has no package with a fix, like an Inspector finding with no fixedInVersion.
     if (fixed !== "-" && VERSION.test(fixed) && VERSION.test(installed) && /^[\d:]/.test(fixed)) row.packages.push({ name, installed: withEpoch(installed), fixed: withEpoch(fixed) });
-    else if (fixed === "-" && !row.unfixedPackage) row.unfixedPackage = name;
+    else if (fixed === "-") { row.unfixedPackages ??= []; if (!row.unfixedPackages.includes(name)) row.unfixedPackages.push(name); }
     byCve.set(cve, row);
   }
   const cap = lines.map((l) => /^oss-capped (\d+)$/.exec(l)).find((m) => m);
@@ -119,7 +119,7 @@ export function itemsFromFindings(findings: Omit<Finding, "server">[], source: s
   const byCve = new Map<string, AdvisoryItem>();
   for (const f of findings) {
     const lead = [...f.packages].sort((a, b) => a.name.length - b.name.length || a.name.localeCompare(b.name))[0];
-    const next: AdvisoryItem = { cve: f.cve, pkg: lead?.name ?? (f.unfixedPackage ? f.unfixedPackage : `${NO_PACKAGE} (${f.cve})`), fixedVersion: lead?.fixed ?? "", severity: f.severity, title: "", source };
+    const next: AdvisoryItem = { cve: f.cve, pkg: lead?.name ?? f.unfixedPackages?.[0] ?? `${NO_PACKAGE} (${f.cve})`, fixedVersion: lead?.fixed ?? "", severity: f.severity, title: "", source };
     const open = byCve.get(f.cve);
     // A CVE that one server can fix and another cannot is a row that can be fixed.
     if (!open || (!open.fixedVersion && next.fixedVersion)) byCve.set(f.cve, next);
