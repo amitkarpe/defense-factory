@@ -7,6 +7,7 @@
 
 import type { ClosedFinding } from "../app/src/core/inspector.ts";
 import { cveChunks, parseCisaList, parseOss } from "../app/src/core/oss.ts";
+import { exposureFromRun, type ServerExposure } from "../app/src/core/exposure.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -27,6 +28,8 @@ export const UPDATE_DOCUMENT = documentName(LAB, "update-packages");
 export const CHECK_DOCUMENT = documentName(LAB, "check-packages");
 export const UNDO_DOCUMENT = documentName(LAB, "undo-update");
 export const OSS_DOCUMENT = documentName(LAB, "scan-oss");
+/** Goal J (#561): the read-only command that prints the listening sockets of one server. */
+export const LISTENERS_DOCUMENT = documentName(LAB, "listeners");
 /** "this project's and this lab's", for a `--query` on a resource with Tags. */
 const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
@@ -126,6 +129,25 @@ function ossRun(server: Instance, cves: string[], comment: string): Promise<Retu
   const run = (ossQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);
   ossQueue.set(server.id, run);
   return run;
+}
+
+/** One run at a time on each server, as for Trivy. */
+const listenersQueue = new Map<string, Promise<unknown>>();
+
+/**
+ * Goal J (#561): where each server listens. Sends ONLY the read-only `listeners` command, once to each server (no retry, no second command).
+ * A server whose read failed, was cut or did not parse comes back as "not read" (never as "nothing listens").
+ */
+export async function listenersNow(list: Instance[]): Promise<ServerExposure[]> {
+  return Promise.all(list.map((server) => {
+    const go = async (): Promise<ServerExposure> => {
+      const r = await send(LISTENERS_DOCUMENT, server.id, {}, 90_000, `defense-factory listeners ${server.name}`);
+      return exposureFromRun(server.name, { status: r.status, output: r.output, error: r.error ? clean(r.error) : undefined });
+    };
+    const run = (listenersQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);
+    listenersQueue.set(server.id, run);
+    return run;
+  }));
 }
 
 /** Trivy findings for these CVE numbers on these servers. Every call scans again, so the answer is the state of the server now. */

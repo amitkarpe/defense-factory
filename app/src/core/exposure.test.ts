@@ -2,7 +2,7 @@
 // claim more than the table says.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXPOSURE_LIMITS, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
+import { EXPOSURE_LIMITS, exposureFromRun, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
 
 const TABLE = [
   `tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1200,fd=3))`,
@@ -131,4 +131,33 @@ test("the same link-local address on two interfaces is two bindings (Codex P2 ro
   const r = parseListeners(["tcp LISTEN 0 128 [fe80::1]%eth0:443 [::]:* users:((\"app\",pid=5,fd=3))", "tcp LISTEN 0 128 [fe80::1]%eth1:443 [::]:* users:((\"app\",pid=5,fd=4))", "OWNER 5 mypkg", "END 2"].join("\n"));
   assert.ok(r.ok);
   if (r.ok) assert.deepEqual(listenersOf(r.listeners, "mypkg").map(listenerLine), ["app: port 443 (tcp), one address (fe80::1%eth0)", "app: port 443 (tcp), one address (fe80::1%eth1)"]);
+});
+
+test("a wildcard bound to one interface is one named address, not all addresses", () => {
+  const r = parseListeners([`tcp LISTEN 0 128 0.0.0.0%eth0:8443 0.0.0.0:* users:(("app",pid=5,fd=3))`, `END 1`].join("\n"));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.equal(r.listeners[0].scope, "address");
+  assert.equal(listenerLine(r.listeners[0]), "app: port 8443 (tcp), one address (0.0.0.0%eth0)");
+});
+
+test("a read that did not finish or did not parse says not read, never nothing listens", () => {
+  const cut = exposureFromRun("worker1", { status: "Success", output: `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))\n` });
+  assert.equal(cut.read, false);
+  const failed = exposureFromRun("worker1", { status: "Failed", output: "", error: "boom" });
+  assert.equal(failed.read, false);
+  if (!failed.read) assert.match(failed.message, /^Not read:/);
+  const timed = exposureFromRun("worker1", { status: "Unknown", output: "END 0" });
+  assert.equal(timed.read, false);
+  const empty = exposureFromRun("worker1", { status: "Success", output: "END 0\n" });
+  assert.deepEqual(empty.read && empty.lines, []);
+});
+
+test("a whole answer gives one line for each program, port and scope", () => {
+  const r = exposureFromRun("worker1", { status: "Success", output: TABLE });
+  assert.ok(r.read);
+  if (!r.read) return;
+  assert.ok(r.lines.includes("sshd: port 22 (tcp), all addresses"));
+  assert.equal(r.lines.filter((l) => l.startsWith("sshd")).length, 1);
+  assert.ok(r.lines.includes("chronyd: port 323 (udp), this machine only"));
 });

@@ -66,7 +66,7 @@ def by(events, roles, session=None):
     return [e for e in events if any(f":assumed-role/{r}/" in arn(e) and (session is None or arn(e).endswith(f"/{session}")) for r in roles)]
 
 
-CHECK_KINDS = "check-packages|scan-oss|health|scan-now"
+CHECK_KINDS = "check-packages|scan-oss|health|scan-now|listeners"
 RUNTIME_LOGS = "/aws/bedrock-agentcore/runtimes/"
 
 
