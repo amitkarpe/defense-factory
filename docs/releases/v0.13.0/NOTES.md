@@ -36,7 +36,7 @@ Private release. The pictures are MOCK stills (invented servers). The real-lab p
 
 A refused receipt, with the reason: ![A refused receipt (MOCK)](receipt-refused-light.png)
 
-**Links:** [Goal L #569](https://github.com/amitkarpe/defense-factory/issues/569) · PRs [#571](https://github.com/amitkarpe/defense-factory/pull/571) (M1), [#572](https://github.com/amitkarpe/defense-factory/pull/572) (M2), M3 and M4 in the release pull request.
+**Links:** [Goal L #569](https://github.com/amitkarpe/defense-factory/issues/569) · PRs [#571](https://github.com/amitkarpe/defense-factory/pull/571) (M1), [#572](https://github.com/amitkarpe/defense-factory/pull/572) (M2), [#573](https://github.com/amitkarpe/defense-factory/pull/573) (M3 real lab run and M4 release). Issue #569 has four milestones.
 
 **Not in this release:**
 - A real PF receipt, and any PF code. Whether PF can write this contract is not tested.
