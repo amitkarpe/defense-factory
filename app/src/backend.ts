@@ -331,6 +331,8 @@ export interface Patching {
   intel?: CveIntel[];
   /** When the two sources were read, and whether from the cache (the age of the evidence). */
   intelSources?: IntelSources;
+  /** Where these servers are (a lab label and the region), so the restart groups never merge servers of two places. Absent: not known. */
+  scope?: { account: string; region: string };
 }
 export interface PatchJob { kind: "scan" | "install"; state: "running" | "done"; results: PatchResult[]; proof?: PatchProof; entryId: string }
 export const labPatching = ops(sampleOps.patching, () => call<Patching>("/api/patching"));

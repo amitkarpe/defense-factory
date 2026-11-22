@@ -43,6 +43,8 @@ export interface Row {
   explain?: ExplainableRow;
   /** Goal G (#545): the call on this row, so the page can filter by it. */
   call?: Call;
+  /** A row derived from the rows of one call (the restart groups): it follows that call's filter but is never counted as a finding. */
+  follows?: Call;
 }
 export interface PanelFacts {
   title: string;

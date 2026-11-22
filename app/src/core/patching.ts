@@ -24,7 +24,9 @@ export interface PatchState {
 }
 
 /** One missing patch, as the page shows it. */
-export interface MissingPatch { name: string; version: string; severity: string; security: boolean; cves: string[]; servers: string[] }
+export interface MissingPatch { name: string; version: string; severity: string; security: boolean; cves: string[]; servers: string[];
+  /** Does the patch take effect only after a restart? Patch Manager does not say; absent means not known. */
+  restart?: boolean }
 
 /** The row of `describe-instance-patch-states` that the bridge passes in. */
 export interface RawPatchState {

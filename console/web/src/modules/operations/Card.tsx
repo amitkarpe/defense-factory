@@ -161,29 +161,31 @@ export function cardView<A>(
     const panel = (p: PanelFacts) => (
       <Panel key={p.title} title={p.title} hint={p.hint}>
         <ItemList
-          rows={withTime(p.rows.filter((r) => callFilter === 'all' || !r.call || r.call === callFilter)).map(
-            (r) => ({
-              ...r,
-              ...(r.explain
-                ? {
-                    act: {
-                      text: 'Explain',
-                      label: `Explain ${r.title}`,
-                      onClick: () => setExplaining(r),
-                    },
-                  }
-                : {}),
-              ...(tickOf(r) === undefined
-                ? {}
-                : {
-                    tick: {
-                      label: r.title,
-                      checked: tickOf(r)!,
-                      onChange: (next: boolean) => setOn((was) => ({ ...was, [r.id]: next })),
-                    },
-                  }),
-            }),
-          )}
+          rows={withTime(
+            p.rows.filter(
+              (r) => callFilter === 'all' || !(r.call ?? r.follows) || (r.call ?? r.follows) === callFilter,
+            ),
+          ).map((r) => ({
+            ...r,
+            ...(r.explain
+              ? {
+                  act: {
+                    text: 'Explain',
+                    label: `Explain ${r.title}`,
+                    onClick: () => setExplaining(r),
+                  },
+                }
+              : {}),
+            ...(tickOf(r) === undefined
+              ? {}
+              : {
+                  tick: {
+                    label: r.title,
+                    checked: tickOf(r)!,
+                    onChange: (next: boolean) => setOn((was) => ({ ...was, [r.id]: next })),
+                  },
+                }),
+          }))}
           empty={p.empty}
         />
       </Panel>

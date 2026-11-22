@@ -33,17 +33,35 @@ for (const look of ['light', 'dark'] as const) {
     await expect(page.getByTestId('call-note')).toContainText('not deferred or resolved');
     await expect(missing).toContainText('Defer for now: Not on the CISA list');
     await expect(missing).toContainText('Review within 7 days');
+    // The derived restart rows are not findings: the counts stay 10 in all and 2 for Patch now.
+    await expect(page.locator('[data-call-filter="all"]')).toContainText('All 10');
+    await expect(page.locator('[data-call-filter="patch-now"]')).toContainText('Patch now 2');
     await page.locator('[data-call-filter="defer"]').click();
     await expect(missing.getByText('sample-sudo 1.9.15-1')).toBeVisible();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toHaveCount(0);
+    // The restart groups come from the Patch-now rows only: under the Defer filter they are hidden, under Patch now they stay.
+    await expect(page.getByRole('region', { name: 'Proposed restart groups' })).not.toContainText('Group 1');
+    await page.locator('[data-call-filter="patch-now"]').click();
+    await expect(page.getByRole('region', { name: 'Proposed restart groups' })).toContainText('Group 1');
     await page.locator('[data-call-filter="all"]').click();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toBeVisible();
+    // Goal G M3 (#545): the Patch-now rows grouped by place and restart need; a plan, not measured downtime saved.
+    const groups = page.getByRole('region', { name: 'Proposed restart groups' });
+    await expect(groups).toContainText('2 servers, 1 proposed restart group');
+    await expect(groups).toContainText('sample-lab · sample-region');
+    await expect(groups).toContainText('Restart needed');
+    await expect(groups).toContainText('sample-kernel 6.1.50-2');
+    await expect(groups).toContainText('sample-openssl 3.0.9-1');
+    await expect(groups).toContainText('No deadline recorded');
+    await expect(groups).toContainText('not measured downtime saved');
     // A reader sees no button: the commands are for ops and managers (M5).
     await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
       0,
     );
     expect(await findings(page)).toEqual([]);
     await shot(page, `patching-${look}`);
+    await groups.scrollIntoViewIfNeeded();
+    await shot(page, `patching-groups-${look}`);
   });
 }
 

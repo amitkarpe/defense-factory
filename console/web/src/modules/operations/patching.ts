@@ -13,6 +13,14 @@ import { intelAgeLine, intelOfCves, intelSummary, readIntelList } from '../../..
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import {
+  NEED_WORDS,
+  PLAN_NOTE,
+  planLine,
+  restartGroups,
+  type PlanRow,
+  type RestartNeed,
+} from '../../../../../app/src/core/restartgroups.ts';
+import {
   dueIn,
   NOT_CHECKED,
   timeRow,
@@ -136,6 +144,31 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
       explain: findingRow(m, installOffered(p), { call, intel: summary }),
     };
   });
+  // Goal G M3: the Patch-now rows, grouped by where each server is and whether a restart is needed. A plan, not a measurement.
+  const where = { account: p.scope?.account ?? 'not known', region: p.scope?.region ?? 'not known' };
+  const planRows: PlanRow[] = p.missing.flatMap((m, i) =>
+    patches[i].call === 'patch-now'
+      ? [
+          {
+            id: patches[i].id,
+            servers: m.servers.map((name) => ({ ...where, name })),
+            restart: (m.restart === true ? 'yes' : m.restart === false ? 'no' : 'unknown') as RestartNeed,
+          },
+        ]
+      : [],
+  );
+  const plan = restartGroups(planRows);
+  const groups: Row[] = plan.groups.map((g, i) => ({
+    id: `group-${i + 1}`,
+    title: `Group ${i + 1}: ${g.servers.join(', ')}`,
+    text: [
+      `${g.account} · ${g.region}`,
+      `Rows: ${g.rows.join('; ')}`,
+      g.deadline ? `Earliest deadline ${g.deadline.slice(0, 10)}` : 'No deadline recorded',
+    ].join(' · '),
+    badge: { text: NEED_WORDS[g.restart], tone: g.restart === 'yes' ? 'warn' : 'plain' },
+    follows: 'patch-now' as const, // derived from the Patch-now rows only, so it follows that filter
+  }));
   if (p.patches > p.missing.length)
     patches.push({
       id: 'more',
@@ -170,6 +203,19 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
             ? `Nothing missing on the scanned servers;${rest.replace(' ·', '')}.`
             : 'Not checked: no server was scanned.',
       },
+      ...(groups.length
+        ? [
+            {
+              title: 'Proposed restart groups',
+              hint: planLine(plan),
+              rows: [
+                ...groups,
+                { id: 'plan-note', title: 'What this is', text: PLAN_NOTE, follows: 'patch-now' as const },
+              ],
+              empty: '',
+            },
+          ]
+        : []),
     ],
     running: !!p.job,
     ...(patches.some((r) => r.call)
