@@ -10,7 +10,7 @@ Private release. The pictures are MOCK stills (invented servers and people). The
 **A person can now**
 - **Record** a deferral (a reason up to 300 characters, 1 to 30 days) on a "Defer for now" row. One line goes to the audit trail. Only roles ops and manager may. A row that is not "Defer for now" is refused (HTTP 409). *M1, M3.*
 - See it on the row: "Deferred until 2026-11-29 by Ben Tan: ...", with the call word and the totals unchanged, and the chips "Deferred N" and "Reopened N" (shown only when a row has one). *M3.*
-- See the row **reopen** by itself, as a reading (no write): when the day passes, or when the evidence changes (affected, rating, fixed version, CVE numbers, CISA-listed numbers; the EPSS number alone does not reopen). *M2.*
+- See the row **reopen** by itself, as a reading (no write): when the day passes, or when the evidence changes (affected, rating, whether a fix exists, CVE numbers, CISA-listed numbers; the EPSS number alone does not reopen, and neither does a different fixed version number alone). *M2.*
 - **End** a deferral before its day with one button. *M1, M3.*
 
 **What the real run showed (M4, 22 Nov 2026, personal lab, 2 servers)**
