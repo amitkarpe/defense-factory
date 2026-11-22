@@ -562,7 +562,7 @@ const SAMPLE_TABLE = [
   `OWNER 410 sample-openssl`, `OWNER 300 sample-bash`, `END 4`,
 ].join("\n");
 function listeners(only?: string[]): { servers: ServerExposure[]; limits: string } {
-  return { limits: EXPOSURE_LIMITS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map((b, i) => exposureFromRun(b.name, { status: "Success", output: i === 0 ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
+  return { limits: EXPOSURE_LIMITS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map((b) => exposureFromRun(b.name, { status: "Success", output: b.name === S.boxes[0].name ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
 }
 export const sampleOps = {
   listeners,

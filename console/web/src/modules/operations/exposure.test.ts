@@ -35,3 +35,16 @@ test('a server missing from the answer is not read, never empty', () => {
   const lines = listenLines('x', ['gone'], { servers: [], limits: 'L' }).map((l) => l.text);
   assert.equal(lines[0], 'gone: not read (this server gave no answer).');
 });
+
+test('the sample: a server answers the same whichever servers were asked for (Codex P2 round 2 on #564)', () => {
+  const both = sampleOps.listeners().servers;
+  const onlyB = sampleOps.listeners(['sample-server-b']).servers;
+  assert.deepEqual(
+    onlyB.map((s) => [s.name, s.read]),
+    [['sample-server-b', false]],
+  );
+  assert.deepEqual(
+    onlyB[0],
+    both.find((s) => s.name === 'sample-server-b'),
+  );
+});
