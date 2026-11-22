@@ -224,8 +224,8 @@ test("scanCoverage: says what the scanner found in all and what this answer leav
 // ---------- Goal H, milestone 2 (#551): every row, page by page ----------
 import { mergeScanPages, SCAN_ROW_CEILING } from "./oss.ts";
 const row = (n: number) => `oss-finding CVE-2025-${String(1000 + n)} HIGH pkg${n} 1-1 1-2`;
-const page = (from: number, count: number, capped: number, counts = "oss-counts 450 0 450 0 0 0 450 0 450") =>
-  `oss-scanned 1 450\n${counts}\n${Array.from({ length: count }, (_, i) => row(from + i)).join("\n")}\n${capped ? `oss-capped ${capped}\n` : ""}oss-end ${count}\n`;
+const page = (from: number, count: number, capped: number, counts = "oss-counts 450 0 450 0 0 0 450 0 450", digest = "oss-digest aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa") =>
+  `oss-scanned 1 450\n${counts}\n${digest}\n${Array.from({ length: count }, (_, i) => row(from + i)).join("\n")}\n${capped ? `oss-capped ${capped}\n` : ""}oss-end ${count}\n`;
 
 test("mergeScanPages: three pages become one answer that parseOss reads, with the totals and nothing left out", () => {
   const merged = mergeScanPages([page(0, 200, 250), page(200, 200, 50), page(400, 50, 0)]);
@@ -250,4 +250,18 @@ test("mergeScanPages: a bad page is an error, never 'no more findings'; pages of
   assert.throws(() => mergeScanPages([page(0, 200, 250), page(200, 50, 0).replace("oss-scanned 1 450", "oss-scanned 1 451")]), /do not belong together/);
   assert.throws(() => mergeScanPages([page(0, 200, 250), page(100, 200, 50)]), /overlap/); // the sort changed between pages
   assert.throws(() => mergeScanPages([page(0, 200, 0), page(200, 50, 0)]), /no more rows is followed/);
+});
+
+test("mergeScanPages: same totals but another list (one finding out, one in) is refused by the digest; several pages with no digest are refused", () => {
+  const other = page(200, 50, 0, undefined, "oss-digest bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb");
+  assert.throws(() => mergeScanPages([page(0, 200, 250), other]), /the lists differ/);
+  const none = (p: string) => p.replace(/oss-digest .*\n/, "");
+  assert.throws(() => mergeScanPages([none(page(0, 200, 250)), none(page(200, 250, 0))]), /no digest/);
+  assert.match(mergeScanPages([page(0, 200, 250), page(200, 250, 0)]), /^oss-digest a{32}$/m);
+});
+
+test("mergeScanPages: rows are cut by bytes too, and every row dropped is in the oss-capped number", () => {
+  const merged = parseOss(mergeScanPages([page(0, 200, 250), page(200, 200, 50), page(400, 50, 0)], 2000, 5000));
+  assert.ok(merged.printed < 450 && merged.printed > 0);
+  assert.equal(merged.printed + merged.capped, 450);
 });

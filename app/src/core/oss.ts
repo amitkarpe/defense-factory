@@ -148,6 +148,8 @@ export const SCAN_ALONE = "A scan answer is read alone. Drop it by itself, on sa
 // ---------- Goal H, milestone 2 (#551): every row, page by page ----------
 /** At most this many rows in a merged answer (about 100 characters each: 200 KB, under the 256 KB limit of the console). */
 export const SCAN_ROW_CEILING = 2000;
+/** And at most this many bytes of rows: a row of long names must not push the merged answer over the console's 256 KB limit. */
+export const SCAN_BYTE_CEILING = 200_000;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -156,13 +158,19 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
  * the same on every page and no row may come twice, else the server changed between pages and the scan must run again.
  * Rows over `ceiling`, and the rows the last page left out, are counted in `oss-capped`: nothing is dropped without a number.
  */
-export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILING): string {
+export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILING, byteCeiling: number = SCAN_BYTE_CEILING): string {
   if (!pages.length) throw new Error("No scan page to merge.");
   const parsed = pages.map((p) => parseOss(p));
   const first = parsed[0];
   const rows: string[] = [];
   const seen = new Set<string>();
+  // The server scans again for every page. The same totals do not prove the same list (one finding out and one in), so every page names
+  // the whole list by a digest and all must agree; several pages without one cannot be trusted.
+  const digestOf = (p: string) => /^oss-digest ([0-9a-f]{16,64})$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[1];
+  const digest = digestOf(pages[0]);
+  if (pages.length > 1 && !digest) throw new Error("A scan page names no digest of the list, so pages cannot be told to be one scan. Scan again.");
   pages.forEach((p, i) => {
+    if (digestOf(p) !== digest) throw new Error("The pages of the scan do not belong together (the lists differ). Scan again.");
     if (parsed[i].total !== first.total || !same(parsed[i].counts, first.counts)) throw new Error("The pages of the scan do not belong together (the totals differ). Scan again.");
     for (const line of p.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("oss-finding "))) {
       if (seen.has(line)) throw new Error("The pages of the scan overlap (a row came twice): the server changed between pages. Scan again.");
@@ -171,11 +179,18 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
     if (i < pages.length - 1 && !parsed[i].capped) throw new Error("A scan page that has no more rows is followed by another page. Scan again.");
   });
   const head = /^oss-scanned \d+ \d+$/m.exec(pages[0].split("\n").map((l) => l.trim()).join("\n"))![0];
-  const kept = rows.slice(0, ceiling);
+  let bytes = 0;
+  const kept: string[] = [];
+  for (const r of rows) {
+    bytes += r.length + 1;
+    if (kept.length >= ceiling || bytes > byteCeiling) break;
+    kept.push(r);
+  }
   const left = parsed[parsed.length - 1].capped + (rows.length - kept.length);
   const c = first.counts;
   return [
     head,
+    ...(digest ? [`oss-digest ${digest}`] : []),
     ...(c ? [`oss-counts ${c.distinct} ${c.critical} ${c.high} ${c.medium} ${c.low} ${c.unknown} ${c.withFix} ${c.noFix} ${c.cves}`] : []),
     ...kept, ...(left ? [`oss-capped ${left}`] : []), `oss-end ${kept.length}`,
   ].join("\n") + "\n";
