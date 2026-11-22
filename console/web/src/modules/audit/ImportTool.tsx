@@ -3,11 +3,22 @@
 import { useState } from 'react';
 import type { ListToolsKit } from '../../kernel/module.ts';
 import { Button, Drawer, FileField, say, UploadIcon } from '../../kernel/ui/index.ts';
+import { ReceiptTool } from './ReceiptTool.tsx';
 
 /** The server takes a command of at most 1 MB. */
 const MAX_FILE = 1024 * 1024;
 
+/** The Audit page's tools: the memory import (a manager approves it) and the proof-receipt reader (read here, nothing stored or sent). */
 export function ImportTool({ kit }: { kit: ListToolsKit }) {
+  return (
+    <>
+      <MemoryImport kit={kit} />
+      <ReceiptTool />
+    </>
+  );
+}
+
+function MemoryImport({ kit }: { kit: ListToolsKit }) {
   const [open, setOpen] = useState(false);
   if (!kit.may('operations.memory-import')) return null;
   const ask = async (file: File) => {
