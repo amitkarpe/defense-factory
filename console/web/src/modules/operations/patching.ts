@@ -1,5 +1,6 @@
 // The Patching page's facts (docs/foundation/M4.md, slice 1), from the old card's answer. Pure: no drawing here.
 // A server that was never scanned is "Not checked", never green: a scan that did not run is no all-clear.
+import type { Deferral } from '../../../../contract/deferrals.ts';
 import type { Patching } from '../../../../contract/operations.ts';
 import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
 import {
@@ -9,6 +10,7 @@ import {
   INPUT_FILTERED,
   type CallAnswer,
 } from '../../../../../app/src/core/call.ts';
+import { deferralState } from '../../../../../app/src/core/deferral.ts';
 import { intelAgeLine, intelOfCves, intelSummary, readIntelList } from '../../../../../app/src/core/intel.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
@@ -35,7 +37,17 @@ export { NOT_CHECKED };
 
 const SEVERITY: Record<string, Tone> = { Critical: 'danger', Important: 'warn' };
 
-export function patchingFacts(p: Patching, now = new Date()): CardFacts & { checked: boolean } {
+/** The key of a missing patch in the deferral store: the name and the version, with only the characters a key may hold. */
+export const deferKey = (m: { name: string; version: string }): string =>
+  `patch:${`${m.name}@${m.version}`.replace(/[^A-Za-z0-9._:@/+-]/g, '_')}`.slice(0, 210);
+
+/** `deferrals`: the console's answer to /v1/deferrals/items (the standing ones). Missing: the page shows no deferral. */
+export function patchingFacts(
+  p: Patching,
+  now = new Date(),
+  deferrals?: { data?: Deferral[] } | null,
+): CardFacts & { checked: boolean } {
+  const standing = new Map((deferrals?.data ?? []).map((d) => [d.key, d]));
   const scanned = p.servers.filter((s) => s.operation);
   // Some scanned, some not: the scanned ones count, but nothing is green until every server was scanned.
   const unscanned = p.servers.length - scanned.length;
@@ -125,15 +137,26 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
     const intel = intelOfCves(m.cves, by);
     const summary = intelSummary(intel);
     // Installed on the servers that miss it: "affected here" is yes when a server is named, else not known.
-    const call: CallAnswer | null = callFor({
-      affected: m.servers.length ? 'yes' : 'unknown',
+    const evidence = {
+      affected: m.servers.length ? ('yes' as const) : ('unknown' as const),
       severity: m.severity,
       intel,
-    });
+    };
+    const call: CallAnswer | null = callFor(evidence);
+    // Goal I: a deferral on this row, read against the evidence the row has now. It never changes the call word.
+    const key = deferKey(m);
+    const kept = standing.get(key);
+    const said = kept ? deferralState(kept, now, evidence) : null;
+    const deferText =
+      !kept || !said
+        ? ''
+        : said.state === 'standing'
+          ? `Deferred until ${kept.until.slice(0, 10)} by ${kept.recordedBy}: ${kept.reason}`
+          : said.words;
     return {
       id: `${m.name} ${m.version}`,
       title: `${m.name} ${m.version}`,
-      text: [m.servers.join(', '), m.cves.join(', '), summary, call ? callLine(call) : '']
+      text: [deferText, m.servers.join(', '), m.cves.join(', '), summary, call ? callLine(call) : '']
         .filter(Boolean)
         .join(' · '),
       badge: {
@@ -141,6 +164,14 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
         tone: SEVERITY[m.severity] ?? 'plain',
       },
       ...(call ? { call: call.call } : {}),
+      ...(kept && said ? { deferState: said.state } : {}),
+      defer: {
+        key,
+        label: `${m.name} ${m.version}`,
+        evidence,
+        canDefer: call?.call === 'defer',
+        ...(kept && said ? { standing: { id: kept.id, state: said.state, words: deferText } } : {}),
+      },
       explain: findingRow(m, installOffered(p), { call, intel: summary }),
     };
   });

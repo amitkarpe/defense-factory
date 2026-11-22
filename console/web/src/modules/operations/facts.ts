@@ -2,6 +2,7 @@
 // answer. Pure: the card files make these facts, and Card.tsx draws them. No page counts again.
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { Call } from '../../../../../app/src/core/call.ts';
+import type { DeferralEvidence } from '../../../../contract/deferrals.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
 export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
@@ -43,8 +44,21 @@ export interface Row {
   explain?: ExplainableRow;
   /** Goal G (#545): the call on this row, so the page can filter by it. */
   call?: Call;
+  /** Goal I (#556): the row can be deferred by a person, or it has a deferral that stands or reopened. The call word does not change. */
+  defer?: RowDefer;
+  /** The deferral on this row: standing, or reopened (its day passed or its evidence changed). Counted by the page's filter. */
+  deferState?: 'standing' | 'reopened';
   /** A row derived from the rows of one call (the restart groups): it follows that call's filter but is never counted as a finding. */
   follows?: Call;
+}
+/** What a drawer needs to record or end a deferral on one row. `standing`: the deferral that is on the row, read again now. */
+export interface RowDefer {
+  key: string;
+  label: string;
+  evidence: DeferralEvidence;
+  /** The row's call is "Defer for now" now, so a person may record a deferral. */
+  canDefer: boolean;
+  standing?: { id: string; state: 'standing' | 'reopened'; words: string };
 }
 export interface PanelFacts {
   title: string;

@@ -76,17 +76,20 @@ interface CardOptions<A> {
   job?(answer: A): string | undefined;
   /** The action the ticked rows are asked for (row 41): a person who may not ask sees no tick box. */
   ask?: string;
+  /** Goal I: a second read of the console, given to the page's facts (the deferrals). A read that fails is no answer, not an error. */
+  also?: string;
 }
 
 /** The page of one card. `facts`: the card's own pure function. */
 export function cardView<A>(
   card: Card,
   title: string,
-  facts: (answer: A) => CardFacts,
+  facts: (answer: A, extra?: unknown) => CardFacts,
   options: CardOptions<A> = {},
 ) {
   return function CardView({ kit }: { kit: ViewKit }) {
     const [answer, setAnswer] = useState<A | null>(null),
+      [extra, setExtra] = useState<unknown>(null),
       [error, setError] = useState(''),
       [busy, setBusy] = useState(''),
       [asked, setAsked] = useState(0),
@@ -95,7 +98,7 @@ export function cardView<A>(
       // The row whose Explain drawer is open (Goal F, M6): the clicked row itself. Two rows may share an id (two versions of one package).
       [explaining, setExplaining] = useState<Row | null>(null),
       // Goal G (#545): show only the rows of one call. Rows with no call are never hidden.
-      [callFilter, setCallFilter] = useState<Call | 'all'>('all');
+      [callFilter, setCallFilter] = useState<Call | 'all' | 'deferred' | 'reopened'>('all');
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -115,12 +118,14 @@ export function cardView<A>(
           if (alive && typeof ended?.error === 'string' && ended.error)
             say(`The work did not complete: ${ended.error}`, 'danger');
         }
+        const more = options.also ? await kit.get<unknown>(options.also).catch(() => null) : null;
         return kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
             setAnswer(a);
+            setExtra(more);
             setError('');
-            following = facts(a).running;
+            following = facts(a, more).running;
             job = following ? options.job?.(a) : undefined;
             again();
           },
@@ -147,7 +152,7 @@ export function cardView<A>(
         </div>
       );
     const from = kit.mode === 'MOCK' ? 'Sample data.' : 'From the bridge on this Mac.';
-    const f = facts(answer);
+    const f = facts(answer, extra);
     if (f.empty) return <EmptyState icon={FleetIcon} title={f.empty} text={from} />;
     // The rows a person may tick: only where the page asks for a change, and only for a person who may ask for it.
     const ticks = !!options.ask && kit.may(options.ask);
@@ -162,8 +167,12 @@ export function cardView<A>(
       <Panel key={p.title} title={p.title} hint={p.hint}>
         <ItemList
           rows={withTime(
-            p.rows.filter(
-              (r) => callFilter === 'all' || !(r.call ?? r.follows) || (r.call ?? r.follows) === callFilter,
+            p.rows.filter((r) =>
+              callFilter === 'all' || !(r.call ?? r.follows)
+                ? true
+                : callFilter === 'deferred' || callFilter === 'reopened'
+                  ? r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened')
+                  : (r.call ?? r.follows) === callFilter,
             ),
           ).map((r) => ({
             ...r,
@@ -235,6 +244,21 @@ export function cardView<A>(
                   {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
                 </Button>
               ))}
+            {(['deferred', 'reopened'] as const)
+              .filter((d) =>
+                called.some((r) => r.deferState === (d === 'deferred' ? 'standing' : 'reopened')),
+              )
+              .map((d) => (
+                <Button
+                  key={d}
+                  look={callFilter === d ? 'primary' : 'plain'}
+                  aria-pressed={callFilter === d}
+                  data-call-filter={d}
+                  onClick={() => setCallFilter(d)}
+                >
+                  {`${d === 'deferred' ? 'Deferred' : 'Reopened'} ${called.filter((r) => r.deferState === (d === 'deferred' ? 'standing' : 'reopened')).length}`}
+                </Button>
+              ))}
           </Actions>
         )}
         {f.running && (
@@ -283,6 +307,11 @@ export function cardView<A>(
             title={explaining.title}
             row={explaining.explain}
             kit={kit}
+            {...(explaining.defer ? { defer: explaining.defer } : {})}
+            onChanged={() => {
+              setExplaining(null);
+              setAsked((n) => n + 1);
+            }}
             onClose={() => setExplaining(null)}
           />
         )}
