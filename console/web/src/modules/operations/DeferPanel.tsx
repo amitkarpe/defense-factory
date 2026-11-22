@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { DEFER_DEFAULT_DAYS, DEFER_MAX_DAYS } from '../../../../contract/deferrals.ts';
 import type { ViewKit } from '../../kernel/module.ts';
-import { Button, TextField, say } from '../../kernel/ui/index.ts';
+import { Block, Button, TextField, say } from '../../kernel/ui/index.ts';
 import { confirmed, type Answered, type RowDefer } from './facts.ts';
 
 export function DeferPanel({ defer, kit, onChanged }: { defer: RowDefer; kit: ViewKit; onChanged(): void }) {
@@ -26,12 +26,17 @@ export function DeferPanel({ defer, kit, onChanged }: { defer: RowDefer; kit: Vi
   };
   if (defer.standing) {
     return (
-      <section aria-label="Deferral" data-part="deferral">
-        <h3 className="text-sm font-semibold">Deferral</h3>
-        <p className="text-sm">{defer.standing.words}</p>
-        <p className="text-sm text-muted-foreground">
-          A deferral is a recorded wait. The finding stays open and this is not &ldquo;safe&rdquo;.
-        </p>
+      <Block
+        label="Deferral"
+        title="Deferral"
+        lines={[
+          { text: defer.standing.words },
+          {
+            text: 'A deferral is a recorded wait. The finding stays open and this is not \u201csafe\u201d.',
+            quiet: true,
+          },
+        ]}
+      >
         {mayEnd && (
           <Button
             disabled={busy}
@@ -47,19 +52,23 @@ export function DeferPanel({ defer, kit, onChanged }: { defer: RowDefer; kit: Vi
             End this deferral
           </Button>
         )}
-      </section>
+      </Block>
     );
   }
   if (!defer.canDefer || !mayRecord) return null;
   const n = Number(days);
   const ready = reason.trim().length > 0 && Number.isInteger(n) && n >= 1 && n <= DEFER_MAX_DAYS;
   return (
-    <section aria-label="Defer this row" data-part="deferral" className="flex flex-col gap-3">
-      <h3 className="text-sm font-semibold">Wait on this row</h3>
-      <p className="text-sm text-muted-foreground">
-        You record a wait for a time. The finding stays open; it is not &ldquo;safe&rdquo;. It opens again
-        when the days pass or the evidence changes.
-      </p>
+    <Block
+      label="Defer this row"
+      title="Wait on this row"
+      lines={[
+        {
+          text: 'You record a wait for a time. The finding stays open; it is not \u201csafe\u201d. It opens again when the days pass or the evidence changes.',
+          quiet: true,
+        },
+      ]}
+    >
       <TextField
         label="Why you wait"
         value={reason}
@@ -88,6 +97,6 @@ export function DeferPanel({ defer, kit, onChanged }: { defer: RowDefer; kit: Vi
       >
         Defer for now
       </Button>
-    </section>
+    </Block>
   );
 }

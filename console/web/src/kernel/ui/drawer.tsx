@@ -71,6 +71,26 @@ export function Fields(props: { fields: readonly { label: string; value: string;
   );
 }
 
+/** A titled block in a drawer: a heading, plain lines and, below, what a person may do (fields and a button). */
+export function Block(props: {
+  label: string;
+  title: string;
+  lines: readonly { text: string; quiet?: boolean }[];
+  children?: ReactNode;
+}) {
+  return (
+    <section aria-label={props.label} data-part="deferral" className="mb-4 flex flex-col gap-3">
+      <h3 className="text-sm font-semibold">{props.title}</h3>
+      {props.lines.map((line, i) => (
+        <p key={i} className={line.quiet ? 'text-sm text-muted-foreground' : 'text-sm'}>
+          {line.text}
+        </p>
+      ))}
+      {props.children}
+    </section>
+  );
+}
+
 /** A short reading of one thing (What, Why, Next step): a label and its lines, one fact or one step each. */
 export function ReadingPanel(props: { parts: readonly { label: string; lines: readonly string[] }[] }) {
   return (
