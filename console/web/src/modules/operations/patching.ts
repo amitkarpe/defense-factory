@@ -167,6 +167,7 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
       g.deadline ? `Earliest deadline ${g.deadline.slice(0, 10)}` : 'No deadline recorded',
     ].join(' · '),
     badge: { text: NEED_WORDS[g.restart], tone: g.restart === 'yes' ? 'warn' : 'plain' },
+    call: 'patch-now' as const, // derived from the Patch-now rows only, so it follows that filter
   }));
   if (p.patches > p.missing.length)
     patches.push({
@@ -207,7 +208,10 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
             {
               title: 'Proposed restart groups',
               hint: planLine(plan),
-              rows: [...groups, { id: 'plan-note', title: 'What this is', text: PLAN_NOTE }],
+              rows: [
+                ...groups,
+                { id: 'plan-note', title: 'What this is', text: PLAN_NOTE, call: 'patch-now' as const },
+              ],
               empty: '',
             },
           ]

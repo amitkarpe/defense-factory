@@ -36,6 +36,10 @@ for (const look of ['light', 'dark'] as const) {
     await page.locator('[data-call-filter="defer"]').click();
     await expect(missing.getByText('sample-sudo 1.9.15-1')).toBeVisible();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toHaveCount(0);
+    // The restart groups come from the Patch-now rows only: under the Defer filter they are hidden, under Patch now they stay.
+    await expect(page.getByRole('region', { name: 'Proposed restart groups' })).not.toContainText('Group 1');
+    await page.locator('[data-call-filter="patch-now"]').click();
+    await expect(page.getByRole('region', { name: 'Proposed restart groups' })).toContainText('Group 1');
     await page.locator('[data-call-filter="all"]').click();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toBeVisible();
     // Goal G M3 (#545): the Patch-now rows grouped by place and restart need; a plan, not measured downtime saved.
