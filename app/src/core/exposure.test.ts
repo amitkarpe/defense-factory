@@ -105,3 +105,15 @@ test("a socket shared by several processes gives every owning package its line (
   assert.deepEqual(listenersOf(r.listeners, "pkga").map((l) => l.port), [80]);
   assert.deepEqual(listenersOf(r.listeners, "pkgb").map((l) => l.port), [80]);
 });
+
+test("a process name with spaces is read; two owners for one process id are refused (Codex P2s round 7 on #562)", () => {
+  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"my app\",pid=5,fd=3))", "OWNER 5 mypkg", "END 1"].join("\n"));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual(listenersOf(r.listeners, "mypkg").map(listenerLine), ["my app: port 80 (tcp), all addresses"]);
+  for (const bad of [["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"a\",pid=5,fd=3))", "OWNER 5 pkga", "OWNER 5 pkgb", "END 1"].join("\n")]) {
+    const w = parseListeners(bad);
+    assert.ok(!w.ok && w.message.length > 0);
+  }
+  const same = parseListeners(["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"a\",pid=5,fd=3))", "OWNER 5 pkga", "OWNER 5 pkga", "END 1"].join("\n"));
+  assert.ok(same.ok);
+});

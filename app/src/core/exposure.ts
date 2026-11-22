@@ -35,7 +35,12 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
   let rows = 0;
   for (const line of lines.slice(0, -1)) {
     const o = /^OWNER (\d{1,8}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
-    if (o) { owners.set(Number(o[1]), o[2]); continue; }
+    if (o) {
+      // Two different packages for one process id is an ambiguous table: refused, never resolved by order (Codex P2 round 7 on #562).
+      if (owners.has(Number(o[1])) && owners.get(Number(o[1])) !== o[2]) return { ok: false, message: "The socket table names two owners for one process. Not read." };
+      owners.set(Number(o[1]), o[2]);
+      continue;
+    }
     const row = parseRow(line);
     if (!row) return { ok: false, message: "A line of the socket table was not understood. Not read." };
     rows++;
@@ -47,9 +52,10 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
 
 // Netid State Recv-Q Send-Q Local:Port Peer:Port [Process]. -H hides the header; the process column is only there for the owner.
 function parseRow(line: string): Listener[] | null {
-  const f = line.split(/\s+/);
-  if (f.length < 6 || f.length > 7) return null;
-  const [netid, state, , , local] = f;
+  // Six fixed columns, then the rest is the process column: a process name may hold spaces (Codex P2 round 7 on #562).
+  const m = /^(\S+)\s+(\S+)\s+\S+\s+\S+\s+(\S+)\s+\S+(?:\s+(.+))?$/.exec(line);
+  if (!m) return null;
+  const [, netid, state, local, proc] = m;
   if (netid !== "tcp" && netid !== "udp") return null;
   if (netid === "tcp" ? state !== "LISTEN" : state !== "UNCONN") return null;
   const at = local.lastIndexOf(":");
@@ -62,10 +68,10 @@ function parseRow(line: string): Listener[] | null {
   // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
   // them: one listener for each holder, so no owning package is left out (Codex P2 round 6 on #562).
   const base = { proto: netid, port, address, scope: scopeOf(address) } as const;
-  if (!f[6]) return [{ ...base, process: "unknown" }];
+  if (!proc) return [{ ...base, process: "unknown" }];
   const entry = /\("([^"]{1,64})",pid=(\d{1,8}),fd=\d{1,6}\)/g;
-  if (!/^users:\(\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\)(?:,\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\))*\)$/.test(f[6])) return null;
-  return [...f[6].matchAll(entry)].map((m) => ({ ...base, process: m[1], pid: Number(m[2]) }));
+  if (!/^users:\(\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\)(?:,\("[^"]{1,64}",pid=\d{1,8},fd=\d{1,6}\))*\)$/.test(proc)) return null;
+  return [...proc.matchAll(entry)].map((m) => ({ ...base, process: m[1], pid: Number(m[2]) }));
 }
 
 /** All addresses: 0.0.0.0, ::, *. This machine only: 127.x.x.x, ::1. Anything else is one named address. */
