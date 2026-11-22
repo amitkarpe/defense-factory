@@ -38,12 +38,23 @@ for (const look of ['light', 'dark'] as const) {
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toHaveCount(0);
     await page.locator('[data-call-filter="all"]').click();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toBeVisible();
+    // Goal G M3 (#545): the Patch-now rows grouped by place and restart need; a plan, not measured downtime saved.
+    const groups = page.getByRole('region', { name: 'Proposed restart groups' });
+    await expect(groups).toContainText('2 servers, 1 proposed restart group');
+    await expect(groups).toContainText('sample-lab · sample-region');
+    await expect(groups).toContainText('Restart needed');
+    await expect(groups).toContainText('sample-kernel 6.1.50-2');
+    await expect(groups).toContainText('sample-openssl 3.0.9-1');
+    await expect(groups).toContainText('No deadline recorded');
+    await expect(groups).toContainText('not measured downtime saved');
     // A reader sees no button: the commands are for ops and managers (M5).
     await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
       0,
     );
     expect(await findings(page)).toEqual([]);
     await shot(page, `patching-${look}`);
+    await groups.scrollIntoViewIfNeeded();
+    await shot(page, `patching-groups-${look}`);
   });
 }
 

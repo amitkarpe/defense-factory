@@ -7,7 +7,7 @@ import { mergeMissing, nextDue, patchOutcome, patchSetText, patchSummary, readPa
   type MissingPatch, type PatchProof, type PatchResult, type PatchState } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
 import { readIntel } from "./intel.ts";
-import { checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
+import { REGION, checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
 import { cleanInstall, type AutoRun } from "../app/src/core/earned.ts";
@@ -70,7 +70,7 @@ export async function patchingNow() {
   const { intel, sources: intelSources } = await readIntel(shown.flatMap((m) => m.cves));
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   return {
-    servers, missing: shown, intel, intelSources, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
+    servers, missing: shown, intel, intelSources, scope: { account: "lab", region: REGION }, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
     schedule, lastScanAt: scanTimes.at(-1), lastInstallAt: lastInstall?.patch?.finishedAt, lastProof: lastInstall?.patch,
     due: nextDue(lastInstall?.patch?.finishedAt),
     ...(running ? { job: { id: running[0], kind: running[1].kind } } : {}),

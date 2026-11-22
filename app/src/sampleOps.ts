@@ -50,6 +50,8 @@ const CATALOG: (Omit<MissingPatch, "servers"> & { onB: boolean })[] = [
   ["sample-bash", "5.2.15-1", "", false, ""], ["sample-tzdata", "2026b-1", "", false, ""], ["sample-vim", "9.0.1-1", "", false, ""], ["sample-less", "633-2", "", false, ""],
 ].map(([name, version, severity, security, cve], i) => ({ name: name as string, version: version as string, severity: severity as string, security: security as boolean, cves: cve ? [cve as string] : [], onB: i < 8 }));
 const BASE_INSTALLED = 120;
+/** MOCK: which invented patches need a restart (real Patch Manager lists no restart need per patch, so a real row says "not known"). */
+const SAMPLE_RESTART = new Set(["sample-kernel", "sample-glibc"]);
 
 function fresh(): Sample {
   return {
@@ -110,12 +112,12 @@ function stateOf(b: Box): PatchState {
   return { server: b.name, operation: b.scanned.op, at: b.scanned.at, missing: list.length, security: list.filter((p) => p.security).length,
     installed: BASE_INSTALLED + (b.patched ? CATALOG.filter((p) => b.name.endsWith("-a") || p.onB).length : 0), restartPending: b.pending, failed: 0 };
 }
-const missingList = (): MissingPatch[] => CATALOG.map(({ onB: _onB, ...p }) => ({ ...p, servers: S.boxes.filter((b) => missingFor(b).includes(CATALOG.find((c) => c.name === p.name)!)).map((b) => b.name).sort() }))
+const missingList = (): MissingPatch[] => CATALOG.map(({ onB: _onB, ...p }) => ({ ...p, restart: SAMPLE_RESTART.has(p.name), servers: S.boxes.filter((b) => missingFor(b).includes(CATALOG.find((c) => c.name === p.name)!)).map((b) => b.name).sort() }))
   .filter((p) => p.servers.length > 0);
 
 function patching(): Patching {
   const states = S.boxes.map(stateOf), missing = missingList(), id = active("patch");
-  return { servers: states, missing, intel: sampleIntel(missing.flatMap((m) => m.cves)), intelSources: SAMPLE_INTEL_SOURCES, patches: missing.length, set: patchSetText(missing), summary: patchSummary(states),
+  return { servers: states, missing, intel: sampleIntel(missing.flatMap((m) => m.cves)), intelSources: SAMPLE_INTEL_SOURCES, scope: { account: "sample-lab", region: "sample-region" }, patches: missing.length, set: patchSetText(missing), summary: patchSummary(states),
     schedule: { expression: "cron(0 2 ? * MON *)", lastRun: S.lastScanAt, status: "Success" },
     lastScanAt: S.lastScanAt, lastInstallAt: S.lastInstallAt, lastProof: S.lastPatchProof, due: nextDue(S.lastInstallAt),
     ...(id ? { job: { id, kind: kindOf.get(id) as "scan" | "install" } } : {}) };
