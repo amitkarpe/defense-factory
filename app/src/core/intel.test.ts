@@ -86,3 +86,9 @@ test("the summary never turns an unread source into a good answer", () => {
     { cve: "CVE-2025-2", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.02, percentile: 0.7, date: "2026-11-21" } }] as const;
   assert.equal(intelSummary([...two]), "On the CISA list (1 of 2) · EPSS 43% (highest)");
 });
+
+test("the summary of a mixed fix says how many CVEs were not read (Codex P2 on PR 546)", () => {
+  const mixed = [{ cve: "CVE-2025-1", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.43, percentile: 0.98, date: "2026-11-21" } },
+    { cve: "CVE-2025-2", kev: { state: "not-listed" }, epss: { state: "not-read" } }] as const;
+  assert.equal(intelSummary([...mixed]), "Not on the CISA list · EPSS 43% (highest of those read; 1 not read)");
+});

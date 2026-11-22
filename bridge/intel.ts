@@ -90,6 +90,8 @@ async function epssScores(ask: typeof fetch, now: number, dir: string, cves: str
 export async function readIntel(cvesIn: unknown[], deps: IntelDeps = {}): Promise<IntelAnswer> {
   const ask = deps.fetch ?? fetch, now = (deps.now ?? Date.now)(), dir = deps.dir ?? intelDir();
   const all = cleanCves(cvesIn), cves = all.slice(0, MAX_CVES);
+  // Nothing to look up: no feed is read (an unreachable feed would otherwise cost its whole timeout for no answer).
+  if (!all.length) return { intel: [], sources: { kev: { readAt: null, fromCache: false, ok: true }, epss: { readAt: null, fromCache: false, ok: true } }, tooMany: [] };
   const [kev, epss] = await Promise.all([kevList(ask, now, dir), epssScores(ask, now, dir, cves)]);
   const intel = intelFor(all, kev.list, epss.scores, epss.asked);
   return { intel, sources: { kev: kev.state, epss: epss.state }, tooMany: all.slice(MAX_CVES) };

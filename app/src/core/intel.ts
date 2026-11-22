@@ -134,6 +134,7 @@ export function intelSummary(list: CveIntel[]): string {
   const scores = list.flatMap((i) => (i.epss.state === "scored" ? [i.epss.score] : []));
   const unreadEpss = list.some((i) => i.epss.state === "not-read");
   const kevPart = kev.length ? `On the CISA list${list.length > 1 ? ` (${kev.length} of ${list.length})` : ` since ${dayText((kev[0].kev as { since: string }).since)}`}` : unreadKev ? "CISA list not read" : "Not on the CISA list";
-  const epssPart = scores.length ? `EPSS ${epssPercent(Math.max(...scores))}${list.length > 1 ? " (highest)" : ""}` : unreadEpss ? "EPSS not read" : "EPSS: no score yet";
+  const unreadCount = list.filter((i) => i.epss.state === "not-read").length;
+  const epssPart = scores.length ? `EPSS ${epssPercent(Math.max(...scores))}${list.length > 1 ? (unreadCount ? ` (highest of those read; ${unreadCount} not read)` : " (highest)") : ""}` : unreadEpss ? "EPSS not read" : "EPSS: no score yet";
   return `${kevPart} · ${epssPart}`;
 }

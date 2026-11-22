@@ -75,3 +75,11 @@ test("a damaged cache file is no cache; a cache from the future is no cache; mor
   assert.equal(c.tooMany.length, 5); assert.equal(c.intel.length, 205);
   assert.equal(c.intel[204].epss.state, "not-read");
 });
+
+test("an empty list reads no feed at all (Codex P2 on PR 546)", async () => {
+  let calls = 0;
+  const a = await readIntel([], { fetch: (async () => { calls++; throw new Error("no"); }) as unknown as typeof fetch, dir: mkdtempSync(join(tmpdir(), "intel-")) });
+  assert.equal(calls, 0);
+  assert.deepEqual(a.intel, []);
+  assert.deepEqual(a.tooMany, []);
+});
