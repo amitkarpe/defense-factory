@@ -1238,7 +1238,12 @@ async function route(req: IncomingMessage): Promise<unknown> {
       catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [], password: false }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
     // Goal J (#561): where each lab server listens (its own socket table only). One read-only command to each server; nothing changes.
-    if (path === "/api/listeners") return { servers: await listenersNow(await instances()), limits: EXPOSURE_LIMITS };
+    // Only the servers the page names (Codex P2 on #564): the row's own servers, never the rest of the lab.
+    if (path === "/api/listeners") {
+      const names = [...new Set(url.searchParams.getAll("server"))];
+      if (!names.length || names.length > 20 || names.some((n) => !/^[\w.:-]{1,80}$/.test(n))) throw new Refusal(400, "Name between 1 and 20 servers.");
+      return { servers: await listenersNow((await instances()).filter((i) => names.includes(i.name))), limits: EXPOSURE_LIMITS };
+    }
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
     if (path === "/api/memory/export") return makeExport(ledger.readAll());

@@ -561,8 +561,8 @@ const SAMPLE_TABLE = [
   `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sample-sshd",pid=300,fd=3))`,
   `OWNER 410 sample-openssl`, `OWNER 300 sample-bash`, `END 4`,
 ].join("\n");
-function listeners(): { servers: ServerExposure[]; limits: string } {
-  return { limits: EXPOSURE_LIMITS, servers: S.boxes.map((b, i) => exposureFromRun(b.name, { status: "Success", output: i === 0 ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
+function listeners(only?: string[]): { servers: ServerExposure[]; limits: string } {
+  return { limits: EXPOSURE_LIMITS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map((b, i) => exposureFromRun(b.name, { status: "Success", output: i === 0 ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
 }
 export const sampleOps = {
   listeners,

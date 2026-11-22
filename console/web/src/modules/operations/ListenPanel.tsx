@@ -19,7 +19,9 @@ export function ListenPanel({ pkg, servers, kit }: { pkg: string; servers: strin
         listenLines(
           pkg,
           servers,
-          await kit.get<{ servers: ServerExposure[]; limits: string }>('/v1/operations/listeners'),
+          await kit.get<{ servers: ServerExposure[]; limits: string }>(
+            `/v1/operations/listeners?${servers.map((n) => `server=${encodeURIComponent(n)}`).join('&')}`,
+          ),
         ),
       );
     } catch (e) {

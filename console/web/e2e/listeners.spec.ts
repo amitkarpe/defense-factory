@@ -17,7 +17,11 @@ test('Where it listens: read, not read, and the limits, light and dark', async (
   const block = drawer.locator('[data-part="listens"]');
   await expect(block).toContainText('one read-only command each');
   await expect(block).not.toContainText('port 443');
+  // Codex P2 on #564: the page names only the row's own servers, never the rest of the lab.
+  const asked = page.waitForRequest((r) => r.url().includes('/v1/operations/listeners'));
   await block.locator('[data-action="listeners-read"]').click();
+  const query = new URL((await asked).url()).searchParams.getAll('server');
+  expect(query).toEqual(['sample-server-a', 'sample-server-b']);
   await expect(block).toContainText('sample-server-a: sample-proxy: port 443 (tcp), all addresses');
   await expect(block).toContainText('sample-server-a: sample-proxy: port 8443 (tcp), this machine only');
   await expect(block).toContainText('sample-server-b: Not read:');
