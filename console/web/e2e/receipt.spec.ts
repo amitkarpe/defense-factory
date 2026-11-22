@@ -173,3 +173,16 @@ test('Receipt reader: a read that finishes after the panel closed does not bring
   await expect(page.getByRole('dialog').locator('[data-part="receipt-says"]')).toHaveCount(0);
   void dialog;
 });
+
+test('Receipt reader: a form that names both a server and an image is refused, not read as one of them', async ({
+  page,
+}) => {
+  const dialog = await openReader(page);
+  const f = fixture('12-');
+  await choose(page, f.receipt);
+  await name(page, f.asset!);
+  await dialog.getByLabel('Package (optional)', { exact: true }).fill('openssl');
+  const verdict = dialog.locator('[data-part="receipt-verdict"]');
+  await expect(verdict).toContainText('Name a server or an image, not both.');
+  await expect(verdict).not.toContainText('about this asset');
+});

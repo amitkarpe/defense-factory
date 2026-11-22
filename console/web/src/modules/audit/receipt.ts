@@ -47,7 +47,7 @@ const given = (f: AssetFields) => Object.values(f).some((v) => clean(v) !== '');
 /** The asset the fields name: a server (account, region, name) or an image (repository, digest). Else null, with the reason. */
 export function assetOf(f: AssetFields): { asset: Asset } | { reason: string } | null {
   if (!given(f)) return null;
-  const server = clean(f.account) !== '' || clean(f.region) !== '' || clean(f.name) !== '';
+  const server = [f.account, f.region, f.name, f.pkg, f.version].some((v) => clean(v) !== '');
   const image = clean(f.repository) !== '' || clean(f.digest) !== '';
   if (server && image) return { reason: 'Name a server or an image, not both.' };
   if (server) {
