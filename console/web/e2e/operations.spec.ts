@@ -33,6 +33,9 @@ for (const look of ['light', 'dark'] as const) {
     await expect(page.getByTestId('call-note')).toContainText('not deferred or resolved');
     await expect(missing).toContainText('Defer for now: Not on the CISA list');
     await expect(missing).toContainText('Review within 7 days');
+    // The derived restart rows are not findings: the counts stay 10 in all and 2 for Patch now.
+    await expect(page.locator('[data-call-filter="all"]')).toContainText('All 10');
+    await expect(page.locator('[data-call-filter="patch-now"]')).toContainText('Patch now 2');
     await page.locator('[data-call-filter="defer"]').click();
     await expect(missing.getByText('sample-sudo 1.9.15-1')).toBeVisible();
     await expect(missing.getByText('sample-kernel 6.1.50-2')).toHaveCount(0);
