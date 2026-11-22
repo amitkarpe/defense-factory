@@ -78,3 +78,13 @@ test("two separate addresses on one port are both named, and a wildcard hides no
   assert.ok(w.ok);
   if (w.ok) assert.deepEqual(listenersOf(w.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), all addresses", "app: port 8080 (tcp), this machine only"]);
 });
+
+test("a missing process never takes an owner, and two processes of one package keep their own lines (Codex P2s round 4 on #562)", () => {
+  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:9000 0.0.0.0:*", "tcp LISTEN 0 128 0.0.0.0:9001 0.0.0.0:* users:((\"unknown\",pid=2,fd=3))", "OWNER unknown strangepkg", "END 2"].join("\n"));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(listenersOf(r.listeners, "strangepkg").map((l) => l.port), [9001]);
+  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"front\",pid=1,fd=3))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"back\",pid=2,fd=4))", "OWNER front suite", "OWNER back suite", "END 2"].join("\n"));
+  assert.ok(w.ok);
+  if (w.ok) assert.deepEqual(listenersOf(w.listeners, "suite").map(listenerLine), ["back: port 8080 (tcp), all addresses", "front: port 8080 (tcp), all addresses"]);
+});

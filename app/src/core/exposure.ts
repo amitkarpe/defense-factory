@@ -30,19 +30,22 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
   if (!end) return { ok: false, message: "The socket table has no end line, so it may be cut. Not read." };
   const owners = new Map<string, string>();
   const listeners: Listener[] = [];
+  // A row with no process column is "unknown" and never takes an owner: a real process may also be called "unknown" (Codex P2 round 4 on #562).
+  const named = new Set<Listener>();
   for (const line of lines.slice(0, -1)) {
     const o = /^OWNER (\S{1,64}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
     if (o) { owners.set(o[1], o[2]); continue; }
     const row = parseRow(line);
     if (!row) return { ok: false, message: "A line of the socket table was not understood. Not read." };
-    listeners.push(row);
+    listeners.push(row.listener);
+    if (row.named) named.add(row.listener);
   }
   if (listeners.length !== Number(end[1])) return { ok: false, message: "The socket table has fewer rows than its end line says, so it was cut. Not read." };
-  return { ok: true, listeners: listeners.map((l) => (owners.has(l.process) ? { ...l, pkg: owners.get(l.process) } : l)) };
+  return { ok: true, listeners: listeners.map((l) => (named.has(l) && owners.has(l.process) ? { ...l, pkg: owners.get(l.process) } : l)) };
 }
 
 // Netid State Recv-Q Send-Q Local:Port Peer:Port [Process]. -H hides the header; the process column is only there for the owner.
-function parseRow(line: string): Listener | null {
+function parseRow(line: string): { listener: Listener; named: boolean } | null {
   const f = line.split(/\s+/);
   if (f.length < 6 || f.length > 7) return null;
   const [netid, state, , , local] = f;
@@ -57,7 +60,7 @@ function parseRow(line: string): Listener | null {
   if (address !== "*" && isIP(address) === 0) return null;
   const proc = f[6] ? /^users:\(\("([^"]{1,64})",/.exec(f[6])?.[1] : undefined;
   if (f[6] && !proc) return null;
-  return { proto: netid, port, address, scope: scopeOf(address), process: proc ?? "unknown" };
+  return { listener: { proto: netid, port, address, scope: scopeOf(address), process: proc ?? "unknown" }, named: proc !== undefined };
 }
 
 /** All addresses: 0.0.0.0, ::, *. This machine only: 127.x.x.x, ::1. Anything else is one named address. */
@@ -78,14 +81,14 @@ export function listenerLine(l: Listener): string {
 export const EXPOSURE_LIMITS = "Only the server's own socket table was read. Firewalls and security groups were not, so this is not proof that anyone can reach it.";
 
 /**
- * The listeners of one package: one line for each different (protocol, port, scope), and one for each separate address.
+ * The listeners of one package: one line for each different (process, protocol, port, scope), and one for each separate address.
  * Nothing is dropped because a wider binding exists (a wildcard on IPv4 says nothing about an IPv6 binding of the same port):
  * the same service on IPv4 and IPv6 with the same scope is one line, and any narrower binding keeps its own line (Codex P2s on #562).
  */
 export function listenersOf(all: Listener[], pkg: string): Listener[] {
   const by = new Map<string, Listener>();
   for (const l of all.filter((x) => x.pkg === pkg)) {
-    const k = `${l.proto}:${l.port}:${l.scope === "address" ? l.address : l.scope}`;
+    const k = `${l.process}:${l.proto}:${l.port}:${l.scope === "address" ? l.address : l.scope}`;
     if (!by.has(k)) by.set(k, l);
   }
   const rank: Record<Scope, number> = { all: 0, address: 1, local: 2 };
