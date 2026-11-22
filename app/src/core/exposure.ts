@@ -74,14 +74,18 @@ export function listenerLine(l: Listener): string {
 /** Said next to every exposure line: what was and was not read. */
 export const EXPOSURE_LIMITS = "Only the server's own socket table was read. Firewalls and security groups were not, so this is not proof that anyone can reach it.";
 
-/** The listeners of one package, one line per port (a service on IPv4 and IPv6 of the same port is one line, the wider scope wins). */
+/**
+ * The listeners of one package, one line per port. A port open on all addresses is one line (it covers the others).
+ * Otherwise a line for "this machine only" and one for each separate address, so no bound address is hidden (Codex P2 on #562).
+ */
 export function listenersOf(all: Listener[], pkg: string): Listener[] {
-  const rank: Record<Scope, number> = { local: 0, address: 1, all: 2 };
+  const mine = all.filter((x) => x.pkg === pkg);
+  const wide = new Set(mine.filter((x) => x.scope === "all").map((x) => `${x.proto}:${x.port}`));
   const by = new Map<string, Listener>();
-  for (const l of all.filter((x) => x.pkg === pkg)) {
-    const k = `${l.proto}:${l.port}`;
-    const seen = by.get(k);
-    if (!seen || rank[l.scope] > rank[seen.scope]) by.set(k, l);
+  for (const l of mine) {
+    const port = `${l.proto}:${l.port}`;
+    const k = wide.has(port) ? `${port}:all` : `${port}:${l.scope === "address" ? l.address : l.scope}`;
+    if (!by.has(k) || l.scope === "all") by.set(k, l);
   }
-  return [...by.values()].sort((a, b) => a.port - b.port || a.proto.localeCompare(b.proto));
+  return [...by.values()].sort((a, b) => a.port - b.port || a.proto.localeCompare(b.proto) || a.address.localeCompare(b.address));
 }
