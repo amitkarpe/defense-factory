@@ -68,12 +68,13 @@ test("lines: one per port, the wider scope wins, and the limits are stated", () 
   assert.doesNotMatch(EXPOSURE_LIMITS + listenerLine(r.listeners[0]), /safe|exploitable|reachable from/i);
 });
 
-test("two separate addresses on one port are both named, and an all-addresses port covers them (Codex P2 on #562)", () => {
+test("two separate addresses on one port are both named, and a wildcard hides none (Codex P2s on #562)", () => {
   const r = parseListeners(["tcp LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 10.0.2.9:8080 0.0.0.0:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 127.0.0.1:8080 0.0.0.0:* users:((\"app\",pid=1,fd=5))", "OWNER app myapp", "END 3"].join("\n"));
   assert.ok(r.ok);
   if (!r.ok) return;
   assert.deepEqual(listenersOf(r.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), one address (10.0.1.5)", "app: port 8080 (tcp), one address (10.0.2.9)", "app: port 8080 (tcp), this machine only"]);
-  const w = parseListeners(["tcp LISTEN 0 128 10.0.1.5:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"app\",pid=1,fd=4))", "OWNER app myapp", "END 2"].join("\n"));
+  // A wildcard does not hide a narrower binding of the same port, in either address family (Codex P2 round 2).
+  const w = parseListeners(["tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:((\"app\",pid=1,fd=3))", "tcp LISTEN 0 128 [::1]:8080 [::]:* users:((\"app\",pid=1,fd=4))", "tcp LISTEN 0 128 [::]:8080 [::]:* users:((\"app\",pid=1,fd=6))", "OWNER app myapp", "END 3"].join("\n"));
   assert.ok(w.ok);
-  if (w.ok) assert.deepEqual(listenersOf(w.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), all addresses"]);
+  if (w.ok) assert.deepEqual(listenersOf(w.listeners, "myapp").map(listenerLine), ["app: port 8080 (tcp), all addresses", "app: port 8080 (tcp), this machine only"]);
 });
