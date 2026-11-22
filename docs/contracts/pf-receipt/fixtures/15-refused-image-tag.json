@@ -1,0 +1,30 @@
+{
+  "name": "15-refused-image-tag",
+  "note": "An image with a tag and no digest: refused.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "image",
+      "repository": "sample/web",
+      "digest": "latest"
+    },
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "expect": {
+    "parse": "refused"
+  }
+}

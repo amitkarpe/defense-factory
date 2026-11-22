@@ -1,0 +1,41 @@
+{
+  "name": "18-package-only-named",
+  "note": "A receipt that names only the package binds when the asset has that package, whether or not its version is known.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt",
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl"
+    }
+  },
+  "asset": {
+    "kind": "server",
+    "account": "sample-lab",
+    "region": "ap-southeast-1",
+    "name": "sample-server-a",
+    "package": "openssl"
+  },
+  "expect": {
+    "parse": "ok",
+    "binding": "this-asset",
+    "historical": false
+  }
+}

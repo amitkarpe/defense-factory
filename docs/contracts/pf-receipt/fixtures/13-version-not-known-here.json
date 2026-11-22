@@ -1,0 +1,41 @@
+{
+  "name": "13-version-not-known-here",
+  "note": "The receipt names a version and this server's version is not known: not enough to tell.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl",
+      "version": "3.0.7-1"
+    },
+    "observedAt": "2026-11-20T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "asset": {
+    "kind": "server",
+    "account": "sample-lab",
+    "region": "ap-southeast-1",
+    "name": "sample-server-a"
+  },
+  "expect": {
+    "parse": "ok",
+    "binding": "not-enough",
+    "historical": false
+  }
+}

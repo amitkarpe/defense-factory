@@ -1,0 +1,44 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "PF proof receipt, version 1",
+  "type": "object",
+  "required": ["version", "source", "cves", "target", "observedAt", "proof", "remediation", "evidenceRef"],
+  "properties": {
+    "version": { "const": 1 },
+    "source": {
+      "type": "object",
+      "required": ["product", "repository", "commit"],
+      "properties": { "product": { "const": "PF" }, "repository": { "type": "string", "pattern": "\\S", "maxLength": 200 }, "commit": { "type": "string", "pattern": "\\S", "maxLength": 200 } }
+    },
+    "cves": { "type": "array", "minItems": 1, "maxItems": 50, "uniqueItems": true, "items": { "type": "string", "pattern": "^CVE-[0-9]{4}-[0-9]{4,7}$" } },
+    "target": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "account", "region", "name"],
+          "properties": {
+            "kind": { "const": "server" }, "account": { "type": "string", "pattern": "\\S", "maxLength": 64 }, "region": { "type": "string", "pattern": "\\S", "maxLength": 64 },
+            "name": { "type": "string", "pattern": "\\S", "maxLength": 128 }, "package": { "type": "string", "pattern": "\\S", "maxLength": 200 }, "version": { "type": "string", "pattern": "\\S", "maxLength": 200 }
+          }
+        },
+        {
+          "type": "object",
+          "required": ["kind", "repository", "digest"],
+          "properties": { "kind": { "const": "image" }, "repository": { "type": "string", "pattern": "\\S", "maxLength": 300 }, "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" } }
+        }
+      ]
+    },
+    "observedAt": { "type": "string", "format": "date-time" },
+    "proof": { "enum": ["positive", "negative", "inconclusive"] },
+    "remediation": {
+      "type": "object",
+      "required": ["state"],
+      "properties": { "state": { "enum": ["fixed", "not-fixed", "unknown"] }, "at": { "type": "string", "format": "date-time" } }
+    },
+    "evidenceRef": { "type": "string", "pattern": "\\S", "maxLength": 300 },
+    "kev": { "enum": ["yes", "no", "unknown"] },
+    "kevRevision": { "type": "string", "pattern": "\\S", "maxLength": 200 },
+    "epss": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+    "epssDay": { "type": "string", "format": "date" }
+  }
+}

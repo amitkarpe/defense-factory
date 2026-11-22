@@ -1,0 +1,25 @@
+{
+  "name": "20-refused-impossible-date",
+  "note": "A date that does not exist (30 February) is refused, not moved to March.",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "observedAt": "2026-02-30T04:00:00Z",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "expect": {
+    "parse": "refused"
+  }
+}
