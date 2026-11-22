@@ -2,7 +2,7 @@
 // claim more than the table says.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXPOSURE_LIMITS, exposureFromRun, unownedOf, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
+import { EXPOSURE_LIMITS, exposureFromRun, isIp, unownedOf, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
 
 const TABLE = [
   `tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1200,fd=3))`,
@@ -171,4 +171,16 @@ test("listeners with no known owner are counted apart, never dropped", () => {
   if (!r.ok) return;
   assert.deepEqual(unownedOf(r.listeners).map((l) => [l.process, l.port]), [["python3", 8080]]);
   assert.deepEqual(listenersOf(r.listeners, "openssh-server").map((l) => l.port), [22]);
+});
+
+// Goal J M4: the page bundles exposure.ts, so it may not import node:net. isIp must agree with node's own isIP on real and odd addresses.
+test("isIp agrees with node:net isIP", async () => {
+  const { isIP } = await import("node:net");
+  const cases = ["0.0.0.0", "127.0.0.1", "172.31.44.127", "255.255.255.255", "256.1.1.1", "1.2.3", "01.2.3.4", "1.2.3.4.5", "::", "::1", "fe80::4ff:f9ff:fe09:1011", "2001:db8::", "2001:db8:0:0:0:0:0:1", "1:2:3:4:5:6:7:8", "1:2:3:4:5:6:7:8:9", "1::2::3", ":::", "::ffff:1.2.3.4", "::ffff:0.0.0.0", "::ffff:1.2.3.256", "1:2:3:4:5:6:1.2.3.4", "1:2:3:4:5:6:7:1.2.3.4", "g::1", "12345::1", "", "*", "abc", "1.2.3.4:5", "::1.2.3.4"];
+  for (const c of cases) assert.equal(isIp(c), isIP(c) !== 0, `isIp(${JSON.stringify(c)})`);
+});
+
+test("exposure.ts imports no node: module (the console page bundles it; the live page went blank on node:net)", async () => {
+  const { readFileSync } = await import("node:fs");
+  assert.doesNotMatch(readFileSync(new URL("./exposure.ts", import.meta.url), "utf8"), /from\s+["']node:/);
 });
