@@ -117,3 +117,12 @@ test("a process name with spaces is read; two owners for one process id are refu
   const same = parseListeners(["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"a\",pid=5,fd=3))", "OWNER 5 pkga", "OWNER 5 pkga", "END 1"].join("\n"));
   assert.ok(same.ok);
 });
+
+test("a scoped IPv6 address reads; one pid under two names is refused (Codex P2s round 8 on #562)", () => {
+  const r = parseListeners(["tcp LISTEN 0 128 [fe80::1]%eth0:443 [::]:* users:((\"app\",pid=5,fd=3))", "OWNER 5 mypkg", "END 1"].join("\n"));
+  assert.ok(r.ok);
+  if (r.ok) assert.deepEqual([r.listeners[0].address, r.listeners[0].scope], ["fe80::1", "address"]);
+  const bad = ["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"a\",pid=5,fd=3))", "tcp LISTEN 0 128 0.0.0.0:81 0.0.0.0:* users:((\"b\",pid=5,fd=3))", "END 2"].join("\n");
+  assert.ok(!parseListeners(bad).ok);
+  assert.ok(!parseListeners(["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"a\",pid=5,fd=3),(\"b\",pid=5,fd=4))", "END 1"].join("\n")).ok);
+});

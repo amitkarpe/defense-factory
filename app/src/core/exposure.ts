@@ -33,6 +33,7 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
   const owners = new Map<number, string>();
   const listeners: Listener[] = [];
   let rows = 0;
+  const names = new Map<number, string>();
   for (const line of lines.slice(0, -1)) {
     const o = /^OWNER (\d{1,8}) ([A-Za-z0-9._+-]{1,128})$/.exec(line);
     if (o) {
@@ -44,6 +45,12 @@ export function parseListeners(text: string): { ok: true; listeners: Listener[] 
     const row = parseRow(line);
     if (!row) return { ok: false, message: "A line of the socket table was not understood. Not read." };
     rows++;
+    // One process id has one name in one snapshot: a different name for the same id is a mixed or stale table, refused (Codex P2 round 8 on #562).
+    for (const l of row) {
+      if (l.pid === undefined) continue;
+      if (names.has(l.pid) && names.get(l.pid) !== l.process) return { ok: false, message: "The socket table gives one process two names. Not read." };
+      names.set(l.pid, l.process);
+    }
     listeners.push(...row);
   }
   if (rows !== Number(end[1])) return { ok: false, message: "The socket table has fewer rows than its end line says, so it was cut. Not read." };
@@ -62,7 +69,7 @@ function parseRow(line: string): Listener[] | null {
   if (at < 1) return null;
   const port = Number(local.slice(at + 1));
   if (!/^\d{1,5}$/.test(local.slice(at + 1)) || port < 1 || port > 65535) return null;
-  const address = local.slice(0, at).replace(/^\[(.*)\]$/, "$1").replace(/%[A-Za-z0-9._-]+$/, "");
+  const address = local.slice(0, at).replace(/%[A-Za-z0-9._-]+$/, "").replace(/^\[(.*)\]$/, "$1");
   // A real address (or the wildcard "*") only: corrupt text is refused, never given a scope (Codex P2 round 3 on #562).
   if (address !== "*" && isIP(address) === 0) return null;
   // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
