@@ -5,6 +5,7 @@
 // The bridge checks the facts again (app/src/core/explainfacts.ts): a fixed list of keys, three known kinds, short text.
 import type { MissingPatch, PatchState } from '../../app/src/core/patching.ts';
 import type { Reading } from './explain.ts';
+import { CALL_LIMITS, callLine, type CallAnswer } from '../../app/src/core/call.ts';
 
 /** The fixed facts of one row. The same shape as a notice row's (`aiFacts`); only `kind` tells which row it is. */
 export interface RowFacts {
@@ -36,7 +37,12 @@ const count = (n: number, word: string) =>
   `${n} ${word}${n === 1 ? '' : /(ch|sh|s|x)$/.test(word) ? 'es' : 's'}`;
 
 /** One missing patch (a scanner finding). */
-export function findingRow(m: MissingPatch, installOffered: boolean): ExplainableRow {
+/** `extra`: Goal G (#545), the call and the intel line of this row. The AI repeats them with their sources; it cannot change them. */
+export function findingRow(
+  m: MissingPatch,
+  installOffered: boolean,
+  extra?: { call: CallAnswer | null; intel: string },
+): ExplainableRow {
   const severity = m.severity || (m.security ? 'Security' : 'Other');
   const cves = m.cves.join(', ');
   const n = m.servers.length;
@@ -45,11 +51,13 @@ export function findingRow(m: MissingPatch, installOffered: boolean): Explainabl
     `${m.name} is not installed on ${count(n, 'server')}: ${m.servers.join(', ') || 'none'}.`,
   ];
   if (cves) what.push(`The patch fixes ${cves}.`);
+  if (extra?.intel) what.push(`Exploit intel: ${extra.intel}.`);
+  if (extra?.call) what.push(`Call: ${callLine(extra.call)}`, CALL_LIMITS);
   return {
     facts: {
       kind: 'scanner finding',
       name: clip(`${m.name} ${m.version}`),
-      state: clip(severity),
+      state: clip(extra?.call ? `${severity}. ${callLine(extra.call)}` : severity),
       rows_read: 1,
       servers_needing_fix: n,
       servers_fixed: 0,

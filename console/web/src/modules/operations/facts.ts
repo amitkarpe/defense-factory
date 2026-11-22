@@ -1,6 +1,7 @@
 // What every Operations page shows (docs/foundation/M4.md): number tiles and panels of rows, from the old card's
 // answer. Pure: the card files make these facts, and Card.tsx draws them. No page counts again.
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
+import type { Call } from '../../../../../app/src/core/call.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
 export type Tone = 'plain' | 'info' | 'ok' | 'warn' | 'danger';
@@ -40,6 +41,8 @@ export interface Row {
   ticked?: boolean;
   /** Goal F, M6: the row can be explained (its fixed facts and its plain reading). The page adds an Explain button. */
   explain?: ExplainableRow;
+  /** Goal G (#545): the call on this row, so the page can filter by it. */
+  call?: Call;
 }
 export interface PanelFacts {
   title: string;
@@ -50,6 +53,8 @@ export interface PanelFacts {
 /** One page. `empty`: nothing to show at all (no server runs), said in place of the tiles. */
 export interface CardFacts {
   summary: string;
+  /** Goal G (#545): lines under the summary when rows carry a call: the age of the evidence, what is not assessed, what was read. */
+  callNote?: string[];
   tiles: Fact[];
   panels: PanelFacts[];
   running: boolean;

@@ -1,4 +1,5 @@
 // The Notice module's rows (docs/foundation/M2.md, slice 4). Shared by the server and the page.
+import type { CallAnswer } from '../../app/src/core/call.ts';
 import type { CveIntel } from '../../app/src/core/intel.ts';
 
 /** One fix that a notice asks for, on the servers that need it. */
@@ -12,6 +13,8 @@ export interface NoticeFix {
   critical: string;
   /** Goal G (#545): the CISA list and EPSS for each CVE number of this fix. A source that was not read says so; it is never "not listed". */
   intel?: CveIntel[];
+  /** Goal G (#545): Patch now, Plan, or Defer for now (rule version 1), with its reason. Absent: no call could be made. */
+  call?: CallAnswer;
 }
 
 export type NoticeState = 'fixes' | 'nothing' | 'person';

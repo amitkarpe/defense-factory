@@ -24,6 +24,20 @@ for (const look of ['light', 'dark'] as const) {
     await expect(missing.getByText('sample-openssl 3.0.9-1')).toBeVisible();
     // Goal G M1 (#545): the CISA list and EPSS on each patch row (MOCK shows invented fixture numbers).
     await expect(missing).toContainText('On the CISA list since 12 Oct 2026 · EPSS 58%');
+    // Goal G M2 (#545): a call on every row with its reason, the age of the evidence, the limits, and a filter by call.
+    await expect(missing).toContainText('Patch now: SAMPLE-CVE');
+    await expect(page.getByTestId('call-note')).toContainText(
+      'CISA list 2026.11.19 read 21 Nov 2026 22:30 UTC',
+    );
+    await expect(page.getByTestId('call-note')).toContainText('Network exposure not assessed');
+    await expect(page.getByTestId('call-note')).toContainText('not deferred or resolved');
+    await expect(missing).toContainText('Defer for now: Not on the CISA list');
+    await expect(missing).toContainText('Review within 7 days');
+    await page.locator('[data-call-filter="defer"]').click();
+    await expect(missing.getByText('sample-sudo 1.9.15-1')).toBeVisible();
+    await expect(missing.getByText('sample-kernel 6.1.50-2')).toHaveCount(0);
+    await page.locator('[data-call-filter="all"]').click();
+    await expect(missing.getByText('sample-kernel 6.1.50-2')).toBeVisible();
     // A reader sees no button: the commands are for ops and managers (M5).
     await expect(page.getByRole('main').getByRole('button', { name: /scan|install|approve/i })).toHaveCount(
       0,

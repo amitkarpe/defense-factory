@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { ExplainRow } from './ExplainRow.tsx';
 import type { Card } from '../../../../contract/operations.ts';
+import { CALL_WORDS, type Call } from '../../../../../app/src/core/call.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import {
   Actions,
@@ -21,6 +22,7 @@ import {
   ImageIcon,
   ItemList,
   Lead,
+  LeadNote,
   NotCheckedIcon,
   OldIcon,
   Panel,
@@ -60,6 +62,8 @@ const ICONS: Record<IconName, Icon> = {
   fn: FunctionIcon,
   notChecked: NotCheckedIcon,
 };
+/** The order of the call filter buttons: the most urgent first. */
+const CALL_ORDER: Call[] = ['patch-now', 'investigate', 'plan', 'defer'];
 /** How often a page reads its card again while work runs on the old page. */
 export const AGAIN_MS = 5000;
 const withTime = (rows: Row[]) =>
@@ -89,7 +93,9 @@ export function cardView<A>(
       // The fixes a person ticked on this page (row 41). Empty: every row is as the card shows it, also after a reload.
       [on, setOn] = useState<Record<string, boolean>>({}),
       // The row whose Explain drawer is open (Goal F, M6): the clicked row itself. Two rows may share an id (two versions of one package).
-      [explaining, setExplaining] = useState<Row | null>(null);
+      [explaining, setExplaining] = useState<Row | null>(null),
+      // Goal G (#545): show only the rows of one call. Rows with no call are never hidden.
+      [callFilter, setCallFilter] = useState<Call | 'all'>('all');
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -155,31 +161,41 @@ export function cardView<A>(
     const panel = (p: PanelFacts) => (
       <Panel key={p.title} title={p.title} hint={p.hint}>
         <ItemList
-          rows={withTime(p.rows).map((r) => ({
-            ...r,
-            ...(r.explain
-              ? {
-                  act: {
-                    text: 'Explain',
-                    label: `Explain ${r.title}`,
-                    onClick: () => setExplaining(r),
-                  },
-                }
-              : {}),
-            ...(tickOf(r) === undefined
-              ? {}
-              : {
-                  tick: {
-                    label: r.title,
-                    checked: tickOf(r)!,
-                    onChange: (next: boolean) => setOn((was) => ({ ...was, [r.id]: next })),
-                  },
-                }),
-          }))}
+          rows={withTime(p.rows.filter((r) => callFilter === 'all' || !r.call || r.call === callFilter)).map(
+            (r) => ({
+              ...r,
+              ...(r.explain
+                ? {
+                    act: {
+                      text: 'Explain',
+                      label: `Explain ${r.title}`,
+                      onClick: () => setExplaining(r),
+                    },
+                  }
+                : {}),
+              ...(tickOf(r) === undefined
+                ? {}
+                : {
+                    tick: {
+                      label: r.title,
+                      checked: tickOf(r)!,
+                      onChange: (next: boolean) => setOn((was) => ({ ...was, [r.id]: next })),
+                    },
+                  }),
+            }),
+          )}
           empty={p.empty}
         />
       </Panel>
     );
+    // Goal G (#545): the rows that carry a call are counted for the filter buttons.
+    const called = f.panels.flatMap((p) => p.rows).filter((r) => r.call);
+    const callCounts = called.length
+      ? ({
+          all: called.length,
+          ...Object.fromEntries(CALL_ORDER.map((c) => [c, called.filter((r) => r.call === c).length])),
+        } as Record<Call | 'all', number>)
+      : null;
     const [first, second, ...rest] = f.panels;
     const commands = (options.commands?.(answer, chosen) ?? []).filter((c) => kit.may(c.action));
     const run = async (c: CardCommand) => {
@@ -201,6 +217,22 @@ export function cardView<A>(
         <Lead>
           {from} {f.summary}
         </Lead>
+        {f.callNote && <LeadNote lines={f.callNote} />}
+        {callCounts && (
+          <Actions>
+            {(['all', ...CALL_ORDER] as const).map((c) => (
+              <Button
+                key={c}
+                look={callFilter === c ? 'primary' : 'plain'}
+                aria-pressed={callFilter === c}
+                data-call-filter={c}
+                onClick={() => setCallFilter(c)}
+              >
+                {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
+              </Button>
+            ))}
+          </Actions>
+        )}
         {f.running && (
           <Banner tone="warn" icon={WaitsIcon}>
             Work is running. This page follows it to its end.

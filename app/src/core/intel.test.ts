@@ -1,7 +1,7 @@
 // Goal G, milestone 1 (#545): the exploit intel of a CVE number. Pure; the feeds are fixtures. A source that was not read is never "not listed" or 0.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { cleanCves, cvesOf, dayText, epssPercent, epssText, epssUrl, intelFor, intelLine, kevText, parseEpss, parseKev, readIntelList, intelOfCves, intelSummary, EPSS_BATCH } from "./intel.ts";
+import { cleanCves, cvesOf, dayText, epssPercent, epssText, epssUrl, intelFor, intelLine, kevText, parseEpss, parseKev, readIntelList, intelOfCves, intelSummary, intelAgeLine, EPSS_BATCH } from "./intel.ts";
 
 const EPSS = { status: "OK", "status-code": 200, total: 2, data: [
   { cve: "CVE-2024-3094", epss: "0.86", percentile: "0.9941", date: "2026-11-21" },
@@ -105,4 +105,11 @@ test("old evidence may only raise concern: an old 'not listed' or an old score u
   assert.equal(got[0].epss.state, "scored");
   assert.equal(got[1].epss.state, "not-read");
   assert.equal(got[2].epss.state, "scored");
+});
+
+test("intelAgeLine says what was read, when, and from where; nothing is never a green line", () => {
+  assert.equal(intelAgeLine(undefined), "Exploit intel: not read.");
+  const line = intelAgeLine({ kev: { revision: "2026.11.19", readAt: "2026-11-22T01:20:00.000Z", fromCache: true, ok: true }, epss: { readAt: "2026-11-22T01:20:00.000Z", fromCache: false, ok: false } });
+  assert.equal(line, "Exploit intel: CISA list 2026.11.19 read 22 Nov 2026 01:20 UTC (from cache); EPSS read 22 Nov 2026 01:20 UTC, partly not read.");
+  assert.match(intelAgeLine({ kev: { readAt: null, fromCache: false, ok: false }, epss: { readAt: null, fromCache: false, ok: false } }), /CISA list not read; EPSS not read/);
 });
