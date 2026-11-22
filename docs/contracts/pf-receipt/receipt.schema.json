@@ -39,6 +39,6 @@
     "kev": { "enum": ["yes", "no", "unknown"] },
     "kevRevision": { "type": "string" },
     "epss": { "type": ["number", "null"], "minimum": 0, "maximum": 1 },
-    "epssDay": { "type": "string" }
+    "epssDay": { "type": "string", "format": "date" }
   }
 }

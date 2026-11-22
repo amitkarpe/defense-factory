@@ -45,8 +45,10 @@ test("proofreceipt.ts imports no node: module (the page bundles it)", () => {
 });
 test("a time without a zone, or an hour or day that does not exist, is refused; a plain day is read", () => {
   const base = fixtures[0].receipt;
-  for (const bad of ["2026-02-30T04:00:00Z", "2026-13-01T04:00:00Z", "2026-11-20T25:00:00Z", "2026-11-20T04:00:00", "2026-11-20T04:00:00+25:00"])
+  for (const bad of ["2026-02-30T04:00:00Z", "2026-13-01T04:00:00Z", "2026-11-20T25:00:00Z", "2026-11-20T04:00:00", "2026-11-20T04:00:00+25:00", "2026-11-20"])
     assert.equal(parseReceipt({ ...base, observedAt: bad }).ok, false, bad);
   assert.equal(parseReceipt({ ...base, observedAt: "2028-02-29T04:00:00.5+08:00" }).ok, true);
   assert.equal(parseReceipt({ ...base, epssDay: "2026-11-19" }).ok, true);
+  for (const bad of ["yesterday", "2026-02-30", "2026-11-19T04:00:00Z"]) assert.equal(parseReceipt({ ...base, epssDay: bad }).ok, false, bad);
+  assert.equal(parseReceipt({ ...base, remediation: { state: "fixed", at: "2026-11-20" } }).ok, false);
 });

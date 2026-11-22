@@ -33,14 +33,18 @@ type Parsed = { ok: true; receipt: Receipt } | { ok: false; message: string };
 const no = (what: string): Parsed => ({ ok: false, message: `Receipt not read: ${what}` });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = 200): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
-/** A real calendar day, or a real RFC 3339 time with a zone (Date.parse alone would accept 2026-02-30 and move it to March). */
-const time = (v: unknown): v is string => {
-  const m = typeof v === "string" ? /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d)))?$/.exec(v) : null;
+/** A real calendar day (Date.parse alone would accept 2026-02-30 and move it to March). */
+const day = (v: unknown): v is string => {
+  const m = typeof v === "string" ? /^(\d{4})-(\d\d)-(\d\d)$/.exec(v) : null;
   if (!m) return false;
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
-  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return false;
-  if (m[4] === undefined) return true;
-  return Number(m[4]) < 24 && Number(m[5]) < 60 && Number(m[6]) < 60 && (m[8] === undefined || (Number(m[8]) < 24 && Number(m[9]) < 60));
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= new Date(Date.UTC(y, mo, 0)).getUTCDate();
+};
+/** A real RFC 3339 date-time with a zone: a day alone is not a time. */
+const time = (v: unknown): v is string => {
+  const m = typeof v === "string" ? /^(\d{4}-\d\d-\d\d)T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(?:Z|[+-](\d\d):(\d\d))$/.exec(v) : null;
+  if (!m || !day(m[1])) return false;
+  return Number(m[2]) < 24 && Number(m[3]) < 60 && Number(m[4]) < 60 && (m[5] === undefined || (Number(m[5]) < 24 && Number(m[6]) < 60));
 };
 
 export function parseReceiptText(raw: string): Parsed {
@@ -83,7 +87,7 @@ export function parseReceipt(v: unknown): Parsed {
   if (v.kev !== undefined && v.kev !== "yes" && v.kev !== "no" && v.kev !== "unknown") return no("KEV is not yes, no or unknown.");
   if (v.kevRevision !== undefined && !text(v.kevRevision)) return no("the KEV revision is not text.");
   if (v.epss !== undefined && v.epss !== null && !(typeof v.epss === "number" && v.epss >= 0 && v.epss <= 1)) return no("EPSS is not null or a number from 0 to 1.");
-  if (v.epssDay !== undefined && !time(v.epssDay)) return no("the EPSS day is not a day.");
+  if (v.epssDay !== undefined && !day(v.epssDay)) return no("the EPSS day is not a day.");
   return {
     ok: true,
     receipt: {

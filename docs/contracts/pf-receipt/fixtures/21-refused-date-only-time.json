@@ -1,0 +1,33 @@
+{
+  "name": "21-refused-date-only-time",
+  "note": "A day without a time is not a time for observedAt: refused (the contract says RFC 3339 date-time with a zone).",
+  "mock": true,
+  "receipt": {
+    "version": 1,
+    "source": {
+      "product": "PF",
+      "repository": "kcloud1/PenTest",
+      "commit": "00e167b"
+    },
+    "cves": [
+      "CVE-2026-1001"
+    ],
+    "target": {
+      "kind": "server",
+      "account": "sample-lab",
+      "region": "ap-southeast-1",
+      "name": "sample-server-a",
+      "package": "openssl",
+      "version": "3.0.7-1"
+    },
+    "observedAt": "2026-11-20",
+    "proof": "positive",
+    "remediation": {
+      "state": "not-fixed"
+    },
+    "evidenceRef": "mock://pf/run-1/exercises/ssl/transcript.txt"
+  },
+  "expect": {
+    "parse": "refused"
+  }
+}
