@@ -213,6 +213,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     agent?: string;
     answers?: NoticeAnswer[];
     intel?: unknown;
+    coverage?: unknown;
   };
   const match = a.match ?? { groups: [], needsPerson: [], notHere: [] };
   const answers = Array.isArray(a.answers) ? a.answers : [];
@@ -283,6 +284,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
       : {}),
     ...(handled.length ? { handled } : {}),
     ...(sameAs ? { sameAs } : {}),
+    ...(typeof a.coverage === 'string' && a.coverage ? { coverage: a.coverage.slice(0, 600) } : {}),
     ...(register.length ? { register } : {}),
     ...(safe.length ? { safe } : {}),
     ...(unchecked.length ? { unchecked } : {}),
@@ -312,7 +314,7 @@ export const SCAN_SOURCE_LINE = `${SCANNER_SOURCE} scan, not a notice file.`;
  */
 function readScan(name: string, text: string, order: number): NoticeRow {
   try {
-    const { items, match } = matchScan(text);
+    const { items, match, coverage } = matchScan(text);
     const critical = criticalCves(items, new Map());
     return {
       ...rowOf(
@@ -327,6 +329,7 @@ function readScan(name: string, text: string, order: number): NoticeRow {
         sampleIntel,
       ),
       source: SCAN_SOURCE_LINE,
+      coverage,
     };
   } catch (e) {
     return {

@@ -890,6 +890,10 @@ test('Notice: a Trivy scan reads as a notice, names Trivy as its source, and its
   await expect(found).toContainText('kernel → 6.1.180-225.360.amzn2023');
   await expect(found).toContainText('package not named by the scan (CVE-2026-11111)');
   await expect(found).toContainText('No fixed version exists yet.');
+  // Goal H (#551): the scanner's own totals for the whole server, and how much of it this answer holds.
+  await expect(found).toContainText(
+    'The scanner found 6,585 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,900 low, 93 unknown; 2,300 have a fix and 4,285 have none. This answer holds 4 of them; 6,581 are not in it.',
+  );
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);
   await shot(page, 'notice-scan-light');

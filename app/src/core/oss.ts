@@ -13,7 +13,14 @@ export interface OssScan {
   rows: Omit<Finding, "server">[];
   /** Findings the answer left out: a scan with no CVE asked prints at most 200 rows and says how many more there were (`oss-capped N`). 0 when none. */
   capped: number;
+  /** The scanner's own totals for the whole server (Goal H, #551), or null when the answer has no usable totals line: that is "not read", never 0. */
+  counts: OssCounts | null;
+  /** Finding rows this answer printed (the rows above merge several packages of one CVE). */
+  printed: number;
 }
+
+/** What the scanner found on the whole server, once for each CVE and package, whatever the answer holds (`oss-counts` line). */
+export interface OssCounts { distinct: number; critical: number; high: number; medium: number; low: number; unknown: number; withFix: number; noFix: number; cves: number }
 
 const SEVERITY: Record<string, Severity> = { CRITICAL: "critical", HIGH: "high", MEDIUM: "medium", LOW: "low" };
 const CVE = /^CVE-\d{4}-\d{4,7}$/;
@@ -51,7 +58,25 @@ export function parseOss(output: string): OssScan {
     byCve.set(cve, row);
   }
   const cap = lines.map((l) => /^oss-capped (\d+)$/.exec(l)).find((m) => m);
-  return { total: Number(seen[2]), rows: [...byCve.values()], capped: cap ? Number(cap[1]) : 0 };
+  return { total: Number(seen[2]), rows: [...byCve.values()], capped: cap ? Number(cap[1]) : 0, counts: readCounts(lines, Number(seen[2])), printed };
+}
+
+/** The `oss-counts` line, or null when it is missing or does not add up (the totals are then "not read"). */
+function readCounts(lines: string[], total: number): OssCounts | null {
+  const m = lines.map((l) => /^oss-counts((?: \d{1,9}){9})$/.exec(l)).find((x) => x);
+  if (!m) return null;
+  const [distinct, critical, high, medium, low, unknown, withFix, noFix, cves] = m[1].trim().split(" ").map(Number);
+  const ok = critical + high + medium + low + unknown === distinct && withFix + noFix === distinct && cves <= distinct && distinct <= total;
+  return ok ? { distinct, critical, high, medium, low, unknown, withFix, noFix, cves } : null;
+}
+
+const n = (x: number): string => x.toLocaleString("en-GB");
+/** One plain sentence for the page: what the scanner found on the server, and how much of it this answer holds. A count that was not read says so. */
+export function scanCoverage(scan: Pick<OssScan, "counts" | "printed">): string {
+  const c = scan.counts;
+  if (!c) return "The scanner's totals were not read, so how many findings this answer leaves out is not known.";
+  const left = Math.max(0, c.distinct - scan.printed);
+  return `The scanner found ${n(c.distinct)} findings (${n(c.cves)} different CVE numbers): ${n(c.critical)} critical, ${n(c.high)} high, ${n(c.medium)} medium, ${n(c.low)} low${c.unknown ? `, ${n(c.unknown)} unknown` : ""}; ${n(c.withFix)} have a fix and ${n(c.noFix)} have none. This answer holds ${n(scan.printed)} of them${left ? `; ${n(left)} are not in it` : ""}.`;
 }
 
 /** The `Cves` parameter of the command: at most 60 CVE numbers (a row is about 100 characters and Systems Manager keeps 24,000) in one run. Anything that is not a CVE number is dropped. */
@@ -111,10 +136,10 @@ export const isScan = (text: string): boolean => text.trimStart().startsWith("os
  * Sample data (Goal C, milestone 3): a scan answer as a match, the way the lab makes one from its scanner's findings.
  * Throws the scan reader's own words when the scan failed or was cut short: that is never "no finding".
  */
-export function matchScan(text: string): { items: AdvisoryItem[]; match: MatchResult } {
+export function matchScan(text: string): { items: AdvisoryItem[]; match: MatchResult; coverage: string } {
   const scan = parseOss(text);
   const items = itemsFromFindings(scan.rows);
-  return { items, match: matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER }))) };
+  return { items, match: matchFindings(items, scan.rows.map((r) => ({ ...r, server: SCAN_SERVER }))), coverage: scanCoverage(scan) };
 }
 
 /** Sample data: a scan answer is read alone, and its record is too. */

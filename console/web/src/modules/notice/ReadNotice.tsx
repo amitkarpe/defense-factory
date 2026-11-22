@@ -101,6 +101,7 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
     // LIVE (Goal 41, slice 2.2): what the old review card showed under the answers, when the bridge said it.
     ...(n.handled ?? []).map((line, i) => ({ label: `♻️ Handled before ${i + 1}`, value: line })),
     ...(n.sameAs ? [{ label: '🤖 The same notice', value: n.sameAs }] : []),
+    ...(n.coverage ? [{ label: 'Scanner coverage', value: n.coverage }] : []),
     ...(n.notHere.length ? [{ label: 'No server has', value: n.notHere.join(', ') }] : []),
     // LIVE (Goal 41, slice 2.2f): the scanner may not be finished with a server, as the old page said it.
     ...(n.behind
