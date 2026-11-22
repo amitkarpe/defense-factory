@@ -154,3 +154,22 @@ test('Receipt reader: the file is forgotten when the panel closes', async ({ pag
   await page.locator('[data-action="receipt-open"]').click();
   await expect(page.getByRole('dialog').locator('[data-part="receipt-says"]')).toHaveCount(0);
 });
+
+test('Receipt reader: a read that finishes after the panel closed does not bring the file back', async ({
+  page,
+}) => {
+  const dialog = await openReader(page);
+  // Slow the read: the page waits for the file's text, so a close can come first.
+  await page.evaluate(() => {
+    const read = File.prototype.text;
+    File.prototype.text = function (this: File) {
+      return new Promise((done) => setTimeout(() => done(read.call(this)), 600));
+    };
+  });
+  await choose(page, fixture('12-').receipt);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(900);
+  await page.locator('[data-action="receipt-open"]').click();
+  await expect(page.getByRole('dialog').locator('[data-part="receipt-says"]')).toHaveCount(0);
+  void dialog;
+});

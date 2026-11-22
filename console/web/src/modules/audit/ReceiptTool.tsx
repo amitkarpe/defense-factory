@@ -1,17 +1,20 @@
 // Goal L (#569), milestone 2: read one proof receipt from Pentest Factory (PF) in the browser and say what it says and whether it
 // is about the asset the person names. The file is read here and forgotten: nothing is stored, nothing is sent. It is context, not a call.
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Block, Button, Drawer, Fields, FileField, TextField, UploadIcon } from '../../kernel/ui/index.ts';
 import { NO_ASSET, RECEIPT_MAX_CHARS, readReceipt, type AssetFields } from './receipt.ts';
 
 export function ReceiptTool() {
   const [open, setOpen] = useState(false);
+  // Each choice and each close starts a new generation: a slower, older read never overwrites a newer choice or a closed panel.
+  const generation = useRef(0);
   const [raw, setRaw] = useState<string | null>(null);
   const [tooBig, setTooBig] = useState(false);
   const [asset, setAsset] = useState<AssetFields>(NO_ASSET);
   const reading = useMemo(() => (raw === null ? null : readReceipt(raw, asset)), [raw, asset]);
   const close = () => {
-    // The file is forgotten when the panel closes.
+    // The file is forgotten when the panel closes, and a read still in flight is dropped.
+    generation.current++;
     setOpen(false);
     setRaw(null);
     setTooBig(false);
@@ -43,13 +46,17 @@ export function ReceiptTool() {
             const file = event.target.files?.[0];
             event.currentTarget.value = '';
             if (!file) return;
+            const mine = ++generation.current;
             if (file.size > RECEIPT_MAX_CHARS) {
               setTooBig(true);
               setRaw(null);
               return;
             }
             setTooBig(false);
-            void file.text().then(setRaw, () => setRaw(''));
+            const keep = (text: string) => {
+              if (generation.current === mine) setRaw(text);
+            };
+            void file.text().then(keep, () => keep(''));
           }}
         />
         {tooBig && (
