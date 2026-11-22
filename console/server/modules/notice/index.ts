@@ -5,7 +5,13 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { NoticeFix, NoticeRow, NoticeSources, NoticeState, NoticeWatch } from '../../../contract/notice.ts';
+import type {
+  NoticeFix,
+  NoticeRow,
+  NoticeSources,
+  NoticeState,
+  NoticeWatch,
+} from '../../../contract/notice.ts';
 import { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
 export { FILES_TOO_LARGE, MAX_FILES, MAX_FILES_BYTES, TOO_MANY_FILES } from '../../../contract/notice.ts';
 import {
@@ -108,10 +114,16 @@ const rowOf = (
     };
   });
   // Goal H (#551): a finding with no fixed version gets the call "No fix yet: watch", most severe first. It is never a patch to apply.
-  const sevRank = (s?: string): number => ['critical', 'high', 'medium', 'low', 'unknown'].indexOf(s ?? 'unknown');
+  const sevRank = (s?: string): number =>
+    ['critical', 'high', 'medium', 'low', 'unknown'].indexOf(s ?? 'unknown');
   const unfixed = needs
     .filter((p) => p.noFix)
-    .sort((a, b) => sevRank(a.severity) - sevRank(b.severity) || a.pkg.localeCompare(b.pkg) || a.server.localeCompare(b.server));
+    .sort(
+      (a, b) =>
+        sevRank(a.severity) - sevRank(b.severity) ||
+        a.pkg.localeCompare(b.pkg) ||
+        a.server.localeCompare(b.server),
+    );
   const watch: NoticeWatch[] = unfixed.slice(0, WATCH_MAX).map((p) => {
     const intel = intelOf(p.cves);
     const severity = p.severity ?? 'unknown';
@@ -121,7 +133,12 @@ const rowOf = (
       cves: p.cves.join(', '),
       severity,
       intel,
-      call: callFor({ affected: 'yes', hasFix: false, severity: severity === 'unknown' ? '' : severity, intel }) as CallAnswer,
+      call: callFor({
+        affected: 'yes',
+        hasFix: false,
+        severity: severity === 'unknown' ? '' : severity,
+        intel,
+      }) as CallAnswer,
     };
   });
   const state: NoticeState =
@@ -141,7 +158,9 @@ const rowOf = (
     notHere,
     problems,
     person,
-    ...(watch.length ? { watch, ...(unfixed.length > watch.length ? { watchTotal: unfixed.length } : {}) } : {}),
+    ...(watch.length
+      ? { watch, ...(unfixed.length > watch.length ? { watchTotal: unfixed.length } : {}) }
+      : {}),
   };
 };
 

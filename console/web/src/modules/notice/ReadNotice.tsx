@@ -94,7 +94,14 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       label: `No fix yet ${i + 1} · ${w.severity}`,
       value: `${w.pkg} on ${w.server} (${w.cves}). ${callLine(w.call)}`,
     })),
-    ...(n.watchTotal ? [{ label: 'No fix yet, more', value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed.` }] : []),
+    ...(n.watchTotal
+      ? [
+          {
+            label: 'No fix yet, more',
+            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed.`,
+          },
+        ]
+      : []),
     // Pilot mode (Goal 41): the four answers of the notice, as the old pilot page counted them.
     ...(n.answers
       ? [

@@ -225,16 +225,16 @@ export function cardView<A>(
             {(['all', ...CALL_ORDER] as const)
               .filter((c) => c !== 'no-fix' || callCounts['no-fix'] > 0) // Goal H: a button for "No fix yet: watch" only when a row has it
               .map((c) => (
-              <Button
-                key={c}
-                look={callFilter === c ? 'primary' : 'plain'}
-                aria-pressed={callFilter === c}
-                data-call-filter={c}
-                onClick={() => setCallFilter(c)}
-              >
-                {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
-              </Button>
-            ))}
+                <Button
+                  key={c}
+                  look={callFilter === c ? 'primary' : 'plain'}
+                  aria-pressed={callFilter === c}
+                  data-call-filter={c}
+                  onClick={() => setCallFilter(c)}
+                >
+                  {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
+                </Button>
+              ))}
           </Actions>
         )}
         {f.running && (
