@@ -70,8 +70,6 @@ export interface RunOptions {
 }
 
 export const NOT_STARTED = "Not started, because an earlier fix did not complete.";
-/** True when a result is final and not a confirmed fix. */
-export const isProblem = (r: TargetResult) => r.status === "not-fixed" || r.status === "needs-person";
 
 export const DEFAULT_MAX_CHECKS = 3;
 

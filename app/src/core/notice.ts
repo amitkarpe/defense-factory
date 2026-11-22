@@ -176,28 +176,6 @@ export function answersFor(files: { file: string; items: AdvisoryItem[]; summary
 /** The items that need a person, from one dropped file (or from no file the page can name: `file` is ""). */
 export interface PersonSource { file: string; people: PersonItem[]; owned: RegisterRow[] }
 
-/**
- * The "Needs a person" lines, by the file they came from (validation #80/1). With several mails or notices in one drop,
- * each file's lines sit under its own name, so a reader never takes a line of one mail as part of another.
- * A line goes under the file that has its CVE and names its package or product; else under the first file that has its CVE,
- * then under the first that names it. A line that no file names goes under "".
- */
-export function personBySource(answers: NoticeAnswer[], people: PersonItem[], owned: RegisterRow[]): PersonSource[] {
-  const named = answers.map((a) => ({ file: a.file, names: new Set([...(a.items ?? []).map((i) => i.pkg.toLowerCase()), ...a.rows.map((r) => r.name.toLowerCase())]),
-    cves: new Set([...(a.items ?? []).map((i) => i.cve), ...a.rows.flatMap((r) => r.cves)]) }));
-  const out = new Map<string, PersonSource>(answers.map((a) => [a.file, { file: a.file, people: [], owned: [] }]));
-  const source = (names: string[], cves: string[]) => {
-    const hasName = (n: (typeof named)[number]) => names.some((x) => n.names.has(x.toLowerCase()));
-    const hasCve = (n: (typeof named)[number]) => cves.some((c) => n.cves.has(c));
-    return (named.find((n) => hasCve(n) && hasName(n)) ?? named.find(hasCve) ?? named.find(hasName))?.file ?? "";
-  };
-  const at = (file: string) => out.get(file) ?? out.set(file, { file, people: [], owned: [] }).get(file)!;
-  for (const p of people) at(source([p.pkg], p.cves)).people.push(p);
-  for (const r of owned) at(source([r.name, ...r.names, ...(r.product ? [r.product] : [])], r.cves)).owned.push(r);
-  const groups = [...out.values()].filter((g) => g.people.length || g.owned.length);
-  return [...groups.filter((g) => g.file), ...groups.filter((g) => !g.file)];
-}
-
 /** How many lines of each outcome a drop has, over all its files. The same line in two files counts once. */
 export function countOutcomes(answers: NoticeAnswer[]): Record<Outcome, number> {
   const seen = new Set<string>();

@@ -76,8 +76,6 @@ function fresh(): Sample {
   };
 }
 let S = fresh();
-/** Back to the start: the sample log was cleared. */
-export const resetSampleOps = (): void => { S = fresh(); jobs.clear(); kindOf.clear(); };
 
 // ---------- jobs: a job shows "running" on the first look and is done on the second ----------
 

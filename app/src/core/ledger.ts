@@ -285,20 +285,6 @@ const KEY = "defense-factory.ledger.v1";
 /** The person of the page's own log, which only sample data writes (the lab bridge names its own people). Also the proof page's fallback for a sample proof with no approver. */
 export const OPERATOR = SAMPLE_ENGINEER;
 
-/**
- * One line for the proof: the disk snapshots from before the fix, and what became of them (validation #75/5).
- * Empty when none was taken, and on a proof from before this line existed.
- */
-export function snapshotLine(p: Pick<Proof, "snapshotsTaken" | "snapshotsDeleted" | "undo">): string {
-  const taken = p.snapshotsTaken ?? 0;
-  if (!taken) return "";
-  const head = `📸 Before the fix, a snapshot of the disk was taken on ${plural(taken, "server")}.`;
-  if (p.snapshotsDeleted === undefined) return `${head} ${taken === 1 ? "It is" : "They are"} kept while a roll-back is open.`;
-  if (p.snapshotsDeleted < taken) return `${head} ${p.snapshotsDeleted} of ${taken} ${p.snapshotsDeleted === 1 ? "was" : "were"} deleted. A person checks the rest; the cost check lists them.`;
-  const why = (p.undo ?? []).some((u) => u.state === "done") ? "The roll-back is done" : "No roll-back was needed";
-  return `${head} ${why}, so ${taken === 1 ? "it was" : "they were"} deleted.`;
-}
-
 /** Lines that record no approval: reading files, and checks that change nothing. */
 export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "explained", "deferred", "deferral-ended", "patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
 /** The name the bridge gives the actor of a lab test. With a people list: "TEST approval by agent, as <person>". */
@@ -334,10 +320,6 @@ export function updateEntry(store: Store, id: string, patch: Partial<Pick<Ledger
   const next = readLedger(store).map((e) => (e.id === id ? { ...e, ...patch } : e));
   try { store.setItem(KEY, JSON.stringify(next)); } catch { /* storage full or blocked: the page still works */ }
   return next;
-}
-
-export function clearLedger(store: Store): void {
-  try { store.removeItem(KEY); } catch { /* nothing to clear */ }
 }
 
 const NUMBER_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

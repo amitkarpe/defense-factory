@@ -227,7 +227,6 @@ export function madeText(results: Pick<RuleFixResult, "status" | "resource">[]):
 
 /** On sample data the headline says "(sample)" and not "Prowler checked again": Prowler did not run. */
 export function ruleOutcome(proof: Pick<RuleProof, "results" | "rows"> & { doer?: string }): string {
-  const done = proof.results.filter((r) => r.status === "fixed").length;
 
   const picked = proof.rows.filter((r) => r.picked);
   const pass = picked.filter((r) => r.after === "PASS").length;
