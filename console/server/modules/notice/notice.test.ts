@@ -164,3 +164,57 @@ test('LIVE: a product name with spaces stays, and a relative or Windows path is 
     ['GitLab Runner', 'a product', 'a product'],
   );
 });
+
+// Goal G M1 (#545): each fix carries the CISA list and EPSS of its CVE numbers.
+const GROUP = {
+  id: 'g1',
+  pkg: 'openssl',
+  fixedVersion: '3.2.2-1',
+  urgency: 'soon',
+  cves: ['CVE-2025-1111', 'CVE-2025-2222'],
+  servers: [{ name: 'worker1' }],
+  why: '',
+};
+
+test('LIVE: the intel of the bridge reaches each fix; a CVE it did not read is "not read", never "not listed"', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 2,
+    match: { groups: [GROUP], notHere: [], needsPerson: [] },
+    intel: [
+      {
+        cve: 'CVE-2025-1111',
+        kev: { state: 'listed', since: '2025-09-04' },
+        epss: { state: 'scored', score: 0.43, percentile: 0.98, date: '2026-11-21' },
+      },
+      { cve: 'CVE-2025-9999', kev: { state: 'not-listed' }, epss: { state: 'no-score' } }, // not a CVE of this fix
+    ],
+  });
+  const intel = row.fixes[0].intel ?? [];
+  assert.deepEqual(
+    intel.map((i) => i.cve),
+    ['CVE-2025-1111', 'CVE-2025-2222'],
+  );
+  assert.equal(intel[0].kev.state, 'listed');
+  assert.deepEqual(intel[1], {
+    cve: 'CVE-2025-2222',
+    kev: { state: 'not-read' },
+    epss: { state: 'not-read' },
+  });
+});
+
+test('LIVE: an older bridge with no intel list leaves every source "not read"', () => {
+  const row = fromBridge('lab.csv', {
+    itemCount: 1,
+    match: { groups: [GROUP], notHere: [], needsPerson: [] },
+  });
+  assert.ok(
+    (row.fixes[0].intel ?? []).every((i) => i.kev.state === 'not-read' && i.epss.state === 'not-read'),
+  );
+});
+
+test('MOCK: the sample notices show fixture intel on every fix, and one is on the CISA list', () => {
+  const rows = sampleNotices().map((f, order) => readNotice(f.name, f.text, order));
+  const fixes = rows.flatMap((r) => r.fixes);
+  assert.ok(fixes.length > 0 && fixes.every((f) => f.intel && f.intel.length === f.cves.split(', ').length));
+  assert.ok(fixes.some((f) => f.intel?.some((i) => i.cve === 'CVE-2026-14457' && i.kev.state === 'listed')));
+});

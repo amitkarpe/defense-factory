@@ -2,6 +2,7 @@
 // A server that was never scanned is "Not checked", never green: a scan that did not run is no all-clear.
 import type { Patching } from '../../../../contract/operations.ts';
 import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
+import { intelOfCves, intelSummary, readIntelList } from '../../../../../app/src/core/intel.ts';
 import { showSchedule } from '../../../../../app/src/core/patching.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import {
@@ -104,10 +105,13 @@ export function patchingFacts(p: Patching, now = new Date()): CardFacts & { chec
     ...(s.operation && s.at ? { at: s.at } : {}),
     explain: serverRow(s, installOffered(p)),
   }));
+  const by = readIntelList(p.intel);
   const patches: Row[] = p.missing.map((m) => ({
     id: `${m.name} ${m.version}`,
     title: `${m.name} ${m.version}`,
-    text: [m.servers.join(', '), m.cves.join(', ')].filter(Boolean).join(' · '),
+    text: [m.servers.join(', '), m.cves.join(', '), intelSummary(intelOfCves(m.cves, by))]
+      .filter(Boolean)
+      .join(' · '),
     badge: { text: m.severity || (m.security ? 'Security' : 'Other'), tone: SEVERITY[m.severity] ?? 'plain' },
     explain: findingRow(m, installOffered(p)),
   }));

@@ -12,6 +12,7 @@ import {
 import { MAX_BYTES } from '../../../../../app/src/core/advisory.ts';
 import { advisoryUrl } from '../../../../../app/src/core/alas.ts';
 import { osvUrl } from '../../../../../app/src/core/osv.ts';
+import { intelSummary } from '../../../../../app/src/core/intel.ts';
 import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
 import { addChosen, fileAsNotice, type ChosenFile } from './files.ts';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
@@ -76,12 +77,16 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
     ...(n.source ? [{ label: 'Source', value: n.source }] : []),
     { label: n.source ? 'Rows read (one per CVE)' : 'Rows read', value: String(n.items) },
     { label: 'Servers that need a fix', value: String(n.servers) },
-    ...n.fixes.map((f, i) => ({
-      label: `Fix ${i + 1} · ${f.urgency}`,
-      // A critical fix says so, and that it needs two approvals (G41 slice 2.3a): the old review card's warning,
-      // before a person records or asks for anything.
-      value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical} It needs two approvals.` : ''}`,
-    })),
+    ...n.fixes.flatMap((f, i) => [
+      {
+        label: `Fix ${i + 1} · ${f.urgency}`,
+        // A critical fix says so, and that it needs two approvals (G41 slice 2.3a): the old review card's warning,
+        // before a person records or asks for anything.
+        value: `${f.pkg} → ${f.fixedVersion} on ${f.servers} server${f.servers === 1 ? '' : 's'} (${f.cves})${f.critical ? `. ${f.critical} It needs two approvals.` : ''}`,
+      },
+      // Goal G (#545): is it used by attackers (CISA list) and how likely is an attack (EPSS)? A source that was not read says so.
+      ...(f.intel?.length ? [{ label: `Exploit intel ${i + 1}`, value: intelSummary(f.intel) }] : []),
+    ]),
     // Pilot mode (Goal 41): the four answers of the notice, as the old pilot page counted them.
     ...(n.answers
       ? [

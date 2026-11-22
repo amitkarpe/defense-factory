@@ -1,4 +1,5 @@
 // The Notice module's rows (docs/foundation/M2.md, slice 4). Shared by the server and the page.
+import type { CveIntel } from '../../app/src/core/intel.ts';
 
 /** One fix that a notice asks for, on the servers that need it. */
 export interface NoticeFix {
@@ -9,6 +10,8 @@ export interface NoticeFix {
   cves: string;
   /** Why it is critical. Empty when it is not. */
   critical: string;
+  /** Goal G (#545): the CISA list and EPSS for each CVE number of this fix. A source that was not read says so; it is never "not listed". */
+  intel?: CveIntel[];
 }
 
 export type NoticeState = 'fixes' | 'nothing' | 'person';

@@ -38,6 +38,8 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
+import { intelOfCves, readIntelList, type CveIntel } from '../../../../app/src/core/intel.ts';
+import { sampleIntel } from '../../../../app/src/core/intelsample.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { sampleHandled } from '../../../../app/src/core/memory.ts';
 import { pilotMatch } from '../../../../app/src/core/pilot.ts';
@@ -75,6 +77,7 @@ const rowOf = (
   problems: string[],
   person: string[],
   critical: (g: FixGroup) => string,
+  intelOf: (cves: string[]) => CveIntel[],
 ): NoticeRow => {
   const fixes: NoticeFix[] = groups.map((g) => ({
     pkg: g.pkg,
@@ -83,6 +86,7 @@ const rowOf = (
     servers: g.servers.length,
     cves: g.cves.join(', '),
     critical: critical(g),
+    intel: intelOf(g.cves),
   }));
   const state: NoticeState =
     (!items && problems.length) || (!fixes.length && person.length)
@@ -194,6 +198,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     match?: MatchResult;
     agent?: string;
     answers?: NoticeAnswer[];
+    intel?: unknown;
   };
   const match = a.match ?? { groups: [], needsPerson: [], notHere: [] };
   const answers = Array.isArray(a.answers) ? a.answers : [];
@@ -211,6 +216,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
     a.problems ?? [],
     [...personOf(match), ...unread],
     (g) => g.critical ?? '',
+    (cves) => intelOfCves(cves, readIntelList(a.intel)),
   );
   // Goal 41, slice 2.2: the four answers, "handled before" and "the same notice as", as the old review card showed them.
   // Only counts and the lines built from names, CVE numbers and days: no free text and no path of the notice.
@@ -295,14 +301,32 @@ function readScan(name: string, text: string, order: number): NoticeRow {
     const { items, match } = matchScan(text);
     const critical = criticalCves(items, new Map());
     return {
-      ...rowOf(name, order, items.length, match.groups, match.notHere, [], personOf(match), (g) =>
-        criticalWhy(g.cves, critical),
+      ...rowOf(
+        name,
+        order,
+        items.length,
+        match.groups,
+        match.notHere,
+        [],
+        personOf(match),
+        (g) => criticalWhy(g.cves, critical),
+        sampleIntel,
       ),
       source: SCAN_SOURCE_LINE,
     };
   } catch (e) {
     return {
-      ...rowOf(name, order, 0, [], [], [`${name}: ${(e as Error).message}`], [], () => ''),
+      ...rowOf(
+        name,
+        order,
+        0,
+        [],
+        [],
+        [`${name}: ${(e as Error).message}`],
+        [],
+        () => '',
+        () => [],
+      ),
       source: SCAN_SOURCE_LINE,
     };
   }
@@ -327,6 +351,7 @@ export function readNotice(name: string, text: string, order = 0, sampleLog: Led
     result.problems,
     personOf(found),
     (g) => criticalWhy(g.cves, critical),
+    sampleIntel,
   );
   return handled.length ? { ...row, handled } : row;
 }
@@ -380,6 +405,7 @@ export async function readPilot(
     result.problems,
     personOf(found),
     (g) => criticalWhy(g.cves, critical),
+    (cves) => intelOfCves(cves, new Map()), // pilot mode reads no feed: the intel is "not read", never a guess
   );
   return {
     ...row,
