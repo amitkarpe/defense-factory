@@ -97,3 +97,11 @@ test("ownership is by process id, not by name (Codex P2s round 5 on #562)", () =
   assert.deepEqual(listenersOf(r.listeners, "apptwo").map((l) => l.port), [3001]);
   assert.deepEqual(listenersOf(r.listeners, "nginx").map((l) => l.port), [80]);
 });
+
+test("a socket shared by several processes gives every owning package its line (Codex P2 round 6 on #562)", () => {
+  const r = parseListeners(["tcp LISTEN 0 128 0.0.0.0:80 0.0.0.0:* users:((\"master\",pid=5,fd=3),(\"worker\",pid=6,fd=3))", "OWNER 5 pkga", "OWNER 6 pkgb", "END 1"].join("\n"));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(listenersOf(r.listeners, "pkga").map((l) => l.port), [80]);
+  assert.deepEqual(listenersOf(r.listeners, "pkgb").map((l) => l.port), [80]);
+});
