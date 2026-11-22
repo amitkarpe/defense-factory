@@ -33,7 +33,15 @@ type Parsed = { ok: true; receipt: Receipt } | { ok: false; message: string };
 const no = (what: string): Parsed => ({ ok: false, message: `Receipt not read: ${what}` });
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 const text = (v: unknown, max = 200): v is string => typeof v === "string" && v.trim().length > 0 && v.length <= max;
-const time = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d\d-\d\d(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d)?)?$/.test(v) && !Number.isNaN(Date.parse(v));
+/** A real calendar day, or a real RFC 3339 time with a zone (Date.parse alone would accept 2026-02-30 and move it to March). */
+const time = (v: unknown): v is string => {
+  const m = typeof v === "string" ? /^(\d{4})-(\d\d)-(\d\d)(?:T(\d\d):(\d\d):(\d\d)(?:\.\d+)?(Z|[+-](\d\d):(\d\d)))?$/.exec(v) : null;
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  if (mo < 1 || mo > 12 || d < 1 || d > new Date(Date.UTC(y, mo, 0)).getUTCDate()) return false;
+  if (m[4] === undefined) return true;
+  return Number(m[4]) < 24 && Number(m[5]) < 60 && Number(m[6]) < 60 && (m[8] === undefined || (Number(m[8]) < 24 && Number(m[9]) < 60));
+};
 
 export function parseReceiptText(raw: string): Parsed {
   if (typeof raw !== "string" || raw.length > RECEIPT_MAX_CHARS) return no("the file is too large.");
@@ -121,11 +129,12 @@ export function bindReceipt(receipt: Receipt, asset: Asset): Bound {
   if (t.kind === "server" && asset.kind === "server") {
     if (t.account !== asset.account || t.region !== asset.region) return out("different-target", "The receipt is about a server in another account or region.");
     if (t.name !== asset.name) return out("different-target", "The receipt is about another server.");
-    if (t.package !== undefined || t.version !== undefined) {
-      if (asset.package === undefined || asset.version === undefined) return out("not-enough", "The receipt names a package version, and this server's version is not known here.");
-      if ((t.package !== undefined && t.package !== asset.package) || (t.version !== undefined && t.version !== asset.version))
-        return out("different-target", "The receipt is about another package version than the one on this server now.");
-    }
+    // Each optional field the receipt names is compared by itself. A definite difference wins; a named field that the asset cannot tell is "not enough".
+    const named: [string | undefined, string | undefined][] = [[t.package, asset.package], [t.version, asset.version]];
+    if (named.some(([want, have]) => want !== undefined && have !== undefined && want !== have))
+      return out("different-target", "The receipt is about another package or version than the one on this server now.");
+    if (named.some(([want, have]) => want !== undefined && have === undefined))
+      return out("not-enough", "The receipt names a package or version that this server's record does not give here.");
     return out("this-asset", "Same account, region and server name.");
   }
   return out("not-enough", "The asset could not be compared.");

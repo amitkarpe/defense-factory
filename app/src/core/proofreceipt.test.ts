@@ -10,7 +10,7 @@ import { bindReceipt, parseReceipt, parseReceiptText, receiptLine, type Asset } 
 const dir = new URL("../../../docs/contracts/pf-receipt/fixtures/", import.meta.url);
 const fixtures = readdirSync(dir).filter((f) => f.endsWith(".json")).sort().map((f) => JSON.parse(readFileSync(new URL(f, dir), "utf8")));
 
-test("the fixture set has Pro's nine cases and the refusals", () => assert.ok(fixtures.length >= 17));
+test("the fixture set has Pro's nine cases and the refusals", () => assert.ok(fixtures.length >= 20));
 for (const f of fixtures) {
   test(`fixture ${f.name}`, () => {
     const p = parseReceipt(f.receipt);
@@ -42,4 +42,11 @@ test("cut text is refused, never read as a receipt", () => {
 });
 test("proofreceipt.ts imports no node: module (the page bundles it)", () => {
   assert.doesNotMatch(readFileSync(new URL("./proofreceipt.ts", import.meta.url), "utf8"), /from ["']node:/);
+});
+test("a time without a zone, or an hour or day that does not exist, is refused; a plain day is read", () => {
+  const base = fixtures[0].receipt;
+  for (const bad of ["2026-02-30T04:00:00Z", "2026-13-01T04:00:00Z", "2026-11-20T25:00:00Z", "2026-11-20T04:00:00", "2026-11-20T04:00:00+25:00"])
+    assert.equal(parseReceipt({ ...base, observedAt: bad }).ok, false, bad);
+  assert.equal(parseReceipt({ ...base, observedAt: "2028-02-29T04:00:00.5+08:00" }).ok, true);
+  assert.equal(parseReceipt({ ...base, epssDay: "2026-11-19" }).ok, true);
 });
