@@ -1,7 +1,12 @@
 // Goal J (#561): "Where it listens" on a missing patch. Pure: the words of one server's answer, for one package. It says what the
 // server's own socket table showed and what it did not. It never says "reachable", "safe" or "exploitable", and a server that was
 // not read is never "nothing listens".
-import { listenerLine, listenersOf, unownedOf, type ServerExposure } from '../../../../../app/src/core/exposure.ts';
+import {
+  listenerLine,
+  listenersOf,
+  unownedOf,
+  type ServerExposure,
+} from '../../../../../app/src/core/exposure.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
 export interface ListenLine {

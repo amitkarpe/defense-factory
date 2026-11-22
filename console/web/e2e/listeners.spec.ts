@@ -22,7 +22,9 @@ test('Where it listens: read, not read, and the limits, light and dark', async (
   await expect(block).toContainText('sample-server-a: sample-proxy: port 8443 (tcp), this machine only');
   await expect(block).toContainText('sample-server-b: Not read:');
   await expect(block).not.toContainText('sample-server-b: no listening');
-  await expect(block).toContainText("Only the server's own socket table was read. Firewalls and security groups were not");
+  await expect(block).toContainText(
+    "Only the server's own socket table was read. Firewalls and security groups were not",
+  );
   await expect(block).not.toContainText(/\b(is|are) (reachable|exploitable|safe)\b/);
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);

@@ -7,7 +7,11 @@ import { sampleOps } from '../../../../../app/src/sampleOps.ts';
 import { listenLines } from './exposure.ts';
 
 test('the sample: one server read, one not read, the limits last', () => {
-  const lines = listenLines('sample-openssl', ['sample-server-a', 'sample-server-b'], sampleOps.listeners()).map((l) => l.text);
+  const lines = listenLines(
+    'sample-openssl',
+    ['sample-server-a', 'sample-server-b'],
+    sampleOps.listeners(),
+  ).map((l) => l.text);
   assert.ok(lines.includes('sample-server-a: sample-proxy: port 443 (tcp), all addresses'));
   assert.ok(lines.includes('sample-server-a: sample-proxy: port 8443 (tcp), this machine only'));
   assert.ok(lines.some((l) => l.startsWith('sample-server-b: Not read:')));
@@ -19,7 +23,9 @@ test('the sample: one server read, one not read, the limits last', () => {
 test('a package with no listener says so, and counts the unknown owners', () => {
   const out = [`tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("python3",pid=2,fd=3))`, 'END 1'].join('\n');
   const one = exposureFromRun('srv', { status: 'Success', output: out });
-  const lines = listenLines('openssh-server', ['srv'], { servers: [one], limits: 'LIMITS' }).map((l) => l.text);
+  const lines = listenLines('openssh-server', ['srv'], { servers: [one], limits: 'LIMITS' }).map(
+    (l) => l.text,
+  );
   assert.match(lines[0], /^srv: no listening socket of openssh-server was found/);
   assert.match(lines[0], /1 listener of this server has an unknown owner/);
   assert.equal(lines.at(-1), 'LIMITS');
