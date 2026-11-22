@@ -3,7 +3,25 @@
 // It is LOCAL only: firewalls, security groups and routes are not read, so it never says "reachable from the network",
 // "safe" or "exploitable". It never changes the call (call rule v1). Cut or odd text is refused, never read as "no listener".
 
-import { isIP } from "node:net";
+/**
+ * Is this text an IPv4 or an IPv6 address? Pure (no node:net: the console page bundles this file, and a browser has no node:net;
+ * the live page went blank on that import in the real lab run, Goal J M4). An interface zone is cut off before this is called.
+ */
+export function isIp(text: string): boolean {
+  const v4 = (t: string) => /^(?:0|[1-9]\d{0,2})(?:\.(?:0|[1-9]\d{0,2})){3}$/.test(t) && t.split(".").every((n) => Number(n) <= 255);
+  if (v4(text)) return true;
+  if (!/^[0-9a-fA-F:.]+$/.test(text) || !text.includes(":") || text.includes(":::")) return false;
+  const tail = text.slice(text.lastIndexOf(":") + 1);
+  // An IPv4 tail counts as two groups.
+  const body = tail.includes(".") ? (v4(tail) ? text.slice(0, text.lastIndexOf(":") + 1) + "0:0" : null) : text;
+  if (body === null) return false;
+  const halves = body.split("::");
+  if (halves.length > 2) return false;
+  const groups = (h: string) => (h === "" ? [] : h.split(":"));
+  const all = halves.flatMap(groups);
+  if (!all.every((g) => /^[0-9a-fA-F]{1,4}$/.test(g))) return false;
+  return halves.length === 2 ? all.length <= 7 : all.length === 8;
+}
 
 export type Scope = "all" | "local" | "address";
 export interface Listener {
@@ -75,7 +93,7 @@ function parseRow(line: string): Listener[] | null {
   const ip = local.slice(0, at - zone.length).replace(/^\[(.*)\]$/, "$1");
   const address = ip + zone;
   // A real address (or the wildcard "*") only: corrupt text is refused, never given a scope (Codex P2 round 3 on #562).
-  if (ip !== "*" && isIP(ip) === 0) return null;
+  if (ip !== "*" && !isIp(ip)) return null;
   // The whole process column must be well formed (a cut or corrupted one is refused). A socket shared by several processes lists all of
   // them: one listener for each holder, so no owning package is left out (Codex P2 round 6 on #562).
   // A wildcard bound to one interface (0.0.0.0%eth0) is not "all addresses": it is one named binding (promised in the #562 reply).
