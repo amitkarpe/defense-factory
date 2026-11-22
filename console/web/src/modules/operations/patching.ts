@@ -164,6 +164,7 @@ export function patchingFacts(
         tone: SEVERITY[m.severity] ?? 'plain',
       },
       ...(call ? { call: call.call } : {}),
+      ...(m.servers.length ? { listen: { pkg: m.name, servers: m.servers } } : {}),
       ...(kept && said ? { deferState: said.state } : {}),
       defer: {
         key,

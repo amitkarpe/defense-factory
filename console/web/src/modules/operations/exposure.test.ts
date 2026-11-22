@@ -1,0 +1,31 @@
+// Goal J M3 (#561): the words of "Where it listens". A server that was not read is never "nothing listens"; an unknown owner is counted;
+// the limits sentence is always last; no line says reachable, safe or exploitable.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { exposureFromRun } from '../../../../../app/src/core/exposure.ts';
+import { sampleOps } from '../../../../../app/src/sampleOps.ts';
+import { listenLines } from './exposure.ts';
+
+test('the sample: one server read, one not read, the limits last', () => {
+  const lines = listenLines('sample-openssl', ['sample-server-a', 'sample-server-b'], sampleOps.listeners()).map((l) => l.text);
+  assert.ok(lines.includes('sample-server-a: sample-proxy: port 443 (tcp), all addresses'));
+  assert.ok(lines.includes('sample-server-a: sample-proxy: port 8443 (tcp), this machine only'));
+  assert.ok(lines.some((l) => l.startsWith('sample-server-b: Not read:')));
+  assert.ok(!lines.some((l) => l.startsWith('sample-server-b: no listening')));
+  assert.match(lines.at(-1)!, /^Only the server's own socket table was read\./);
+  for (const l of lines) assert.doesNotMatch(l, /\b(is|are) (reachable|exploitable|safe)\b/);
+});
+
+test('a package with no listener says so, and counts the unknown owners', () => {
+  const out = [`tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("python3",pid=2,fd=3))`, 'END 1'].join('\n');
+  const one = exposureFromRun('srv', { status: 'Success', output: out });
+  const lines = listenLines('openssh-server', ['srv'], { servers: [one], limits: 'LIMITS' }).map((l) => l.text);
+  assert.match(lines[0], /^srv: no listening socket of openssh-server was found/);
+  assert.match(lines[0], /1 listener of this server has an unknown owner/);
+  assert.equal(lines.at(-1), 'LIMITS');
+});
+
+test('a server missing from the answer is not read, never empty', () => {
+  const lines = listenLines('x', ['gone'], { servers: [], limits: 'L' }).map((l) => l.text);
+  assert.equal(lines[0], 'gone: not read (this server gave no answer).');
+});

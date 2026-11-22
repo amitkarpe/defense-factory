@@ -7,6 +7,7 @@ import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import { AiPanel, Drawer, ReadingPanel } from '../../kernel/ui/index.ts';
 import { DeferPanel } from './DeferPanel.tsx';
+import { ListenPanel } from './ListenPanel.tsx';
 import type { RowDefer } from './facts.ts';
 
 export function ExplainRow({
@@ -14,6 +15,7 @@ export function ExplainRow({
   row,
   kit,
   defer,
+  listen,
   onChanged,
   onClose,
 }: {
@@ -22,6 +24,8 @@ export function ExplainRow({
   kit: ViewKit;
   /** Goal I: the row's deferral facts, for a missing patch. */
   defer?: RowDefer;
+  /** Goal J: the package of a missing patch and the servers that miss it. */
+  listen?: { pkg: string; servers: string[] };
   onChanged?(): void;
   onClose(): void;
 }) {
@@ -48,6 +52,7 @@ export function ExplainRow({
       about={row.facts.kind === 'fleet row' ? 'A server' : 'A missing patch'}
     >
       <ReadingPanel parts={row.reading} />
+      {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (
         <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />

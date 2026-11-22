@@ -77,9 +77,11 @@ export function Block(props: {
   title: string;
   lines: readonly { text: string; quiet?: boolean }[];
   children?: ReactNode;
+  /** The data-part of the block (tests find it by this); "deferral" when not given. */
+  part?: string;
 }) {
   return (
-    <section aria-label={props.label} data-part="deferral" className="mb-4 flex flex-col gap-3">
+    <section aria-label={props.label} data-part={props.part ?? 'deferral'} className="mb-4 flex flex-col gap-3">
       <h3 className="text-sm font-semibold">{props.title}</h3>
       {props.lines.map((line, i) => (
         <p key={i} className={line.quiet ? 'text-sm text-muted-foreground' : 'text-sm'}>
