@@ -36,7 +36,8 @@ async function choose(page: import('@playwright/test').Page, receipt: unknown, r
 }
 async function name(page: import('@playwright/test').Page, asset: Record<string, string>) {
   const dialog = page.getByRole('dialog');
-  const set = async (label: string, value?: string) => value && (await dialog.getByLabel(label, { exact: true }).fill(value));
+  const set = async (label: string, value?: string) =>
+    value && (await dialog.getByLabel(label, { exact: true }).fill(value));
   await set('Account', asset.account);
   await set('Region', asset.region);
   await set('Server name', asset.name);
@@ -46,7 +47,9 @@ async function name(page: import('@playwright/test').Page, asset: Record<string,
   await set('Image digest', asset.digest);
 }
 
-test('Receipt reader: each fixture binds, or does not, to the asset named; always "context, not a call"', async ({ page }) => {
+test('Receipt reader: each fixture binds, or does not, to the asset named; always "context, not a call"', async ({
+  page,
+}) => {
   const posts: string[] = [];
   page.on('request', (r) => r.method() !== 'GET' && posts.push(`${r.method()} ${r.url()}`));
   const dialog = await openReader(page);
@@ -66,13 +69,23 @@ test('Receipt reader: each fixture binds, or does not, to the asset named; alway
     await expect(verdict, f.name).toContainText('Context, not a call.');
     await expect(verdict).not.toContainText(/Patch now|Plan it|Defer it|Approve it/);
     // A fresh file empties the fields, so the next case starts clean.
-    for (const label of ['Account', 'Region', 'Server name', 'Package (optional)', 'Version (optional)', 'Image repository', 'Image digest'])
+    for (const label of [
+      'Account',
+      'Region',
+      'Server name',
+      'Package (optional)',
+      'Version (optional)',
+      'Image repository',
+      'Image digest',
+    ])
       await dialog.getByLabel(label, { exact: true }).fill('');
   }
   expect(posts, 'the page sent nothing').toEqual([]);
 });
 
-test('Receipt reader: the same server name in another account does not bind; a fixed proof is history', async ({ page }) => {
+test('Receipt reader: the same server name in another account does not bind; a fixed proof is history', async ({
+  page,
+}) => {
   const dialog = await openReader(page);
   const f = fixture('07-');
   await choose(page, f.receipt);
@@ -95,14 +108,20 @@ test('Receipt reader: the same server name in another account does not bind; a f
   await expect(verdict).not.toContainText('history, not a current finding');
 });
 
-test('Receipt reader: unknown stays unknown, and a receipt without asset named says to name one', async ({ page }) => {
+test('Receipt reader: unknown stays unknown, and a receipt without asset named says to name one', async ({
+  page,
+}) => {
   const dialog = await openReader(page);
   await choose(page, fixture('01-').receipt);
   await expect(dialog.locator('[data-part="receipt-says"]')).toContainText('Exploit chance (EPSS)Not given');
-  await expect(dialog.locator('[data-part="receipt-verdict"]')).toContainText('Name the asset you are looking at');
+  await expect(dialog.locator('[data-part="receipt-verdict"]')).toContainText(
+    'Name the asset you are looking at',
+  );
   await choose(page, fixture('02-').receipt);
   await expect(dialog.locator('[data-part="receipt-says"]')).toContainText('Known exploited (KEV)Not given');
-  await expect(dialog.locator('[data-part="receipt-says"]')).toContainText('Exploit chance (EPSS)0.04 on 2026-11-19');
+  await expect(dialog.locator('[data-part="receipt-says"]')).toContainText(
+    'Exploit chance (EPSS)0.04 on 2026-11-19',
+  );
 });
 
 test('Receipt reader: a receipt that cannot be read shows its reason and nothing else', async ({ page }) => {

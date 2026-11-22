@@ -18,7 +18,11 @@ export function ReceiptTool() {
     setAsset(NO_ASSET);
   };
   const field = (key: keyof AssetFields, label: string) => (
-    <TextField label={label} value={asset[key]} onChange={(e) => setAsset({ ...asset, [key]: e.target.value })} />
+    <TextField
+      label={label}
+      value={asset[key]}
+      onChange={(e) => setAsset({ ...asset, [key]: e.target.value })}
+    />
   );
   return (
     <>
@@ -48,14 +52,35 @@ export function ReceiptTool() {
             void file.text().then(setRaw, () => setRaw(''));
           }}
         />
-        {tooBig && <Block part="receipt-refused" label="Receipt not read" title="Receipt not read" lines={[{ text: 'Receipt not read: the file is too large.' }]} />}
-        {reading && !reading.ok && <Block part="receipt-refused" label="Receipt not read" title="Receipt not read" lines={[{ text: reading.message }]} />}
+        {tooBig && (
+          <Block
+            part="receipt-refused"
+            label="Receipt not read"
+            title="Receipt not read"
+            lines={[{ text: 'Receipt not read: the file is too large.' }]}
+          />
+        )}
+        {reading && !reading.ok && (
+          <Block
+            part="receipt-refused"
+            label="Receipt not read"
+            title="Receipt not read"
+            lines={[{ text: reading.message }]}
+          />
+        )}
         {reading?.ok && (
           <>
             <Block part="receipt-says" label="What the receipt says" title="What the receipt says" lines={[]}>
               <Fields fields={reading.facts} />
             </Block>
-            <Block part="receipt-asset" label="The asset you are looking at" title="The asset you are looking at" lines={[{ text: 'A server: account, region and name. An image: repository and digest.', quiet: true }]}>
+            <Block
+              part="receipt-asset"
+              label="The asset you are looking at"
+              title="The asset you are looking at"
+              lines={[
+                { text: 'A server: account, region and name. An image: repository and digest.', quiet: true },
+              ]}
+            >
               {field('account', 'Account')}
               {field('region', 'Region')}
               {field('name', 'Server name')}
@@ -64,7 +89,12 @@ export function ReceiptTool() {
               {field('repository', 'Image repository')}
               {field('digest', 'Image digest')}
             </Block>
-            <Block part="receipt-verdict" label="Does it fit this asset" title="Does it fit this asset" lines={reading.verdict} />
+            <Block
+              part="receipt-verdict"
+              label="Does it fit this asset"
+              title="Does it fit this asset"
+              lines={reading.verdict}
+            />
           </>
         )}
       </Drawer>
