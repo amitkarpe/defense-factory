@@ -45,7 +45,7 @@ test("a cut or odd table is refused, never read as fewer listeners", () => {
   const first = TABLE.split("\n");
   const cut = [first[0], first[1], first[8]].join("\n"); // two rows then END 6
   const odd = [...first.slice(0, 2), "tcp LISTEN 0 128 0.0.0.0:99999 0.0.0.0:*", first[8]].join("\n");
-  for (const bad of [cut, odd, "tcp LISTEN 0 128 0.0.0.0:22\nEND 1", "tcp ESTAB 0 0 0.0.0.0:22 0.0.0.0:*\nEND 1", "udp LISTEN 0 0 0.0.0.0:53 0.0.0.0:*\nEND 1", `tcp LISTEN 0 128 :22 0.0.0.0:* users:(("a",pid=1,fd=1))\nEND 1`, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* junk\nEND 1", 7 as never]) {
+  for (const bad of [cut, odd, "tcp LISTEN 0 128 0.0.0.0:22\nEND 1", "tcp ESTAB 0 0 0.0.0.0:22 0.0.0.0:*\nEND 1", "udp LISTEN 0 0 0.0.0.0:53 0.0.0.0:*\nEND 1", `tcp LISTEN 0 128 :22 0.0.0.0:* users:(("a",pid=1,fd=1))\nEND 1`, "tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* junk\nEND 1", "tcp LISTEN 0 128 127.999.999.999:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 not-an-address:22 0.0.0.0:*\nEND 1", "tcp LISTEN 0 128 [12::zz]:22 [::]:*\nEND 1", 7 as never]) {
     const r = parseListeners(bad);
     assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
   }

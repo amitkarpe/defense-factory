@@ -3,6 +3,8 @@
 // It is LOCAL only: firewalls, security groups and routes are not read, so it never says "reachable from the network",
 // "safe" or "exploitable". It never changes the call (call rule v1). Cut or odd text is refused, never read as "no listener".
 
+import { isIP } from "node:net";
+
 export type Scope = "all" | "local" | "address";
 export interface Listener {
   proto: "tcp" | "udp";
@@ -51,7 +53,8 @@ function parseRow(line: string): Listener | null {
   const port = Number(local.slice(at + 1));
   if (!/^\d{1,5}$/.test(local.slice(at + 1)) || port < 1 || port > 65535) return null;
   const address = local.slice(0, at).replace(/^\[(.*)\]$/, "$1").replace(/%[A-Za-z0-9._-]+$/, "");
-  if (!address) return null;
+  // A real address (or the wildcard "*") only: corrupt text is refused, never given a scope (Codex P2 round 3 on #562).
+  if (address !== "*" && isIP(address) === 0) return null;
   const proc = f[6] ? /^users:\(\("([^"]{1,64})",/.exec(f[6])?.[1] : undefined;
   if (f[6] && !proc) return null;
   return { proto: netid, port, address, scope: scopeOf(address), process: proc ?? "unknown" };
