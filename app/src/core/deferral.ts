@@ -2,6 +2,7 @@
 // time, with a reason. Pure: the rules are here, so the bridge, the console and the tests use the same ones.
 // It is NOT "safe": the finding stays open, it does not satisfy the 72-hour reply or the 7-day close clock, and the AI path never records one.
 import { callFor, type CallInput } from "./call.ts";
+import { readIntelList, type CveIntel } from "./intel.ts";
 
 export const DEFER_DEFAULT_DAYS = 7;
 export const DEFER_MAX_DAYS = 30;
@@ -24,6 +25,25 @@ const word = (v: unknown, max: number): string | null => {
   return s && s.length <= max && !CONTROL.test(s) ? s : null;
 };
 
+/**
+ * Intel rows from a person's request are untrusted. Each row goes through the same reader the pages use, and a row that it
+ * would change (an unknown state, a score outside 0..1, a bad day, a repeated CVE) refuses the whole record: a malformed
+ * row must never reach the call rule, where an unknown state would look like "no exploit evidence" (Codex P1 on #557).
+ */
+function strictIntel(raw: unknown): CveIntel[] | null {
+  if (!Array.isArray(raw) || raw.length > 500) return null;
+  const read = readIntelList(raw);
+  if (read.size !== raw.length) return null;
+  const out: CveIntel[] = [];
+  for (const row of raw as { cve?: unknown; kev?: { state?: unknown }; epss?: { state?: unknown } }[]) {
+    const cve = typeof row?.cve === "string" ? row.cve.trim().toUpperCase() : "";
+    const got = read.get(cve);
+    if (!got || got.kev.state !== row.kev?.state || got.epss.state !== row.epss?.state) return null;
+    out.push(got);
+  }
+  return out;
+}
+
 export type Parsed<T> = { ok: true; value: T } | { ok: false; message: string };
 
 /** The record a person sent, checked. A wrong one gets one plain sentence. The days default to 7 and stop at 30. */
@@ -40,11 +60,13 @@ export function parseRecord(raw: unknown): Parsed<DeferralRecord> {
   const e = raw.evidence;
   const evidenceMessage = "Send the evidence the call was made on.";
   if (!isObject(e) || (e.affected !== "yes" && e.affected !== "no" && e.affected !== "unknown") || !Array.isArray(e.intel) || e.intel.length > 500) return { ok: false, message: evidenceMessage };
+  const intel = strictIntel(e.intel);
+  if (!intel) return { ok: false, message: evidenceMessage };
   const evidence: DeferralEvidence = {
     affected: e.affected,
     ...(typeof e.severity === "string" ? { severity: e.severity.slice(0, 40) } : {}),
     ...(typeof e.hasFix === "boolean" ? { hasFix: e.hasFix } : {}),
-    intel: e.intel as DeferralEvidence["intel"],
+    intel,
   };
   // The call is made again here, from the evidence the person saw. A shape that breaks it is a wrong record, not a crash.
   try { callFor({ ...evidence }); } catch { return { ok: false, message: evidenceMessage }; }

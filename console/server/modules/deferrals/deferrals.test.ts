@@ -23,7 +23,7 @@ const quiet = (cve: string): CveIntel =>
   ({
     cve,
     kev: { state: 'not-listed' },
-    epss: { state: 'scored', score: 0.002, day: '2026-11-22' },
+    epss: { state: 'scored', score: 0.002, percentile: 0.1, date: '2026-11-22' },
   }) as unknown as CveIntel;
 const DEFER = { affected: 'yes', severity: 'Moderate', intel: [quiet('CVE-2026-0001')] };
 const LISTED = {
@@ -82,6 +82,14 @@ test('a row that is not "Defer for now" cannot be deferred, and a missing reason
     row({ evidence: { affected: 'yes', intel: [{}] } }),
   );
   assert.equal(junk.status, 400);
+  // Codex P1 on #557: an intel row with an unknown state is refused, never read as "no exploit evidence".
+  const odd = await send(
+    s,
+    '/v1/deferrals/commands/record',
+    BEN,
+    row({ evidence: { ...DEFER, intel: [{ ...quiet('CVE-2026-0001'), kev: { state: 'maybe' } }] } }),
+  );
+  assert.equal(odd.status, 400);
   assert.equal(lines(s, 'deferrals.record'), 0);
 });
 

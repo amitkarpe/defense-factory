@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFER_MAX_DAYS, deferrable, parseRecord, standingIn, untilOf } from "./deferral.ts";
 
-const quiet = { cve: "CVE-2026-0001", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.002, day: "2026-11-22" } };
+const quiet = { cve: "CVE-2026-0001", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.002, percentile: 0.1, date: "2026-11-22" } };
 const evidence = { affected: "yes", severity: "Moderate", intel: [quiet] };
 const rec = (over: Record<string, unknown> = {}) => ({ key: "patch:i-0a:zlib", label: "zlib on web-1", reason: "Waiting for the window.", evidence, ...over });
 
@@ -15,7 +15,11 @@ test("a good record is read, the days default to 7", () => {
 
 test("a wrong record is a sentence, not a crash", () => {
   for (const bad of [null, [], rec({ days: 0 }), rec({ days: DEFER_MAX_DAYS + 1 }), rec({ days: 1.5 }), rec({ key: "x" }), rec({ label: "" }), rec({ reason: " " }), rec({ reason: "a".repeat(301) }),
-    rec({ evidence: null }), rec({ evidence: { affected: "maybe", intel: [] } }), rec({ evidence: { affected: "yes", intel: [{}] } })]) {
+    rec({ evidence: null }), rec({ evidence: { affected: "maybe", intel: [] } }), rec({ evidence: { affected: "yes", intel: [{}] } }),
+    // Codex P1 on #557: an unknown state, a score outside 0..1, a bad CVE, a repeated CVE or a non-list never reach the call rule.
+    rec({ evidence: { ...evidence, intel: [{ ...quiet, kev: { state: "maybe" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "odd" } }] } }),
+    rec({ evidence: { ...evidence, intel: [{ ...quiet, epss: { state: "scored", score: 7, percentile: 0.1, date: "2026-11-22" } }] } }), rec({ evidence: { ...evidence, intel: [{ ...quiet, cve: "" }] } }),
+    rec({ evidence: { ...evidence, intel: [quiet, quiet] } }), rec({ evidence: { ...evidence, intel: "x" } })]) {
     const r = parseRecord(bad);
     assert.ok(!r.ok && r.message.length > 0, JSON.stringify(bad));
   }
