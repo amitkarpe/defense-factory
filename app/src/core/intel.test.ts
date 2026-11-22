@@ -92,3 +92,14 @@ test("the summary of a mixed fix says how many CVEs were not read (Codex P2 on P
     { cve: "CVE-2025-2", kev: { state: "not-listed" }, epss: { state: "not-read" } }] as const;
   assert.equal(intelSummary([...mixed]), "Not on the CISA list · EPSS 43% (highest of those read; 1 not read)");
 });
+
+test("old evidence may only raise concern: an old 'not listed' or an old score under 1% is not read", () => {
+  const kev = new Map([["CVE-2025-1", "2025-09-04"]]);
+  const epss = new Map([["CVE-2025-1", { score: 0.4, percentile: 0.9, date: "2026-11-19" }], ["CVE-2025-2", { score: 0.003, percentile: 0.3, date: "2026-11-19" }], ["CVE-2025-3", { score: 0.02, percentile: 0.6, date: "2026-11-19" }]]);
+  const got = intelFor(["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"], kev, epss, new Set(["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"]), { kev: true, epss: new Set(["CVE-2025-1", "CVE-2025-2", "CVE-2025-3"]) });
+  assert.equal(got[0].kev.state, "listed");
+  assert.equal(got[1].kev.state, "not-read");
+  assert.equal(got[0].epss.state, "scored");
+  assert.equal(got[1].epss.state, "not-read");
+  assert.equal(got[2].epss.state, "scored");
+});

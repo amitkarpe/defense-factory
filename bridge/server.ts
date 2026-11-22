@@ -261,7 +261,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
     match = { ...match, groups: match.groups.map((g) => { const why = criticalWhy(g.cves, critical); return why ? { ...g, urgency: "urgent" as const, critical: why } : g; }) };
   }
   // Goal G M1: the CISA list and EPSS for the CVE numbers the fix groups name. Read-only, cached, never throws; a source not read says so.
-  const intel = (await readIntel(match.groups.flatMap((g) => g.cves))).intel;
+  const { intel, sources: intelSources } = await readIntel(match.groups.flatMap((g) => g.cves));
   const answers = answersFor(perFile, match);
   for (const a of answers) {
     const mine = critical.filter((c) => perFile.find((f) => f.file === a.file)?.items.some((i) => i.cve === c.cve));
@@ -281,7 +281,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const earlier = nothingNew && handled.length ? log0.find((e) => e.id === handled[0].entryId)?.proof : undefined;
   const beforeText = [handled.length ? `Already handled on ${[...new Set(handled.map((h) => day(h.at)))].join(" and ")}: ${plural(handled.length, "fix")}` : "",
     confirmedBefore.length ? `${handled.length ? "confirmed" : "Confirmed"} before by a person, no action needed: ${plural(confirmedBefore.length, "product")}` : ""].filter(Boolean).join("; ");
-  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, intel, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
+  if (readOnly) return { readOnly: true, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}) };
   const outcomes = showOutcomes(answers);
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
@@ -296,7 +296,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
   // A notice recorded from the console (recordOnly) never starts one: the console asks a manager (M5, PR #270).
   const auto = startsByItself({ recordOnly }) ? await autoStart(m) : null;
-  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, intel, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
+  return { matchId, dropId: line.id, files, itemCount: merged.items.length, problems: merged.problems, match, intel, intelSources, notes, answers, register: !!register, ...(use.calls ? { agent: showUse(use) } : {}), ...(auto ? { auto } : {}) };
 }
 
 /**

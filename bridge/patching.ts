@@ -67,10 +67,10 @@ export async function patchingNow() {
     .filter((t): t is string => !!t && !Number.isNaN(Date.parse(t))).sort();
   // Goal G M1: exploit intel for the CVE numbers of the shown patches (a separate list: MissingPatch feeds the patch-set digest and stays as it was).
   const shown = missing.slice(0, SHOWN);
-  const { intel } = await readIntel(shown.flatMap((m) => m.cves));
+  const { intel, sources: intelSources } = await readIntel(shown.flatMap((m) => m.cves));
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   return {
-    servers, missing: shown, intel, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
+    servers, missing: shown, intel, intelSources, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
     schedule, lastScanAt: scanTimes.at(-1), lastInstallAt: lastInstall?.patch?.finishedAt, lastProof: lastInstall?.patch,
     due: nextDue(lastInstall?.patch?.finishedAt),
     ...(running ? { job: { id: running[0], kind: running[1].kind } } : {}),

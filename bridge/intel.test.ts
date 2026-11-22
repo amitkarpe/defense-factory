@@ -6,7 +6,7 @@ import { join } from "node:path";
 import test from "node:test";
 import { EPSS_STALE_OK_MS, KEV_FRESH_MS, KEV_STALE_OK_MS, readIntel } from "./intel.ts";
 
-const KEV = { vulnerabilities: [{ cveID: "CVE-2024-3094", dateAdded: "2024-03-29" }] };
+const KEV = { catalogVersion: "2026.11.19", dateReleased: "2026-11-19T15:30:00.000Z", vulnerabilities: [{ cveID: "CVE-2024-3094", dateAdded: "2024-03-29" }] };
 const epssBody = (cves: string[]) => ({ status: "OK", data: cves.filter((c) => c === "CVE-2024-3094" || c === "CVE-2023-0001").map((cve) => ({ cve, epss: cve === "CVE-2024-3094" ? "0.86" : "0.00043", percentile: "0.5", date: "2026-11-21" })) });
 
 function fake(opts: { kevDown?: boolean; epssDown?: boolean } = {}) {
@@ -43,6 +43,14 @@ test("a second read inside the fresh time asks no feed at all", async () => {
   assert.equal(b.calls.length, 1); assert.match(b.calls[0], /cisa\.gov/);
 });
 
+test("the KEV catalog version and release day are kept and reported (Pro review on #545)", async () => {
+  const d = dir();
+  const a = await readIntel(["CVE-2024-3094"], { fetch: fake().f, now: () => T0, dir: d });
+  assert.equal(a.sources.kev.revision, "2026.11.19, released 2026-11-19");
+  const b = await readIntel(["CVE-2024-3094"], { fetch: fake({ kevDown: true }).f, now: () => T0 + 3600_000, dir: d });
+  assert.equal(b.sources.kev.revision, "2026.11.19, released 2026-11-19");
+});
+
 test("feeds down and no cache: both sources are not read, never 'not listed' or 0", async () => {
   const a = await readIntel(["CVE-2024-3094"], { fetch: fake({ kevDown: true, epssDown: true }).f, now: () => T0, dir: dir() });
   assert.deepEqual(a.intel[0], { cve: "CVE-2024-3094", kev: { state: "not-read" }, epss: { state: "not-read" } });
@@ -56,6 +64,10 @@ test("feeds down with an old cache: used while not too old, then not read", asyn
   assert.equal(mid.intel[0].kev.state, "not-read");       // KEV is older than 24 hours
   assert.equal(mid.intel[0].epss.state, "scored");         // EPSS is under 72 hours
   assert.equal(mid.sources.epss.fromCache, true);
+  assert.equal(mid.intel[1].epss.state, "not-read");       // an old score under 1% is not a fact any more: old evidence may only raise concern
+  const earlyLow = await readIntel(["CVE-2023-0001"], { fetch: down, now: () => T0 + KEV_FRESH_MS + 1, dir: d });
+  assert.equal(earlyLow.intel[0].kev.state, "not-read");   // an old "not listed" is not a fact any more
+  assert.equal(earlyLow.intel[0].epss.state, "scored");    // still inside the 24 hours of EPSS
   const early = await readIntel(["CVE-2024-3094"], { fetch: down, now: () => T0 + KEV_FRESH_MS + 1, dir: d });
   assert.equal(early.intel[0].kev.state, "listed"); assert.equal(early.sources.kev.fromCache, true);
   assert.ok(KEV_STALE_OK_MS > KEV_FRESH_MS);

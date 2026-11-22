@@ -18,6 +18,9 @@ export interface EpssScore { score: number; percentile: number; date: string }
 /** FIRST's EPSS API takes a list of CVE numbers in the URL; this many at a time keeps the URL short. */
 export const EPSS_BATCH = 50;
 export const EPSS_URL = "https://api.first.org/data/v1/epss";
+/** Initial lab policy (Goal G, versioned in `app/src/core/call.ts`): not a scientific boundary. FIRST names no universal EPSS threshold. */
+export const EPSS_NOW = 0.1;
+export const EPSS_PLAN = 0.01;
 export const KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
 /** The valid, different CVE numbers of a list, in capitals, in the order they were first named. */
@@ -64,12 +67,17 @@ export const parseKev = parseCisaList;
  * or null when EPSS was not read; a CVE that was asked but is absent has "no-score". `epssAsked` tells which were asked
  * (a CVE that was never asked is "not-read", not "no-score").
  */
-export function intelFor(cves: string[], kev: Map<string, string> | null, epss: Map<string, EpssScore> | null, epssAsked: ReadonlySet<string> | null): CveIntel[] {
+export function intelFor(
+  cves: string[], kev: Map<string, string> | null, epss: Map<string, EpssScore> | null, epssAsked: ReadonlySet<string> | null,
+  stale: { kev?: boolean; epss?: ReadonlySet<string> } = {},
+): CveIntel[] {
   return cves.map((cve) => {
     const since = kev?.get(cve);
-    const k: KevIntel = !kev ? { state: "not-read" } : since !== undefined ? { state: "listed", since } : { state: "not-listed" };
+    // Old evidence may only raise concern: an old "not listed" is not a fact any more.
+    const k: KevIntel = !kev ? { state: "not-read" } : since !== undefined ? { state: "listed", since } : stale.kev ? { state: "not-read" } : { state: "not-listed" };
     const s = epss?.get(cve);
-    const e: EpssIntel = !epss || !epssAsked?.has(cve) ? { state: "not-read" } : s ? { state: "scored", ...s } : { state: "no-score" };
+    const oldLow = !!s && !!stale.epss?.has(cve) && s.score < EPSS_PLAN;
+    const e: EpssIntel = !epss || !epssAsked?.has(cve) || oldLow ? { state: "not-read" } : s ? { state: "scored", ...s } : stale.epss?.has(cve) ? { state: "not-read" } : { state: "no-score" };
     return { cve, kev: k, epss: e };
   });
 }
