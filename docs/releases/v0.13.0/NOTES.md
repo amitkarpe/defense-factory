@@ -9,7 +9,7 @@ Private release. The pictures are MOCK stills (invented servers). The real-lab p
 - The page reads the file **in the browser**. It sends nothing, stores nothing, and forgets the file when the drawer closes.
 - A receipt is **context, never a call**. It does not change the call word, the totals, a deferral or any Approve. Call rule v1 is **unchanged**.
 - The parser refuses what it cannot read (a cut file, a day without a time, a fix dated before the proof that contradicts it). It never says "all clear" for what it cannot read.
-- A receipt binds to one asset only when the identity is exact (server: account, region and name; image: repository and digest). The same name in another account is **a different target**.
+- A receipt binds to one asset only when the identity is exact (server: account, region and name, and also the package and version when the receipt names them; a mismatch is "different target", and a value the asset lacks is "not enough to tell"; image: repository and digest). The same name in another account is **a different target**.
 
 **The closure is NOT proven.** **No compatible real PF receipt exists yet.** The real run below used a receipt that this repository built for a real lab server. It proves the binding on real servers, not that PF can write this file. The PF-to-DF closure stays unproven until PF writes a receipt that DF reads.
 
