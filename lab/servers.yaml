@@ -447,6 +447,12 @@ Resources:
                     # A listener that exited since ss ran is gone (skipped). One still running whose program or owner cannot be read is NOT skipped:
                     # the whole read fails, so a missing OWNER line only ever means "no package owns this program" (Codex P2 on #563).
                     exe=$(readlink -f /proc/$p/exe 2>/dev/null) || { [ -d /proc/$p ] && { echo "listeners-error exe $p"; exit 1; }; continue; }
+                    # An interpreter (python, java, node, a shell ...) is not the service: its package would be the wrong owner. The packaged entry point
+                    # is the first absolute path in the command line; with none that is a file, no OWNER line is printed (owner unknown, Codex P2 round 2).
+                    case "${exe##*/}" in python*|java|node|nodejs|perl*|ruby*|php*|lua*|bash|sh|dash|zsh)
+                      script=$(tr '\0' '\n' < /proc/$p/cmdline 2>/dev/null | sed -n '2,$p' | grep -m1 '^/')
+                      if [ -n "$script" ] && [ -f "$script" ]; then exe=$script; else continue; fi;;
+                    esac
                     pkg=$(rpm -qf --qf '%{NAME}\n' "$exe" 2>/dev/null | head -n 1)
                     # "file /x is not owned by any package" has spaces: that is a real answer (no package). Nothing at all is a failed read.
                     [ -n "$pkg" ] || { echo "listeners-error rpm $p"; exit 1; }

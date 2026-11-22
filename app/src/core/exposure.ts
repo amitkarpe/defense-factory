@@ -136,3 +136,8 @@ export function exposureFromRun(name: string, run: { status: string; output: str
   const lines = [...new Set(parsed.listeners.map(listenerLine))];
   return { name, read: true, listeners: parsed.listeners, lines };
 }
+
+/** Listeners whose owning package is not known (no package owns the program, or it is an interpreter whose script is not packaged). A package lookup says how many, so it never claims "no listener" for them. */
+export function unownedOf(all: Listener[]): Listener[] {
+  return listenersOf(all.filter((l) => l.pkg === undefined).map((l) => ({ ...l, pkg: "" })), "");
+}

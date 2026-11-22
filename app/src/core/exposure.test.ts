@@ -2,7 +2,7 @@
 // claim more than the table says.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { EXPOSURE_LIMITS, exposureFromRun, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
+import { EXPOSURE_LIMITS, exposureFromRun, unownedOf, listenerLine, listenersOf, parseListeners, scopeOf } from "./exposure.ts";
 
 const TABLE = [
   `tcp   LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1200,fd=3))`,
@@ -160,4 +160,15 @@ test("a whole answer gives one line for each program, port and scope", () => {
   assert.ok(r.lines.includes("sshd: port 22 (tcp), all addresses"));
   assert.equal(r.lines.filter((l) => l.startsWith("sshd")).length, 1);
   assert.ok(r.lines.includes("chronyd: port 323 (udp), this machine only"));
+});
+
+test("listeners with no known owner are counted apart, never dropped", () => {
+  const r = parseListeners([
+    `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sshd",pid=1,fd=3))`,
+    `tcp LISTEN 0 128 0.0.0.0:8080 0.0.0.0:* users:(("python3",pid=2,fd=3))`,
+    `OWNER 1 openssh-server`, `END 2`].join("\n"));
+  assert.ok(r.ok);
+  if (!r.ok) return;
+  assert.deepEqual(unownedOf(r.listeners).map((l) => [l.process, l.port]), [["python3", 8080]]);
+  assert.deepEqual(listenersOf(r.listeners, "openssh-server").map((l) => l.port), [22]);
 });
