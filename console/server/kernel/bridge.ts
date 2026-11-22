@@ -12,6 +12,8 @@ export interface Bridge {
   feeds(): Promise<unknown>;
   /** The old Operations card's read route, /api/<card> (M4). The bridge reads AWS for it and changes nothing. */
   card(card: Card): Promise<unknown>;
+  /** Goal J (#561): where each lab server listens, from its own socket table. One read-only command to each server; nothing changes. */
+  listeners(servers: string[]): Promise<unknown>;
   /** One fixed change (M5): the bridge route of the closed list, with this person's session. */
   post(operation: BridgeOperation, body: object): Promise<unknown>;
   /** A job that a change started, by the card's job read route (/api/<card>/jobs/<id>). It changes nothing. */
@@ -79,6 +81,7 @@ export function bridgePort(options: {
         | '/api/health'
         | '/api/ledger'
         | '/api/servers'
+        | `/api/listeners?${string}`
         | '/api/signin/me'
         | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
       body: unknown,
@@ -136,6 +139,15 @@ export function bridgePort(options: {
       match: (files) => call('/api/match', { files, readOnly: true }, token),
       feeds: () => call('/api/feeds', undefined, token),
       card: (card) => call(`/api/${card}`, undefined, token),
+      listeners: (servers) => {
+        if (!servers.length || servers.length > 20 || servers.some((n) => !/^[\w.:-]{1,80}$/.test(n)))
+          throw new Refusal(400, 'Name between 1 and 20 servers.');
+        return call(
+          `/api/listeners?${servers.map((n) => `server=${encodeURIComponent(n)}`).join('&')}`,
+          undefined,
+          token,
+        );
+      },
       post: (operation, body) => {
         if (second)
           throw new Refusal(

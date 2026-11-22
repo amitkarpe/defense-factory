@@ -4,6 +4,7 @@
 
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
+import { EXPOSURE_LIMITS, exposureFromRun, type ServerExposure } from "./core/exposure.ts";
 import { readInspector } from "./core/inspector-images.ts";
 import { judgeCandidate, proposeFix, type FixProposal } from "./core/image-fix.ts";
 import { proposalFile, proposalSetText, type ProposalFile } from "./core/image-proposal.ts";
@@ -552,7 +553,19 @@ function functionFix(set: string): { jobId: string } {
 }
 
 /** The same calls as the lab bridge, answered from invented data. */
+/** Goal J (#561), MOCK: what the read-only listeners command would give for the two sample servers. The first server is read; the second answer is cut (no end line), so it says "not read". */
+const SAMPLE_TABLE = [
+  `tcp LISTEN 0 128 0.0.0.0:443 0.0.0.0:* users:(("sample-proxy",pid=410,fd=6))`,
+  `tcp LISTEN 0 128 [::]:443 [::]:* users:(("sample-proxy",pid=410,fd=7))`,
+  `tcp LISTEN 0 128 127.0.0.1:8443 0.0.0.0:* users:(("sample-proxy",pid=410,fd=8))`,
+  `tcp LISTEN 0 128 0.0.0.0:22 0.0.0.0:* users:(("sample-sshd",pid=300,fd=3))`,
+  `OWNER 410 sample-openssl`, `OWNER 300 sample-bash`, `END 4`,
+].join("\n");
+function listeners(only?: string[]): { servers: ServerExposure[]; limits: string } {
+  return { limits: EXPOSURE_LIMITS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map((b) => exposureFromRun(b.name, { status: "Success", output: b.name === S.boxes[0].name ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
+}
 export const sampleOps = {
+  listeners,
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),

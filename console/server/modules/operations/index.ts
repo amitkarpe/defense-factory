@@ -123,6 +123,13 @@ export function operationsModule(): ServerModule {
           return c.json(forReader(c.var.actor, await c.var.bridge.job(card, id)));
         });
       }
+      // Goal J (#561): where each lab server listens. MOCK: the sample's own answer. LIVE: the bridge sends one read-only command to each
+      // server. Only the server's own socket table is read; firewalls and security groups are not.
+      kit.get('/v1/operations/listeners', 'operations.listeners', async (c) => {
+        if (!live) return c.json(sampleOps.listeners(c.req.queries('server') ?? []));
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        return c.json(await c.var.bridge.listeners(c.req.queries('server') ?? []));
+      });
       // A fix run of a notice (slice 5): MOCK, the sample's run here; LIVE, the bridge's read route.
       kit.get('/v1/operations/runs/:id', 'operations.read', async (c) => {
         const id = c.req.param('id') ?? '';

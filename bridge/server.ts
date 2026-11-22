@@ -22,7 +22,8 @@ import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { ENDED_ALREADY, endedIn, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type LedgerEntry, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
+import { EXPOSURE_LIMITS } from "../app/src/core/exposure.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, listenersNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import * as teamMemory from "./team-memory.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
@@ -1236,6 +1237,13 @@ async function route(req: IncomingMessage): Promise<unknown> {
       try { return { file: list.file, people: list.people, problems: list.problems, signin: await signinOn(), registered: await registered(), password: await passwordOn() }; }
       catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [], password: false }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
+    // Goal J (#561): where each lab server listens (its own socket table only). One read-only command to each server; nothing changes.
+    // Only the servers the page names (Codex P2 on #564): the row's own servers, never the rest of the lab.
+    if (path === "/api/listeners") {
+      const names = [...new Set(url.searchParams.getAll("server"))];
+      if (!names.length || names.length > 20 || names.some((n) => !/^[\w.:-]{1,80}$/.test(n))) throw new Refusal(400, "Name between 1 and 20 servers.");
+      return { servers: await listenersNow((await instances()).filter((i) => names.includes(i.name))), limits: EXPOSURE_LIMITS };
+    }
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
     if (path === "/api/memory/export") return makeExport(ledger.readAll());

@@ -308,6 +308,7 @@ export function cardView<A>(
             row={explaining.explain}
             kit={kit}
             {...(explaining.defer ? { defer: explaining.defer } : {})}
+            {...(explaining.listen ? { listen: explaining.listen } : {})}
             onChanged={() => {
               setExplaining(null);
               setAsked((n) => n + 1);
