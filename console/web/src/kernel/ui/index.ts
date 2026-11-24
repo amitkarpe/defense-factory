@@ -18,6 +18,7 @@ export {
   MeterList,
   Panel,
   Panels,
+  StepCard,
   Tile,
   Tiles,
   TrendChart,
