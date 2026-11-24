@@ -39,12 +39,14 @@ test('#287: a person who chose dark has the dark look before the app root render
   expect(await atRoot(page), 'the dark class was on the page before the root rendered').toBe(true);
 });
 
-test('#287: a dark system has the dark look before the app root renders', async ({ page }) => {
+test('Goal N: a first visit is light, also on a dark system (the sun or moon switch remembers the choice)', async ({
+  page,
+}) => {
   await watchRoot(page);
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.goto('/lines');
-  await expect(page.locator('html')).toHaveClass(/dark/);
-  expect(await atRoot(page), 'the dark class was on the page before the root rendered').toBe(true);
+  await expect(page.locator('html')).not.toHaveClass(/dark/);
+  expect(await atRoot(page), 'no dark class on the page before the root rendered').toBe(false);
 });
 
 test('#287: a person who chose light keeps the light look, also on a dark system', async ({ page }) => {

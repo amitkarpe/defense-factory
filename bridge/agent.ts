@@ -263,4 +263,7 @@ export async function docs(question: string, use: AgentUse): Promise<Record<stri
   return ask("DOCS", question, use, "a search of the documents", crypto.randomUUID());
 }
 
+/** The model of the last call and the tokens of this use, as numbers (the page shows them under an AI answer). No model name: no footer. */
+export const usageOf = (u: AgentUse) => (model ? { model, tokensIn: u.tokensIn, tokensOut: u.tokensOut } : undefined);
+
 export const showUse = (u: AgentUse) => showAgentUse(u, model) + (u.trace ? `. Trace ${u.trace}` : "");

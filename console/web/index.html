@@ -7,17 +7,17 @@
     <title>Defense Factory console</title>
     <!-- The look before the first paint (#287): the styles and the bundle come later, and the shell's useDark()
          (src/kernel/shell/theme.ts, the same key and the same rules) runs after the app root renders. Without this,
-         a person who chose dark, or whose system is dark, sees a white page first. -->
+         a person who chose dark sees a white page first. -->
     <script>
       (function () {
         var look = null;
         try {
           look = localStorage.getItem('df-console-look');
         } catch (e) {
-          /* no storage: follow the system */
+          /* no storage: the light look */
         }
-        if (look === 'dark' || (look !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches))
-          document.documentElement.classList.add('dark');
+        // Light is the first look (Goal N, #577): only a person who chose dark sees dark. The system setting is not followed.
+        if (look === 'dark') document.documentElement.classList.add('dark');
       })();
     </script>
     <link

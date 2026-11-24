@@ -8,7 +8,9 @@ const sideways = (page: Page): Promise<number> =>
 
 for (const look of ['light', 'dark'] as const) {
   test(`G11: no serious finding on the list and on the detail, ${look}`, async ({ page }) => {
+    // Light is the first look (Goal N): dark is chosen, as the switch in the header saves it.
     await page.emulateMedia({ colorScheme: look });
+    await page.addInitScript((value) => localStorage.setItem('df-console-look', value), look);
     await open(page);
     await expect(page.locator('html')).toHaveClass(look === 'dark' ? /dark/ : /^$/);
     // A list with a selection and a ticked filter: more states for the check.

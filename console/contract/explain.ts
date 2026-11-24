@@ -170,6 +170,41 @@ export interface AiExplanation {
   by: typeof BY_AI;
   parts: SourcedPart[];
   trace: string;
+  /** What the call used: the model, the tokens and the seconds the console waited. Absent when the bridge did not say (no footer then). */
+  usage?: AiUsage;
+}
+
+export interface AiUsage {
+  model: string;
+  tokensIn: number;
+  tokensOut: number;
+  seconds: number;
+}
+
+/** The one footer line under an AI answer: "Model claude-sonnet-5-5 · 1,610 tokens in, 69 out · 2.3 s". */
+export function showAiUsage(u: AiUsage): string {
+  const n = (x: number) => x.toLocaleString('en-US');
+  return `Model ${u.model} · ${n(u.tokensIn)} tokens in, ${n(u.tokensOut)} out · ${u.seconds.toFixed(1)} s`;
+}
+
+/** The usage the bridge sent, checked again: a short model name and whole token counts, or nothing. */
+export function checkAiUsage(raw: unknown, seconds: number): AiUsage | undefined {
+  const u = (raw ?? {}) as Partial<AiUsage>;
+  const whole = (x: unknown): x is number =>
+    typeof x === 'number' && Number.isInteger(x) && x >= 0 && x < 1e9;
+  if (
+    typeof u.model !== 'string' ||
+    !/^[A-Za-z0-9._:/-]{1,80}$/.test(u.model) ||
+    !whole(u.tokensIn) ||
+    !whole(u.tokensOut)
+  )
+    return undefined;
+  return {
+    model: u.model,
+    tokensIn: u.tokensIn,
+    tokensOut: u.tokensOut,
+    seconds: Math.round(seconds * 10) / 10,
+  };
 }
 
 /** The one thing the console sends to the reader: the row's own fields, in the bridge's fixed shape (app/src/core/explainfacts.ts). */

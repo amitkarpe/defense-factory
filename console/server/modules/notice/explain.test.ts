@@ -56,6 +56,31 @@ test('LIVE: the console asks the bridge for one row, once, and returns the text 
   );
 });
 
+test('LIVE: the usage under an answer is the model and whole token counts from the bridge, plus the seconds the console waited; a bad usage is dropped', async () => {
+  const usage = { model: 'claude-sonnet-5-5', tokensIn: 1610, tokensOut: 69 };
+  const ok = live(() => Response.json({ by: 'reader', parts: WHAT, trace: TRACE, usage }));
+  const r = (await (
+    await ok.s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })))
+  ).json()) as {
+    usage?: { model: string; tokensIn: number; tokensOut: number; seconds: number };
+  };
+  assert.deepEqual({ ...r.usage, seconds: 0 }, { ...usage, seconds: 0 });
+  assert.equal(typeof r.usage?.seconds, 'number');
+  for (const bad of [
+    { ...usage, model: '<b>x</b>' },
+    { ...usage, tokensIn: -1 },
+    { ...usage, tokensOut: 1.5 },
+    { model: 'm' },
+    'text',
+  ]) {
+    const one = live(() => Response.json({ by: 'reader', parts: WHAT, trace: TRACE, usage: bad }));
+    const got = (await (
+      await one.s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })))
+    ).json()) as object;
+    assert.ok(!('usage' in got), `a bad usage is dropped: ${JSON.stringify(bad)}`);
+  }
+});
+
 test('LIVE: a reply with no sourced line is refused; a line with no source is dropped; a trace that is not 32 hex letters is dropped', async () => {
   const line = (text: unknown, source: unknown) => ({ label: 'What', lines: [{ text, source }] });
   for (const bad of [
