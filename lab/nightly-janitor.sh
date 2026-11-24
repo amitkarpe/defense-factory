@@ -7,7 +7,8 @@
 # A launchd job runs it at 23:30 (lab/launchd/nightly-janitor.plist, the Mac's own time zone: SGT while the Mac is set to Singapore time).
 # `down` removes only stacks, images, snapshots, sample buckets and the like that this project made with its own tags. It never touches the base
 # stack, the bridge role or the Cognito pool. The next day's demo stack is made the next morning (`lab/lab.sh up`), so a 23:30 run never meets it.
-# Pairs: DF_JANITOR_PAIRS, default "amit:amit lab:main lab:worker1" (profile:lab name). No account number is in this file: the account file of
+# Pairs: DF_JANITOR_PAIRS, default "amit:amit lab:main lab:worker1" (profile:lab name; Amit asked for amit and lab). A lab run of another worker
+# that is still going at 23:30 goes down too: set DF_JANITOR_PAIRS=amit:amit to clean the demo account only. No account number is in this file: the account file of
 # the amit pair is the one lab/lab.sh already uses (~/.config/defense-factory/lab-account-amit).
 # Exit 0 only when every pair reads back NONE. The log is ~/.AGENTS-temp/defense-factory/janitor/<time>.log; a failed pair does not stop the rest.
 set -uo pipefail
@@ -16,6 +17,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 PAIRS="${DF_JANITOR_PAIRS:-amit:amit lab:main lab:worker1}"
 LOG_DIR="${DF_JANITOR_LOG_DIR:-$HOME/.AGENTS-temp/defense-factory/janitor}"
 export AWS_PAGER=""
+# launchd gives a short PATH: the AWS CLI is in ~/.local/bin on this Mac.
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 if [ "${1:-}" = "--show" ]; then
   for pair in $PAIRS; do echo "profile ${pair%%:*}, lab ${pair##*:}: lab/lab.sh down, then status"; done
@@ -38,9 +41,12 @@ for pair in $PAIRS; do
   fi
   export DF_LAB_NAME="$name"
   "$HERE/lab.sh" down 2>&1 | sed -E 's/[0-9]{12}/<account>/g' >> "$LOG"
+  down_rc="${PIPESTATUS[0]}"
+  [ "$down_rc" = 0 ] || { say "   down exited $down_rc (a leftover image, snapshot or bucket may remain): see $LOG"; bad=1; }
   after="$("$HERE/lab.sh" status 2>&1 | sed -E 's/[0-9]{12}/<account>/g')"
   echo "$after" >> "$LOG"
-  if echo "$after" | grep -qE 'Stack .*: NONE|does not exist|state: NONE|NONE'; then say "   read back: NONE"; else say "   NOT NONE: look at $LOG"; bad=1; fi
+  # Only the exact line `Stack <name>: NONE` counts (status prints it when CloudFormation says the stack does not exist).
+  if echo "$after" | grep -qE '^Stack [A-Za-z0-9-]+: NONE$'; then say "   read back: NONE"; else say "   NOT NONE: look at $LOG"; bad=1; fi
 done
 say "done, exit $bad"
 exit "$bad"

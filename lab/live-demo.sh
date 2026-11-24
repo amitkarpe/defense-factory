@@ -16,7 +16,10 @@ set -uo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 ROOT="$(dirname "$HERE")"
 export DF_LAB_NAME="${DF_LAB_NAME:-amit}"
-export AWS_PROFILE="${DF_LAB_PROFILE:-amit}" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
+# The bridge reads DF_LAB_PROFILE and DF_LAB_ACCOUNT_FILE (bridge/identity.ts); the defaults here are Amit's own `amit` account, so the script
+# works without sourcing an environment file first. Another account: set both before the script.
+export DF_LAB_PROFILE="${DF_LAB_PROFILE:-amit}" DF_LAB_ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account-amit}"
+export AWS_PROFILE="$DF_LAB_PROFILE" AWS_REGION="ap-southeast-1" AWS_DEFAULT_REGION="ap-southeast-1" AWS_PAGER=""
 eval "$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
 CONSOLE_PORT="$((PAGE_PORT + 8))"
@@ -43,15 +46,20 @@ trap cleanup EXIT
 trap 'exit 130' INT TERM
 
 export DF_PASSKEY_FILE="$OUT/passkeys.json"
-# The AI button (Goal N): a direct provider with no tools, never AgentCore. The key is read by its NAME from ~/.env into the bridge's
-# environment only (never printed, never logged). With no key the button answers "no key" and the page keeps the reading from the row's own fields.
-export DF_AI_PROVIDER="${DF_AI_PROVIDER:-anthropic}" DF_AI_MODEL="${DF_AI_MODEL:-claude-sonnet-5-5}"
-if [ -z "${ANTHROPIC_API_KEY:-}" ] && [ -r "$HOME/.env" ]; then
-  ANTHROPIC_API_KEY="$(sed -n -E 's/^(export )?ANTHROPIC_API_KEY=//p' "$HOME/.env" | head -1 | sed -E "s/^[\"']//; s/[\"']\$//")"; export ANTHROPIC_API_KEY
+# The AI button (Goal N): a direct provider with no tools, never AgentCore. The key is read by its NAME from ~/.env and given to the bridge
+# process only (never printed, never logged, not in the console server's or the page's environment). With no key the button answers "no key"
+# and the page keeps the reading from the row's own fields. The daily cap is 20 calls (the approved limit for the proof); raise it with
+# DF_AI_DAILY_CALLS for the demo itself.
+export DF_AI_PROVIDER="${DF_AI_PROVIDER:-anthropic}" DF_AI_MODEL="${DF_AI_MODEL:-claude-sonnet-5-5}" DF_AI_DAILY_CALLS="${DF_AI_DAILY_CALLS:-20}"
+AI_KEY=""
+if [ -n "${ANTHROPIC_API_KEY:-}" ]; then AI_KEY="$ANTHROPIC_API_KEY"
+elif [ -r "$HOME/.env" ]; then
+  AI_KEY="$(sed -n -E 's/^(export )?ANTHROPIC_API_KEY=//p' "$HOME/.env" | head -1 | sed -E "s/^[\"']//; s/[\"']\$//")"
 fi
-[ -n "${ANTHROPIC_API_KEY:-}" ] && AI_NOTE="AI button: Anthropic ($DF_AI_MODEL), key found by name." || { unset ANTHROPIC_API_KEY; AI_NOTE="AI button: no ANTHROPIC_API_KEY found, so it says so and nothing is sent."; }
+unset ANTHROPIC_API_KEY
+[ -n "$AI_KEY" ] && AI_NOTE="AI button: Anthropic ($DF_AI_MODEL, at most $DF_AI_DAILY_CALLS calls a day), key found by name." || AI_NOTE="AI button: no ANTHROPIC_API_KEY found, so it says so and nothing is sent."
 # No DF_APPROVER: an approval is a signed-in person's own click.
-(cd "$ROOT/app" && DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" \
+(cd "$ROOT/app" && ANTHROPIC_API_KEY="$AI_KEY" DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" \
   DF_PEOPLE_FILE="$PEOPLE_FILE" DF_COGNITO_FILE="$COGNITO_FILE" DF_INBOX_DIR="$OUT/inbox" exec node --env-file-if-exists=../.env ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & BRIDGE_PID=$!; STARTED+=($BRIDGE_PID)
 (cd "$ROOT/console" && DF_CONSOLE_MODE=LIVE DF_CONSOLE_NAME="$CONSOLE_NAME" DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" \
   DF_PEOPLE_FILE="$PEOPLE_FILE" exec node server/index.ts >> "$OUT/console.log" 2>&1) & CONSOLE_PID=$!; STARTED+=($CONSOLE_PID)
