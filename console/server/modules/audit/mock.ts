@@ -1,6 +1,5 @@
 // MOCK: 12,000 generated lines, as the text of a log file. They go through the same fold as the lab's log.
 // Every line says mode MOCK: nothing here can be taken for a lab line. Nothing is read from disk.
-import { createHash } from 'node:crypto';
 import {
   foldLog,
   NO_APPROVAL,
@@ -109,16 +108,14 @@ export function mockSource(
   let sample: LedgerEntry[] | undefined;
   let kept = { rev: '', entries: [] as LedgerEntry[] };
   // A short name for the actions as they are now: a selection carries it, and it is capped in length.
-  const rev = (): string =>
-    'mock.' +
-    createHash('sha1')
-      .update(
-        actions()
-          .map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}`)
-          .join('\n'),
-      )
-      .digest('hex')
-      .slice(0, 16);
+  const rev = (): string => {
+    let hash = 0x811c9dc5;
+    const text = actions()
+      .map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}`)
+      .join('\n');
+    for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
+    return `mock.${actions().length}.${hash.toString(16)}`;
+  };
   return {
     rev,
     entries: () => {
