@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import { methodWords, NO_EMAIL, type Profile } from '../../../../contract/profile.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
-import { roleWords } from '../../kernel/roles.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import {
   ErrorState,
   Fields,

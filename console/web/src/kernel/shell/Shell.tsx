@@ -7,7 +7,7 @@ import { freshness } from '../data/providers.ts';
 import { useSession } from '../data/session.tsx';
 import { signOut } from '../data/signin.ts';
 import type { PageModule } from '../module.ts';
-import { roleWords } from '../roles.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import {
   Badge,
   Banner,

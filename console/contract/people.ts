@@ -12,3 +12,17 @@ export interface PersonRow {
   /** What was wrong with a row that was left out. Empty for a person. */
   problem: string;
 }
+
+/**
+ * The words a person sees for a role (Goal N, #577): the doer and the checker. The page gets a role as a policy key (the
+ * header) or as the People list writes it (a row), so both are read. Stored values and server text do not change.
+ */
+const SHOWN: Record<string, string> = {
+  ops: 'Executor (doer)',
+  'ops engineer': 'Executor (doer)',
+  manager: 'Approver (checker)',
+};
+
+export function roleWords(role: string): string {
+  return SHOWN[role.trim().toLowerCase()] ?? role;
+}

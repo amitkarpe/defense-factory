@@ -2,7 +2,7 @@
 // this page only reads. A row of the file that was left out shows, with what was wrong.
 import type { PersonRow } from '../../../../contract/people.ts';
 import type { ListPage, PageModule } from '../../kernel/module.ts';
-import { roleWords } from '../../kernel/roles.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import { PeopleIcon } from '../../kernel/ui/index.ts';
 
 const people: ListPage<PersonRow> = {
