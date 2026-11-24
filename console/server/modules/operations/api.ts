@@ -60,24 +60,23 @@ export function requestLines(read: Reader, limit = 200): LedgerEntry[] {
     ...actions,
     limit,
   );
-  return rows
-    .map((r) => {
-      const by = r.approved_by ?? r.asked_by;
-      const people =
-        r.approved_by && r.approved_by !== r.asked_by
-          ? `Asked by ${r.asked_by}. Approved by ${r.approved_by}.`
-          : `Started by ${r.asked_by}.`;
-      return {
-        id: `request-${r.id}`,
-        at: r.updated_at,
-        kind: KIND[r.action],
-        mode: 'MOCK',
-        who: by,
-        what: NAMES[r.action],
-        outcome: `${r.state === 'asked' ? `Asked by ${r.asked_by}.` : people} ${END[r.state] ?? ''}`.trim(),
-        ...(r.approved_by && !NO_APPROVAL.has(KIND[r.action])
-          ? { approval: r.label === 'TEST' ? ('TEST' as const) : ('HUMAN' as const) }
-          : {}),
-      };
-    });
+  return rows.map((r) => {
+    const by = r.approved_by ?? r.asked_by;
+    const people =
+      r.approved_by && r.approved_by !== r.asked_by
+        ? `Asked by ${r.asked_by}. Approved by ${r.approved_by}.`
+        : `Started by ${r.asked_by}.`;
+    return {
+      id: `request-${r.id}`,
+      at: r.updated_at,
+      kind: KIND[r.action],
+      mode: 'MOCK',
+      who: by,
+      what: NAMES[r.action],
+      outcome: `${r.state === 'asked' ? `Asked by ${r.asked_by}.` : people} ${END[r.state] ?? ''}`.trim(),
+      ...(r.approved_by && !NO_APPROVAL.has(KIND[r.action])
+        ? { approval: r.label === 'TEST' ? ('TEST' as const) : ('HUMAN' as const) }
+        : {}),
+    };
+  });
 }
