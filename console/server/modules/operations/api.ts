@@ -53,13 +53,14 @@ const END: Record<string, string> = {
  * from the request itself (its name, the two people, its state): the result text of a request is never copied.
  */
 export function requestLines(read: Reader, limit = 200): LedgerEntry[] {
+  // The action filter is in the query, so unrelated requests never push eligible history out of the limit.
+  const actions = Object.keys(KIND);
   const rows = read.all<RequestRow>(
-    'SELECT id, action, asked_by, approved_by, label, state, asked_at, updated_at FROM commands ORDER BY updated_at DESC LIMIT ?',
-    limit * 2,
+    `SELECT id, action, asked_by, approved_by, label, state, asked_at, updated_at FROM commands WHERE action IN (${actions.map(() => '?').join(',')}) ORDER BY updated_at DESC LIMIT ?`,
+    ...actions,
+    limit,
   );
   return rows
-    .filter((r) => Object.hasOwn(KIND, r.action))
-    .slice(0, limit)
     .map((r) => {
       const by = r.approved_by ?? r.asked_by;
       const people =
