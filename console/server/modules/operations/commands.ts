@@ -186,7 +186,7 @@ export const OPERATIONS_MOCK: Provider = {
   },
 };
 
-const NAMES: Record<string, string> = {
+export const NAMES: Record<string, string> = {
   'operations.patch-scan': 'Scan for missing patches',
   'operations.patch-install': 'Install the missing patches',
   'operations.image-make': 'Make this month’s image',

@@ -8,7 +8,8 @@ import {
   type LogLine,
 } from '../../../../app/src/core/ledger.ts';
 import { plural } from '../../../../app/src/core/plural.ts';
-import { sampleLog } from '../operations/api.ts';
+import type { Reader } from '../../kernel/db.ts';
+import { requestLines, sampleLog } from '../operations/api.ts';
 import type { Source } from './source.ts';
 
 export const MOCK_LINES = 12_000;
@@ -97,32 +98,35 @@ export function sampleStart(now: Date, count = MOCK_LINES): number {
   return today.getTime() - (count + 1) * 420_000;
 }
 
+/** What this server did since it started, newest first: the requests (who asked, who approved) and the sample notice fixes. */
+export const sampleActions = (read: Reader): LedgerEntry[] =>
+  [...requestLines(read), ...sampleLog()].sort((x, y) => (x.at < y.at ? 1 : x.at > y.at ? -1 : 0));
+
 /**
- * The lines of a MOCK server: first what the sample fixes did since it started (who asked, who approved, today's time,
- * from the Operations module), then the 12,000 generated lines, which end yesterday. Same fold as the lab's log.
+ * The lines of a MOCK server: first what was done since it started (who asked, who approved, today's time, from the
+ * Operations module), then the 12,000 generated lines, which end yesterday. Same fold as the lab's log.
  */
 export function mockSource(
-  actions: () => LedgerEntry[] = sampleLog,
+  actions: (read: Reader) => LedgerEntry[] = sampleActions,
   now: () => Date = () => new Date(),
 ): Source {
   let sample: LedgerEntry[] | undefined;
   let kept = { rev: '', entries: [] as LedgerEntry[] };
   // A short name for the actions as they are now: a selection carries it, and it is capped in length.
-  const rev = (): string => {
+  const revOf = (list: LedgerEntry[]): string => {
     let hash = 0x811c9dc5;
-    const text = actions()
-      .map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}`)
-      .join('\n');
+    const text = list.map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}`).join('\n');
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
-    return `mock.${actions().length}.${hash.toString(16)}`;
+    return `mock.${list.length}.${hash.toString(16)}`;
   };
   return {
-    rev,
-    entries: () => {
-      const current = rev();
+    rev: (read) => revOf(actions(read)),
+    entries: (read) => {
+      const list = actions(read);
+      const current = revOf(list);
       if (kept.rev !== current) {
         sample ??= foldLog(mockText(MOCK_LINES, sampleStart(now())));
-        kept = { rev: current, entries: [...actions(), ...sample] };
+        kept = { rev: current, entries: [...list, ...sample] };
       }
       return kept.entries;
     },
