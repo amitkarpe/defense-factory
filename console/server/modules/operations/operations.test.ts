@@ -127,3 +127,27 @@ test('rows that did not run say why, in plain words', () => {
   assert.equal(rows[1].said, 'Weekly patching is running on these servers. Wait until it is done.');
   assert.match(rows[2].said ?? '', /newer request already does this/);
 });
+
+test('two requests with the same target but another input are not marked as replaced', () => {
+  const req = (id: string, seq: number, input: unknown): RequestView => ({
+    id,
+    seq,
+    target: 'Second approval of a critical fix',
+    state: 'asked',
+    askedBy: 'A',
+    askedAt: '2026-11-24T10:00:00Z',
+    decidedBy: null,
+    result: null,
+    input,
+  });
+  const rows = operationRows('operations.patch-install', [
+    req('b', 2, { pendingId: 'two' }),
+    req('a', 1, { pendingId: 'one' }),
+  ]);
+  assert.equal(rows[1].said, undefined, 'another fix is not a newer request for this one');
+  const same = operationRows('operations.patch-install', [
+    req('b', 2, { pendingId: 'one' }),
+    req('a', 1, { pendingId: 'one' }),
+  ]);
+  assert.match(same[1].said ?? '', /newer request already does this/);
+});

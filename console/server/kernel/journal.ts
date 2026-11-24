@@ -30,6 +30,14 @@ CREATE TABLE commands (
 ) STRICT;
 `;
 
+/** The key of a repeated ask that got an open request back, so the same click again gets that request even after it is decided. */
+export const COMMAND_KEYS_SQL = `
+CREATE TABLE command_keys (
+  key TEXT PRIMARY KEY,
+  command_id TEXT NOT NULL
+) STRICT;
+`;
+
 export type Label = 'HUMAN' | 'TEST';
 export type State = 'asked' | 'approved' | 'started' | 'done' | 'failed' | 'unknown';
 interface Row {
@@ -200,7 +208,12 @@ export function createJournal(
         .update(stable({ action: command.action, input: request.input, rev: request.rev ?? null }))
         .digest('hex');
       return store.tx((tx) => {
-        const first = tx.get<Row>('SELECT * FROM commands WHERE key = ?', request.key);
+        const first =
+          tx.get<Row>('SELECT * FROM commands WHERE key = ?', request.key) ??
+          tx.get<Row>(
+            'SELECT c.* FROM commands c JOIN command_keys k ON k.command_id = c.id WHERE k.key = ?',
+            request.key,
+          );
         if (first) {
           // The same click again: the same answer, and nothing is written.
           const same =
@@ -219,7 +232,11 @@ export function createJournal(
             hash,
             request.actor.name,
           );
-          if (open) return view(open);
+          if (open) {
+            // Remember this key too: the same click again after the request is decided gets the same answer.
+            tx.run('INSERT INTO command_keys (key, command_id) VALUES (?, ?)', request.key, open.id);
+            return view(open);
+          }
         }
         if (command.revision && command.revision(tx, request.input) !== request.rev)
           throw new Refusal(409, STALE);

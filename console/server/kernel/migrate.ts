@@ -3,7 +3,7 @@
 import { createHash } from 'node:crypto';
 import { EVENTS_HASH_SQL, EVENTS_HASHED_FROM_SQL, EVENTS_SQL } from './audit.ts';
 import type { Reader, Store } from './db.ts';
-import { COMMANDS_SQL } from './journal.ts';
+import { COMMANDS_SQL, COMMAND_KEYS_SQL } from './journal.ts';
 
 /** The SQL steps of one module, in order. A list is only ever added to. */
 export interface Steps {
@@ -110,6 +110,9 @@ export function migrate(
 
 /** Every step that this code has: the kernel's own, then each module's. */
 export const stepsFor = (modules: { id: string; migrations?: readonly string[] }[]): Steps[] => [
-  { module: 'kernel', steps: [EVENTS_SQL, COMMANDS_SQL, EVENTS_HASH_SQL, EVENTS_HASHED_FROM_SQL] },
+  {
+    module: 'kernel',
+    steps: [EVENTS_SQL, COMMANDS_SQL, EVENTS_HASH_SQL, EVENTS_HASHED_FROM_SQL, COMMAND_KEYS_SQL],
+  },
   ...modules.map((m) => ({ module: m.id, steps: m.migrations ?? [] })),
 ];

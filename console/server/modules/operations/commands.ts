@@ -309,7 +309,13 @@ export const operationRows = (
   return rows.map((row, i) => {
     if (row.state !== 'failed' && row.state !== 'asked') return row;
     const newer = requests.some(
-      (o, j) => j !== i && o.target === row.target && o.seq > requests[i].seq && rows[j].state !== 'failed',
+      (o, j) =>
+        j !== i &&
+        o.target === row.target &&
+        // The same change means the same input too: two critical fixes share one target but are different fixes.
+        JSON.stringify(o.input) === JSON.stringify(requests[i].input) &&
+        o.seq > requests[i].seq &&
+        rows[j].state !== 'failed',
     );
     if (row.state === 'asked')
       return newer ? { ...row, said: 'A newer request already does this. Decide that one.' } : row;
