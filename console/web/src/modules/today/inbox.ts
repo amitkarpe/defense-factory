@@ -149,14 +149,22 @@ export async function readInbox(kit: ViewKit): Promise<Inbox> {
       badge: { text: 'Not checked', tone: 'plain' },
     });
   else {
-    const images = containers.value.images ?? [];
-    const open = images.filter((i) => i.scanned && i.counts.CRITICAL + i.counts.HIGH > 0);
+    // Two sources, as the Containers page counts them: an image is open when EITHER Trivy or Amazon Inspector found a
+    // critical or high one, and unread when either could not scan it (not proven, never "none").
+    const all = [...(containers.value.images ?? []), ...(containers.value.inspector ?? [])];
+    const tags = [...new Set(all.map((i) => i.tag))];
+    const of = (tag: string) => all.filter((i) => i.tag === tag);
+    const open = tags.filter((t) => of(t).some((i) => i.scanned && i.counts.CRITICAL + i.counts.HIGH > 0));
+    const unread = tags.filter((t) => !open.includes(t) && of(t).some((i) => !i.scanned));
+    const look = open.length + unread.length;
     sources.push({
       id: 'images',
       title: 'Container images (ECR)',
-      text: `${open.length} of ${images.length} images have a critical or high finding. A rebuild is asked in Containers.`,
+      text: `${open.length} of ${tags.length} images have a critical or high finding${
+        unread.length ? `; ${unread.length} could not be scanned (not proven)` : ''
+      }. A rebuild is asked in Containers.`,
       to: '/containers',
-      badge: open.length ? { text: `${open.length} to look at`, tone: 'warn' } : { text: 'None', tone: 'ok' },
+      badge: look ? { text: `${look} to look at`, tone: 'warn' } : { text: 'None', tone: 'ok' },
     });
   }
   return { patching: p, items, unlisted: Math.max(0, p.patches - p.missing.length), sources };
