@@ -1,4 +1,4 @@
-// Goal F, milestone 6 (#467): "Explain with AI" on the Patching rows. Two more kinds of row can be explained, beside the notice row:
+// Goal F, milestone 6 (#467): "Ask AI" on the Patching rows. Two more kinds of row can be explained, beside the notice row:
 //   scanner finding  one row of "Missing patches" (a package, its version, the servers that miss it);
 //   fleet row        one row of "Servers" (one lab server and what the last scan said).
 // Pure: the page builds the fixed facts and the plain reading of a row from the row's own fields. No network, no model, no new fact.

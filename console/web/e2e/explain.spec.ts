@@ -61,7 +61,7 @@ test('Notice: a row explains itself from its own fields, and no model host is ca
   await expect(panel.locator('[data-part="explain-by"]')).toHaveText(
     'Written from this row’s own fields. Not the AI.',
   );
-  await expect(page.getByRole('button', { name: 'Explain with AI' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Ask AI' })).toHaveCount(0);
   await page.keyboard.press('Escape');
 
   // A notice with nothing to fix gives no reason and nothing invented: only what it is, and "No action is needed."

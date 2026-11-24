@@ -113,7 +113,7 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
       .first()
       .click();
     const drawer = ben.getByRole('dialog');
-    await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+    await drawer.getByRole('button', { name: 'Ask AI' }).click();
     const ai = drawer.getByRole('region', { name: 'Explained by the AI' });
     await expect(ai.locator('[data-part="ai-by"]')).toHaveText('AI', { timeout: 180_000 });
     await expect(ai.locator('[data-part="ai-source"]').first()).toBeVisible();

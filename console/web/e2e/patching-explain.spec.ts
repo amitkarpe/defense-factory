@@ -1,6 +1,6 @@
 // Goal F, milestone 6 (#467): "Explain" on the rows of the Patching page: one row of each kind, a fleet row (a server) and a scanner
 // finding (a missing patch). MOCK: a drawer with the plain reading from the row's own fields, "Not the AI", and no AI button.
-// LIVE (made LIVE here, the answer given by the test, so no bridge, no AWS and no model runs): "Explain with AI" sends the row's
+// LIVE (made LIVE here, the answer given by the test, so no bridge, no AWS and no model runs): "Ask AI" sends the row's
 // fixed facts and shows What / Why / Next step, each line with its source.
 import { BY_AI } from '../../contract/explain.ts';
 import { as, expect, SERVER, test } from './kit.ts';
@@ -83,7 +83,7 @@ for (const { panel, kind, open } of ROWS) {
     await expect(reading.locator('[data-part="explain-what"]')).toBeVisible();
     await expect(reading.locator('[data-part="explain-next-step"]')).toBeVisible();
     await expect(reading.locator('[data-part="explain-by"]')).toContainText('Not the AI');
-    await expect(drawer.getByRole('button', { name: 'Explain with AI' })).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: 'Ask AI' })).toHaveCount(0);
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
   });
@@ -128,7 +128,7 @@ for (const { panel, kind, open } of ROWS) {
     await as(page, 'Ben Tan');
     await page.getByRole('region', { name: panel }).getByRole('button', { name: open }).first().click();
     const drawer = page.getByRole('dialog');
-    await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+    await drawer.getByRole('button', { name: 'Ask AI' }).click();
     const ai = drawer.getByRole('region', { name: 'Explained by the AI' });
     await expect(ai.locator('[data-part="ai-by"]')).toHaveText('AI');
     await expect(ai.locator('[data-part="ai-trace"]')).toHaveText(`Trace ${TRACE}`);
@@ -186,7 +186,7 @@ test('Patching explain, LIVE: a reader that cannot answer says "Not the AI" and 
     .first()
     .click();
   const drawer = page.getByRole('dialog');
-  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await drawer.getByRole('button', { name: 'Ask AI' }).click();
   await expect(drawer.locator('[data-part="ai-not"]')).toContainText('Not the AI');
   await expect(drawer.getByRole('region', { name: 'In plain words' })).toBeVisible();
 });
@@ -211,7 +211,7 @@ test('Patching explain: two versions of one package are two rows, and each Expla
   await page.getByRole('button', { name: 'Explain sample-openssl 3.0.10-1' }).click();
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('heading', { name: 'sample-openssl 3.0.10-1' })).toBeVisible();
-  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await drawer.getByRole('button', { name: 'Ask AI' }).click();
   await expect(drawer.locator('[data-part="ai-not"]')).toBeVisible();
   expect(sent.facts?.name).toBe('sample-openssl 3.0.10-1');
 });

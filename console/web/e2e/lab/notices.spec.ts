@@ -109,7 +109,7 @@ test('lab: a text notice, a PDF notice and a notice for other products give the 
 
   // 5. Goal F (#467), M4: one click asks the AI reader to explain this row. The panel says AI, with each line's source. It writes
   //    nothing: lab/e2e.sh step 4p counts one new "explained" log line, no changing AWS call, and the rest of the log unchanged.
-  await pdf.getByRole('button', { name: 'Explain with AI' }).click();
+  await pdf.getByRole('button', { name: 'Ask AI' }).click();
   const ai = pdf.getByRole('region', { name: 'Explained by the AI' });
   await expect(ai.locator('[data-part="ai-by"]')).toHaveText('AI', { timeout: 180_000 });
   await expect(ai.locator('[data-part="ai-source"]').first()).toBeVisible();
