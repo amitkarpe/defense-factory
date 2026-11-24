@@ -7,8 +7,9 @@
 # Needs: the lab servers (lab/lab.sh up, with the same lab environment), a Cognito client file (default ~/.config/defense-factory/cognito.lab.json:
 # the client id of the user pool, no secret; Cognito's sign-in call needs no AWS credentials, so the pool may be in another account than the servers),
 # and a people list (default ~/.config/defense-factory/people.json: name, role ops|manager, e-mail). Both stay outside Git.
-# The page is http://localhost:<page port>/ (not df.localhost: that name is for the sample-data MOCK page). It uses the lab's ports (lab/labs.json),
-# the same as the always-on MOCK service of df.localhost (port 4400, lab worker1) only when DF_LAB_NAME=worker1; `amit` has its own ports (4470).
+# The page is http://live.df.localhost/ (a name, never a port: the local Caddy front door, ~/git/local-hub, sends it to the page port; df.localhost is
+# the sample-data MOCK page). It uses the lab's ports (lab/labs.json), the same as the always-on MOCK service of df.localhost (port 4400,
+# lab worker1) only when DF_LAB_NAME=worker1; `amit` has its own ports (4470). DF_CONSOLE_NAME overrides the name.
 # The profile comes from DF_LAB_PROFILE (default amit). It never makes, changes or deletes a lab server.
 set -uo pipefail
 
@@ -20,6 +21,7 @@ eval "$(node "$HERE/tools/lab-name.ts" shell)" || exit 1
 export DF_LAB_NAME="$LAB" DF_LAB_STACK="$STACK" DF_PAGE_PORT="$PAGE_PORT" DF_BRIDGE_PORT="$BRIDGE_PORT"
 CONSOLE_PORT="$((PAGE_PORT + 8))"
 export DF_CONSOLE_PORT="$PAGE_PORT" DF_CONSOLE_SERVER_PORT="$CONSOLE_PORT"
+CONSOLE_NAME="${DF_CONSOLE_NAME:-live.df.localhost}"
 API="127.0.0.1:$BRIDGE_PORT"
 COGNITO_FILE="${DF_COGNITO_FILE:-$HOME/.config/defense-factory/cognito.lab.json}"
 PEOPLE_FILE="${DF_PEOPLE_FILE:-$HOME/.config/defense-factory/people.json}"
@@ -51,9 +53,9 @@ fi
 # No DF_APPROVER: an approval is a signed-in person's own click.
 (cd "$ROOT/app" && DF_LEDGER_FILE="$OUT/ledger.jsonl" DF_REGISTER_FILE="$ROOT/lab/scenarios/product-register.json" \
   DF_PEOPLE_FILE="$PEOPLE_FILE" DF_COGNITO_FILE="$COGNITO_FILE" DF_INBOX_DIR="$OUT/inbox" exec node --env-file-if-exists=../.env ../bridge/server.ts >> "$OUT/bridge.log" 2>&1) & BRIDGE_PID=$!; STARTED+=($BRIDGE_PID)
-(cd "$ROOT/console" && DF_CONSOLE_MODE=LIVE DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" \
+(cd "$ROOT/console" && DF_CONSOLE_MODE=LIVE DF_CONSOLE_NAME="$CONSOLE_NAME" DF_CONSOLE_DIR="$OUT/console" DF_LEDGER_FILE="$OUT/ledger.jsonl" \
   DF_PEOPLE_FILE="$PEOPLE_FILE" exec node server/index.ts >> "$OUT/console.log" 2>&1) & CONSOLE_PID=$!; STARTED+=($CONSOLE_PID)
-(cd "$ROOT/console/web" && exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
+(cd "$ROOT/console/web" && DF_CONSOLE_NAME="$CONSOLE_NAME" exec npx vite >> "$OUT/page.log" 2>&1) & STARTED+=($!)
 
 up=""
 for _ in $(seq 1 60); do
@@ -66,7 +68,7 @@ done
 grep -q '"approval":"HUMAN"' "$OUT/health.json" || die "the bridge is not in human-approval mode (see $OUT/health.json). Stopped."
 
 echo "$(sgt) SGT Lab $LAB: the console is up (LIVE, real sign-in, human approvals)."
-echo "  Page:  http://localhost:$PAGE_PORT/   (open it as localhost)"
+echo "  Page:  http://$CONSOLE_NAME/   (sign in with a name from the demo logins; the port $PAGE_PORT is behind the front door)"
 echo "  People: $PEOPLE_FILE   Logs: $OUT"
 echo "  $AI_NOTE"
 echo "  Ctrl+C stops this console. It does not touch the lab servers: lab/lab.sh down does that."

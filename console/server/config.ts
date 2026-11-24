@@ -2,7 +2,7 @@
 // The lab's row in lab/labs.json gives the ports, by the same rules as the bridge (labFor). The page is the lab's
 // page port (M5 slice 7); the server is the row's consoleServer.
 // DF_CONSOLE_SERVER_PORT and DF_CONSOLE_PORT set the two console ports for a preview.
-// DF_CONSOLE_NAME gives a MOCK preview one more name on this Mac, for example df.localhost.
+// DF_CONSOLE_NAME gives the console one more name on this Mac, for example df.localhost (MOCK) or live.df.localhost (LIVE).
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -88,13 +88,11 @@ export function readConfig(
       throw new Error(`The console ports (${mine.join(', ')}) clash with the lab "${other}".`);
     }
   }
-  // One more name for a preview. Only a name under .localhost (a browser sends it to this Mac), and MOCK only.
+  // One more name for this console (Goal N, #577: the page is opened as a name, never as a port). Only a name under .localhost
+  // (a browser sends it to this Mac): one or more labels, for example df.localhost or live.df.localhost. MOCK and LIVE.
   const name = env.DF_CONSOLE_NAME;
-  if (name !== undefined) {
-    if (mode !== 'MOCK') throw new Error('DF_CONSOLE_NAME is for a MOCK preview only.');
-    if (!/^[a-z0-9]([a-z0-9-]*[a-z0-9])?\.localhost$/.test(name))
-      throw new Error('DF_CONSOLE_NAME must be one name under .localhost, for example df.localhost.');
-  }
+  if (name !== undefined && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+localhost$/.test(name))
+    throw new Error('DF_CONSOLE_NAME must be one name under .localhost, for example df.localhost or live.df.localhost.');
   const both = (p: number, scheme = ''): string[] =>
     ['127.0.0.1', 'localhost', ...(name === undefined ? [] : [name])].map((host) => `${scheme}${host}:${p}`);
   const targets = targetsOf(env.DF_TARGETS, table, mode, lab.name, lab.bridge);
