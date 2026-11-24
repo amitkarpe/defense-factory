@@ -123,6 +123,37 @@ export function Panels(props: { children: ReactNode; wide?: boolean }) {
   );
 }
 
+/** One step of the Start here page: the whole card is the link. `icon` is an emoji, `count` a live line (empty while it loads),
+ * `tip` the words on hover. */
+export function StepCard(props: {
+  to: string;
+  icon: string;
+  title: string;
+  text: string;
+  tip: string;
+  count?: string;
+}) {
+  return (
+    <Link
+      to={props.to}
+      title={props.tip}
+      data-part="start-card"
+      className="group flex min-w-0 flex-col gap-2 rounded-xl border bg-card p-4 transition hover:border-primary hover:shadow-md focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+    >
+      <span className="flex items-center gap-3">
+        <span aria-hidden className="text-2xl leading-none">
+          {props.icon}
+        </span>
+        <span className="font-semibold group-hover:text-primary">{props.title}</span>
+      </span>
+      <span className="text-sm">{props.text}</span>
+      <span data-part="start-count" className="min-h-5 text-sm font-medium text-primary">
+        {props.count ?? ''}
+      </span>
+    </Link>
+  );
+}
+
 /** A titled box. `hint`: a few words, or a link, on the right of the title. */
 export function Panel(props: {
   title: string;

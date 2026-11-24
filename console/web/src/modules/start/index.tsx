@@ -1,41 +1,113 @@
-// The Start here page (Goal N, #577): the four steps of one fix, each with a link to the page that does it. It only
-// explains and links. Nothing here reads a server or changes anything, so it is the same in MOCK and LIVE.
-import type { PageModule } from '../../kernel/module.ts';
-import { Lead, NextIcon, Panel, Panels } from '../../kernel/ui/index.ts';
+// The Start here page (Goal N, #577): the four steps of one fix. Each card is one link to the page that does the step,
+// with a live line read from the lists that already exist. A count that cannot be read stays empty: the card still works.
+// Nothing here changes anything, so it is the same in MOCK and LIVE.
+import { useEffect, useState } from 'react';
+import type { Overview } from '../../../../contract/overview.ts';
+import type { PageModule, ViewKit } from '../../kernel/module.ts';
+import { Lead, NextIcon, Panels, StepCard } from '../../kernel/ui/index.ts';
 
-const STEPS = [
-  {
-    title: '1. What came in',
-    text: 'A notice, a scanner file or a Patch Manager scan. Read it here: nothing changes yet.',
-    link: { to: '/notice', text: 'Read a notice' },
-  },
-  {
-    title: '2. What needs action',
-    text: 'The missing patches, each with a call: Patch now, Plan, check evidence, or Defer.',
-    link: { to: '/patching', text: 'Open Patching' },
-  },
-  {
-    title: '3. Ask for approval',
-    text: 'The Executor (doer) asks. An Approver (checker) who did not ask decides in Approvals. Nobody approves their own request.',
-    link: { to: '/approvals', text: 'Open Approvals' },
-  },
-  {
-    title: '4. Install and prove',
-    text: 'After Approve the fixed commands run, the server is checked again, and the Audit log keeps the proof.',
-    link: { to: '/audit', text: 'Open Audit' },
-  },
-] as const;
+interface Counts {
+  notices?: number;
+  requests?: number;
+  lines?: number;
+}
+interface Listed {
+  total: number;
+}
 
-function StartView() {
+const many = (n: number, one: string, other: string, none: string): string =>
+  n === 0 ? none : `${n.toLocaleString('en-SG')} ${n === 1 ? one : other}`;
+
+function useCounts(kit: ViewKit): Counts {
+  const [counts, setCounts] = useState<Counts>({});
+  useEffect(() => {
+    let current = true;
+    const set = (part: Counts) => current && setCounts((c) => ({ ...c, ...part }));
+    const load = () => {
+      // The live inbox is not read by the overview, so LIVE shows no notice count rather than a false "none".
+      if (kit.mode !== 'LIVE')
+        kit.get<Overview>('/v1/overview/summary').then(
+          (o) => set({ notices: o.waiting.length }),
+          () => undefined,
+        );
+      // The list filters on the words a row shows; a request waits under one of these two.
+      Promise.all(
+        ['Waits for a second person', 'Waits for a second manager'].map((w) =>
+          kit.get<Listed>(`/v1/operations/requests?state=${encodeURIComponent(w)}&limit=1`),
+        ),
+      ).then(
+        ([a, b]) => set({ requests: a.total + b.total }),
+        () => undefined,
+      );
+      kit.get<Listed>('/v1/audit/entries?limit=1').then(
+        (a) => set({ lines: a.total }),
+        () => undefined,
+      );
+    };
+    load();
+    const timer = setInterval(load, 15_000);
+    return () => {
+      current = false;
+      clearInterval(timer);
+    };
+  }, [kit]);
+  return counts;
+}
+
+function StartView({ kit }: { kit: ViewKit }) {
+  const c = useCounts(kit);
   return (
     <>
-      <Lead>Four steps from a finding to a proof. Pick the step you are on.</Lead>
+      <Lead>Four steps from a finding to a proof. Pick the step you are on: the whole card is a link.</Lead>
       <Panels>
-        {STEPS.map((step) => (
-          <Panel key={step.title} title={step.title} link={step.link}>
-            <p data-part="start-step">{step.text}</p>
-          </Panel>
-        ))}
+        <StepCard
+          to="/notice"
+          icon="📥"
+          title="1. What came in"
+          text="A notice, a scanner file or a Patch Manager scan. Read it here: nothing changes yet."
+          tip="Open the notices. You only read here; nothing changes."
+          count={
+            c.notices === undefined
+              ? ''
+              : many(c.notices, 'notice waiting', 'notices waiting', 'No notices waiting')
+          }
+        />
+        <StepCard
+          to="/patching"
+          icon="🛠️"
+          title="2. What needs action"
+          text="The missing patches, each with a call: Patch now, Plan, check evidence, or Defer."
+          tip="Open Patching. The Executor (doer) picks what to fix and asks for approval."
+        />
+        <StepCard
+          to="/approvals"
+          icon="✅"
+          title="3. Ask for approval"
+          text="The Executor (doer) asks. An Approver (checker) who did not ask decides in Approvals. Nobody approves their own request."
+          tip="Open Approvals. A different person than the one who asked must decide."
+          count={
+            c.requests === undefined
+              ? ''
+              : many(
+                  c.requests,
+                  'request waiting for approval',
+                  'requests waiting for approval',
+                  'No requests waiting',
+                )
+          }
+        />
+        <StepCard
+          to="/audit"
+          icon="🧾"
+          title="4. Install and prove"
+          text="After Approve the fixed commands run, the server is checked again, and the Audit log keeps the proof."
+          tip="Open Audit. Every action and its proof is kept here."
+          count={
+            c.lines === undefined
+              ? ''
+              : many(c.lines, 'line in the log', 'lines in the log', 'The log is empty')
+          }
+        />
       </Panels>
     </>
   );
