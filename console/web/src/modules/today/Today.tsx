@@ -90,6 +90,11 @@ function useFollow(kit: ViewKit, requestId: string | undefined): Follow {
 }
 
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
+const installedOn = (job: Job | undefined): number =>
+  (job?.results ?? []).filter((r) => r.status === 'installed').length;
+/** The install reached every server it listed. A job that is "done" with a failed or unknown server is not whole. */
+const whole = (job: Job | undefined): boolean =>
+  !!job?.results?.length && installedOn(job) === job.results.length;
 const TONES: Record<Choice, Tone> = { now: 'info', plan: 'plain', defer: 'warn' };
 
 export function TodayView({ kit }: { kit: ViewKit }) {
@@ -418,7 +423,14 @@ export function TodayView({ kit }: { kit: ViewKit }) {
                 !job
                   ? { id: 'job', text: waits ? 'Nothing runs until the Approver decides.' : 'Starting.' }
                   : ended
-                    ? { id: 'job', text: 'The install finished.', part: 'today-installed' }
+                    ? whole(job)
+                      ? { id: 'job', text: 'The install finished.', part: 'today-installed' }
+                      : {
+                          id: 'job',
+                          text: 'The install ended, but not on every server.',
+                          problem: true,
+                          part: 'today-stopped',
+                        }
                     : { id: 'job', text: 'The install is running.', part: 'today-running' },
                 ...(job?.results ?? []).map((r) => ({ id: r.server, text: `${r.server}: ${r.status}` })),
                 ...(ended && after
@@ -445,11 +457,17 @@ export function TodayView({ kit }: { kit: ViewKit }) {
               lines={[
                 {
                   id: 'proof',
-                  text: `${plural(job?.proof?.patches ?? saved.asked?.patches ?? 0, 'patch', 'patches')} installed on ${plural(
-                    (job?.results ?? []).length,
-                    'server',
-                  )}. Asked by ${by}, approved by ${row?.decidedBy ?? ''}${job?.entryId ? `. Audit line ${job.entryId}.` : '.'}`,
-                  part: 'today-proof',
+                  // The proof counts what the results say, never the size of the approved list.
+                  text: `${
+                    whole(job)
+                      ? `${plural(job?.proof?.patches ?? saved.asked?.patches ?? 0, 'patch', 'patches')} installed on ${plural(
+                          (job?.results ?? []).length,
+                          'server',
+                        )}`
+                      : `Stopped: ${installedOn(job)} of ${plural((job?.results ?? []).length, 'server')} patched`
+                  }. Asked by ${by}, approved by ${row?.decidedBy ?? ''}${job?.entryId ? `. Audit line ${job.entryId}.` : '.'}`,
+                  problem: !whole(job),
+                  part: whole(job) ? 'today-proof' : 'today-proof-stopped',
                 },
               ]}
             />
@@ -487,13 +505,19 @@ export function TodayView({ kit }: { kit: ViewKit }) {
                       text:
                         row?.state === 'done'
                           ? job?.state === 'done'
-                            ? `Approved by ${row.decidedBy}. Installed. ${
+                            ? `Approved by ${row.decidedBy}. ${
+                                whole(job)
+                                  ? 'Installed.'
+                                  : `Stopped: ${installedOn(job)} of ${plural(job.results?.length ?? 0, 'server')} patched.`
+                              } ${
                                 after?.patches === 0
                                   ? 'Checked again: no patch is missing.'
                                   : `Checked again: ${plural(after?.patches ?? 0, 'patch', 'patches')} still missing.`
                               }`
                             : `Approved by ${row.decidedBy}. The install is not finished.`
-                          : 'Asked. Still waits for an Approver (checker).',
+                          : row?.state === 'failed' || row?.state === 'unknown'
+                            ? `The request ended: ${row.stateText}. ${row.said ?? ''}`.trim()
+                            : 'Asked. Still waits for an Approver (checker).',
                       part: 'today-summary-request',
                     }
                   : { id: 'req', text: 'No approval request: nothing was marked Patch now.' },
