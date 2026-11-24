@@ -216,6 +216,8 @@ export interface LedgerEntry {
   outcome: string;
   proof?: Proof;
   approval?: Approval;
+  /** MOCK request lines: the person who asked, when another person approved (the Audit person filter finds both). */
+  askedBy?: string;
   /** What the AI agent used for this line, when it was used. Example: "AI agent: 1 call, 900 tokens in, 120 out". */
   agent?: string;
   /** On the line of a drop: the answer for each dropped file. */

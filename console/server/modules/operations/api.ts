@@ -69,9 +69,11 @@ export function requestLines(read: Reader, limit = 200): LedgerEntry[] {
     return {
       id: `request-${r.id}`,
       at: r.updated_at,
-      kind: KIND[r.action],
+      // A request that still waits is the first approval of a fix: nothing has run, so it is not counted as a run.
+      kind: r.state === 'asked' ? 'approved-1' : KIND[r.action],
       mode: 'MOCK',
       who: by,
+      ...(r.approved_by && r.approved_by !== r.asked_by ? { askedBy: r.asked_by } : {}),
       what: NAMES[r.action],
       outcome: `${r.state === 'asked' ? `Asked by ${r.asked_by}.` : people} ${END[r.state] ?? ''}`.trim(),
       ...(r.approved_by && !NO_APPROVAL.has(KIND[r.action])

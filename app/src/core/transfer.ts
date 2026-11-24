@@ -39,7 +39,7 @@ export function searchLog(entries: LedgerEntry[], query: string): LedgerEntry[] 
  */
 export function namesOn(e: LedgerEntry): string[] {
   const p = e.proof ?? e.patch ?? e.image ?? e.rules ?? e.tidy ?? e.containers ?? e.functions;
-  return [...new Set([e.who, p?.approver, e.proof?.secondApprover].filter((n): n is string => !!n))];
+  return [...new Set([e.who, e.askedBy, p?.approver, e.proof?.secondApprover].filter((n): n is string => !!n))];
 }
 /** The Audit filter: lines of one kind and/or one person ("" means any). Newest first stays. */
 export function filterLog(entries: LedgerEntry[], kind: string, who: string): LedgerEntry[] {
