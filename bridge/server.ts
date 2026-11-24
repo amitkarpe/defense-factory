@@ -37,7 +37,7 @@ import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from 
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { checkExplainFacts, explainText } from "../app/src/core/explainfacts.ts";
 import { docQuestion, explainParts } from "../app/src/core/sources.ts";
-import { AGENT_TEXT_LIMIT, agentProblem, compare, docs, extract, showUse, summarize as agentSummary, watchAgent, type AgentUse } from "./agent.ts";
+import { AGENT_TEXT_LIMIT, agentProblem, compare, docs, extract, showUse, summarize as agentSummary, usageOf, watchAgent, type AgentUse } from "./agent.ts";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { learnedPause, learnedTiming, timingText, timingType } from "../app/src/core/timing.ts";
 import { batchSizeProblem, batchSizeText, fleetSettings, windowDecision, windowProblem, windowText, type RestartWindow } from "../app/src/core/fleet.ts";
@@ -725,7 +725,7 @@ async function explainRow(body: Record<string, unknown>) {
   // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
   ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
   log(`explain: one row read by the AI reader (${showUse(use)})${use.traceFrom === "invoke" ? " [trace id from the Runtime call's response, not from the reader]" : ""}`);
-  return { by: "reader", parts, trace: use.trace ?? "", agent: showUse(use) };
+  return { by: "reader", parts, trace: use.trace ?? "", agent: showUse(use), usage: usageOf(use) };
 }
 
 const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;

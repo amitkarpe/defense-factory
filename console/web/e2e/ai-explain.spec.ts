@@ -56,6 +56,7 @@ test('AI explain: the panel says AI, shows the trace id, and every line names it
       json: {
         by: BY_AI,
         trace: TRACE,
+        usage: { model: 'claude-sonnet-5-5', tokensIn: 1610, tokensOut: 69, seconds: 2.3 },
         parts: [
           {
             label: 'What',
@@ -94,6 +95,9 @@ test('AI explain: the panel says AI, shows the trace id, and every line names it
   );
   await expect(panel.locator('[data-part="ai-by"]')).toHaveText('AI');
   await expect(panel.locator('[data-part="ai-trace"]')).toHaveText(`Trace ${TRACE}`);
+  await expect(panel.locator('[data-part="ai-usage"]')).toHaveText(
+    'Model claude-sonnet-5-5 · 1,610 tokens in, 69 out · 2.3 s',
+  );
   await expect(panel.locator('[data-part="ai-part"] > p')).toHaveText(['What', 'Why', 'Next step']);
   const lines = panel.locator('[data-part="ai-line"]');
   await expect(lines).toHaveCount(3);

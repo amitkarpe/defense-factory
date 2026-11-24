@@ -1,15 +1,15 @@
-// Light or dark. The choice stays on this computer. Without a choice the page follows the system.
+// Light or dark. The choice stays on this computer. Without a choice the page is light (Goal N, #577): the system setting is not followed.
 import { useCallback, useEffect, useState } from 'react';
 
 const KEY = 'df-console-look';
 function stored(): boolean {
   try {
     const look = localStorage.getItem(KEY);
-    if (look === 'dark' || look === 'light') return look === 'dark';
+    return look === 'dark';
   } catch {
-    /* no storage: follow the system */
+    /* no storage: the light look */
   }
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
+  return false;
 }
 
 export function useDark(): [dark: boolean, toggle: () => void] {

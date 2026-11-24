@@ -1,5 +1,6 @@
 import { Dialog } from 'radix-ui';
 import type { ReactNode } from 'react';
+import { showAiUsage, type AiUsage } from '../../../../contract/explain.ts';
 import { Button } from './button.tsx';
 import { CloseIcon, PrintIcon } from './icons.ts';
 
@@ -128,7 +129,11 @@ export function ReadingPanel(props: { parts: readonly { label: string; lines: re
  */
 export function AiPanel(props: {
   busy: boolean;
-  answer: { parts: { label: string; lines: { text: string; source: string }[] }[]; trace: string } | null;
+  answer: {
+    parts: { label: string; lines: { text: string; source: string }[] }[];
+    trace: string;
+    usage?: AiUsage;
+  } | null;
   why: string;
   onAsk(): void;
 }) {
@@ -170,6 +175,11 @@ export function AiPanel(props: {
               </ul>
             </div>
           ))}
+          {props.answer.usage && (
+            <p data-part="ai-usage" className="mt-1 text-xs text-muted-foreground">
+              {showAiUsage(props.answer.usage)}
+            </p>
+          )}
         </div>
       )}
       {props.why && (
