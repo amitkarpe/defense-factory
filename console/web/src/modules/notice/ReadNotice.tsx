@@ -739,9 +739,9 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
             onChange={(event) => change(event.target.value)}
           />
           <FileField
-            label="Or choose a file (CSV, JSON or text), or several files (Excel too)"
+            label="Or choose a file (CSV, JSON, text or a saved mail .eml), or several files (Excel too)"
             multiple
-            accept=".csv,.json,.txt,.eml,.md,.xlsx,.xlsm,text/csv,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+            accept=".csv,.json,.txt,.eml,.md,.xlsx,.xlsm,message/rfc822,text/csv,application/json,text/plain,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             onChange={(event) => {
               const list = Array.from(event.target.files ?? []);
               event.currentTarget.value = '';

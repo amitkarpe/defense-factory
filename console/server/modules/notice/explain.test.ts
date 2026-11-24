@@ -116,3 +116,29 @@ test('LIVE: no facts is a 400 before the bridge is asked; a signed-out reader ca
   const m = await mock.call('/v1/notice/explain', PAGE, post(JSON.stringify({ facts: aiFacts(row()) })));
   assert.ok([401, 403, 409].includes(m.status), String(m.status));
 });
+
+test('LIVE: a notice that was read is listed, with its state, newest first (Goal N, item 7)', async () => {
+  const { fb, s } = live(() =>
+    Response.json({ itemCount: 0, match: { groups: [], needsPerson: [], notHere: [] } }),
+  );
+  const before = (await (await s.call('/v1/notice/samples', asPerson)).json()) as {
+    data?: unknown[];
+    total?: number;
+  };
+  assert.equal((before.data ?? []).length, 0, 'nothing read yet: an empty list');
+  for (const name of ['pasted.csv', 'mail.eml'])
+    await s.call(
+      '/v1/notice/match',
+      asPerson,
+      post(JSON.stringify({ files: [{ name, text: 'cve,package\nCVE-2026-0001,curl-minimal\n' }] })),
+    );
+  assert.ok(asked(fb).length >= 2);
+  const after = (await (await s.call('/v1/notice/samples', asPerson)).json()) as {
+    data: { id: string; stateText: string }[];
+  };
+  assert.deepEqual(
+    after.data.map((r) => r.id),
+    ['mail.eml', 'pasted.csv'],
+  );
+  assert.ok(after.data.every((r) => r.stateText.length > 0));
+});
