@@ -49,4 +49,8 @@ test('today’s real actions come first, with their own names; the generated lin
   // A change of an outcome (the sample fix finishes) changes the revision, so the pages read again.
   log = [{ ...log[0], outcome: 'Fixed on 2 servers. Checked again.' }, log[1]];
   assert.notEqual(source.rev({} as never), rev);
+
+  // A selection carries the revision and the list caps its length: it stays short for many actions.
+  log = Array.from({ length: 200 }, (_, i) => real(`b${i}`, NOW.toISOString(), 'Ben Tan', 'Started'));
+  assert.ok(source.rev({} as never).length < 40);
 });
