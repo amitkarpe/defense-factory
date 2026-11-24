@@ -104,7 +104,7 @@ const approvals: ListPage<OperationRow> = {
   noun: ['request', 'requests'],
   id: (r) => r.id,
   columns: [
-    { id: 'name', title: 'Change', width: 'wide', value: (r) => r.name, opens: true, sort: 'name' },
+    { id: 'name', title: 'Change', width: 'medium', value: (r) => r.name, opens: true, sort: 'name' },
     {
       id: 'state',
       title: 'State',
@@ -117,7 +117,7 @@ const approvals: ListPage<OperationRow> = {
     {
       id: 'why',
       title: 'Why',
-      width: 'wide',
+      width: 'fill',
       value: (r) => (r.state === 'failed' || r.state === 'asked' ? (r.said ?? '') : ''),
     },
     { id: 'asked', title: 'Asked by', width: 'medium', value: (r) => r.askedBy },
