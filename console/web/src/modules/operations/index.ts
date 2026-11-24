@@ -36,6 +36,17 @@ import { imagesCommands, imagesFacts } from './images.ts';
 import { patchingCommands, patchingFacts } from './patching.ts';
 import { rulesCommands, rulesFacts } from './rules.ts';
 
+/** Where the result of a request that was handed to the bridge shows (Goal N, #577): the row itself stays "Started on the
+ * bridge", so the page says where to look. */
+const WHERE: Record<string, string> = {
+  'operations.patch-install': 'Follow it on the Patching page. The result is also in Audit.',
+  'operations.patch-scan': 'Follow it on the Patching page. The result is also in Audit.',
+  'operations.rule-fix': 'Follow it on the Rules page. The result is also in Audit.',
+  'operations.rule-check': 'Follow it on the Rules page. The result is also in Audit.',
+};
+const whereIs = (r: OperationRow): string =>
+  r.state === 'done' ? (WHERE[r.action] ?? 'The result is in Audit.') : '';
+
 const TONES: Record<string, Tone> = { asked: 'warn', done: 'ok', failed: 'danger', unknown: 'danger' };
 /** The restart gate's words for an approval (Goal 42, slice 4.4: ADR 0010). Empty unless the request itself says it
  * restarts a server and the saved window is closed now. A notice fix has no `restart`: the old action stays. */
@@ -45,7 +56,8 @@ const windowGate = (row: OperationRow): string =>
 const restartUnknown = (row: OperationRow): boolean => row.restart === undefined;
 /** The one request of a selection: its command's name and its journal id (`patch-install.<id>`). */
 const requestOf = (selection: SelectionBody): { name: string; command: string } => {
-  if (!('ids' in selection) || selection.ids.length !== 1) throw new Error('Pick one request.');
+  if (!('ids' in selection) || selection.ids.length !== 1)
+    throw new Error('Tick the box on the row of one request (not the box at the top of the list).');
   const id = selection.ids[0];
   const dot = id.indexOf('.');
   return { name: id.slice(0, dot), command: id.slice(dot + 1) };
@@ -118,7 +130,7 @@ const approvals: ListPage<OperationRow> = {
       id: 'why',
       title: 'Why',
       width: 'fill',
-      value: (r) => (r.state === 'failed' || r.state === 'asked' ? (r.said ?? '') : ''),
+      value: (r) => (r.state === 'failed' || r.state === 'asked' ? (r.said ?? '') : whereIs(r)),
     },
     { id: 'asked', title: 'Asked by', width: 'medium', value: (r) => r.askedBy },
     { id: 'decided', title: 'Decided by', width: 'medium', value: (r) => r.decidedBy || '—' },
@@ -130,7 +142,7 @@ const approvals: ListPage<OperationRow> = {
     const gate = windowGate(r);
     return {
       title: r.name,
-      about: r.said ?? r.stateText,
+      about: r.said ?? ([r.stateText, whereIs(r)].filter(Boolean).join('. ') || r.stateText),
       fields: [
         ...(gate ? [{ label: 'Restart window', value: gate }] : []),
         { label: 'What', value: r.target },
