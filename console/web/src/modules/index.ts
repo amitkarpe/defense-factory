@@ -8,12 +8,14 @@ import { operationsPages } from './operations/index.ts';
 import { overviewPages } from './overview/index.tsx';
 import { peoplePages } from './people/index.ts';
 import { startPages } from './start/index.tsx';
+import { todayPages } from './today/index.tsx';
 import { profilePages } from './profile/index.tsx';
 import { withSavedViews } from './views/api.ts';
 
 export const MODULES: readonly PageModule[] = [
   overviewPages,
   startPages,
+  todayPages,
   withSavedViews(auditPages),
   automationPages,
   noticePages,
