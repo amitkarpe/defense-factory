@@ -58,7 +58,10 @@ function StartView({ kit }: { kit: ViewKit }) {
   const c = useCounts(kit);
   return (
     <>
-      <Lead>Four steps from a finding to a proof. Pick the step you are on: the whole card is a link.</Lead>
+      <Lead>
+        Four steps from a finding to a proof. Pick the step you are on, or take the guided way. The whole card
+        is a link.
+      </Lead>
       <Panels>
         <StepCard
           to="/notice"
@@ -107,6 +110,13 @@ function StartView({ kit }: { kit: ViewKit }) {
               ? ''
               : many(c.lines, 'line in the log', 'lines in the log', 'The log is empty')
           }
+        />
+        <StepCard
+          to="/today"
+          icon="🧭"
+          title="Or take the guided way"
+          text="Today walks the same four steps in one page: pick, ask, approve, prove."
+          tip="Open Today. The same steps, one screen at a time."
         />
       </Panels>
     </>
