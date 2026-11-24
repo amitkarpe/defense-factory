@@ -568,8 +568,11 @@ cmd_buckets() {
       # The buckets are changed in the lab, so a run holds this lab's lock. "up" holds it while the stack lives (lab/e2e.sh). With no lock, plant takes one (and clear frees it).
       if [ -e "$LOCK" ]; then grep -q "stack $STACK\$" "$LOCK" || grep -q " buckets" "$LOCK" || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null). Another run uses this name."
       else mkdir -p "$LOCK_DIR"; (set -o noclobber; echo "$OWNER $(TZ=Asia/Singapore date '+%F %H:%M') SGT buckets" > "$LOCK") 2>/dev/null || die "Lab $LAB is locked: $(cat "$LOCK" 2>/dev/null)."; fi
-      # A second plant is not an error: the buckets are already there, which is what the caller wanted.
-      [ -z "$(list_own_buckets)" ] || { echo "Sample buckets: already there (OK)."; return 0; }
+      # A second plant is not an error: both buckets are already there, which is what the caller wanted. One bucket only (an interrupted plant) is still a stop.
+      if [ -n "$(list_own_buckets)" ]; then
+        [ "$(list_own_buckets | grep -c .)" = 2 ] || die "Sample buckets are only partly planted. Run 'buckets clear' first."
+        echo "Sample buckets: already there (OK)."; return 0
+      fi
       expires="$(TZ=UTC date -v+"$TTL_HOURS"H +%F 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%F)"
       tags="TagSet=[{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=s3-sample},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$expires}"
       for n in a b; do
