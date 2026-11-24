@@ -1,6 +1,6 @@
 // What other modules may use of the Operations module: the sample log, which the sample fixes add to (MOCK only),
 // and the requests of this server as log lines (what a person asked for and who decided it).
-import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
+import { NO_APPROVAL, type EntryKind, type LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import type { Reader } from '../../kernel/db.ts';
 import { NAMES } from './commands.ts';
 import { FIX_SAMPLE } from './fixes.ts';
@@ -19,14 +19,31 @@ interface RequestRow {
   updated_at: string;
 }
 
-/** A notice fix has its own line in the sample log, and a notice, a mail and a memory import are not changes of a server. */
-const OWN_LINE = /^operations\.(fix-|notice-|mail-|memory-)/;
+/** Each change of a server, as the kind of line its own run writes: the filters and the Overview count by kind. Any other request has no line here. */
+const KIND: Record<string, EntryKind> = {
+  'operations.patch-scan': 'patch-scan',
+  'operations.patch-install': 'patched',
+  'operations.image-make': 'image-made',
+  'operations.image-replace': 'image-replace',
+  'operations.image-rollback': 'image-rollback',
+  'operations.image-delete': 'image-deleted',
+  'operations.rule-check': 'rule-check',
+  'operations.rule-fix': 'rule-fix',
+  'operations.cost-check': 'cost-check',
+  'operations.cost-tidy': 'tidied',
+  'operations.container-check': 'container-check',
+  'operations.container-rebuild': 'container-fix',
+  'operations.container-propose': 'container-proposal',
+  'operations.function-check': 'function-check',
+  'operations.function-fix': 'function-fix',
+};
 
+/** "done" is the journal's word for the job being handed over: the work is followed on its own page, so the line does not claim more. */
 const END: Record<string, string> = {
   asked: 'Waits for a second person.',
-  approved: 'Running.',
-  started: 'Running.',
-  done: 'Done.',
+  approved: 'Started on the bridge.',
+  started: 'Started on the bridge.',
+  done: 'Started on the bridge.',
   failed: 'Did not finish.',
   unknown: 'The result is not known.',
 };
@@ -41,7 +58,7 @@ export function requestLines(read: Reader, limit = 200): LedgerEntry[] {
     limit * 2,
   );
   return rows
-    .filter((r) => Object.hasOwn(NAMES, r.action) && !OWN_LINE.test(r.action))
+    .filter((r) => Object.hasOwn(KIND, r.action))
     .slice(0, limit)
     .map((r) => {
       const by = r.approved_by ?? r.asked_by;
@@ -52,12 +69,14 @@ export function requestLines(read: Reader, limit = 200): LedgerEntry[] {
       return {
         id: `request-${r.id}`,
         at: r.updated_at,
-        kind: r.approved_by ? 'approved' : 'handled',
+        kind: KIND[r.action],
         mode: 'MOCK',
         who: by,
         what: NAMES[r.action],
         outcome: `${r.state === 'asked' ? `Asked by ${r.asked_by}.` : people} ${END[r.state] ?? ''}`.trim(),
-        ...(r.approved_by ? { approval: r.label === 'TEST' ? ('TEST' as const) : ('HUMAN' as const) } : {}),
+        ...(r.approved_by && !NO_APPROVAL.has(KIND[r.action])
+          ? { approval: r.label === 'TEST' ? ('TEST' as const) : ('HUMAN' as const) }
+          : {}),
       };
     });
 }
