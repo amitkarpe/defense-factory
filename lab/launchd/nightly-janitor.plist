@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The nightly janitor (Goal N, #577). The file only: nothing is loaded or installed by Git or by CI.
+     Replace __REPO__ with the path of the main clone and __HOME__ with the home folder, copy the result to ~/Library/LaunchAgents/
+     as com.amitkarpe.df-nightly-janitor.plist, then: launchctl bootstrap gui/$(id -u) <that file>.
+     launchd reads StartCalendarInterval in the Mac's own time zone: 23:30 is 23:30 SGT only while the Mac is set to Singapore time.
+     The job runs `lab/nightly-janitor.sh`: lab/lab.sh down for the amit demo account (read back NONE), and the TTL-aware lab/lab.sh janitor for the shared lab account (only expired stacks).
+     If the Mac sleeps at 23:30, launchd runs the job when it wakes. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key>
+  <string>com.amitkarpe.df-nightly-janitor</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>__REPO__/lab/nightly-janitor.sh</string>
+  </array>
+  <key>StartCalendarInterval</key>
+  <dict>
+    <key>Hour</key>
+    <integer>23</integer>
+    <key>Minute</key>
+    <integer>30</integer>
+  </dict>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>__HOME__/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>StandardOutPath</key>
+  <string>__HOME__/.AGENTS-temp/defense-factory/janitor/launchd.log</string>
+  <key>StandardErrorPath</key>
+  <string>__HOME__/.AGENTS-temp/defense-factory/janitor/launchd.log</string>
+</dict>
+</plist>

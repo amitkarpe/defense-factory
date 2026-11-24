@@ -4,6 +4,7 @@
 import { useEffect, useState } from 'react';
 import { methodWords, NO_EMAIL, type Profile } from '../../../../contract/profile.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import {
   ErrorState,
   Fields,
@@ -37,7 +38,7 @@ function ProfileView({ kit }: { kit: ViewKit }) {
   if (!profile) return <Skeleton />;
   const fields = [
     { label: 'Name', value: profile.name },
-    { label: 'Role', value: profile.role },
+    { label: 'Role', value: roleWords(profile.role) },
     { label: 'E-mail', value: profile.email ?? NO_EMAIL },
     { label: 'Signed in with', value: methodWords(profile.method) || 'Not known' },
     ...(profile.since ? [{ label: 'Since', value: time(profile.since) }] : []),

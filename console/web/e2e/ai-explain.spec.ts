@@ -1,4 +1,4 @@
-// Goal F, milestone 2 (#467): "Explain with AI" on a row of "Read a notice" in LIVE. The page is made LIVE here (its meta says
+// Goal F, milestone 2 (#467): "Ask AI" on a row of "Read a notice" in LIVE. The page is made LIVE here (its meta says
 // LIVE) and the two answers are given by the test, so no bridge, no AWS and no model runs. The panel says "AI" and shows the
 // trace id; What / Why / Next step, each line with its source (milestone 3); a reply with markup is shown as text; a reader that
 // cannot answer leaves the fields' own reading and says so.
@@ -86,7 +86,7 @@ test('AI explain: the panel says AI, shows the trace id, and every line names it
   const drawer = await liveRead(page);
   const nothing = page.locator('[data-part="explain-nothing-written"]');
   await expect(nothing).toHaveText('Nothing has been written.');
-  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await drawer.getByRole('button', { name: 'Ask AI' }).click();
   const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
   // The explanation is one Audit line: the page no longer says that nothing was written at all.
   await expect(nothing).toHaveText(
@@ -124,12 +124,12 @@ test('AI explain: a reader that cannot answer is said ("Not the AI") and the fie
     route.fulfill({ status: 503, json: { error: 'The AI reader gave no usable answer.' } }),
   );
   const drawer = await liveRead(page);
-  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await drawer.getByRole('button', { name: 'Ask AI' }).click();
   const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
   await expect(panel.locator('[data-part="ai-not"]')).toContainText('Not the AI');
   await expect(panel.locator('[data-part="ai-by"]')).toHaveCount(0);
   await expect(drawer.getByRole('region', { name: 'In plain words' })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Explain with AI' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Ask AI' })).toBeVisible();
 });
 
 // Goal F, milestone 4 (#467): the AI explains and writes nothing, and when it cannot answer the page falls back to the fields' own reading.
@@ -156,7 +156,7 @@ test('AI explain: a hostile reply (markup, a fix command, a link) is only text, 
   page.on('request', (request) => {
     if (request.method() !== 'GET') sentAfter.push(`${request.method()} ${new URL(request.url()).pathname}`);
   });
-  await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+  await drawer.getByRole('button', { name: 'Ask AI' }).click();
   const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
   await expect(panel.locator('[data-part="ai-by"]')).toHaveText('AI');
   const lines = panel.locator('[data-part="ai-line"]');
@@ -193,7 +193,7 @@ for (const [name, answer] of [
   }) => {
     await page.route('**/v1/notice/explain', answer);
     const drawer = await liveRead(page);
-    await drawer.getByRole('button', { name: 'Explain with AI' }).click();
+    await drawer.getByRole('button', { name: 'Ask AI' }).click();
     const panel = drawer.getByRole('region', { name: 'Explained by the AI' });
     await expect(panel.locator('[data-part="ai-not"]')).toContainText('Not the AI');
     await expect(panel.locator('[data-part="ai-by"]')).toHaveCount(0);
@@ -202,6 +202,6 @@ for (const [name, answer] of [
     await expect(reading.locator('[data-part="explain-by"]')).toHaveText(
       'Written from this row’s own fields. Not the AI.',
     );
-    await expect(panel.getByRole('button', { name: 'Explain with AI' })).toBeEnabled();
+    await expect(panel.getByRole('button', { name: 'Ask AI' })).toBeEnabled();
   });
 }

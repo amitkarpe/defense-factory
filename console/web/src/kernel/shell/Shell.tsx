@@ -7,6 +7,7 @@ import { freshness } from '../data/providers.ts';
 import { useSession } from '../data/session.tsx';
 import { signOut } from '../data/signin.ts';
 import type { PageModule } from '../module.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import {
   Badge,
   Banner,
@@ -117,7 +118,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
       </span>
       <span className="flex flex-col text-left leading-tight">
         <span className="text-sm font-semibold">{meta.actor.name}</span>
-        <span className="text-xs text-muted-foreground capitalize">{meta.actor.role}</span>
+        <span className="text-xs text-muted-foreground">{roleWords(meta.actor.role)}</span>
       </span>
     </>
   );
@@ -205,7 +206,7 @@ export function Shell(props: { modules: readonly PageModule[]; title: string; ch
                     ...meta.people.map((person) => ({
                       value: person.name,
                       label: person.name,
-                      more: person.role,
+                      more: roleWords(person.role),
                     })),
                   ]}
                 />

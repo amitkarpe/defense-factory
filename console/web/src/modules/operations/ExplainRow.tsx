@@ -1,5 +1,5 @@
 // Goal F, M6 (#467): the drawer of one Patching row (a scanner finding or a fleet row). It always shows the plain reading made from
-// the row's own fields ("Not the AI"). In LIVE, a person who may ask also gets "Explain with AI": the page sends the row's fixed facts
+// the row's own fields ("Not the AI"). In LIVE, a person who may ask also gets "Ask AI": the page sends the row's fixed facts
 // to the console server, which asks the bridge, which asks the reader. The console makes no AWS call (ADR 0007).
 import { useState } from 'react';
 import type { AiExplanation } from '../../../../contract/explain.ts';

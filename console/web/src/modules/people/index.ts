@@ -2,6 +2,7 @@
 // this page only reads. A row of the file that was left out shows, with what was wrong.
 import type { PersonRow } from '../../../../contract/people.ts';
 import type { ListPage, PageModule } from '../../kernel/module.ts';
+import { roleWords } from '../../../../contract/people.ts';
 import { PeopleIcon } from '../../kernel/ui/index.ts';
 
 const people: ListPage<PersonRow> = {
@@ -18,7 +19,7 @@ const people: ListPage<PersonRow> = {
       id: 'role',
       title: 'Role',
       width: 'medium',
-      value: (p) => p.role,
+      value: (p) => roleWords(p.role),
       kind: 'badge',
       tone: (p) => (p.kind === 'problem' ? 'warn' : 'plain'),
       sort: 'role',
@@ -31,7 +32,7 @@ const people: ListPage<PersonRow> = {
   detail: (p) => ({
     title: p.name,
     about: p.problem || undefined,
-    fields: [{ label: 'Role', value: p.role }],
+    fields: [{ label: 'Role', value: roleWords(p.role) }],
   }),
   actions: [],
   empty: {

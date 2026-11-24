@@ -307,7 +307,7 @@ About USD 0.07 an hour for two `t3.small` servers with public addresses (2 GiB o
 
 ## Second account: the `amit` target (Goal D, Issue #172)
 
-`amit` is a row in `lab/labs.json` (ports only: page 4470, bridge 4471, AI off). It is a second **bridge process** on the same Mac, for a second AWS account; the bridge code is the same. Names only: `lab` and `amit`. No account number or resource identifier goes into Git, an Issue or a PR.
+`amit` is a row in `lab/labs.json` (page 4470, bridge 4471; the AI is on for the Goal N demo, #577: lab2 is the one row with it off). It is a second **bridge process** on the same Mac, for a second AWS account; the bridge code is the same. Names only: `lab` and `amit`. No account number or resource identifier goes into Git, an Issue or a PR.
 
 - **Account file (local, never in Git):** `~/.config/defense-factory/amit-account` holds the amit account number. Start that bridge and `lab.sh` with `DF_LAB_NAME=amit DF_LAB_PROFILE=amit DF_LAB_ACCOUNT_FILE=~/.config/defense-factory/amit-account`, so both refuse another account.
 - **Console, LIVE:** `DF_TARGETS="lab=main,amit=amit"` maps each target name to its lab row, so to its bridge port (the first is the default). No setting: one target, as before.

@@ -9,6 +9,6 @@
     "fixer": { "page": 4420, "bridge": 4421, "console": 4427, "consoleServer": 4428 },
     "main": { "page": 4430, "bridge": 4431, "console": 4437, "consoleServer": 4438 },
     "lab2": { "page": 4460, "bridge": 4461, "console": 4467, "consoleServer": 4468, "ai": "off" },
-    "amit": { "page": 4470, "bridge": 4471, "console": 4477, "consoleServer": 4478, "ai": "off" }
+    "amit": { "page": 4470, "bridge": 4471, "console": 4477, "consoleServer": 4478 }
   }
 }

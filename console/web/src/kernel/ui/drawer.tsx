@@ -135,9 +135,14 @@ export function AiPanel(props: {
   return (
     <section aria-label="Explained by the AI" data-part="ai-explain" className="mb-4 space-y-2 text-sm">
       {!props.answer && (
-        <Button onClick={props.onAsk} disabled={props.busy}>
-          {props.busy ? 'Asking the AI…' : 'Explain with AI'}
-        </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button onClick={props.onAsk} disabled={props.busy}>
+            {props.busy ? 'Asking the AI…' : '✨ Ask AI'}
+          </Button>
+          <span data-part="ai-promise" className="text-xs text-muted-foreground">
+            It only explains. It never changes anything.
+          </span>
+        </div>
       )}
       {props.answer && (
         <div data-part="ai-answer">

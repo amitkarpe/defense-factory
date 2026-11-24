@@ -40,7 +40,7 @@ import {
 } from '../../kernel/ui/index.ts';
 
 /**
- * Goal F (#467): "Explain with AI" for one row. The console server asks the bridge, the bridge asks the reader with only the
+ * Goal F (#467): "Ask AI" for one row. The console server asks the bridge, the bridge asks the reader with only the
  * row's own fields. The answer is plain text (never HTML) and says "AI" and its trace id. When the reader cannot answer,
  * the page says so and the reading above stays: it is the fields' own words.
  */
