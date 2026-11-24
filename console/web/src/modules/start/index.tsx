@@ -24,12 +24,19 @@ function useCounts(kit: ViewKit): Counts {
     let current = true;
     const set = (part: Counts) => current && setCounts((c) => ({ ...c, ...part }));
     const load = () => {
-      kit.get<Overview>('/v1/overview/summary').then(
-        (o) => set({ notices: o.waiting.length }),
-        () => undefined,
-      );
-      kit.get<Listed>('/v1/operations/requests?state=asked&limit=1').then(
-        (r) => set({ requests: r.total }),
+      // The live inbox is not read by the overview, so LIVE shows no notice count rather than a false "none".
+      if (kit.mode !== 'LIVE')
+        kit.get<Overview>('/v1/overview/summary').then(
+          (o) => set({ notices: o.waiting.length }),
+          () => undefined,
+        );
+      // The list filters on the words a row shows; a request waits under one of these two.
+      Promise.all(
+        ['Waits for a second person', 'Waits for a second manager'].map((w) =>
+          kit.get<Listed>(`/v1/operations/requests?state=${encodeURIComponent(w)}&limit=1`),
+        ),
+      ).then(
+        ([a, b]) => set({ requests: a.total + b.total }),
         () => undefined,
       );
       kit.get<Listed>('/v1/audit/entries?limit=1').then(
