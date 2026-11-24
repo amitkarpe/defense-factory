@@ -337,6 +337,12 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   expect(await findings(page)).toEqual([]);
   await shot(page, 'approvals-light');
 
+  // Goal N: what was just done is the newest line of the Audit log, with the names of the people, not buried under the sample lines.
+  await page.goto('/audit');
+  await expect(row(page, 0)).toContainText(manager);
+  await expect(row(page, 0)).toContainText(`Asked by ${ops}. Approved by ${manager}.`);
+  await shot(page, 'audit-newest-light');
+
   await page.goto('/patching');
   // Wait for the end itself: "not running" is also true before the page has read its card.
   await expect(page.getByText('0 of 2')).toBeVisible({ timeout: 20_000 });

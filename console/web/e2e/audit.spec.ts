@@ -57,8 +57,10 @@ test('Audit: the mock log in the server’s order, a filter, the search and the 
   await loaded(page, 5000);
   await expect(page.getByText('Mock · sample data')).toBeVisible();
   const all = await ask(request, '?limit=12');
-  expect(all.total).toBe(12_000);
-  await expect(total(page)).toHaveText('12,000 lines');
+  // 12,000 generated lines, and on top the real actions that earlier tests made on this server (the sample log keeps 200 at most).
+  expect(all.total).toBeGreaterThanOrEqual(12_000);
+  expect(all.total).toBeLessThanOrEqual(12_200);
+  await expect(total(page)).toHaveText(`${number(all.total)} lines`);
   // Poll: the old Lines grid can still be on the page (rows `line-…`) for a moment after the link is clicked, with the same "12,000 lines".
   await expect.poll(() => ids(page, 0, 12), { timeout: 5000 }).toEqual(all.data.map((e) => e.id));
   expect(await findings(page)).toEqual([]);
@@ -153,7 +155,10 @@ test('P6 on the page: the export of a MOCK server is a mock file, by its name an
   expect(every.entries.every((e) => e.kind === 'patched' && e.mode === 'MOCK')).toBe(true);
 });
 
-test('P4 on the page: a log that cannot be read is an error, and never an empty list', async ({ page }) => {
+test('P4 on the page: a log that cannot be read is an error, and never an empty list', async ({
+  page,
+  request,
+}) => {
   const UNREADABLE = 'The audit log could not be read.';
   let broken = true;
   await page.route(`${AUDIT}**`, async (route) => {
@@ -176,7 +181,7 @@ test('P4 on the page: a log that cannot be read is an error, and never an empty 
   broken = false;
   await alert.getByRole('button', { name: 'Try again' }).click();
   await loaded(page, 5000);
-  await expect(total(page)).toHaveText('12,000 lines');
+  await expect(total(page)).toHaveText(`${number((await ask(request, '?limit=1')).total)} lines`);
 });
 
 test('Audit: who wrote a line and its approval show as on the old page', async ({ page }) => {

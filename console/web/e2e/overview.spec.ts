@@ -10,7 +10,10 @@ for (const look of ['light', 'dark'] as const) {
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Overview');
     await expect(page.getByRole('link', { name: /Notices read, 7 days/ })).toBeVisible();
     await expect(page.getByRole('img', { name: /Notices read and Fix runs per day/ })).toBeVisible();
-    await expect(page.getByRole('region', { name: 'Log lines by kind' }).getByRole('link')).toHaveCount(8);
+    // The kinds in the last 30 days: the sample fixes of today may add one (Goal N), so at least the eight of the generated lines.
+    await expect
+      .poll(() => page.getByRole('region', { name: 'Log lines by kind' }).getByRole('link').count())
+      .toBeGreaterThanOrEqual(8);
     await expect(
       page.getByRole('region', { name: 'Accounts that need attention' }).getByRole('link'),
     ).toHaveCount(5);
