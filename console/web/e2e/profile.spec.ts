@@ -49,7 +49,7 @@ test('Profile: each person sees their own e-mail, method and actions; a reader s
   await profileFromHeader(page, 'Ben Tan');
   const benWho = page.locator('[data-part="profile-who"]');
   await expect(benWho).toContainText('Ben Tan');
-  await expect(benWho).toContainText('Ops engineer');
+  await expect(benWho).toContainText('Executor (doer)');
   await expect(benWho).toContainText('ben.tan@example.test');
   await expect(benWho).toContainText('an e-mail and a password');
   const benActions = page.locator('[data-part="profile-actions"]');
@@ -63,7 +63,7 @@ test('Profile: each person sees their own e-mail, method and actions; a reader s
   await expect(page).toHaveURL(/\/profile$/);
   const meiWho = page.locator('[data-part="profile-who"]');
   await expect(meiWho).toContainText('Mei Lin');
-  await expect(meiWho).toContainText('Manager');
+  await expect(meiWho).toContainText('Approver (checker)');
   await expect(meiWho).toContainText('No e-mail on file');
   await expect(meiWho).toContainText('an e-mail and a password');
   const meiActions = page.locator('[data-part="profile-actions"]');

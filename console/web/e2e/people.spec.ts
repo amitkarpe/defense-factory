@@ -6,7 +6,7 @@ test('People: the sample people, a filter by role, the search and the detail', a
   await open(page, '/people');
   await expect(total(page)).toHaveText('4 rows');
   await expect(row(page, 0)).toContainText('Ben Tan');
-  await expect(row(page, 0)).toContainText('Ops engineer');
+  await expect(row(page, 0)).toContainText('Executor (doer)');
   expect(await findings(page)).toEqual([]);
   await shot(page, 'people-light');
   await tickFilter(page, 'role', 'Manager');
