@@ -92,7 +92,9 @@ export function readConfig(
   // (a browser sends it to this Mac): one or more labels, for example df.localhost or live.df.localhost. MOCK and LIVE.
   const name = env.DF_CONSOLE_NAME;
   if (name !== undefined && !/^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+localhost$/.test(name))
-    throw new Error('DF_CONSOLE_NAME must be one name under .localhost, for example df.localhost or live.df.localhost.');
+    throw new Error(
+      'DF_CONSOLE_NAME must be one name under .localhost, for example df.localhost or live.df.localhost.',
+    );
   const both = (p: number, scheme = ''): string[] =>
     ['127.0.0.1', 'localhost', ...(name === undefined ? [] : [name])].map((host) => `${scheme}${host}:${p}`);
   const targets = targetsOf(env.DF_TARGETS, table, mode, lab.name, lab.bridge);
