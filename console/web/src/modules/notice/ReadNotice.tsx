@@ -841,6 +841,10 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                   {live && kit.may('notice.explain') && answer.items > 0 && (
                     <AiExplain answer={answer} kit={kit} onExplained={() => setExplainedFor(answers)} />
                   )}
+                  {/* The sample page has no AI model, but the button is here so a person finds it: it says so when pressed. */}
+                  {!live && answer.items > 0 && (
+                    <AiPanel sample busy={false} answer={null} why="" onAsk={() => undefined} />
+                  )}
                   {/* Pilot mode only reads: nothing runs there, so it shows no plan of a fix. */}
                   {(pilot ? [] : fixPlan(answer)).map((line) => (
                     <p key={line} data-part="explain-plan">

@@ -75,6 +75,8 @@ export interface SelectionAction<T = unknown> {
   icon: Icon;
   /** The action of the policy table, for example "audit.export". The button shows only for a role that has it. */
   action: string;
+  /** A hover tip: one plain sentence that says when to use the button. */
+  tip?: string;
   /**
    * Show the button only for one selected line, for example only a fix with a roll-back on offer. The button is off
    * while that line is not loaded. Without this, the action shows for every selection.

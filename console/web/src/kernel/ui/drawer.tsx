@@ -1,5 +1,5 @@
 import { Dialog } from 'radix-ui';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { showAiUsage, type AiUsage } from '../../../../contract/explain.ts';
 import { Button } from './button.tsx';
 import { CloseIcon, PrintIcon } from './icons.ts';
@@ -136,12 +136,20 @@ export function AiPanel(props: {
   } | null;
   why: string;
   onAsk(): void;
+  /** The sample page (MOCK): the button is here so a person finds it, and it says honestly that no AI model is connected. */
+  sample?: boolean;
 }) {
+  const [pressed, setPressed] = useState(false);
+  const why =
+    props.why ||
+    (props.sample && pressed
+      ? 'this is the sample page, so no AI model is connected. In the live page this button asks one.'
+      : '');
   return (
     <section aria-label="Explained by the AI" data-part="ai-explain" className="mb-4 space-y-2 text-sm">
       {!props.answer && (
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={props.onAsk} disabled={props.busy}>
+          <Button onClick={() => (props.sample ? setPressed(true) : props.onAsk())} disabled={props.busy}>
             {props.busy ? 'Asking the AI…' : '✨ Ask AI'}
           </Button>
           <span data-part="ai-promise" className="text-xs text-muted-foreground">
@@ -182,9 +190,9 @@ export function AiPanel(props: {
           )}
         </div>
       )}
-      {props.why && (
+      {why && (
         <p role="status" data-part="ai-not">
-          Not the AI: {props.why} The reading above is from the row’s own fields.
+          Not the AI: {why} The reading above is from the row’s own fields.
         </p>
       )}
     </section>

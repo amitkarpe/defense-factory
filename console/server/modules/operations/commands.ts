@@ -285,8 +285,8 @@ export const operationRows = (
   requests: RequestView[],
   window: RestartWindow | null = null,
   seconds: Map<string, string> = new Map(),
-): OperationRow[] =>
-  requests.map((r) => ({
+): OperationRow[] => {
+  const rows = requests.map((r) => ({
     // The command's name and its journal id: the page's Approve needs both (`patch-install.<id>`).
     id: `${action.slice('operations.'.length)}.${r.id}`,
     command: r.id,
@@ -304,3 +304,22 @@ export const operationRows = (
     // A fix that was started waits for no one: its row offers no second approval again.
     ...(pendingOf(r) && seconds.get(pendingOf(r)!) === 'done' ? { pendingId: undefined } : {}),
   }));
+  // Every row that did not run says why, in plain words (Goal N, #577): the bridge's own words when it gave them; a
+  // request that waits while a newer one for the same change exists says so; a refusal with no words says that.
+  return rows.map((row, i) => {
+    if (row.state !== 'failed' && row.state !== 'asked') return row;
+    const newer = requests.some(
+      (o, j) => j !== i && o.target === row.target && o.seq > requests[i].seq && rows[j].state !== 'failed',
+    );
+    if (row.state === 'asked')
+      return newer ? { ...row, said: 'A newer request already does this. Decide that one.' } : row;
+    return row.said
+      ? row
+      : {
+          ...row,
+          said: newer
+            ? 'A newer request already does this.'
+            : 'The bridge gave no reason. The Audit page has the line.',
+        };
+  });
+};

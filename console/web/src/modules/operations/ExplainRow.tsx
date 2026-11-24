@@ -57,6 +57,7 @@ export function ExplainRow({
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (
         <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />
       )}
+      {kit.mode !== 'LIVE' && <AiPanel sample busy={false} answer={null} why="" onAsk={() => undefined} />}
     </Drawer>
   );
 }

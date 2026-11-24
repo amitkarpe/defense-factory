@@ -83,7 +83,9 @@ for (const { panel, kind, open } of ROWS) {
     await expect(reading.locator('[data-part="explain-what"]')).toBeVisible();
     await expect(reading.locator('[data-part="explain-next-step"]')).toBeVisible();
     await expect(reading.locator('[data-part="explain-by"]')).toContainText('Not the AI');
-    await expect(drawer.getByRole('button', { name: 'Ask AI' })).toHaveCount(0);
+    // The sample page shows the button and, pressed, says no AI model is connected (nothing is sent).
+    await drawer.getByRole('button', { name: 'Ask AI' }).click();
+    await expect(drawer.locator('[data-part="ai-not"]')).toContainText('this is the sample page');
     await page.keyboard.press('Escape');
     await expect(drawer).toHaveCount(0);
   });

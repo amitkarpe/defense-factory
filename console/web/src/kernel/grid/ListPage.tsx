@@ -22,6 +22,7 @@ import {
   EmptyIcon,
   ErrorState,
   Fields,
+  AiPanel,
   ReadingPanel,
   FilterIcon,
   Menu,
@@ -444,6 +445,10 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
         returnFocus={() => frame.current?.querySelector<HTMLElement>('[role="row"][tabindex="0"]')?.focus()}
       >
         {detail?.panel && <ReadingPanel parts={detail.panel} />}
+        {/* The sample page has no AI model, but a person looks for the button here: it says so when pressed. */}
+        {detail?.panel && meta.mode !== 'LIVE' && (
+          <AiPanel sample busy={false} answer={null} why="" onAsk={() => undefined} />
+        )}
         {detail?.fields && <Fields fields={detail.fields} />}
       </Drawer>
     </div>
@@ -492,6 +497,7 @@ function ActionButton<T>(props: {
         icon={props.action.icon}
         disabled={props.disabled || busy}
         data-action={props.action.id}
+        title={props.action.tip}
         onClick={() => (ask ? setAsking(true) : start())}
       >
         {props.action.title}
