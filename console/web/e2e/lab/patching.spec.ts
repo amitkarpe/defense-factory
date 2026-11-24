@@ -167,7 +167,9 @@ test('lab: weekly patching. One click scans; a manager approves; install one ser
   const pending = Object.values(done).filter((d) => d.pending > 0).length;
   await expect(tileValue(ben, 'Restart pending')).toHaveText(String(pending));
   await expect(tile(ben, 'Restart pending')).toContainText(
-    pending ? 'Servers wait for a restart' : 'No server waits',
+    pending
+      ? 'Patches are installed; they take effect after a restart. A restart needs its own approval (not in this demo).'
+      : 'No server waits',
   );
   await ben.screenshot({ path: `${SHOTS}/c-p3-installed.png`, fullPage: true });
 

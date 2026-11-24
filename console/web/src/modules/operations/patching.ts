@@ -94,7 +94,7 @@ export function patchingFacts(
         : failed
           ? `${plural(failed, 'server')} with a failed patch`
           : restart
-            ? 'Servers wait for a restart'
+            ? 'Patches are installed; they take effect after a restart. A restart needs its own approval (not in this demo).'
             : `No server waits${rest}`,
     },
     {

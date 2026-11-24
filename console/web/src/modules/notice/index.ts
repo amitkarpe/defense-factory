@@ -54,7 +54,7 @@ const notices: ListPage<NoticeRow> = {
   actions: [],
   empty: {
     title: 'No sample notices here',
-    text: 'LIVE: sign in, then use "Read a notice": the bridge reads it and matches it to the lab’s servers. Pilot mode: use "Read a notice" with a notice you bring. Nothing runs.',
+    text: 'LIVE: use "Read a notice": the bridge reads it and matches it to the lab’s servers, and this list shows what was read. Pilot mode: use "Read a notice" with a notice you bring. Nothing runs.',
   },
 };
 

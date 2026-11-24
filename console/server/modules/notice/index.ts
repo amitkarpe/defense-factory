@@ -606,9 +606,13 @@ export function noticeModule(source?: Source): ServerModule {
               ...readNotice(f.name, f.text, order),
               ...SAMPLE_EXTRAS[f.name],
             }));
+      // LIVE: the notices read in this console's run, newest first (a notice read again replaces its row). Memory only:
+      // the bridge's read changes nothing, so there is no log line to list; a restart of the console empties it.
+      const readLive = new Map<string, NoticeRow>();
+      let readCount = 0;
       const list: ListDef<NoticeRow> = {
-        rev: () => 'sample',
-        rows: () => rows,
+        rev: () => (live ? `read-${readCount}` : 'sample'),
+        rows: () => (live ? [...readLive.values()] : rows),
         id: (row) => row.id,
         sorts: { order: (row) => row.order, name: (row) => row.id, servers: (row) => row.servers },
         defaultSort: { sort: 'order', order: 'asc' },
@@ -666,10 +670,15 @@ export function noticeModule(source?: Source): ServerModule {
           const name = files.map((f) => f.name).join(', ');
           // The bridge reads a scan answer alone with the scan reader: the row names its source as a Sample scan does.
           const scan = files.length === 1 && isScan(files[0].text);
-          return c.json({
+          const row: NoticeRow = {
             ...fromBridge(name, await c.var.bridge.match(files)),
             ...(scan ? { source: SCAN_SOURCE_LINE } : {}),
-          });
+          };
+          // The list shows what was read, with its state (Goal N, item 7). Newest first: a smaller order sorts first.
+          readCount += 1;
+          readLive.delete(row.id);
+          readLive.set(row.id, { ...row, order: -readCount });
+          return c.json(row);
         },
         2 * MAX_BODY,
       );
