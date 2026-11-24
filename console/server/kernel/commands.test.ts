@@ -203,6 +203,21 @@ test('an operation: asked, approved, started, done. Each state has its audit lin
   );
 });
 
+// Goal N (#577): one ask makes one request, and the same click again stays repeat-safe after the request is decided.
+test('the same ask with a new key gets the open request; its key still answers after the decision', async () => {
+  const s = server('MOCK');
+  const body = { input: { id: 'a', value: 'x' }, rev: 1 };
+  const k1 = newKey();
+  const k2 = newKey();
+  const first = await command(await send(s, '/v1/demo/commands/ask', BEN, body, k1));
+  const second = await command(await send(s, '/v1/demo/commands/ask', BEN, body, k2));
+  assert.equal(second.id, first.id, 'no second request for the same ask');
+  await send(s, '/v1/demo/approvals/ask', MEI, { command: first.id });
+  const retry = await command(await send(s, '/v1/demo/commands/ask', BEN, body, k2));
+  assert.equal(retry.id, first.id, 'the second key still gets the first request, now decided');
+  assert.equal(count(s, 'commands'), 1);
+});
+
 test('a request that did not start is refused again, by the same manager or another (ADR 0010)', async () => {
   const s = server('MOCK');
   // Ben asks, Mei approves, and the provider refuses it: the request ends as "Did not start".

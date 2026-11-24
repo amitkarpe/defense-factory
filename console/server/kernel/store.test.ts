@@ -39,7 +39,7 @@ test('D1: a second start on the same database changes nothing', () => {
     { id: 'notes', migrations: ['CREATE TABLE notes_text (t TEXT NOT NULL) STRICT'] },
   ]);
   const first = openStore({ dir, mode: 'MOCK' });
-  assert.equal(migrate(first, wanted), 5, 'four steps of the kernel and one of the module');
+  assert.equal(migrate(first, wanted), 6, 'five steps of the kernel and one of the module');
   const recorded = first.read.all('SELECT * FROM migrations ORDER BY module, step');
   first.close();
 
@@ -94,7 +94,7 @@ test('a module’s step may make only its own names, and may not touch a table o
   for (const [sql, why] of bad) {
     const store = tempStore();
     assert.throws(() => migrate(store, stepsFor([{ id: 'notes', migrations: [sql] }])), why, sql);
-    assert.equal(count(store.read, 'migrations'), 4, 'only the kernel’s steps are there');
+    assert.equal(count(store.read, 'migrations'), 5, 'only the kernel’s steps are there');
   }
 });
 
@@ -222,7 +222,7 @@ test('a database made with three kernel steps opens, and its hashed lines must k
   const store = openStore({ dir: join(tempFolder(), 'data'), mode: 'MOCK' });
   migrate(store, [{ module: 'kernel', steps: [EVENTS_SQL, COMMANDS_SQL, EVENTS_HASH_SQL] }]);
   for (const n of [1, 2]) store.tx((tx) => append(tx, line(n)));
-  assert.equal(migrate(store, stepsFor([])), 1, 'only the new fourth step');
+  assert.equal(migrate(store, stepsFor([])), 2, 'only the two new steps');
   assert.deepEqual(eventProblems(store.read), []);
   store.tx((tx) => {
     tx.run('DROP TRIGGER events_no_update');

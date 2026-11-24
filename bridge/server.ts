@@ -1324,7 +1324,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/functions/fix") return startFunctionFix(body, who(), APPROVAL);
     if (path === "/api/costs/check") return startCostCheck(who(), APPROVAL);
     if (path === "/api/costs/tidy") return startTidy(body, who(), APPROVAL, beforeTidy);
-    if (path === "/api/rules/check") return startCheck(who(), APPROVAL, beforeRules);
+    // A check only reads (Prowler): it does not wait for patching, image work or a tidy-up. A second check or a running rule fix still stops it.
+    if (path === "/api/rules/check") return startCheck(who(), APPROVAL, () => null);
     if (path === "/api/rules/fix") return startFix(body, who(), APPROVAL, beforeRules);
     if (path === "/api/images/make") return startMake(who(), APPROVAL, beforeImages);
     if (path === "/api/images/replace") return startReplace(body, who(), APPROVAL, beforeImages);

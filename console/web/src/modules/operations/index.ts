@@ -104,7 +104,7 @@ const approvals: ListPage<OperationRow> = {
   noun: ['request', 'requests'],
   id: (r) => r.id,
   columns: [
-    { id: 'name', title: 'Change', width: 'wide', value: (r) => r.name, opens: true, sort: 'name' },
+    { id: 'name', title: 'Change', width: 'medium', value: (r) => r.name, opens: true, sort: 'name' },
     {
       id: 'state',
       title: 'State',
@@ -112,6 +112,13 @@ const approvals: ListPage<OperationRow> = {
       value: (r) => r.stateText,
       kind: 'badge',
       tone: (r) => TONES[r.state] ?? 'plain',
+    },
+    // Why a request did not run, in the bridge's own words (or "a newer request already does this").
+    {
+      id: 'why',
+      title: 'Why',
+      width: 'fill',
+      value: (r) => (r.state === 'failed' || r.state === 'asked' ? (r.said ?? '') : ''),
     },
     { id: 'asked', title: 'Asked by', width: 'medium', value: (r) => r.askedBy },
     { id: 'decided', title: 'Decided by', width: 'medium', value: (r) => r.decidedBy || '—' },
@@ -167,6 +174,7 @@ const approvals: ListPage<OperationRow> = {
       // the old action for every one (#264, FUTURE row 40). The approving manager writes the reason, at each approval.
       id: 'approve-outside',
       title: 'Approve outside the window',
+      tip: 'Only if this fix restarts a server and the restart window is closed. You write your own reason. For everything else, use Approve.',
       icon: CheckIcon,
       action: 'operations.decide',
       one: true,

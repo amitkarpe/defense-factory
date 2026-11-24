@@ -7,6 +7,8 @@ import { test } from 'node:test';
 import { CARDS } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, person, server } from '../../test/app.ts';
+import { operationRows } from './commands.ts';
+import type { RequestView } from '../../kernel/journal.ts';
 import { operationsModule } from './index.ts';
 
 /** `due` follows the clock when nothing ran yet: the rest must be equal. */
@@ -101,4 +103,51 @@ test('LIVE: the Costs answer names its list file only to a signed-in person, nev
   assert.equal('listFile' in body, false, 'a signed-out reader gets no file path');
   assert.equal(JSON.stringify(body).includes('/'), false, 'no path text anywhere in the answer');
   assert.equal(body.checked, true, 'the rest of the answer is unchanged');
+});
+
+// Goal N (#577): a row that did not run says why; an older request that waits while a newer one exists says so.
+test('rows that did not run say why, in plain words', () => {
+  const req = (id: string, seq: number, state: string, result: unknown): RequestView => ({
+    id,
+    seq,
+    target: 'patching:install',
+    state: state as RequestView['state'],
+    askedBy: 'A',
+    askedAt: '2026-11-24T10:00:00Z',
+    decidedBy: null,
+    result,
+    input: {},
+  });
+  const rows = operationRows('operations.patch-install', [
+    req('c', 3, 'done', { jobId: 'j' }),
+    req('b', 2, 'failed', { error: 'Weekly patching is running on these servers. Wait until it is done.' }),
+    req('a', 1, 'asked', null),
+  ]);
+  assert.equal(rows[0].said, undefined);
+  assert.equal(rows[1].said, 'Weekly patching is running on these servers. Wait until it is done.');
+  assert.match(rows[2].said ?? '', /newer request already does this/);
+});
+
+test('two requests with the same target but another input are not marked as replaced', () => {
+  const req = (id: string, seq: number, input: unknown): RequestView => ({
+    id,
+    seq,
+    target: 'Second approval of a critical fix',
+    state: 'asked',
+    askedBy: 'A',
+    askedAt: '2026-11-24T10:00:00Z',
+    decidedBy: null,
+    result: null,
+    input,
+  });
+  const rows = operationRows('operations.patch-install', [
+    req('b', 2, { pendingId: 'two' }),
+    req('a', 1, { pendingId: 'one' }),
+  ]);
+  assert.equal(rows[1].said, undefined, 'another fix is not a newer request for this one');
+  const same = operationRows('operations.patch-install', [
+    req('b', 2, { pendingId: 'one' }),
+    req('a', 1, { pendingId: 'one' }),
+  ]);
+  assert.match(same[1].said ?? '', /newer request already does this/);
 });

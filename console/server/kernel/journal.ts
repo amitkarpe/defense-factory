@@ -30,6 +30,14 @@ CREATE TABLE commands (
 ) STRICT;
 `;
 
+/** The key of a repeated ask that got an open request back, so the same click again gets that request even after it is decided. */
+export const COMMAND_KEYS_SQL = `
+CREATE TABLE command_keys (
+  key TEXT PRIMARY KEY,
+  command_id TEXT NOT NULL
+) STRICT;
+`;
+
 export type Label = 'HUMAN' | 'TEST';
 export type State = 'asked' | 'approved' | 'started' | 'done' | 'failed' | 'unknown';
 interface Row {
@@ -200,7 +208,12 @@ export function createJournal(
         .update(stable({ action: command.action, input: request.input, rev: request.rev ?? null }))
         .digest('hex');
       return store.tx((tx) => {
-        const first = tx.get<Row>('SELECT * FROM commands WHERE key = ?', request.key);
+        const first =
+          tx.get<Row>('SELECT * FROM commands WHERE key = ?', request.key) ??
+          tx.get<Row>(
+            'SELECT c.* FROM commands c JOIN command_keys k ON k.command_id = c.id WHERE k.key = ?',
+            request.key,
+          );
         if (first) {
           // The same click again: the same answer, and nothing is written.
           const same =
@@ -209,6 +222,21 @@ export function createJournal(
             first.asked_by === request.actor.name;
           if (same) return view(first);
           throw new Refusal(409, 'This key was used for another request.');
+        }
+        // One ask makes one request (Goal N, #577): the same person asking the same operation with the same input while it
+        // still waits gets that request back. No second row, so the list never shows two of the same ask.
+        if (command.kind !== 'change') {
+          const open = tx.get<Row>(
+            `SELECT * FROM commands WHERE action = ? AND body_hash = ? AND asked_by = ? AND state = 'asked' ORDER BY asked_at DESC LIMIT 1`,
+            command.action,
+            hash,
+            request.actor.name,
+          );
+          if (open) {
+            // Remember this key too: the same click again after the request is decided gets the same answer.
+            tx.run('INSERT INTO command_keys (key, command_id) VALUES (?, ?)', request.key, open.id);
+            return view(open);
+          }
         }
         if (command.revision && command.revision(tx, request.input) !== request.rev)
           throw new Refusal(409, STALE);
@@ -273,7 +301,11 @@ export function createJournal(
           throw new Refusal(403, 'Another person must decide this request: you asked for it.');
         command.mayDecide?.(tx, JSON.parse(row.input), request.actor);
         const mine = row.approved_by === request.actor.name;
-        if (row.state !== 'asked' && !mine) throw new Refusal(409, 'This request is already decided.');
+        if (row.state !== 'asked' && !mine)
+          throw new Refusal(
+            409,
+            'This request is already decided by someone else. Reload the list to see the answer.',
+          );
         // A request that ended as "Did not start" is final (ADR 0010): its own approver cannot approve it again.
         // A new try is a new request, with the approving manager's reason at that new approval.
         if (row.state === 'failed') throw new Refusal(409, 'This request did not start. Ask again.');
@@ -291,7 +323,11 @@ export function createJournal(
       if (!approved) return view(must(store.read, command, request.id));
       const started = store.tx((tx) => {
         const row = must(tx, command, request.id);
-        if (row.state !== 'approved') throw new Refusal(409, 'This request is already decided.');
+        if (row.state !== 'approved')
+          throw new Refusal(
+            409,
+            'This request is already decided by someone else. Reload the list to see the answer.',
+          );
         return move(tx, row, 'started', request.actor);
       });
 
