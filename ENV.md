@@ -2,11 +2,11 @@
 
 Status: PARTIAL
 
-Record project-specific runtime and dependency truth here. Keep machine-specific facts in the active `~/.config/agent/HOST.md` profile when available instead of duplicating host configuration in every repository.
+Record project-specific runtime and dependency truth here. Keep machine-specific facts in the active `~/.agents/host/HOST.md` profile when available instead of duplicating host configuration in every repository.
 
 ## Runtime
 
-- Primary host/profile: `~/.config/agent/HOST.md` when available
+- Primary host/profile: `~/.agents/host/HOST.md` when available
 - Working directory: `~/git/defense-factory`
 - Runtime: local (Amit's Mac) for the page; AWS personal lab for servers and agents
 
