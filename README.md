@@ -21,6 +21,7 @@ For agents, `AGENTS.md` is the single entry point (Claude Code reaches it throug
 | `CLAUDE.md` | One line: `@AGENTS.md`, so Claude Code loads it | Always |
 | `INTENT.md` | Why and what, accepted by the owner | Always |
 | `POLICY.md` | The one authority source: allowed, needs the owner's word, not allowed, stop gates | Always |
+| `SECURITY.md` | What is trusted, what must never happen, and how a finding is judged. A guide; `POLICY.md` wins | Before a security change or review |
 | `SPEC.md` | Requirements and proof | Always |
 | `GOALS.md` | The live goal, plan, questions for the owner, progress | Always |
 | `ENV.md` | Runtime, tool and cloud facts | When needed |
