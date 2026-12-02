@@ -27,7 +27,7 @@ const LAB_PEOPLE = [
   { name: 'Mei Lin', role: 'manager', email: 'mei@example.test' },
   { name: 'Dev Kumar', role: 'manager', email: 'dev@example.test' },
 ];
-// The hand trial: Amit, Deepika and Derek ask; Kishore, Jeremy and Sarwanand decide (the first asks, the first manager approves,
+// The hand trial: Amit, Dana and Evan ask; Maya, Noah and Omar decide (the first asks, the first manager approves,
 // and a critical fix's second approval is another manager). Fake sign-in only.
 /** The one test password of the hand trial: the environment, else the private file outside Git, else a random value. */
 function trialPassword(): string {
@@ -52,11 +52,11 @@ if (/['\r\n]/.test(TRIAL_PASSWORD)) {
 }
 const TRIAL_PEOPLE = [
   { name: 'Amit', role: 'ops', email: 'amit@example.test' },
-  { name: 'Deepika', role: 'ops', email: 'deepika@example.test' },
-  { name: 'Derek', role: 'ops', email: 'derek@example.test' },
-  { name: 'Kishore', role: 'manager', email: 'kishore@example.test' },
-  { name: 'Jeremy', role: 'manager', email: 'jeremy@example.test' },
-  { name: 'Sarwanand', role: 'manager', email: 'sarwanand@example.test' },
+  { name: 'Dana', role: 'ops', email: 'dana@example.test' },
+  { name: 'Evan', role: 'ops', email: 'evan@example.test' },
+  { name: 'Maya', role: 'manager', email: 'maya@example.test' },
+  { name: 'Noah', role: 'manager', email: 'noah@example.test' },
+  { name: 'Omar', role: 'manager', email: 'omar@example.test' },
 ];
 const PEOPLE = TRIAL ? TRIAL_PEOPLE : LAB_PEOPLE;
 // A Cognito account that is not on the people list: e2e/lab/signin-password.spec.ts proves it is refused.

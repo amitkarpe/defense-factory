@@ -66,8 +66,8 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
   test.skip(!!AFTER, 'The re-scan run (DF_SCANFIX_AFTER) only reads the two answers.');
   test.setTimeout(60 * 60_000);
   const amit = await signedIn(browser, 'Amit');
-  const kishore = await signedIn(browser, 'Kishore');
-  const known = await auditIds(kishore, /servers? fixed and checked/);
+  const maya = await signedIn(browser, 'Maya');
+  const known = await auditIds(maya, /servers? fixed and checked/);
 
   // The scan answer, alone: it reads as a notice (in LIVE the bridge reads it with the scan reader).
   // Milestone 5: read in light and dark first, and keep its groups: after the fix the servers no longer need it, so the answer cannot be read for "before" again.
@@ -91,19 +91,19 @@ test('scan-fix: a real fix closes one finding, and the Audit line names it', asy
   await shot(amit, '2-asked-one-group');
 
   // A different person approves once, as the sample ops person asked.
-  await approveNewest(kishore);
+  await approveNewest(maya);
   // A critical or known-exploited group would answer "waiting for another manager" here: lab/scan-fix.sh refuses a CRITICAL package first.
-  await expect(note(kishore, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
-  await shot(kishore, '3-approved');
+  await expect(note(maya, 'Approved. The fix runs')).toBeVisible({ timeout: 60_000 });
+  await shot(maya, '3-approved');
 
-  const line = await auditLine(kishore, /servers? fixed and checked/, undefined, known);
+  const line = await auditLine(maya, /servers? fixed and checked/, undefined, known);
   const text = await line.innerText();
   await line.getByRole('button').first().click();
-  const proof = kishore.getByRole('dialog');
+  const proof = maya.getByRole('dialog');
   await expect(field(proof, 'Proof')).toContainText('servers fixed and checked again.');
   const proofText = await proof.innerText();
   expect(`${text}\n${proofText}`, 'the Audit line or its proof names the package').toContain(PKG);
-  await shot(kishore, '4-audit-line-proof');
+  await shot(maya, '4-audit-line-proof');
   writeFileSync(
     `${OUT}/picked.txt`,
     `package: ${PKG}\ngroup: ${label}\naudit line: ${text.replace(/\s+/g, ' ')}\n\nproof:\n${proofText}\n`,

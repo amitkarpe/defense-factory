@@ -10,7 +10,7 @@
 #   DF_CI_SKIP_BROWSER=1    no browser tests (they need Google Chrome on this machine)
 #   ./ci.sh node-check      stop after the runtime check. The node on PATH must be 24 or newer; this script does not look for another.
 #
-# The repository is private. The owner's rule for private repositories is to reuse an approved CodeBuild runner path and
+# This repository started private. The owner's rule for private repositories was to reuse an approved CodeBuild runner path and
 # to add no new CI infrastructure; this repository has none yet, so lane 1 is this local script. It makes no AWS call:
 # the AWS profile, config and credentials are pointed at nothing, so a call would fail at once.
 set -euo pipefail

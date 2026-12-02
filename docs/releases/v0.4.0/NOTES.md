@@ -26,7 +26,7 @@ Tagged 19 Nov 2026 on Amit's word, "Yes, tag v0.4.0" (manager chat, 08:36 SGT), 
 |---|---|
 | ![Notice: the read and the plan, light](plan-light.png) | ![Notice: the read and the plan, dark](plan-dark.png) |
 
-The same flow in the lab: the real console, LIVE, test people Amit and Kishore; try-proof run 4 on `73797ce` (the same code; this close-out changes docs only).
+The same flow in the lab: the real console, LIVE, test people Amit and Maya; try-proof run 4 on `73797ce` (the same code; this close-out changes docs only).
 
 | Read a notice | Stopped on the fault |
 |---|---|

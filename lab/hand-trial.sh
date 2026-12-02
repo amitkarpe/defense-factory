@@ -7,8 +7,8 @@
 #   lab/hand-trial.sh      Runs until Ctrl+C, then stops only the processes it started.
 #
 # Needs: lab/lab.sh up has made the servers; npm ci in app, bridge, console and console/web.
-# One lab: DF_LAB_NAME (default worker1, see lab/labs.json) picks the ports. The test people are Amit, Deepika and Derek
-# (ops: they ask) and Kishore, Jeremy and Sarwanand (managers: one approves, another gives a critical fix's second approval).
+# One lab: DF_LAB_NAME (default worker1, see lab/labs.json) picks the ports. The test people are Amit, Dana and Evan
+# (ops: they ask) and Maya, Noah and Omar (managers: one approves, another gives a critical fix's second approval).
 # All six have one test password: DF_TRIAL_PASSWORD from the environment, else from ~/.config/defense-factory/trial.env (outside Git),
 # else a random one. It is printed at the start. It works only on this fake sign-in (the fake Cognito has no password rule), never on a
 # real Cognito. The people file stays in a private folder outside Git.
@@ -83,7 +83,7 @@ for p in json.load(open(sys.argv[1]))["people"]:
     print(f'    {p["name"]:<10} {p["role"]:<8} {p["email"]:<26} password {p["password"]}')
 EOF
 echo
-echo "  Amit asks. Kishore approves (a different person). Jeremy or Sarwanand gives a critical fix's second approval."
+echo "  Amit asks. Maya approves (a different person). Noah or Omar gives a critical fix's second approval."
 echo "  Logs and the people file: $OUT"
 echo "  Ctrl+C stops this console. It does not touch the lab servers: lab/lab.sh down does that."
 echo

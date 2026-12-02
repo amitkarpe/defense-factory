@@ -6,7 +6,25 @@ One calm page for cloud security work: drop a security advisory, see the affecte
 drop advisory -> affected servers -> Approve once -> fix runs -> re-check -> proof page
 ```
 
-To try the page (the console) on sample data, see `app/README.md`.
+![The console on sample data: the Patching page shows which servers miss patches, what to patch now, and why](docs/releases/v0.9.0/patching-calls-light.png)
+
+## What it shows
+
+- **One page for cloud security work.** A security advisory comes in. The page shows the affected servers, asks for one approval, runs the fix, checks again and keeps the proof.
+- **Built by a small team of AI agents, run like a software team.** Written intent, one policy file, goals with milestones, review rounds and a merge gate. The pull requests and releases in this repository are the record.
+- **Safe by default.** Sample mode talks to nothing. Lab mode works only in the owner's personal AWS lab. A person approves every change.
+
+This is a proof of concept from a personal lab. It is not a product, and it is not tied to any employer.
+
+## Try it on sample data
+
+Needs Node 24 or newer. Nothing talks to AWS.
+
+```bash
+cd console && npm ci && npm run dev
+```
+
+More: [`app/README.md`](app/README.md).
 
 Phase 1 covers EC2 servers in a personal lab. See `INTENT.md` and `GOALS.md`.
 
@@ -55,3 +73,7 @@ Historical detail belongs in Git history, closed Issues/PRs, or `docs/history/` 
 Reusable cross-project policy belongs in the canonical `amitkarpe/agents` repository, read locally from `~/.agents/` (kept current at session start), and should normally be referenced rather than recopied here. Machine-specific facts belong in the active `~/.agents/host/HOST.md` when available.
 
 Preserve useful local knowledge. Context-loading economy means reading the right file at the right time, not deleting information.
+
+## Licence
+
+Apache License 2.0. See [LICENSE](LICENSE).

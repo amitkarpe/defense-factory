@@ -28,7 +28,7 @@ ok "the picture table has $n numbered rows, and the spec takes exactly those pic
 # 2. The people: six names and roles, one test password, printed by the dry plan; no old name in the trial.
 # The password is never a literal in the repository: the environment, else ~/.config/defense-factory/trial.env, else a random one.
 gen() { printf 'Tst-%s' "$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"; }
-rows="Amit ops|Deepika ops|Derek ops|Kishore manager|Jeremy manager|Sarwanand manager"
+rows="Amit ops|Dana ops|Evan ops|Maya manager|Noah manager|Omar manager"
 plan_with() { env -u DF_TRIAL_PASSWORD HOME="$1" ${2:+DF_TRIAL_PASSWORD="$2"} "$LAB_DIR/try-proof.sh" --lab validator; }
 mkdir -p "$T/h-env" "$T/h-file/.config/defense-factory" "$T/h-none"
 PW_ENV="$(gen)"; PW_FILE="$(gen)"
@@ -51,7 +51,7 @@ pw1="$(printf '%s\n' "$plan1" | sed -n 's/^  Amit .*password //p')"; pw2="$(prin
 [ "${#pw1}" -ge 8 ] && [ "$pw1" != "$pw2" ] || fail "with no environment and no file the password is not a random one (got '$pw1' and '$pw2')"
 people_ok "$plan1" "$pw1"
 if grep -Eq 'Ben Tan|Mei Lin|Dev Kumar' "$LAB_DIR/hand-trial.sh" "$LAB_DIR/try-proof.sh" "$SPEC" "$ROOT/docs/foundation/B-try.md"; then fail "an old test person is still named in the trial"; fi
-ok "the plan lists Amit, Deepika, Derek (ops) and Kishore, Jeremy, Sarwanand (managers) with one test password: from the environment, else the private file, else a random one; none is in the repository"
+ok "the plan lists Amit, Dana, Evan (ops) and Maya, Noah, Omar (managers) with one test password: from the environment, else the private file, else a random one; none is in the repository"
 # A quote or a line break in the password would break the sourced single-quoted people line of hand-trial.sh: refused, with a reason.
 q="$(gen)'$(gen)"
 if bad="$(plan_with "$T/h-env" "$q" 2>&1)"; then fail "a password with a single quote was accepted: $bad"; fi

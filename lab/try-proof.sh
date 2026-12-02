@@ -56,7 +56,7 @@ PY
 DF_TRIAL_PASSWORD="$(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["people"][0]["password"])' "$TMP/test-people.json")" || die "could not read the test password."
 export DF_TRIAL_PASSWORD
 /bin/rm -rf "$TMP"
-echo "Askers (ops) ask to fix; managers approve. Amit asks and Kishore approves in this run."
+echo "Askers (ops) ask to fix; managers approve. Amit asks and Maya approves in this run."
 echo
 echo "Steps (lab/try-steps.tsv; docs/foundation/B-try.md):"
 grep -v '^#' "$HERE/try-steps.tsv" | awk -F'\t' 'NF>=3 { printf "  %-26s %-15s %s\n", $1".png", $2, $3 }'
@@ -85,7 +85,7 @@ stack() { aws cloudformation describe-stacks --stack-name "$STACK" --query 'Stac
 write_steps() {
   {
     echo "Goal B try, run $RUN_ID (lab $LAB, personal lab, profile $AWS_PROFILE)"
-    echo "Test people: Amit, Deepika, Derek (ops); Kishore, Jeremy, Sarwanand (managers); one test password, printed at the start of the run; fake sign-in, test only."
+    echo "Test people: Amit, Dana, Evan (ops); Maya, Noah, Omar (managers); one test password, printed at the start of the run; fake sign-in, test only."
     echo "Result: $RESULT${WHY:+ ($WHY)}"
     echo
     grep -v '^#' "$HERE/try-steps.tsv" | while IFS=$'\t' read -r pic step what; do
