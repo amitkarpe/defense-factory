@@ -17,7 +17,7 @@ const RUNNING = 'Work is running. This page follows it to its end.';
 const ASKED = 'Asked. A manager who did not ask decides, in Approvals.';
 const PROPOSALS = process.env.DF_PROPOSALS_DIR ?? '';
 const ASKER = process.env.DF_E2E_ASKER ?? 'Amit';
-const APPROVER = process.env.DF_E2E_APPROVER ?? 'Kishore';
+const APPROVER = process.env.DF_E2E_APPROVER ?? 'Maya';
 
 interface Card {
   checked: boolean;

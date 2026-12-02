@@ -41,7 +41,7 @@ export interface TestPerson {
 }
 const people = (): TestPerson[] =>
   (JSON.parse(readFileSync(process.env.DF_E2E_PEOPLE ?? '', 'utf8')) as { people: TestPerson[] }).people;
-/** A name in the run's test people: Ben Tan, Mei Lin or Dev Kumar in a lab run; Amit, Kishore and the others in the hand trial (lab/try-proof.sh). */
+/** A name in the run's test people: Ben Tan, Mei Lin or Dev Kumar in a lab run; Amit, Maya and the others in the hand trial (lab/try-proof.sh). */
 export type Who = string;
 
 /** One of the run's test people, with the test password the fake Cognito knows (DF_E2E_PEOPLE). */
