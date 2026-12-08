@@ -42,6 +42,8 @@ export interface NoticeAnswer {
   unread?: string;
   /** The critical CVE numbers of this notice (Goal 8). With one or more, the 72-hour and 7-day clock runs. */
   critical?: CriticalCve[];
+  /** The file was the answer of the scan command, not a notice from a sender. The clock then says what it counts from. */
+  scan?: true;
 }
 
 /** A notice may be kept for later comparison when it has at most this many rows. */
@@ -155,8 +157,8 @@ function rowFor(item: AdvisoryItem, match: MatchResult): Omit<NoticeRow, "cves">
 }
 
 /** One answer per dropped file. Rows of the same package or product with the same outcome become one line. */
-export function answersFor(files: { file: string; items: AdvisoryItem[]; summary?: string; sameAs?: NoticeAnswer["sameAs"]; unread?: string }[], match: MatchResult): NoticeAnswer[] {
-  return files.map(({ file, items, summary, sameAs, unread }) => {
+export function answersFor(files: { file: string; items: AdvisoryItem[]; summary?: string; sameAs?: NoticeAnswer["sameAs"]; unread?: string; scan?: true }[], match: MatchResult): NoticeAnswer[] {
+  return files.map(({ file, items, summary, sameAs, unread, scan }) => {
     const rows = new Map<string, NoticeRow>();
     // A notice that could not be read still gets an answer: a person reads it.
     if (unread && !items.length) rows.set("unread", { outcome: "person", name: "The whole notice", cves: [], appliesTo: unread });
@@ -168,7 +170,7 @@ export function answersFor(files: { file: string; items: AdvisoryItem[]; summary
       else rows.set(key, { ...r, cves: [item.cve] });
     }
     return { file, rows: [...rows.values()].sort((a, b) => ORDER.indexOf(a.outcome) - ORDER.indexOf(b.outcome) || a.name.localeCompare(b.name)),
-      ...(summary ? { summary } : {}), ...(sameAs ? { sameAs } : {}), ...(unread && !items.length ? { unread } : {}),
+      ...(summary ? { summary } : {}), ...(sameAs ? { sameAs } : {}), ...(unread && !items.length ? { unread } : {}), ...(scan ? { scan } : {}),
       ...(items.length && items.length <= MAX_KEPT_ITEMS ? { items: items.map((i) => ({ cve: i.cve, pkg: i.pkg, fixedVersion: i.fixedVersion, severity: i.severity })) } : {}) };
   });
 }

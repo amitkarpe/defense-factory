@@ -146,7 +146,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
         if (inputs.length > 1) throw new Error(SCAN_ALONE);
         const scan = parseOss(text);
         coverage = scanCoverage(scan);
-        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.${scan.capped ? ` ${scan.capped.toLocaleString("en-GB")} more findings are not in this answer (it holds 200 at most): read the next page of the scan, or fix these and scan again.` : ""} ${scanCoverage(scan)}` });
+        read(name, { items: itemsFromFindings(scan.rows), problems: [] }, { summary: `A scan answer with ${plural(scan.rows.length, "finding")}.${scan.capped ? ` ${scan.capped.toLocaleString("en-GB")} more findings are not in this answer (it holds 200 at most): read the next page of the scan, or fix these and scan again.` : ""} ${scanCoverage(scan)}`, scan: true });
       } catch (e) { problems.push(`${name}: ${clean((e as Error).message)}`); }
       continue;
     }

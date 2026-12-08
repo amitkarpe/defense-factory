@@ -62,7 +62,12 @@ export interface Clock {
   fix: ClockPart;
   /** True while the reply or the fix is not done. */
   open: boolean;
+  /** Set for a scan answer: which moment the clocks count from, because no sender and no date of first sight exist. */
+  from?: string;
 }
+
+/** A scan answer names no day when the scanner first saw a finding, so its clocks count from the record in the log. */
+export const SCAN_CLOCK_FROM = "Counted from the time this scan was recorded here. A scan answer gives no day when the finding was first seen.";
 
 /** "2 days 23 hours", "5 hours", "12 minutes". Rounded down, so the page never promises more time than there is. */
 export function span(ms: number): string {
@@ -97,7 +102,7 @@ export function clockFor(entries: LedgerEntry[], dropId: string, file: string, n
   const closedAt = reply?.closed ? Math.max(received, ...reply.lines.map((l) => (l.at ? Date.parse(l.at) : received)).filter((t) => !Number.isNaN(t))) : undefined;
   const replyPart = part(received, REPLY_HOURS * 3600_000, replied, now.getTime(), "Sent");
   const fixPart = part(received, FIX_DAYS * 86400_000, closedAt, now.getTime(), "Closed");
-  return { dropId, file, receivedAt: drop.at, why: answer.critical.map(criticalText), reply: replyPart, fix: fixPart, open: replied === undefined || closedAt === undefined };
+  return { dropId, file, receivedAt: drop.at, why: answer.critical.map(criticalText), reply: replyPart, fix: fixPart, open: replied === undefined || closedAt === undefined, ...(answer.scan ? { from: SCAN_CLOCK_FROM } : {}) };
 }
 
 /** The critical notices of the lab that are still open, the one with the least time left first. */
