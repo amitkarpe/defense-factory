@@ -325,6 +325,7 @@ export function cardView<A>(
             {...(explaining.defer ? { defer: explaining.defer } : {})}
             {...(explaining.listen ? { listen: explaining.listen } : {})}
             {...(explaining.review ? { review: explaining.review } : {})}
+            {...(explaining.seen === undefined ? {} : { seen: explaining.seen })}
             onPicked={() => setAsked((n) => n + 1)}
             onChanged={() => {
               setExplaining(null);

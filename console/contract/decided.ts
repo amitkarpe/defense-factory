@@ -1,0 +1,41 @@
+// Goal Q (#594): what was decided before, as the server answers it and the pages say it. The rule is app/src/core/decided.ts.
+import { DECIDED_WORDS, type Decided } from '../../app/src/core/decided.ts';
+import type { NoticeRow } from './notice.ts';
+
+export { decidedFor, type Decided } from '../../app/src/core/decided.ts';
+
+/** Every CVE number a notice row names: its fixes and its findings with no fixed version. */
+export const cvesOfNotice = (row: NoticeRow): string[] => [
+  ...new Set(
+    [...row.fixes, ...(row.watch ?? [])].flatMap(
+      (f) => f.cves.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [],
+    ),
+  ),
+];
+
+/** At most this many records are answered, the newest first; the Audit page holds the whole log. */
+export const DECIDED_LIMIT = 2000;
+
+/** One record in plain words. The day is the Singapore day. */
+export function decidedLine(d: Decided): string {
+  const at = Date.parse(d.at);
+  const day = Number.isNaN(at)
+    ? d.at
+    : new Date(at).toLocaleDateString('en-GB', {
+        timeZone: 'Asia/Singapore',
+        day: 'numeric',
+        month: 'short',
+      });
+  return [
+    `${DECIDED_WORDS[d.kind]}: ${d.pkgs.join(', ') || 'package not named'}, ${day}, by ${d.who}`,
+    d.test ? 'test approval' : '',
+    d.imported ? 'from a memory file' : '',
+    d.note,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+/** The short words of a list row: the kinds found, newest first, each once. Empty when nothing was found. */
+export const seenWords = (found: readonly Decided[]): string =>
+  found.length ? `Seen before: ${[...new Set(found.map((d) => DECIDED_WORDS[d.kind]))].join(', ')}` : '';

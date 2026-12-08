@@ -3,6 +3,7 @@
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { Call } from '../../../../../app/src/core/call.ts';
 import type { RowReview } from '../../../../contract/review.ts';
+import type { Decided } from '../../../../contract/decided.ts';
 import type { DeferralEvidence } from '../../../../contract/deferrals.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
@@ -47,6 +48,8 @@ export interface Row {
   call?: Call;
   /** Goal P (#593): the row's verdict and score card, for the drawer and the "Needs review" filter. */
   review?: RowReview;
+  /** Goal Q (#594): the earlier decisions about the row's CVE numbers. Null: the log was not read. */
+  seen?: Decided[] | null;
   /** Goal I (#556): the row can be deferred by a person, or it has a deferral that stands or reopened. The call word does not change. */
   defer?: RowDefer;
   /** The deferral on this row: standing, or reopened (its day passed or its evidence changed). Counted by the page's filter. */

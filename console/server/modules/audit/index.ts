@@ -8,7 +8,9 @@ import type { TidyProof } from '../../../../app/src/core/costs.ts';
 import type { LedgerEntry, Proof } from '../../../../app/src/core/ledger.ts';
 import type { PatchProof, PatchState } from '../../../../app/src/core/patching.ts';
 import { FIX, type RuleProof, type RuleRow } from '../../../../app/src/core/rules.ts';
+import { decidedIn } from '../../../../app/src/core/decided.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
+import { DECIDED_LIMIT } from '../../../contract/decided.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
@@ -613,6 +615,13 @@ export function auditModule(env: Record<string, string | undefined> = process.en
       const live = kit.mode === 'LIVE';
       const list = auditList(live ? storedSource() : mockSource());
       listRoutes(kit, '/v1/audit/entries', 'audit.read', list);
+      // Goal Q (#594): the earlier decisions of the log, joined by CVE number on the page. The same reader's view as the list.
+      const source = live ? storedSource() : mockSource();
+      kit.get('/v1/audit/decided', 'audit.read', (c) => {
+        const lines = source.entries(c.var.read).map((entry) => forViewer(entry, c.var.actor));
+        const all = decidedIn(lines, live ? 'LAB' : 'MOCK');
+        return c.json({ data: all.slice(0, DECIDED_LIMIT), total: all.length });
+      });
       // The selected lines as one file. LIVE: the old page's own format. MOCK: a format that the old import refuses.
       kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {
         // The same reader's view as the list: a selected line is not a way around it.
