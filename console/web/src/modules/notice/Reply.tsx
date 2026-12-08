@@ -84,6 +84,7 @@ function ClockBlock({
             { label: 'Fix due', value: time(clock.fix.due) },
           ]}
         />
+        {clock.from && <p data-part="reply-clock-from">{clock.from}</p>}
         {!clock.reply.doneAt && mayReply && (
           <Actions>
             <Button

@@ -2,7 +2,8 @@
 import { test } from "node:test";
 import { readEvents, trailSummary, trailWindow } from "./trail.ts";
 import { findPerson, managersFor, readPeople, secondProblem, showPerson } from "./people.ts";
-import { clockFor, criticalCves, criticalWhy, openClocks, span } from "./critical.ts";
+import { clockFor, criticalCves, criticalWhy, openClocks, SCAN_CLOCK_FROM, span } from "./critical.ts";
+import { matchScan } from "./oss.ts";
 import assert from "node:assert/strict";
 import { parseAdvisory, mergeAdvisories, MAX_BYTES } from "./advisory.ts";
 import { compareVersions, matchAdvisory, countServers } from "./match.ts";
@@ -811,6 +812,17 @@ test("critical: rated critical or on the CISA list; the 72-hour and the 7-day cl
   // The reply was sent, but the fix is not done: the notice stays on the list, and after 7 days it is overdue.
   c = openClocks([drop, sent], new Date("2026-11-09T00:00:00Z"))[0];
   assert.deepEqual([c.reply.state, c.fix.state, c.fix.text], ["met", "overdue", "Overdue by 1 day"]);
+  assert.equal(c.from, undefined); // a notice: the clocks count from the day it was received, which the page shows
+});
+
+test("critical: a recorded scan answer starts both clocks and says what they count from", () => {
+  // As the lab reads one: the scanner's own rows, one critical finding with no fix.
+  const { items, match } = matchScan("oss-scanned 1 1\noss-finding CVE-2099-0001 CRITICAL somepkg 1.0-1 -\noss-end 1\n");
+  const [answer] = answersFor([{ file: "scan.txt", items, scan: true }], match);
+  answer.critical = criticalCves(items, new Map());
+  const drop: LedgerEntry = { id: "d1", at: "2026-11-01T00:00:00.000Z", kind: "drop", mode: "LAB", who: "x", what: "scan.txt", outcome: "", answers: [answer] };
+  const c = clockFor([drop], "d1", "scan.txt", new Date("2026-11-01T01:00:00Z"))!;
+  assert.deepEqual([c.reply.text, c.fix.text, c.receivedAt, c.from], ["2 days 23 hours left", "6 days 23 hours left", drop.at, SCAN_CLOCK_FROM]);
 });
 
 test("AWS's own record: the events of one session of the bridge role; changes in full, reads as a count; names only", () => {
