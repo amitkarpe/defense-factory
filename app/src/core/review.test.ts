@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CveIntel } from "./intel.ts";
-import { NOT_KNOWN, scoreCard, verdictOf, type Verdict, type VerdictInput } from "./review.ts";
+import { NOT_KNOWN, reviewKey, scoreCard, verdictOf, type Verdict, type VerdictInput } from "./review.ts";
 
 const SHOWN = ["web-1"];
 
@@ -42,6 +42,12 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.equal(verdictOf({ answered: true, shownOn: [null] as unknown as string[] }).verdict, "needs-review");
   assert.deepEqual(scoreCard({ answered: true } as Parameters<typeof scoreCard>[0]).map((l) => l.answer), Array(5).fill(NOT_KNOWN));
 
+  assert.equal(verdictOf({ answered: true, shownOn: [], safeBecause: 7, doubt: null } as unknown as VerdictInput).verdict, "needs-review");
+  assert.deepEqual(scoreCard({ answered: true, severity: 7, intel: null, shownOn: [] } as unknown as Parameters<typeof scoreCard>[0]).map((l) => l.answer), Array(5).fill(NOT_KNOWN));
+  // One name twice is one target, and a word the call rule does not know is no rating here either.
+  assert.match(scoreCard({ answered: true, intel: [], shownOn: ["web-1", " web-1 "] })[4].answer, /^Shown on 1 target,/);
+  assert.equal(scoreCard({ answered: true, severity: "Informational", intel: [], shownOn: [] })[0].answer, NOT_KNOWN);
+
   const full = scoreCard({
     answered: true,
     severity: "High",
@@ -54,7 +60,19 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.match(full[1].answer, /Not on the CISA list · EPSS 20%/);
   assert.equal(full[2].answer, NOT_KNOWN);
   assert.match(full[3].answer, /needs a restart/);
-  assert.match(full[4].answer, /^Shown on 2 targets, read 9 Dec 2026\./);
+  assert.match(full[4].answer, /^Shown on 2 targets, read 9 Dec 2026 \(SGT\)\./);
+  // 18:41 UTC is already the next day in Singapore.
+  assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN, readAt: "2026-12-08T18:41:00Z" })[4].answer, /read 9 Dec 2026 \(SGT\)/);
   assert.match(scoreCard({ answered: true, intel: [], restart: false, shownOn: SHOWN })[3].answer, /^No restart needed\./);
   assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN })[4].answer, /time of the read not known/);
+});
+
+test("a row key keeps two versions apart, and a broken intel item does not break the card", () => {
+  assert.notEqual(reviewKey("patch", "a@1.0~rc1"), reviewKey("patch", "a@1.0^rc1"));
+  assert.notEqual(reviewKey("patch", "a~"), reviewKey("patch", "a+7e+"));
+  const long = "x".repeat(300);
+  assert.notEqual(reviewKey("patch", `${long}1`), reviewKey("patch", `${long}2`));
+  assert.equal(reviewKey("patch", `${long}1`).length <= 200, true);
+  assert.match(reviewKey("patch", "a@1.0~rc1"), /^[a-z]+:[A-Za-z0-9._:@/+-]+$/);
+  assert.equal(scoreCard({ answered: true, intel: [null, {}] as unknown as CveIntel[], shownOn: [] })[1].answer, NOT_KNOWN);
 });

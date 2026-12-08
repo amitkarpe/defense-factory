@@ -9,6 +9,7 @@ import { OPERATIONS_MOCK, operationsModule } from './operations/index.ts';
 import { peopleModule } from './people/index.ts';
 import { profileModule } from './profile/index.ts';
 import { MOCK_PROVIDER as DEFERRALS_MOCK, deferralsModule } from './deferrals/index.ts';
+import { MOCK_PROVIDER as OWNERS_MOCK, ownersModule } from './owners/index.ts';
 import { estateModule } from './estate/index.ts';
 import { viewsModule } from './views/index.ts';
 
@@ -23,7 +24,8 @@ export const MODULES: ServerModule[] = [
   viewsModule,
   estateModule,
   deferralsModule,
+  ownersModule,
 ];
 
 /** MOCK: the modules' providers. Each changes nothing outside this process. */
-export const MOCK_PROVIDER = { ...AUTOMATION_MOCK, ...OPERATIONS_MOCK, ...DEFERRALS_MOCK };
+export const MOCK_PROVIDER = { ...AUTOMATION_MOCK, ...OPERATIONS_MOCK, ...DEFERRALS_MOCK, ...OWNERS_MOCK };

@@ -5,10 +5,11 @@ import { useState } from 'react';
 import type { AiExplanation } from '../../../../contract/explain.ts';
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { ViewKit } from '../../kernel/module.ts';
-import { AiPanel, Drawer, ReadingPanel } from '../../kernel/ui/index.ts';
+import type { RowReview } from '../../../../contract/review.ts';
+import { AiPanel, Drawer, ReadingPanel, ReviewList } from '../../kernel/ui/index.ts';
 import { DeferPanel } from './DeferPanel.tsx';
 import { ListenPanel } from './ListenPanel.tsx';
-import type { RowDefer } from './facts.ts';
+import { confirmed, type Answered, type RowDefer } from './facts.ts';
 
 export function ExplainRow({
   title,
@@ -16,6 +17,8 @@ export function ExplainRow({
   kit,
   defer,
   listen,
+  review,
+  onPicked,
   onChanged,
   onClose,
 }: {
@@ -26,6 +29,9 @@ export function ExplainRow({
   defer?: RowDefer;
   /** Goal J: the package of a missing patch and the servers that miss it. */
   listen?: { pkg: string; servers: string[] };
+  /** Goal P: the row's verdict and score card, for a missing patch. */
+  review?: RowReview;
+  onPicked?(): void;
   onChanged?(): void;
   onClose(): void;
 }) {
@@ -52,6 +58,18 @@ export function ExplainRow({
       about={row.facts.kind === 'fleet row' ? 'A server' : 'A missing patch'}
     >
       <ReadingPanel parts={row.reading} />
+      {review && (
+        <ReviewList
+          reviews={[review]}
+          one
+          get={kit.get}
+          may={kit.may('owners.set')}
+          pick={async (input) => {
+            confirmed(await kit.post<Answered>('/v1/owners/commands/set', { input }), '', 'done');
+          }}
+          onPicked={onPicked}
+        />
+      )}
       {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (

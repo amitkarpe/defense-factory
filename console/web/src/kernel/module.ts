@@ -2,7 +2,7 @@
 // Add a feature: one folder under modules/ with a module of this shape, and one line in modules/index.ts.
 // A module is data and small functions. It imports its icons and parts from kernel/ui only, and it writes no
 // colour, no font size and no pixel spacing of its own (rule 4): the kernel draws.
-import type { ComponentType } from 'react';
+import type { ComponentType, ReactNode } from 'react';
 import type { SavedGridState } from '../../../contract/views.ts';
 import type { Order } from './grid/query.ts';
 import type { Icon, Tone } from './ui/index.ts';
@@ -171,6 +171,8 @@ export interface ListPage<T> {
     /** Offers "Print or save as PDF", and prints only this detail, always light. */
     print?: boolean;
   };
+  /** More under the detail of the open row, with the same capabilities as the list tools. */
+  Extra?(props: { row: T; kit: ListToolsKit }): ReactNode;
   /** The buttons of the selection bar. */
   actions: readonly SelectionAction<T>[];
   /** What to say when the list has no row at all. */

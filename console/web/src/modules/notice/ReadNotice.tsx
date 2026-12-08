@@ -16,6 +16,7 @@ import { callLine } from '../../../../../app/src/core/call.ts';
 import { intelSummary } from '../../../../../app/src/core/intel.ts';
 import { LAB_ADVISORY_CSV, SAMPLE_ADVISORY_CSV } from '../../../../../app/src/core/samplenotice.ts';
 import { addChosen, fileAsNotice, type ChosenFile } from './files.ts';
+import { NoticeReviewPanel } from './ReviewPanel.tsx';
 import { folderNote, mailAsFiles, pulledWords, scanNote, waitingWords } from './mail.ts';
 import { pastedName, TABLE_NAME } from './pasted.ts';
 import type { ListToolsKit } from '../../kernel/module.ts';
@@ -98,7 +99,7 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       ? [
           {
             label: 'No fix yet, more',
-            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed.`,
+            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed. The others have no call yet.`,
           },
         ]
       : []),
@@ -852,6 +853,7 @@ export function ReadNotice({ kit }: { kit: ListToolsKit }) {
                     </p>
                   ))}
                   <Fields fields={[{ label: 'State', value: answer.stateText }, ...noticeFields(answer)]} />
+                  <NoticeReviewPanel row={answer} kit={kit} />
                   <AnswerRows answer={answer} kit={kit} matchId={recorded?.matchId} />
                 </div>
               ))}

@@ -76,8 +76,8 @@ interface CardOptions<A> {
   job?(answer: A): string | undefined;
   /** The action the ticked rows are asked for (row 41): a person who may not ask sees no tick box. */
   ask?: string;
-  /** Goal I: a second read of the console, given to the page's facts (the deferrals). A read that fails is no answer, not an error. */
-  also?: string;
+  /** Goal I and P: more reads of the console, given to the page's facts (deferrals, owners), in this order. A read that fails is no answer, not an error. */
+  also?: readonly string[];
 }
 
 /** The page of one card. `facts`: the card's own pure function. */
@@ -98,7 +98,7 @@ export function cardView<A>(
       // The row whose Explain drawer is open (Goal F, M6): the clicked row itself. Two rows may share an id (two versions of one package).
       [explaining, setExplaining] = useState<Row | null>(null),
       // Goal G (#545): show only the rows of one call. Rows with no call are never hidden.
-      [callFilter, setCallFilter] = useState<Call | 'all' | 'deferred' | 'reopened'>('all');
+      [callFilter, setCallFilter] = useState<Call | 'all' | 'deferred' | 'reopened' | 'needs-review'>('all');
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -118,7 +118,9 @@ export function cardView<A>(
           if (alive && typeof ended?.error === 'string' && ended.error)
             say(`The work did not complete: ${ended.error}`, 'danger');
         }
-        const more = options.also ? await kit.get<unknown>(options.also).catch(() => null) : null;
+        const more = options.also
+          ? await Promise.all(options.also.map((path) => kit.get<unknown>(path).catch(() => null)))
+          : null;
         return kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
@@ -167,13 +169,15 @@ export function cardView<A>(
       <Panel key={p.title} title={p.title} hint={p.hint}>
         <ItemList
           rows={withTime(
-            p.rows.filter((r) =>
-              callFilter === 'all' || !(r.call ?? r.follows)
-                ? true
-                : callFilter === 'deferred' || callFilter === 'reopened'
-                  ? r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened')
-                  : (r.call ?? r.follows) === callFilter,
-            ),
+            p.rows.filter((r) => {
+              // A row with its own verdict is filtered by it, also when it has no call.
+              if (callFilter === 'needs-review' && r.review) return r.review.verdict === 'needs-review';
+              if (callFilter === 'all' || !(r.call ?? r.follows)) return true;
+              if (callFilter === 'needs-review') return false;
+              if (callFilter === 'deferred' || callFilter === 'reopened')
+                return r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened');
+              return (r.call ?? r.follows) === callFilter;
+            }),
           ).map((r) => ({
             ...r,
             ...(r.explain
@@ -201,6 +205,7 @@ export function cardView<A>(
     );
     // Goal G (#545): the rows that carry a call are counted for the filter buttons.
     const called = f.panels.flatMap((p) => p.rows).filter((r) => r.call);
+    const reviewed = f.panels.flatMap((p) => p.rows).filter((r) => r.review);
     const callCounts = called.length
       ? ({
           all: called.length,
@@ -244,6 +249,16 @@ export function cardView<A>(
                   {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
                 </Button>
               ))}
+            {reviewed.length > 0 && (
+              <Button
+                look={callFilter === 'needs-review' ? 'primary' : 'plain'}
+                aria-pressed={callFilter === 'needs-review'}
+                data-call-filter="needs-review"
+                onClick={() => setCallFilter('needs-review')}
+              >
+                {`Needs review ${reviewed.filter((r) => r.review!.verdict === 'needs-review').length}`}
+              </Button>
+            )}
             {(['deferred', 'reopened'] as const)
               .filter((d) =>
                 called.some((r) => r.deferState === (d === 'deferred' ? 'standing' : 'reopened')),
@@ -309,6 +324,8 @@ export function cardView<A>(
             kit={kit}
             {...(explaining.defer ? { defer: explaining.defer } : {})}
             {...(explaining.listen ? { listen: explaining.listen } : {})}
+            {...(explaining.review ? { review: explaining.review } : {})}
+            onPicked={() => setAsked((n) => n + 1)}
             onChanged={() => {
               setExplaining(null);
               setAsked((n) => n + 1);
