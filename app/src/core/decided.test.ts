@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { decidedFor, decidedIn } from "./decided.ts";
+import { searchLog } from "./transfer.ts";
 import type { LedgerEntry } from "./ledger.ts";
 
 const line = (id: string, kind: string, more: object = {}): LedgerEntry =>
@@ -38,4 +39,9 @@ test("no CVE number, another CVE number, a waiting result and sample lines give 
 test("a deferral that a person ended says so", () => {
   const all = decidedIn([...LOG, line("e7", "deferral-ended", { deferral: { id: "d1" } })], "LAB", now);
   assert.match(all.find((d) => d.kind === "deferred")!.note, /^Ended by a person on 7 /);
+});
+
+test("a record's own line is found by its id, however old it is", () => {
+  const long = Array.from({ length: 300 }, (_, i) => line(`other-${i}-1`, "drop"));
+  assert.deepEqual(searchLog([...long, LOG[1]], decidedIn(LOG, "LAB", now).find((d) => d.kind === "declined")!.entryId).map((e) => e.id), ["e2"]);
 });

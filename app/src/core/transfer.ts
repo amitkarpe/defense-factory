@@ -18,7 +18,8 @@ export function searchWords(query: string): string[] {
 function textOf(e: LedgerEntry): string {
   // The day, as a person types it: "11 Nov 2026" and "2026-11-11".
   const day = Number.isNaN(Date.parse(e.at)) ? "" : new Date(e.at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
-  const parts = [e.kind, e.what, e.outcome, e.who, day, e.at.slice(0, 10)];
+  // The line's own id too: a link from a row ("Seen before") finds a line however old it is (Goal Q).
+  const parts = [e.id, e.kind, e.what, e.outcome, e.who, day, e.at.slice(0, 10)];
   for (const a of e.answers ?? []) { parts.push(a.file, a.summary ?? "", a.sameAs?.file ?? ""); for (const r of a.rows) parts.push(r.name, r.outcome, ...r.cves); for (const i of a.items ?? []) parts.push(i.pkg, i.cve); }
   for (const r of e.proof?.results ?? []) parts.push(r.server, r.pkg, r.status, ...(r.cves ?? []));
   for (const l of e.proof?.leftOut ?? []) parts.push(l.kind, l.what, ...l.servers, ...l.cves);

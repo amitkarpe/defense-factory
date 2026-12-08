@@ -14,7 +14,11 @@ export function SeenBefore({ found }: { found: readonly Decided[] | null }) {
       {found?.slice(0, SHOWN).map((d, i) => (
         <p key={`${d.entryId} ${i}`}>
           {decidedLine(d)}{' '}
-          <Link className="underline" to={`/audit?open=${encodeURIComponent(d.entryId)}`}>
+          {/* The search narrows the list to this line, so it opens even when it is far down the log. */}
+          <Link
+            className="underline"
+            to={`/audit?q=${encodeURIComponent(d.entryId)}&open=${encodeURIComponent(d.entryId)}`}
+          >
             Open in Audit
           </Link>
         </p>

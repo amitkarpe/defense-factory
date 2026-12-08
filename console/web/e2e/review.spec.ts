@@ -64,7 +64,7 @@ test('Review: a patch row and a notice show verdict, score card and owner', asyn
   await expect(seen).toContainText('Declined: sample-openssl, 20 Nov, by Mei Lin');
   await expect(seen.getByRole('link', { name: 'Open in Audit' })).toHaveAttribute(
     'href',
-    '/audit?open=sample-line-7',
+    '/audit?q=sample-line-7&open=sample-line-7',
   );
   await review.getByRole('combobox').selectOption({ label: 'Mei Lin' });
   await expect(review).toContainText('Owner: Mei Lin');
