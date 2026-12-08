@@ -13,9 +13,6 @@ export const cvesOfNotice = (row: NoticeRow): string[] => [
   ),
 ];
 
-/** At most this many records are answered, the newest first; the Audit page holds the whole log. */
-export const DECIDED_LIMIT = 2000;
-
 /** One record in plain words. The day is the Singapore day. */
 export function decidedLine(d: Decided): string {
   const at = Date.parse(d.at);
@@ -36,6 +33,10 @@ export function decidedLine(d: Decided): string {
     .join(' · ');
 }
 
-/** The short words of a list row: the kinds found, newest first, each once. Empty when nothing was found. */
-export const seenWords = (found: readonly Decided[]): string =>
-  found.length ? `Seen before: ${[...new Set(found.map((d) => DECIDED_WORDS[d.kind]))].join(', ')}` : '';
+/** The short words of a list row: the kinds found, newest first, each once. A kind that only tests decided says so. */
+export const seenWords = (found: readonly Decided[]): string => {
+  const words = [...new Set(found.map((d) => d.kind))].map(
+    (kind) => `${DECIDED_WORDS[kind]}${found.every((d) => d.kind !== kind || d.test) ? ' (test)' : ''}`,
+  );
+  return words.length ? `Seen before: ${words.join(', ')}` : '';
+};

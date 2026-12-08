@@ -10,7 +10,6 @@ import type { PatchProof, PatchState } from '../../../../app/src/core/patching.t
 import { FIX, type RuleProof, type RuleRow } from '../../../../app/src/core/rules.ts';
 import { decidedIn } from '../../../../app/src/core/decided.ts';
 import { makeExport, namesOn, searchLog } from '../../../../app/src/core/transfer.ts';
-import { DECIDED_LIMIT } from '../../../contract/decided.ts';
 import { listRoutes, selected, type ListDef } from '../../kernel/list.ts';
 import { HIDDEN_ERROR, READER, Refusal, type Actor } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
@@ -620,7 +619,8 @@ export function auditModule(env: Record<string, string | undefined> = process.en
       kit.get('/v1/audit/decided', 'audit.read', (c) => {
         const lines = source.entries(c.var.read).map((entry) => forViewer(entry, c.var.actor));
         const all = decidedIn(lines, live ? 'LAB' : 'MOCK');
-        return c.json({ data: all.slice(0, DECIDED_LIMIT), total: all.length });
+        // All of them: a cut list would let a row read as never decided.
+        return c.json({ data: all, total: all.length });
       });
       // The selected lines as one file. LIVE: the old page's own format. MOCK: a format that the old import refuses.
       kit.query('/v1/audit/entries/export', 'audit.export', async (c) => {

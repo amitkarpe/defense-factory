@@ -10,8 +10,8 @@ const result = (server: string, pkg: string, status: string, cves: string[]) => 
 const LOG: LedgerEntry[] = [
   line("e1", "approved", { approval: "TEST", proof: { results: [result("web-1", "openssl", "fixed", ["CVE-2026-1000"]), result("web-2", "openssl", "rolled-back", ["CVE-2026-1000"]), result("web-1", "curl", "waiting", ["CVE-2026-2000"])],
     leftOut: [{ kind: "skipped", what: "zlib → 1.3", servers: ["web-1"], cves: ["CVE-2026-3000"], note: "" }] } }),
-  line("e2", "declined", { what: "2 servers from n.csv (openssl → 3.5.8)", outcome: "Nothing ran. Reason: later. Not fixed: CVE-2026-1000" }),
-  line("e3", "drop", { answers: [{ file: "n.csv", rows: [{ name: "Some service", outcome: "hosted", cves: ["CVE-2026-4000"], reason: "" }] }] }),
+  line("e2", "declined", { what: "2 servers from n.csv (openssl → 3.5.8)", outcome: "Nothing ran. Reason: like CVE-2026-7777. Not fixed: CVE-2026-1000" }),
+  line("e3", "drop", { answers: [{ file: "n.csv", rows: [{ name: "Some service", outcome: "hosted", cves: ["CVE-2026-4000"], appliesTo: "" }, { name: "Old service", outcome: "hosted", cves: ["CVE-2026-4001"], appliesTo: "", seen: { dropId: "e0", file: "o.csv", at: "2026-12-01T00:00:00Z", confirmed: true } }] }] }),
   line("e4", "hosted", { notice: "e3" }),
   line("e5", "deferred", { deferral: { id: "d1", key: "patch:bash@5.2", label: "bash", reason: "r", until: "2026-12-30T00:00:00Z", evidence: { affected: "yes", intel: [{ cve: "CVE-2026-5000" }] } } }),
   line("e6", "declined", { mode: "MOCK", outcome: "Not fixed: CVE-2026-1000" }),
@@ -31,6 +31,7 @@ test("no CVE number, another CVE number, a waiting result and sample lines give 
   assert.deepEqual(decidedFor(all, { pkg: "openssl", cves: [] }), []);
   assert.deepEqual(decidedFor(all, { pkg: "openssl", cves: ["CVE-2026-9999"] }), []);
   assert.deepEqual(decidedFor(all, { cves: ["CVE-2026-2000"] }), []);
+  assert.deepEqual(decidedFor(all, { cves: ["CVE-2026-7777"] }), []);
   assert.equal(decidedIn(LOG, "MOCK", now).length, 1);
 });
 

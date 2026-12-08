@@ -26,10 +26,13 @@ export interface Decided {
 
 const CVE = /CVE-\d{4}-\d{4,7}/g;
 const upper = (list: unknown): string[] => (Array.isArray(list) ? [...new Set(list.filter((c): c is string => typeof c === "string").map((c) => c.toUpperCase()))] : []);
-const inWords = (...texts: string[]): string[] => upper(texts.join(" ").toUpperCase().match(CVE) ?? []);
+const inWords = (text: string): string[] => upper(text.toUpperCase().match(CVE) ?? []);
 const uniq = (list: string[]): string[] => [...new Set(list.filter(Boolean))];
 /** The Singapore day of a time; a time that cannot be read is shown as it is. */
 const day = (iso: string): string => { const at = Date.parse(iso); return Number.isNaN(at) ? iso : dayText(new Date(at + 8 * 3600_000).toISOString()); };
+
+/** By the time itself, not by its text: an imported line may write its time another way. */
+const newest = (a: Decided, b: Decided): number => (Date.parse(b.at) || 0) - (Date.parse(a.at) || 0);
 
 const STATUS: Partial<Record<string, DecidedKind>> = { fixed: "fixed", "rolled-back": "rolled-back", "not-fixed": "not-fixed", "needs-person": "not-fixed" };
 
@@ -56,9 +59,11 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
       for (const g of by.values()) add(g.kind, [g.pkg], g.cves, g.servers.join(", "));
       for (const l of e.proof.leftOut ?? []) if (l.kind === "skipped") add("skipped", [l.what.split(" → ")[0]], upper(l.cves), (l.servers ?? []).join(", "));
     } else if (e.kind === "declined") {
-      add("declined", [...`${e.what}`.matchAll(/([A-Za-z0-9._+-]+) → /g)].map((m) => m[1]), inWords(e.what, e.outcome));
+      // Only the bridge's own "Not fixed:" list counts: a CVE number in a person's typed reason is not what was declined.
+      const at = e.outcome.lastIndexOf("Not fixed:");
+      add("declined", [...`${e.what}`.matchAll(/([A-Za-z0-9._+-]+) → /g)].map((m) => m[1]), at < 0 ? [] : inWords(e.outcome.slice(at)));
     } else if (e.kind === "hosted" || e.kind === "not-ours") {
-      const rows = (e.notice ? drops.get(e.notice)?.answers ?? [] : []).flatMap((a) => a.rows ?? []).filter((r) => r.outcome === e.kind);
+      const rows = (e.notice ? drops.get(e.notice)?.answers ?? [] : []).flatMap((a) => a.rows ?? []).filter((r) => r.outcome === e.kind && !r.seen?.confirmed); // a row confirmed earlier keeps its own line
       for (const r of rows) add(e.kind, [r.name], upper(r.cves));
     } else if (e.kind === "deferred" && e.deferral) {
       const d = e.deferral;
@@ -67,12 +72,12 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
       add("deferred", [d.key.replace(/^[a-z]+:/, "").replace(/@[^@]*$/, "")], upper((d.evidence?.intel ?? []).map((i) => i.cve)), note);
     }
   }
-  return out.sort((a, b) => b.at.localeCompare(a.at));
+  return out.sort(newest);
 }
 
 /** The earlier decisions that name one of these CVE numbers; the ones that name the same package come first. Newest first inside each. */
 export function decidedFor(all: readonly Decided[], row: { pkg?: string; cves: readonly string[] }): Decided[] {
   const asked = new Set(row.cves.map((c) => c.toUpperCase()));
   const same = (d: Decided) => !!row.pkg && d.pkgs.some((p) => p.toLowerCase() === row.pkg!.toLowerCase());
-  return all.filter((d) => d.cves.some((c) => asked.has(c))).sort((a, b) => Number(same(b)) - Number(same(a)) || b.at.localeCompare(a.at));
+  return all.filter((d) => d.cves.some((c) => asked.has(c))).sort((a, b) => Number(same(b)) - Number(same(a)) || newest(a, b));
 }

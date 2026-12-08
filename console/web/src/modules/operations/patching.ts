@@ -168,7 +168,12 @@ export function patchingFacts(
           ? `Deferred until ${kept.until.slice(0, 10)} by ${kept.recordedBy}: ${kept.reason}`
           : said.words;
     const read = readAt(m.servers);
-    const seen = decided?.data ? decidedFor(decided.data, { pkg: m.name, cves: m.cves }) : null;
+    // A row with no CVE number has no history to look for: no section at all.
+    const seen = !m.cves.length
+      ? undefined
+      : decided?.data
+        ? decidedFor(decided.data, { pkg: m.name, cves: m.cves })
+        : null;
     const review = reviewOf(reviewKey('patch', `${m.name}@${m.version}`), `${m.name} ${m.version}`, {
       answered: true,
       shownOn: m.servers,
@@ -186,7 +191,7 @@ export function patchingFacts(
       id: `${m.name} ${m.version}`,
       title: `${m.name} ${m.version}`,
       review,
-      seen,
+      ...(seen === undefined ? {} : { seen }),
       text: [
         deferText,
         VERDICT_WORDS[review.verdict],
