@@ -61,7 +61,10 @@ test('every Operations action type writes an audit line with the name of the per
       'SELECT actor, action FROM events WHERE command = ?',
       body.command!.id,
     );
-    assert.ok(lines.length >= 1, `${operation}: no audit line`);
-    for (const line of lines) assert.deepEqual([line.actor, line.action], ['Ben Tan', action], operation);
+    // A later line of the server's own (a finished job) may follow: at least one line names the asker.
+    assert.ok(
+      lines.some((line) => line.actor === 'Ben Tan' && line.action === action),
+      `${operation}: no audit line names the asker`,
+    );
   }
 });

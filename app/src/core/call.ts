@@ -35,7 +35,8 @@ export const proofCalls = (chosen: FixGroup[], intel: CveIntel[]): string[] => {
   const by = new Map(intel.map((i) => [i.cve.toUpperCase(), i]));
   return chosen.flatMap((g) => {
     const answer = groupCall(g, intelOfCves(g.cves, by));
-    return answer ? [`${g.pkg} → ${g.fixedVersion}: ${callLine(answer)}`] : [];
+    // The log import accepts a line of 600 characters at most: a proof this code writes must always import again.
+    return answer ? [`${g.pkg} → ${g.fixedVersion}: ${callLine(answer)}`.slice(0, 600)] : [];
   });
 };
 
