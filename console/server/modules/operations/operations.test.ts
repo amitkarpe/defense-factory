@@ -168,6 +168,8 @@ test('a declined second approval ends the first row; a started fix stays started
   const first = req('first', 'done', { pendingId: 'p1' }, {});
   const row = (seconds: RequestView[], declines: RequestView[]) =>
     operationRows('operations.fix-run', [first], null, secondOutcomes(seconds, declines))[0];
+  // Without a decline, a second approval that failed still turns the first row to "Did not start".
+  assert.equal(row([req('f', 'failed', null, { pendingId: 'p1' })], []).stateText, 'Did not start');
   const decline = (state: string) => req('d', state, null, { pendingId: 'p1' });
   assert.equal(row([], [decline('asked')]).stateText, 'Waits for a second manager');
   assert.equal(row([], [decline('failed')]).stateText, 'Waits for a second manager');
