@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done; nothing is queued.
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. Next: O, then P, then Q (proposed 8 Dec 2026 by the manager; none started).
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -28,7 +28,7 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M 
 | 2 | **C** — trust the data, find then fix | [#444](https://github.com/amitkarpe/defense-factory/issues/444) | **Done**, [v0.6.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.6.0) (20 Nov 2026). |
 | 3 | **D** — two accounts | [#172](https://github.com/amitkarpe/defense-factory/issues/172) | **Done**, [v0.7.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.7.0) (20 Nov 2026). A real run in `lab` and `amit`; each change is approved in that account's own console. |
 | 4 | **Linux** — `./ci.sh` without the Mac | [#434](https://github.com/amitkarpe/defense-factory/issues/434) | **Done** (#525). |
-| 5 | **V** — films: introduction and training | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Built, private**, on the [v0.5.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.5.0) release page. **Open question to Amit on #510:** may they go on the public video-demo page (default: stay private; blocks nothing). |
+| 5 | **V** — films: introduction and training | [#510](https://github.com/amitkarpe/defense-factory/issues/510) | **Built**, on the [v0.5.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.5.0) release page. **Open question to Amit on #510:** may they also go on the public video-demo page (default: no; blocks nothing). |
 | 6 | **E** — container images: find, propose one fix, build a candidate, a person approves | [#533](https://github.com/amitkarpe/defense-factory/issues/533) | **Done**, [v0.8.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.8.0) (21 Nov 2026). **NOT PROVEN:** the real Amazon Inspector after-count of a rebuilt image. [Notes](docs/releases/v0.8.0/NOTES.md). |
 | 7 | **G** — patch calls from exploit evidence (KEV, EPSS), proposed restart groups | [#545](https://github.com/amitkarpe/defense-factory/issues/545) | **Done**, [v0.9.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.9.0) (22 Nov 2026). The call is a recommendation; call rule v1. [Notes](docs/releases/v0.9.0/NOTES.md). |
 | 8 | **H** — complete scanner evidence: the real total, every row read, no-fix findings | [#551](https://github.com/amitkarpe/defense-factory/issues/551) | **Done**, [v0.10.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.10.0) (22 Nov 2026). **NOT PROVEN:** no real no-fix finding was on the lab image (MOCK only). [Notes](docs/releases/v0.10.0/NOTES.md). |
@@ -37,6 +37,10 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M 
 | 11 | **K** — one consolidated change window | [#567](https://github.com/amitkarpe/defense-factory/issues/567) | **Closed without code, not planned** (22 Nov 2026): the premise did not hold (every approved run is already one change for each server). No release. |
 | 12 | **L** — import one PF proof receipt (contract only, no PF code) | [#569](https://github.com/amitkarpe/defense-factory/issues/569) | **Done**, [v0.13.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.13.0) (23 Nov 2026). **NOT PROVEN:** no compatible real PF receipt exists, so the PF-to-DF closure is unproven. [Notes](docs/releases/v0.13.0/NOTES.md). |
 | 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Done** (23 Nov 2026): this page made true (#575), dead code and 11 unused pictures removed (#576, no lost behavior: `./ci.sh` green), one private summary page of v0.9.0 to v0.13.0. Now on hold until Amit or the chief of staff sends a goal. |
+| 14 | **N** — an operations demo: live patch fix with two logins, Executor and Approver words, Ask AI, Start here, nightly clean-up | [#577](https://github.com/amitkarpe/defense-factory/issues/577) | **Code merged** (#578 to #587), the demo date has passed; no release. **NOT PROVEN:** the acceptance boxes on the Issue were not ticked or checked again. |
+| 15 | **O** — the record reads true | [#592](https://github.com/amitkarpe/defense-factory/issues/592) | Proposed. |
+| 16 | **P** — a verdict, a score card and an owner for each finding | [#593](https://github.com/amitkarpe/defense-factory/issues/593) | Proposed. |
+| 17 | **Q** — a row shows what was decided before | [#594](https://github.com/amitkarpe/defense-factory/issues/594) | Proposed. |
 
 *Later, only if Amit asks:* a real consolidated change window (a run that applies several approved fixes and restarts each server once, with its own Approve). It is a new write path, so it is not a goal today (see #567). Optional items 21 to 23 of `docs/FUTURE.md` stay Amit's decisions.
 
@@ -44,12 +48,13 @@ The manager keeps this table true. Each v0.N.0 release gets the pictures, the ma
 
 ## Questions for Amit
 
-- **May the introduction video and the training video go on the public video-demo page?** Asked on [#510](https://github.com/amitkarpe/defense-factory/issues/510), 21 Nov 2026. Default: stay private. It blocks nothing.
+- **May the introduction video and the training video also go on the public video-demo page?** Asked on [#510](https://github.com/amitkarpe/defense-factory/issues/510), 21 Nov 2026. Default: no. It blocks nothing.
 
 ## Progress
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 8 Dec 2026 (SGT): the repository is public since 2 Dec ([#591](https://github.com/amitkarpe/defense-factory/issues/591)); the "private" wording is corrected, and a tag or release now waits for Amit. Goal N recorded as code merged. Goals O, P and Q proposed. The old PR 536 (a policy sentence with no owner words) is closed without merge.
 - 23 Nov 2026 (SGT), **Goal M done** (#574): this page made true (#575); dead code, unused exports and 11 pictures deleted (#576, 245 lines, `./ci.sh` green); a private summary page of v0.9.0 to v0.13.0 for Amit. No new features. On hold.
 - 23 Nov 2026, 01:20 SGT — [#569](https://github.com/amitkarpe/defense-factory/issues/569) Goal L done: v0.13.0 (PRs #571 to #573). Real lab run bound a receipt to one real server and not its twin, zero AWS-changing calls; no compatible real PF receipt exists, so the closure is NOT PROVEN.
 - 22 Nov 2026, 21:55 SGT — [#561](https://github.com/amitkarpe/defense-factory/issues/561) Goal J milestones 1 to 5 done (PRs #562 to #565 and this release pull request). M4 real lab run in the personal lab: sshd listens on all addresses, systemd-networkd on one address, chronyd on this machine only; 12 SSM commands, all read-only; lab read back clean; it found and fixed a blank live page (`node:net` in the bundle). Limits: local socket table only; a shared library says an empty list is not proof. Notes: [v0.12.0](docs/releases/v0.12.0/NOTES.md). Tagged v0.12.0 after the merge.

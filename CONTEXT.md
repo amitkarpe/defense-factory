@@ -7,7 +7,7 @@ Status: INITIALIZED
 ## Project Identity
 
 - Project: Defense Factory
-- Primary Repository: `amitkarpe/defense-factory` (private)
+- Primary Repository: `amitkarpe/defense-factory` (public since 2 Dec 2026; what may be written here: [#591](https://github.com/amitkarpe/defense-factory/issues/591))
 - Primary Directory: `~/git/defense-factory`
 - Read-only references: `amitkarpe/awsops`, `mytestlab123/agentcore2` (harvest proven parts only; no writes there)
 - Not related: `amitkarpe/aws-factory` (separate project; do not touch)
@@ -15,7 +15,7 @@ Status: INITIALIZED
 ## Current Truth
 
 - Intent is ACCEPTED (10 Nov 2026): `INTENT.md`. Authority: `POLICY.md` (ACTIVE). 1000X Single-Agent Autonomy applies in the personal lab only. `SPEC.md` holds requirements only.
-- Latest release: v0.13.0 (23 Nov 2026, private). What it does and what is NOT PROVEN: `GOALS.md` ("What Defense Factory does today") and `docs/releases/INDEX.md`.
+- Latest release: v0.13.0 (23 Nov 2026). What it does and what is NOT PROVEN: `GOALS.md` ("What Defense Factory does today") and `docs/releases/INDEX.md`.
 - The console (`console/`) is the one page; `app/` keeps only the shared core (`src/core/`, `backend.ts`, sample data); `bridge/` is the local bridge to the lab; `lab/` makes the lab from code.
 - Run it: `lab/lab.sh up`, then `npm run lab` in `app/`, then open the console at http://127.0.0.1:4400 (the lab `worker1`; another `DF_LAB_NAME` has its own ports, `lab/labs.json`). Checks with no AWS: `./ci.sh`. Whole loop with nobody clicking: `lab/e2e.sh`.
 - The lab log is on the Mac, outside Git: `~/.local/share/defense-factory/ledger.jsonl`.
