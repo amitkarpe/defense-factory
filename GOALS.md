@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. Next: O, then P, then Q (proposed 8 Dec 2026 by the manager; none started).
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. Next: O, then P, then Q (proposed 8 Dec 2026 by the manager; O is started).
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -36,9 +36,9 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M 
 | 10 | **J** — where a flawed service listens (local exposure) | [#561](https://github.com/amitkarpe/defense-factory/issues/561) | **Done**, [v0.12.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.12.0) (22 Nov 2026). Local socket table only, never "reachable". [Notes](docs/releases/v0.12.0/NOTES.md). |
 | 11 | **K** — one consolidated change window | [#567](https://github.com/amitkarpe/defense-factory/issues/567) | **Closed without code, not planned** (22 Nov 2026): the premise did not hold (every approved run is already one change for each server). No release. |
 | 12 | **L** — import one PF proof receipt (contract only, no PF code) | [#569](https://github.com/amitkarpe/defense-factory/issues/569) | **Done**, [v0.13.0](https://github.com/amitkarpe/defense-factory/releases/tag/v0.13.0) (23 Nov 2026). **NOT PROVEN:** no compatible real PF receipt exists, so the PF-to-DF closure is unproven. [Notes](docs/releases/v0.13.0/NOTES.md). |
-| 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Done** (23 Nov 2026): this page made true (#575), dead code and 11 unused pictures removed (#576, no lost behavior: `./ci.sh` green), one private summary page of v0.9.0 to v0.13.0. Now on hold until Amit or the chief of staff sends a goal. |
+| 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Done** (23 Nov 2026): this page made true (#575), dead code and 11 unused pictures removed (#576, no lost behavior: `./ci.sh` green), one private summary page of v0.9.0 to v0.13.0. |
 | 14 | **N** — an operations demo: live patch fix with two logins, Executor and Approver words, Ask AI, Start here, nightly clean-up | [#577](https://github.com/amitkarpe/defense-factory/issues/577) | **Code merged** (#578 to #587), the demo date has passed; no release. **NOT PROVEN:** the acceptance boxes on the Issue were not ticked or checked again. |
-| 15 | **O** — the record reads true | [#592](https://github.com/amitkarpe/defense-factory/issues/592) | Proposed. |
+| 15 | **O** — the record reads true | [#592](https://github.com/amitkarpe/defense-factory/issues/592) | **Started.** Milestone 1 done: a declined second approval ends the first row as "Declined" (sample data tests; no lab run yet). |
 | 16 | **P** — a verdict, a score card and an owner for each finding | [#593](https://github.com/amitkarpe/defense-factory/issues/593) | Proposed. |
 | 17 | **Q** — a row shows what was decided before | [#594](https://github.com/amitkarpe/defense-factory/issues/594) | Proposed. |
 
