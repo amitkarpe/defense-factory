@@ -6,6 +6,8 @@ Tagged 19 Nov 2026 on Amit's word, "Yes, tag v0.4.0" (manager chat, 08:36 SGT), 
 
 ![The whole flow in the lab, 12 steps: sign in, read a notice, ask, approve, the run stops, roll back, a clean run, the proof](flow-lab.gif)
 
+*9 Dec 2026: a test name in four pictures on this page was replaced with the made-up name Maya after capture. Nothing else in the pictures was changed.*
+
 **A person can now** (each proven in the personal lab on main `73797ce`, the code of this tag)
 - Drop an advisory and read the plan the AI prepared: what a fix would run, on which servers, and the check that reads each one back. The page says nothing has been written. *try-proof runs 3 and 4, step 02.*
 - Ask, have a different manager approve once (a critical fix needs a second manager), and have real lab servers fixed and checked. The Audit line says who asked, who approved, what ran and what was read back: "2 of 2 servers fixed and checked". *Steps 09 to 11.*
