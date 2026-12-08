@@ -33,7 +33,8 @@ These are about the product. Lab setup follows `POLICY.md`.
 
 ## Three verdicts for a finding
 
-Use these words in reviews. The product does not show these three words yet.
+Use these words in reviews. The Patching and Notice pages show them for a finding, with a score card on the five
+questions below and an owner picked from the people list. They only inform: they approve, close and start nothing.
 
 | Verdict | Meaning | Next |
 |---|---|---|

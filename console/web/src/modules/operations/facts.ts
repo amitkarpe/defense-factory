@@ -2,6 +2,7 @@
 // answer. Pure: the card files make these facts, and Card.tsx draws them. No page counts again.
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { Call } from '../../../../../app/src/core/call.ts';
+import type { RowReview } from '../../../../contract/review.ts';
 import type { DeferralEvidence } from '../../../../contract/deferrals.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 
@@ -44,6 +45,8 @@ export interface Row {
   explain?: ExplainableRow;
   /** Goal G (#545): the call on this row, so the page can filter by it. */
   call?: Call;
+  /** Goal P (#593): the row's verdict and score card, for the drawer and the "Needs review" filter. */
+  review?: RowReview;
   /** Goal I (#556): the row can be deferred by a person, or it has a deferral that stands or reopened. The call word does not change. */
   defer?: RowDefer;
   /** The deferral on this row: standing, or reopened (its day passed or its evidence changed). Counted by the page's filter. */

@@ -72,6 +72,8 @@ export function SelectField(props: {
   label: string;
   value: number;
   options: readonly string[];
+  /** The words of the choice that picks nothing (value -1). */
+  placeholder?: string;
   disabled?: boolean;
   onChange(value: number): void;
 }) {
@@ -86,7 +88,7 @@ export function SelectField(props: {
         onChange={(e) => props.onChange(Number(e.target.value))}
         className="h-control rounded-md border border-input bg-card px-3 text-sm"
       >
-        <option value={-1}>Choose column</option>
+        <option value={-1}>{props.placeholder ?? 'Choose column'}</option>
         {props.options.map((name, i) => (
           <option key={i} value={i}>
             {name}

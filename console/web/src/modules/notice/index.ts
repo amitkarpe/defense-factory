@@ -3,9 +3,11 @@
 // LIVE (M3 slice 4): "Read a notice" asks the bridge, read-only. Sources: how fresh the fixed versions are.
 import { explainNotice, viewerOf } from '../../../../contract/explain.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
+import { noticeVerdict, VERDICT_WORDS } from '../../../../contract/review.ts';
 import type { ListPage, PageModule, ViewPage } from '../../kernel/module.ts';
 import { NoticeIcon, SourcesIcon } from '../../kernel/ui/index.ts';
 import { ReadNotice } from './ReadNotice.tsx';
+import { NoticeReviewPanel } from './ReviewPanel.tsx';
 import { ReplyView } from './Reply.tsx';
 import { SourcesView } from './Sources.tsx';
 
@@ -36,12 +38,24 @@ const notices: ListPage<NoticeRow> = {
       kind: 'badge',
       tone: (n) => (n.state === 'person' ? 'warn' : n.state === 'fixes' ? 'info' : 'plain'),
     },
+    {
+      id: 'review',
+      title: 'Review',
+      width: 'medium',
+      value: (n) => VERDICT_WORDS[noticeVerdict(n)],
+      kind: 'badge',
+      tone: (n) => (noticeVerdict(n) === 'needs-review' ? 'warn' : 'plain'),
+    },
     { id: 'items', title: 'Rows', width: 'narrow', value: (n) => String(n.items) },
     { id: 'fixes', title: 'Fixes', width: 'narrow', value: (n) => String(n.fixes.length) },
     { id: 'servers', title: 'Servers', width: 'narrow', value: (n) => String(n.servers), sort: 'servers' },
   ],
   defaultSort: { sort: 'order', order: 'asc' },
-  filters: [{ id: 'state', title: 'State' }],
+  filters: [
+    { id: 'state', title: 'State' },
+    { id: 'review', title: 'Review' },
+  ],
+  Extra: NoticeReviewPanel,
   search: 'Search by file name',
   detail: (n, viewer) => ({
     title: n.id,

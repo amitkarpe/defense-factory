@@ -286,8 +286,10 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
   };
   // An open drawer follows the newest copy of its row: the list asks the source again every few seconds, so a proof
   // that the scanner fills in later shows in the drawer without closing it (G41 slice 2.3b).
-  const detail = open
-    ? page.detail(cache.find((row) => page.id(row) === page.id(open)) ?? open, {
+  const shown = open ? (cache.find((row) => page.id(row) === page.id(open)) ?? open) : null;
+  const Extra = page.Extra;
+  const detail = shown
+    ? page.detail(shown, {
         mode: meta.mode,
         may: (action) => allowed(meta, action),
       })
@@ -450,6 +452,7 @@ export function ListPage<T>({ page }: { page: ListDef<T> }) {
           <AiPanel sample busy={false} answer={null} why="" onAsk={() => undefined} />
         )}
         {detail?.fields && <Fields fields={detail.fields} />}
+        {Extra && shown && <Extra key={page.id(shown)} row={shown} kit={tools} />}
       </Drawer>
     </div>
   );

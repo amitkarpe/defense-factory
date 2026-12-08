@@ -59,6 +59,7 @@ import { checkParts } from '../../../../app/src/core/sources.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import { sampleLog } from '../operations/api.ts';
 import type { ServerModule } from '../../kernel/module.ts';
+import { noticeVerdict, VERDICT_WORDS } from '../../../contract/review.ts';
 import { logSource, type Source } from '../audit/api.ts';
 
 // `notice.match` asks the bridge, which may spend AI tokens: a signed-in person only. The reply of a notice reads
@@ -99,6 +100,8 @@ const rowOf = (
       fixedVersion: g.fixedVersion,
       urgency: critical(g) ? 'urgent' : g.urgency,
       servers: g.servers.length,
+      on: g.servers.map((s) => s.name),
+      ...(g.restart ? { restart: true as const } : {}),
       cves: g.cves.join(', '),
       critical: critical(g),
       intel,
@@ -465,6 +468,7 @@ export async function readPilot(
     ...row,
     answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person },
     safe: Object.entries(found.safeBecause ?? {}).map(([cve, why]) => `${cve}: ${why}`),
+    fromFile: true,
   };
 }
 
@@ -608,7 +612,10 @@ export function noticeModule(source?: Source): ServerModule {
         id: (row) => row.id,
         sorts: { order: (row) => row.order, name: (row) => row.id, servers: (row) => row.servers },
         defaultSort: { sort: 'order', order: 'asc' },
-        filters: { state: (row) => row.stateText },
+        filters: {
+          state: (row) => row.stateText,
+          review: (row) => VERDICT_WORDS[noticeVerdict(row)],
+        },
         search: (rows, q) => rows.filter((row) => row.id.toLowerCase().includes(q.toLowerCase())),
       };
       listRoutes(kit, '/v1/notice/samples', 'notice.read', list);

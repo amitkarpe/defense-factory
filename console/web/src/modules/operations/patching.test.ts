@@ -82,3 +82,19 @@ test('a standing deferral shows on its row, keeps the call word, and reopens whe
   assert.ok(raised.text.startsWith('Reopened: the evidence changed'), raised.text);
   assert.notEqual(raised.call, 'defer');
 });
+
+// Goal P (#593): a row shows its verdict and its owner; an owner list that was not read is never "no owner".
+test('a missing patch shows its verdict, five answers and its owner', () => {
+  const p = sampleOps.patching();
+  const rows = (owners?: { data: never[] } | null) =>
+    patchingFacts(p, new Date('2026-11-23T00:00:00Z'), null, owners)
+      .panels.flatMap((x) => x.rows)
+      .filter((r) => r.review);
+  const [first] = rows(null);
+  assert.equal(first.review!.verdict, 'confirmed');
+  assert.equal(first.review!.card.length, 5);
+  assert.match(first.text, /Confirmed · Owner not read/);
+  assert.match(rows({ data: [] })[0].text, /Confirmed · No owner/);
+  const picked = { key: first.review!.key, owner: 'Mei Lin' };
+  assert.match(rows({ data: [picked] as never[] })[0].text, /Owner: Mei Lin/);
+});

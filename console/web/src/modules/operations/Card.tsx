@@ -76,8 +76,8 @@ interface CardOptions<A> {
   job?(answer: A): string | undefined;
   /** The action the ticked rows are asked for (row 41): a person who may not ask sees no tick box. */
   ask?: string;
-  /** Goal I: a second read of the console, given to the page's facts (the deferrals). A read that fails is no answer, not an error. */
-  also?: string;
+  /** Goal I and P: more reads of the console, given to the page's facts (deferrals, owners), in this order. A read that fails is no answer, not an error. */
+  also?: readonly string[];
 }
 
 /** The page of one card. `facts`: the card's own pure function. */
@@ -98,7 +98,7 @@ export function cardView<A>(
       // The row whose Explain drawer is open (Goal F, M6): the clicked row itself. Two rows may share an id (two versions of one package).
       [explaining, setExplaining] = useState<Row | null>(null),
       // Goal G (#545): show only the rows of one call. Rows with no call are never hidden.
-      [callFilter, setCallFilter] = useState<Call | 'all' | 'deferred' | 'reopened'>('all');
+      [callFilter, setCallFilter] = useState<Call | 'all' | 'deferred' | 'reopened' | 'needs-review'>('all');
     // While work runs on the old page, read the card again every few seconds, so the page follows it to its end.
     // A read that fails meanwhile shows the error and reads again: the last good answer still said work runs.
     useEffect(() => {
@@ -118,7 +118,9 @@ export function cardView<A>(
           if (alive && typeof ended?.error === 'string' && ended.error)
             say(`The work did not complete: ${ended.error}`, 'danger');
         }
-        const more = options.also ? await kit.get<unknown>(options.also).catch(() => null) : null;
+        const more = options.also
+          ? await Promise.all(options.also.map((path) => kit.get<unknown>(path).catch(() => null)))
+          : null;
         return kit.get<A>(`/v1/operations/${card}`).then(
           (a) => {
             if (!alive) return;
@@ -170,9 +172,11 @@ export function cardView<A>(
             p.rows.filter((r) =>
               callFilter === 'all' || !(r.call ?? r.follows)
                 ? true
-                : callFilter === 'deferred' || callFilter === 'reopened'
-                  ? r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened')
-                  : (r.call ?? r.follows) === callFilter,
+                : callFilter === 'needs-review'
+                  ? r.review?.verdict === 'needs-review'
+                  : callFilter === 'deferred' || callFilter === 'reopened'
+                    ? r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened')
+                    : (r.call ?? r.follows) === callFilter,
             ),
           ).map((r) => ({
             ...r,
@@ -244,6 +248,16 @@ export function cardView<A>(
                   {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
                 </Button>
               ))}
+            {called.some((r) => r.review) && (
+              <Button
+                look={callFilter === 'needs-review' ? 'primary' : 'plain'}
+                aria-pressed={callFilter === 'needs-review'}
+                data-call-filter="needs-review"
+                onClick={() => setCallFilter('needs-review')}
+              >
+                {`Needs review ${called.filter((r) => r.review?.verdict === 'needs-review').length}`}
+              </Button>
+            )}
             {(['deferred', 'reopened'] as const)
               .filter((d) =>
                 called.some((r) => r.deferState === (d === 'deferred' ? 'standing' : 'reopened')),
@@ -309,6 +323,8 @@ export function cardView<A>(
             kit={kit}
             {...(explaining.defer ? { defer: explaining.defer } : {})}
             {...(explaining.listen ? { listen: explaining.listen } : {})}
+            {...(explaining.review ? { review: explaining.review } : {})}
+            onPicked={() => setAsked((n) => n + 1)}
             onChanged={() => {
               setExplaining(null);
               setAsked((n) => n + 1);

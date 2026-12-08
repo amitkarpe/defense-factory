@@ -34,6 +34,8 @@ import {
 } from './facts.ts';
 
 export { NOT_CHECKED };
+import { reviewKey, reviewOf, VERDICT_WORDS } from '../../../../../app/src/core/review.ts';
+import type { RowOwner } from '../../../../contract/owners.ts';
 
 const SEVERITY: Record<string, Tone> = { Critical: 'danger', Important: 'warn' };
 
@@ -46,6 +48,8 @@ export function patchingFacts(
   p: Patching,
   now = new Date(),
   deferrals?: { data?: Deferral[] } | null,
+  /** The console's answer to /v1/owners/items. Missing: a row says that its owner was not read. */
+  owners?: { data?: RowOwner[] } | null,
 ): CardFacts & { checked: boolean } {
   const standing = new Map((deferrals?.data ?? []).map((d) => [d.key, d]));
   const scanned = p.servers.filter((s) => s.operation);
@@ -133,6 +137,13 @@ export function patchingFacts(
     explain: serverRow(s, installOffered(p)),
   }));
   const by = readIntelList(p.intel);
+  const ownerOf = owners?.data ? new Map(owners.data.map((o) => [o.key, o.owner])) : null;
+  // When the oldest read of the servers that miss a patch ended.
+  const readAt = (names: string[]) =>
+    p.servers
+      .filter((s) => names.includes(s.server) && s.at)
+      .map((s) => s.at!)
+      .sort()[0];
   const patches: Row[] = p.missing.map((m) => {
     const intel = intelOfCves(m.cves, by);
     const summary = intelSummary(intel);
@@ -153,10 +164,33 @@ export function patchingFacts(
         : said.state === 'standing'
           ? `Deferred until ${kept.until.slice(0, 10)} by ${kept.recordedBy}: ${kept.reason}`
           : said.words;
+    const read = readAt(m.servers);
+    const review = reviewOf(reviewKey('patch', `${m.name}@${m.version}`), `${m.name} ${m.version}`, {
+      answered: true,
+      shownOn: m.servers,
+      severity: m.severity,
+      intel,
+      ...(m.restart === undefined ? {} : { restart: m.restart }),
+      ...(read ? { readAt: read } : {}),
+    });
+    const owner = !ownerOf
+      ? 'Owner not read'
+      : ownerOf.get(review.key)
+        ? `Owner: ${ownerOf.get(review.key)}`
+        : 'No owner';
     return {
       id: `${m.name} ${m.version}`,
       title: `${m.name} ${m.version}`,
-      text: [deferText, m.servers.join(', '), m.cves.join(', '), summary, call ? callLine(call) : '']
+      review,
+      text: [
+        deferText,
+        VERDICT_WORDS[review.verdict],
+        owner,
+        m.servers.join(', '),
+        m.cves.join(', '),
+        summary,
+        call ? callLine(call) : '',
+      ]
         .filter(Boolean)
         .join(' · '),
       badge: {
@@ -205,7 +239,7 @@ export function patchingFacts(
     patches.push({
       id: 'more',
       title: `…and ${p.patches - p.missing.length} more`,
-      text: 'The old page installs all of them.',
+      text: 'The old page installs all of them. They have no call yet.',
     });
   const rhythm: Row[] = [
     timeRow('scan', 'Last scan', p.lastScanAt),

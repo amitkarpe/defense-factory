@@ -8,6 +8,10 @@ export interface NoticeFix {
   fixedVersion: string;
   urgency: 'urgent' | 'soon' | 'routine';
   servers: number;
+  /** Goal P (#593): the names of those servers. */
+  on?: string[];
+  /** Goal P: set when the fix takes effect only after a restart. Absent: not known. */
+  restart?: true;
   cves: string;
   /** Why it is critical. Empty when it is not. */
   critical: string;
@@ -54,6 +58,8 @@ export interface NoticeRow {
   watch?: NoticeWatch[];
   /** Goal H (#551): how many findings with no fixed version there are in all, when more than `watch` shows. */
   watchTotal?: number;
+  /** Goal P (#593): the rows come from an inventory file (pilot mode): no scanner or read-back shows them. */
+  fromFile?: true;
   /** Servers where a person must check a package (the matcher could not decide). */
   person: string[];
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
