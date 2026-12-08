@@ -94,7 +94,7 @@ test('a missing patch shows its verdict, five answers and its owner', () => {
   assert.equal(first.review!.verdict, 'confirmed');
   assert.equal(first.review!.card.length, 5);
   assert.match(first.text, /Confirmed · Owner not read/);
-  assert.match(rows({ data: [] })[0].text, /Confirmed · No owner/);
+  assert.match(rows({ data: [] })[0].text, /Confirmed · No owner picked here/);
   const picked = { key: first.review!.key, owner: 'Mei Lin' };
   assert.match(rows({ data: [picked] as never[] })[0].text, /Owner: Mei Lin/);
 });

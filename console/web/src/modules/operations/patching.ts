@@ -177,7 +177,7 @@ export function patchingFacts(
       ? 'Owner not read'
       : ownerOf.get(review.key)
         ? `Owner: ${ownerOf.get(review.key)}`
-        : 'No owner';
+        : 'No owner picked here';
     return {
       id: `${m.name} ${m.version}`,
       title: `${m.name} ${m.version}`,

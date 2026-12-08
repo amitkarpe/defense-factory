@@ -60,7 +60,7 @@ export interface CardInput {
 }
 
 const likelihood = (intel: unknown): string => {
-  const list = Array.isArray(intel) ? (intel as CveIntel[]) : [];
+  const list = Array.isArray(intel) ? (intel as CveIntel[]).filter((i) => i?.kev && i?.epss) : [];
   return list.some((i) => i.kev.state !== "not-read" || i.epss.state !== "not-read") ? `${intelSummary(list)}.` : NOT_KNOWN;
 };
 
@@ -93,6 +93,7 @@ export function scoreCard(row: CardInput): CardLine[] {
 
 /** The three things one row shows, and the identity its owner is kept under. */
 export interface RowReview extends VerdictAnswer { key: string; label: string; card: CardLine[] }
-/** A row's identity: its kind and its name, with only the characters a key may hold. */
-export const reviewKey = (kind: "patch" | "fix" | "watch", name: string): string => `${kind}:${name.replace(/[^A-Za-z0-9._:@/+-]/g, "_")}`.slice(0, 200);
+/** A row's identity: its kind and its name. A character that a key may not hold is written as its number, so two versions stay two keys. */
+export const reviewKey = (kind: "patch" | "fix" | "watch", name: string): string =>
+  `${kind}:${name.replace(/[^A-Za-z0-9._:@/+-]/g, (c) => `+${c.charCodeAt(0).toString(16)}+`)}`.slice(0, 200);
 export const reviewOf = (key: string, label: string, row: VerdictInput & CardInput): RowReview => ({ key, label: label.slice(0, 120), ...verdictOf(row), card: scoreCard(row) });

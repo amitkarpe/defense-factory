@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { CveIntel } from "./intel.ts";
-import { NOT_KNOWN, scoreCard, verdictOf, type Verdict, type VerdictInput } from "./review.ts";
+import { NOT_KNOWN, reviewKey, scoreCard, verdictOf, type Verdict, type VerdictInput } from "./review.ts";
 
 const SHOWN = ["web-1"];
 
@@ -65,4 +65,10 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN, readAt: "2026-12-08T18:41:00Z" })[4].answer, /read 9 Dec 2026 \(SGT\)/);
   assert.match(scoreCard({ answered: true, intel: [], restart: false, shownOn: SHOWN })[3].answer, /^No restart needed\./);
   assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN })[4].answer, /time of the read not known/);
+});
+
+test("a row key keeps two versions apart, and a broken intel item does not break the card", () => {
+  assert.notEqual(reviewKey("patch", "a@1.0~rc1"), reviewKey("patch", "a@1.0^rc1"));
+  assert.match(reviewKey("patch", "a@1.0~rc1"), /^[a-z]+:[A-Za-z0-9._:@/+-]+$/);
+  assert.equal(scoreCard({ answered: true, intel: [null, {}] as unknown as CveIntel[], shownOn: [] })[1].answer, NOT_KNOWN);
 });

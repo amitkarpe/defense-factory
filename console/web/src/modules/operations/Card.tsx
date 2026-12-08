@@ -169,15 +169,15 @@ export function cardView<A>(
       <Panel key={p.title} title={p.title} hint={p.hint}>
         <ItemList
           rows={withTime(
-            p.rows.filter((r) =>
-              callFilter === 'all' || !(r.call ?? r.follows)
-                ? true
-                : callFilter === 'needs-review'
-                  ? r.review?.verdict === 'needs-review'
-                  : callFilter === 'deferred' || callFilter === 'reopened'
-                    ? r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened')
-                    : (r.call ?? r.follows) === callFilter,
-            ),
+            p.rows.filter((r) => {
+              // A row with its own verdict is filtered by it, also when it has no call.
+              if (callFilter === 'needs-review' && r.review) return r.review.verdict === 'needs-review';
+              if (callFilter === 'all' || !(r.call ?? r.follows)) return true;
+              if (callFilter === 'needs-review') return false;
+              if (callFilter === 'deferred' || callFilter === 'reopened')
+                return r.deferState === (callFilter === 'deferred' ? 'standing' : 'reopened');
+              return (r.call ?? r.follows) === callFilter;
+            }),
           ).map((r) => ({
             ...r,
             ...(r.explain
@@ -205,6 +205,7 @@ export function cardView<A>(
     );
     // Goal G (#545): the rows that carry a call are counted for the filter buttons.
     const called = f.panels.flatMap((p) => p.rows).filter((r) => r.call);
+    const reviewed = f.panels.flatMap((p) => p.rows).filter((r) => r.review);
     const callCounts = called.length
       ? ({
           all: called.length,
@@ -248,14 +249,14 @@ export function cardView<A>(
                   {c === 'all' ? `All ${callCounts.all}` : `${CALL_WORDS[c]} ${callCounts[c]}`}
                 </Button>
               ))}
-            {called.some((r) => r.review) && (
+            {reviewed.length > 0 && (
               <Button
                 look={callFilter === 'needs-review' ? 'primary' : 'plain'}
                 aria-pressed={callFilter === 'needs-review'}
                 data-call-filter="needs-review"
                 onClick={() => setCallFilter('needs-review')}
               >
-                {`Needs review ${called.filter((r) => r.review?.verdict === 'needs-review').length}`}
+                {`Needs review ${reviewed.filter((r) => r.review!.verdict === 'needs-review').length}`}
               </Button>
             )}
             {(['deferred', 'reopened'] as const)

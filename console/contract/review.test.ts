@@ -33,6 +33,9 @@ test('one verdict for a notice, and one review for each fix and finding with no 
   assert.equal(noticeVerdict(row({ fixes: [fix] })), 'confirmed');
   for (const waits of [
     { person: ['web-1: x'] },
+    { fromFile: true as const },
+    { state: 'person' as const },
+    { answers: { fix: 0, hosted: 0, notOurs: 0, person: 1 } },
     { problems: ['no row'] },
     { unchecked: ['x'] },
     { behind: true },

@@ -44,6 +44,10 @@ export function noticeReviews(n: NoticeRow): RowReview[] {
 /** One verdict for the whole notice: "Needs review" while anything in it waits for a person. */
 export function noticeVerdict(n: NoticeRow): Verdict {
   const waits =
+    // An inventory file alone is no check, also when it names nothing to fix.
+    !!n.fromFile ||
+    n.state === 'person' ||
+    (n.answers?.person ?? 0) > 0 ||
     n.person.length > 0 ||
     n.problems.length > 0 ||
     (n.unchecked?.length ?? 0) > 0 ||

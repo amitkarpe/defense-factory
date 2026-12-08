@@ -59,7 +59,7 @@ test('Review: a patch row and a notice show verdict, score card and owner', asyn
   // Take the name off again: the shared sample console is left as it was.
   await page.getByRole('button', { name }).click();
   await review.getByRole('combobox').selectOption({ label: 'Nobody' });
-  await expect(review).toContainText('Owner: nobody yet');
+  await expect(review).toContainText('Owner: none picked in this console');
   await page.keyboard.press('Escape');
 
   await page.goto('/notice');
@@ -69,7 +69,7 @@ test('Review: a patch row and a notice show verdict, score card and owner', asyn
   const first = page.getByRole('dialog').locator('[data-part="review"]').first();
   await expect(first).toContainText(/Confirmed|Needs review/);
   await expect(first).toContainText('Protection: not known');
-  await expect(first).toContainText('Owner: nobody yet');
+  await expect(first).toContainText('Owner: none picked in this console');
   expect(await findings(page)).toEqual([]);
   await shot(page, 'review-notice-light');
 });

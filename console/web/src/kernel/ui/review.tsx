@@ -72,7 +72,7 @@ export function ReviewList(props: {
             lines={[
               { text: r.reason },
               ...r.card.map((line) => ({ text: `${line.label}: ${line.answer}`, quiet: true })),
-              { text: owners.of ? `Owner: ${owner || 'nobody yet'}` : 'Owner: not read' },
+              { text: owners.of ? `Owner: ${owner || 'none picked in this console'}` : 'Owner: not read' },
             ]}
           >
             {props.may && owners.of && names.length > 0 && (

@@ -518,6 +518,8 @@ async function ownerSet(body: unknown) {
   if (note.owner && !findPerson((await loadPeople()).people, note.owner)) throw new Refusal(400, NOT_ON_LIST);
   const kept = ownersIn(ledger.readAll().filter((e) => e.mode === "LAB")).get(note.key);
   if (kept && kept.owner === note.owner) return { ok: true, owner: kept };
+  // Nobody on a row that never had a name changes nothing: no line, so the log does not say that a name was taken off.
+  if (!kept && !note.owner) return { ok: true, owner: { ...note, who: who(), at: new Date().toISOString() } };
   const line = ledger.record({ kind: "owner-set", mode: "LAB", who: who(), approval: APPROVAL, what: note.label, owner: note,
     outcome: `${note.owner ? `A person picked ${note.owner} as the owner of this row.` : "A person took the owner off this row."} Nothing was sent or changed on a server.` });
   return { ok: true, owner: { ...note, who: line.who, at: line.at } };
