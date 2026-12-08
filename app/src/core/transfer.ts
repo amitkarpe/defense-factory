@@ -73,7 +73,7 @@ function proofOk(p: unknown): boolean {
   if (p.undo !== undefined && !(isList(p.undo) && p.undo.every((u) => isRecord(u) && isText(u.server, 100) && isText(u.state, 20) && isList(u.packages)))) return false;
   if (p.leftOut !== undefined && !(isList(p.leftOut) && p.leftOut.length <= 2000 && p.leftOut.every((l) => isRecord(l) && ["skipped", "person", "unread"].includes(String(l.kind))
     && isText(l.what, 2000) && isText(l.note, 2000) && isList(l.servers) && l.servers.every((x) => isText(x, 100)) && isCves(l.cves) && (l.by === undefined || isText(l.by, 200))))) return false;
-  if (p.calls !== undefined && !(isList(p.calls) && p.calls.length <= 600 && p.calls.every((c) => isText(c, 600)))) return false;
+  if (p.calls !== undefined && !(isList(p.calls) && p.calls.length <= 2000 && p.calls.every((c) => isText(c, 600)))) return false;
   if (p.scanner !== undefined && !(isRecord(p.scanner) && isText(p.scanner.state, 20) && isText(p.scanner.note, 2000))) return false;
   return isList(p.results) && p.results.length <= 2000 && p.results.every((r) => isRecord(r) && isText(r.server, 100) && isText(r.pkg, 120) && isText(r.fixedVersion, 80)
     && isText(r.status, 20) && isText(r.note, 2000) && typeof r.checks === "number" && (r.cves === undefined || isCves(r.cves))
