@@ -25,15 +25,16 @@ export interface VerdictAnswer { verdict: Verdict; reason: string }
 const NAMES_MAX = 5;
 const namesText = (names: string[]): string => (names.length > NAMES_MAX ? `${names.slice(0, NAMES_MAX).join(", ")} and ${names.length - NAMES_MAX} more` : names.join(", "));
 /** Only real names count. Data that is missing or of the wrong kind names nothing, and never throws. */
-const named = (targets: unknown): string[] => (Array.isArray(targets) ? targets.filter((t): t is string => typeof t === "string" && !!t.trim()) : []);
+const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
+const named = (targets: unknown): string[] => (Array.isArray(targets) ? [...new Set(targets.map(text).filter(Boolean))] : []);
 const review = (reason: string): VerdictAnswer => ({ verdict: "needs-review", reason });
 
 /** One verdict and its reason. "Needs review" wins over everything that is doubtful, so a finding is never closed silently. */
 export function verdictOf(row: VerdictInput): VerdictAnswer {
   const targets = named(row.shownOn);
-  const safe = row.safeBecause?.trim() ?? "";
+  const safe = text(row.safeBecause);
   if (row.answered !== true) return review("The check did not answer, so nothing is closed.");
-  if (row.doubt?.trim()) return review(row.doubt.trim());
+  if (text(row.doubt)) return review(text(row.doubt));
   if (safe && targets.length) return review(`Two answers differ: it is shown on ${namesText(targets)}, and also: ${safe}`);
   if (safe) return { verdict: "not-actionable", reason: safe };
   if (!targets.length) return review("No check shows it on a named target, and none shows that it is safe.");
@@ -58,8 +59,10 @@ export interface CardInput {
   readAt?: string;
 }
 
-const likelihood = (intel: CveIntel[] = []): string =>
-  intel.some((i) => i.kev.state !== "not-read" || i.epss.state !== "not-read") ? `${intelSummary(intel)}.` : NOT_KNOWN;
+const likelihood = (intel: unknown): string => {
+  const list = Array.isArray(intel) ? (intel as CveIntel[]) : [];
+  return list.some((i) => i.kev.state !== "not-read" || i.epss.state !== "not-read") ? `${intelSummary(list)}.` : NOT_KNOWN;
+};
 
 const confidence = (answered: boolean, shownOn: string[], readAt?: string): string => {
   // An earlier list of targets is no claim about a check that did not answer.
@@ -71,8 +74,8 @@ const confidence = (answered: boolean, shownOn: string[], readAt?: string): stri
 
 /** Always the five questions, in the order of SECURITY.md. An answer that no held data gives says "not known". */
 export function scoreCard(row: CardInput): CardLine[] {
-  const severity = row.severity?.trim() ?? "";
-  const rated = KNOWN_RATING.test(severity) || /^informational$/i.test(severity);
+  const severity = text(row.severity);
+  const rated = KNOWN_RATING.test(severity);
   return [
     { question: "impact", label: "Impact", answer: rated ? `Rated ${severity.toLowerCase()} by its source. What can happen here is ${NOT_KNOWN}.` : NOT_KNOWN },
     { question: "likelihood", label: "Likelihood", answer: likelihood(row.intel) },

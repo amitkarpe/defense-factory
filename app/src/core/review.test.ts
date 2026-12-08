@@ -42,6 +42,12 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.equal(verdictOf({ answered: true, shownOn: [null] as unknown as string[] }).verdict, "needs-review");
   assert.deepEqual(scoreCard({ answered: true } as Parameters<typeof scoreCard>[0]).map((l) => l.answer), Array(5).fill(NOT_KNOWN));
 
+  assert.equal(verdictOf({ answered: true, shownOn: [], safeBecause: 7, doubt: null } as unknown as VerdictInput).verdict, "needs-review");
+  assert.deepEqual(scoreCard({ answered: true, severity: 7, intel: null, shownOn: [] } as unknown as Parameters<typeof scoreCard>[0]).map((l) => l.answer), Array(5).fill(NOT_KNOWN));
+  // One name twice is one target, and a word the call rule does not know is no rating here either.
+  assert.match(scoreCard({ answered: true, intel: [], shownOn: ["web-1", " web-1 "] })[4].answer, /^Shown on 1 target,/);
+  assert.equal(scoreCard({ answered: true, severity: "Informational", intel: [], shownOn: [] })[0].answer, NOT_KNOWN);
+
   const full = scoreCard({
     answered: true,
     severity: "High",
