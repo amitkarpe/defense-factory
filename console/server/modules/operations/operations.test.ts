@@ -180,3 +180,26 @@ test('a declined second approval ends the first row; a started fix stays started
   assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
   assert.equal(row([req('s', 'done', null, { pendingId: 'p1' })], [decline('done')]).state, 'done');
 });
+
+test('a declined row offers no second approval and does not replace an older waiting request', () => {
+  const req = (id: string, seq: number, state: string, result: unknown): RequestView => ({
+    id,
+    seq,
+    target: 'critical fix',
+    state: state as RequestView['state'],
+    askedBy: 'A',
+    askedAt: '2026-12-08T10:00:00Z',
+    decidedBy: null,
+    result,
+    input: {},
+  });
+  const [newer, older] = operationRows(
+    'operations.fix-run',
+    [req('new', 2, 'done', { pendingId: 'p1' }), req('old', 1, 'asked', null)],
+    null,
+    new Map([['p1', 'declined']]),
+  );
+  assert.equal(newer.state, 'declined');
+  assert.equal(newer.pendingId, undefined);
+  assert.equal(older.said, undefined);
+});

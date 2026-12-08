@@ -311,8 +311,10 @@ export const operationRows = (
     window,
     ...restarts(action, r.input),
     ...outcome(r),
-    // A fix that was started waits for no one: its row offers no second approval again.
-    ...(pendingOf(r) && seconds.get(pendingOf(r)!) === 'done' ? { pendingId: undefined } : {}),
+    // A fix that was started or declined waits for no one: its row offers no second approval again.
+    ...(pendingOf(r) && ['done', 'declined'].includes(seconds.get(pendingOf(r)!) ?? '')
+      ? { pendingId: undefined }
+      : {}),
   }));
   // Every row that did not run says why, in plain words (Goal N, #577): the bridge's own words when it gave them; a
   // request that waits while a newer one for the same change exists says so; a refusal with no words says that.
@@ -325,7 +327,9 @@ export const operationRows = (
         // The same change means the same input too: two critical fixes share one target but are different fixes.
         JSON.stringify(o.input) === JSON.stringify(requests[i].input) &&
         o.seq > requests[i].seq &&
-        rows[j].state !== 'failed',
+        // A newer request that failed or was declined will not run, so it must not send anyone away from this one.
+        rows[j].state !== 'failed' &&
+        rows[j].state !== 'declined',
     );
     if (row.state === 'asked')
       return newer ? { ...row, said: 'A newer request already does this. Decide that one.' } : row;
