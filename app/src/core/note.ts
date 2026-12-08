@@ -22,6 +22,9 @@ const NAME_MAX = 200;
 const LIST_MAX = 100;
 const CVE_ONE = /^CVE-\d{4}-\d{4,7}$/;
 const record = (v: unknown): Record<string, unknown> => (v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>) : {});
+/** A package as the log writes it: letters, digits and the usual marks; no markup and no control character. */
+const PACKAGE = /^[\p{L}\p{N}@][\p{L}\p{N} ._+@:()\/-]{0,199}$/u;
+const CONTROL = /[\u0000-\u001f\u007f]/;
 const plain = (v: unknown, max: number): string => (typeof v === "string" ? v.replace(/[\u0000-\u001f\u007f]/g, " ").trim().slice(0, max) : "");
 
 /** The note of one answer, from the checked facts of its row. The CVE numbers and packages are the row's own, never the answer's words. */
@@ -29,7 +32,7 @@ export function noteOf(facts: Record<string, unknown>, parts: SourcedPart[], tra
   const packages = (Array.isArray(facts.packages) ? facts.packages : []).map(record);
   return {
     label: plain(facts.name, NAME_MAX),
-    pkgs: [...new Set(packages.map((p) => plain(p.package, NAME_MAX)).filter(Boolean))].slice(0, LIST_MAX),
+    pkgs: [...new Set(packages.map((p) => plain(p.package, NAME_MAX)).filter((p) => PACKAGE.test(p)))].slice(0, LIST_MAX),
     cves: [...new Set(packages.flatMap((p) => plain(p.cves, 4000).toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? []))].slice(0, LIST_MAX),
     parts: checkParts(parts),
     trace,
@@ -41,8 +44,8 @@ export function readNote(v: unknown): NoteRecord | null {
   const n = record(v);
   const names = (x: unknown, ok: (s: string) => boolean): string[] | null =>
     Array.isArray(x) && x.length <= LIST_MAX && x.every((s) => typeof s === "string" && s.length <= NAME_MAX && ok(s)) ? (x as string[]) : null;
-  const pkgs = names(n.pkgs, (s) => s.length > 0), cves = names(n.cves, (s) => CVE_ONE.test(s)), parts = checkParts(n.parts);
-  if (typeof n.label !== "string" || !n.label || n.label.length > NAME_MAX || !pkgs || !cves || !parts.length) return null;
+  const pkgs = names(n.pkgs, (s) => PACKAGE.test(s)), cves = names(n.cves, (s) => CVE_ONE.test(s)), parts = checkParts(n.parts);
+  if (typeof n.label !== "string" || !n.label || n.label.length > NAME_MAX || CONTROL.test(n.label) || !pkgs || !cves || !parts.length) return null;
   const trace = typeof n.trace === "string" && /^[0-9a-f]{32}$/.test(n.trace) ? n.trace : "";
   return { label: n.label, pkgs, cves, parts, trace };
 }

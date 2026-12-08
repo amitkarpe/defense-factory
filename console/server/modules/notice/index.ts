@@ -585,7 +585,6 @@ export function replyAnswer(entries: LedgerEntry[], dropId: string, file: string
   return reply ? { reply, clock: clockFor(entries, dropId, file, now) } : null;
 }
 
-/** `source`: the log to read. Without it, the same source as the Audit module (MOCK: the generated lines). */
 const ANSWER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 
 /** Goal Q (#594): a person saves one Explain answer as a note. Only the bridge's own copy is saved: the page sends its
@@ -605,6 +604,7 @@ const saveNote: OperationCommand<{ answerId: string }> = {
   target: (input) => `note:${input.answerId}`,
 };
 
+/** `source`: the log to read. Without it, the same source as the Audit module (MOCK: the generated lines). */
 export function noticeModule(source?: Source): ServerModule {
   return {
     id: 'notice',

@@ -26,7 +26,8 @@ function textOf(e: LedgerEntry): string {
   for (const l of e.proof?.leftOut ?? []) parts.push(l.kind, l.what, ...l.servers, ...l.cves);
   parts.push(...(e.proof?.plan.files ?? []));
   // Goal Q (#594): a saved note and a deferral are found by their CVE numbers and packages, like a fix or a decline.
-  if (e.note) parts.push(NOTE_LABEL, e.note.label, ...(e.note.pkgs ?? []), ...(e.note.cves ?? []), ...(e.note.parts ?? []).flatMap((p) => (p.lines ?? []).map((l) => l.text)));
+  // A note's answer words are not searched: a signed-out reader does not get them, and a search must not guess them.
+  if (e.note) parts.push(NOTE_LABEL, e.note.label, ...(e.note.pkgs ?? []), ...(e.note.cves ?? []));
   if (e.deferral) parts.push(e.deferral.label ?? "", e.deferral.key ?? "", ...(e.deferral.evidence?.intel ?? []).map((i) => i.cve));
   return parts.join(" ").toLowerCase();
 }
