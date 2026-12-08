@@ -61,6 +61,7 @@ export function ExplainRow({
       {review && (
         <ReviewList
           reviews={[review]}
+          one
           get={kit.get}
           may={kit.may('owners.set')}
           pick={async (input) => {

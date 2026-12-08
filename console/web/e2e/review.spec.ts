@@ -2,8 +2,40 @@
 // nothing; the row then says the name.
 import { as, expect, findings, shot, test } from './kit.ts';
 
+const PATCHING = {
+  servers: [
+    {
+      server: 'sample-server-a',
+      operation: 'Scan',
+      at: '2026-11-22T01:00:00Z',
+      missing: 1,
+      security: 1,
+      installed: 5,
+      restartPending: 0,
+      failed: 0,
+    },
+  ],
+  missing: [
+    {
+      name: 'sample-openssl',
+      version: '3.0.9-1',
+      severity: 'Critical',
+      security: true,
+      cves: ['CVE-2026-0100'],
+      servers: ['sample-server-a'],
+    },
+  ],
+  patches: 1,
+  set: 'sample-set-review',
+  summary: 'Sample.',
+  schedule: null,
+  due: { at: '2026-11-29T02:00:00Z', overdue: false },
+};
+
 test('Review: a patch row and a notice show verdict, score card and owner', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1500 });
+  // A fixed answer: other tests install the sample patches, and this one needs a missing patch.
+  await page.route('**/v1/operations/patching', (route) => route.fulfill({ json: PATCHING }));
   await page.goto('/patching');
   await as(page, 'Ben Tan');
   await expect(page.locator('[data-call-filter="needs-review"]')).toContainText('Needs review');

@@ -19,6 +19,8 @@ export function ReviewList(props: {
   may: boolean;
   pick(input: { key: string; label: string; owner: string }): Promise<void>;
   onPicked?(): void;
+  /** The drawer's own title names the row already, so the block's title does not say it again. */
+  one?: boolean;
 }) {
   const [owners, setOwners] = useState<Owners>({ of: null, names: [] });
   const [asked, setAsked] = useState(0);
@@ -66,7 +68,7 @@ export function ReviewList(props: {
             key={r.key}
             part="review"
             label={`Review of ${r.label}`}
-            title={`${VERDICT_WORDS[r.verdict]}: ${r.label}`}
+            title={`${VERDICT_WORDS[r.verdict]}${props.one ? '' : `: ${r.label}`}`}
             lines={[
               { text: r.reason },
               ...r.card.map((line) => ({ text: `${line.label}: ${line.answer}`, quiet: true })),
