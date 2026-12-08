@@ -58,6 +58,8 @@ export interface NoticeRow {
   watch?: NoticeWatch[];
   /** Goal H (#551): how many findings with no fixed version there are in all, when more than `watch` shows. */
   watchTotal?: number;
+  /** Goal R (#605): what the unlisted no-fix findings hold (CISA list, highest EPSS). */
+  watchLeft?: string;
   /** Goal P (#593): the rows come from an inventory file (pilot mode): no scanner or read-back shows them. */
   fromFile?: true;
   /** Servers where a person must check a package (the matcher could not decide). */

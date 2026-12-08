@@ -43,6 +43,17 @@ export function ExplainRow({
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<AiExplanation | null>(null);
   const [why, setWhy] = useState('');
+  // Goal R (#605): what a "Where it listens" read showed goes under Protection on the score card. Nothing else changes.
+  const [listening, setListening] = useState('');
+  const card =
+    review && listening
+      ? {
+          ...review,
+          card: review.card.map((line) =>
+            line.question === 'protection' ? { ...line, answer: listening } : line,
+          ),
+        }
+      : review;
   const ask = async () => {
     setBusy(true);
     setWhy('');
@@ -63,9 +74,9 @@ export function ExplainRow({
       about={row.facts.kind === 'fleet row' ? 'A server' : 'A missing patch'}
     >
       <ReadingPanel parts={row.reading} />
-      {review && (
+      {card && (
         <ReviewList
-          reviews={[review]}
+          reviews={[card]}
           one
           get={kit.get}
           may={kit.may('owners.set')}
@@ -76,7 +87,7 @@ export function ExplainRow({
         />
       )}
       {seen !== undefined && <SeenBefore found={seen} />}
-      {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />}
+      {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} onRead={setListening} />}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (
         <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} onSave={noteSaver(done, kit)} />

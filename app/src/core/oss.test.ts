@@ -3,6 +3,7 @@
 // Part 1 reads the answers of the command. Part 2 runs the bridge against a fake program in place of `aws` (no AWS call):
 // Amazon Inspector is "not subscribed" in that account, so the bridge picks Trivy, asks each server once per run, and never takes a failed run for "no finding".
 import test from "node:test";
+import { execFileSync } from "node:child_process";
 import assert from "node:assert/strict";
 import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -213,7 +214,7 @@ test("parseOss: the oss-counts line is read; an answer with no line, or a line t
 test("scanCoverage: says what the scanner found in all and what this answer leaves out; no totals is said, not guessed", () => {
   const scan = parseOss(withCounts("oss-counts 6539 12 1480 3100 1854 93 2300 4239 2433\n"));
   assert.equal(scan.printed, 4);
-  assert.equal(scanCoverage(scan), "The scanner found 6,539 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,854 low, 93 unknown; 2,300 have a fix and 4,239 have none. This answer holds 4 of them; 6,535 are not in it.");
+  assert.equal(scanCoverage(scan), "The scanner found 6,539 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,854 low, 93 unknown; 2,300 have a fix and 4,239 have none. This answer holds 4 of them; 6,535 are not in it. The CISA list was not used to pick these rows, so a flaw that attackers use may be among those left out.");
   assert.match(scanCoverage(parseOss(OK)), /totals were not read, so how many findings this answer leaves out is not known/);
   assert.doesNotMatch(scanCoverage(parseOss(OK)), /\b0\b/);
   // nothing left out: no "are not in it"
@@ -284,4 +285,36 @@ test("one CVE with a fixed package and two unfixed packages: one fix group, and 
   const match = matchFindings(itemsFromFindings(scan.rows), scan.rows.map((r) => ({ ...r, server: "s1" })));
   assert.equal(match.groups.length, 1);
   assert.deepEqual(match.needsPerson.filter((p) => p.noFix).map((p) => p.pkg).sort(), ["openssl-devel", "openssl-libs"]);
+});
+
+// ---------- Goal R (#605): a flaw that attackers use is never past the cut ----------
+test("the scan program on the server puts the CISA list first, and says rating order when it has no list", () => {
+  const yaml = readFileSync(new URL("../../../lab/servers.yaml", import.meta.url), "utf8");
+  const from = yaml.indexOf(`python3 - "{{ Cves }}" "{{ Offset }}" <<'PY'`);
+  const program = yaml.slice(yaml.indexOf("\n", from) + 1, yaml.indexOf("\n                  PY\n", from)).replace(/^ {18}/gm, "");
+  const dir = mkdtempSync(join(tmpdir(), "df-kev-"));
+  const vuln = (id: string, severity: string) => ({ VulnerabilityID: id, Severity: severity, PkgName: "pkg", InstalledVersion: "1-1", FixedVersion: "1-2" });
+  writeFileSync(join(dir, "last.json"), JSON.stringify({ Results: [{ Class: "os-pkgs", Type: "amazon", Vulnerabilities: [vuln("CVE-2026-1001", "CRITICAL"), vuln("CVE-2026-1002", "LOW")] }] }));
+  writeFileSync(join(dir, "run.py"), program.replaceAll("/var/lib/defense-factory/trivy", dir));
+  const run = () => execFileSync("python3", [join(dir, "run.py"), "", "0"], { encoding: "utf8" });
+  assert.match(run(), /^oss-order rating$/m);
+  assert.deepEqual(parseOss(run()).rows.map((r) => r.cve), ["CVE-2026-1001", "CVE-2026-1002"]);
+  writeFileSync(join(dir, "kev.json"), JSON.stringify({ vulnerabilities: [{ cveID: "CVE-2026-1002" }, ...Array.from({ length: 600 }, (_, i) => ({ cveID: `CVE-2000-${1000 + i}` }))] }));
+  const scan = parseOss(run());
+  assert.deepEqual([scan.rows.map((r) => r.cve), scan.cisaFirst], [["CVE-2026-1002", "CVE-2026-1001"], 1]);
+  // A later page alone never says that the rows on the list are in it (Codex P2 on #608), and a merge that starts there carries no order.
+  const second = parseOss(execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" }));
+  assert.deepEqual([second.laterPage, second.cisaFirst, second.rows.map((r) => r.cve)], [true, undefined, ["CVE-2026-1001"]]);
+  const merged = mergeScanPages([execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" })]);
+  assert.doesNotMatch(merged, /oss-order/);
+  assert.equal(parseOss(merged).laterPage, true);
+  assert.match(scanCoverage(parseOss(merged)), /This is a later page of a scan/);
+  assert.match(scanCoverage({ ...scan, printed: 1, counts: { distinct: 2, critical: 1, high: 0, medium: 0, low: 1, unknown: 0, withFix: 2, noFix: 0, cves: 2 } }), /All 1 rows on the CISA list/);
+});
+
+test("mergeScanPages: ordered pages with a gap are refused, so no merge speaks for rows it does not hold (Codex P2 on #608)", () => {
+  const ordered = (from: number, count: number, capped: number) =>
+    page(from, count, capped).replace("oss-digest", `oss-order cisa 250\n${from ? `oss-offset ${from}\n` : ""}oss-digest`);
+  assert.throws(() => mergeScanPages([ordered(0, 200, 250), ordered(400, 50, 0)]), /do not follow one another/);
+  assert.equal(parseOss(mergeScanPages([ordered(0, 200, 250), ordered(200, 200, 50), ordered(400, 50, 0)])).cisaFirst, 250);
 });

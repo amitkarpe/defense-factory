@@ -102,7 +102,7 @@ export function noticeFields(n: NoticeRow): { label: string; value: string }[] {
       ? [
           {
             label: 'No fix yet, more',
-            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed. The others have no call yet.`,
+            value: `${n.watchTotal - (n.watch?.length ?? 0)} more findings have no fixed version; the first ${n.watch?.length ?? 0} are listed. The others have no call yet.${n.watchLeft ? ` ${n.watchLeft}` : ''}`,
           },
         ]
       : []),

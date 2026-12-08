@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { exposureFromRun } from '../../../../../app/src/core/exposure.ts';
 import { sampleOps } from '../../../../../app/src/sampleOps.ts';
-import { LIBRARY_NOTE, listenLines } from './exposure.ts';
+import { LIBRARY_NOTE, listenFact, listenLines } from './exposure.ts';
 
 test('the sample: one server read, one not read, the limits last', () => {
   const lines = listenLines(
@@ -54,4 +54,12 @@ test('the library note is always there, before the limits (Codex P1 on #564)', (
   assert.deepEqual(lines, [LIBRARY_NOTE, 'LIMITS']);
   assert.match(LIBRARY_NOTE, /load this package as a library/);
   assert.match(LIBRARY_NOTE, /does not mean nothing uses it/);
+});
+
+test('the score card fact: what listens, what was not read, and never "nothing blocks it"', () => {
+  const fact = listenFact('sample-openssl', ['sample-server-a', 'sample-server-b'], sampleOps.listeners());
+  assert.match(fact, /^What blocks it is not known\./);
+  assert.match(fact, /sample-server-a: sample-proxy: port 443 \(tcp\), all addresses/);
+  assert.match(fact, /sample-server-b: not read\./);
+  assert.match(listenFact('x', ['gone'], { servers: [] }), /gone: not read\./);
 });

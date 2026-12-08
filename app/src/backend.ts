@@ -2,6 +2,7 @@
 // sample data inside the browser, or the local bridge to the personal lab.
 
 import { isTableFile, looksBinary, mergeAdvisories, NOT_TEXT_SAMPLE, parseAdvisory, TEXT_IN_LAB } from "./core/advisory.ts";
+import type { LeftOut } from "./core/risk.ts";
 import { isScan, matchScan, SCAN_ALONE } from "./core/oss.ts";
 import type { CveIntel, IntelSources } from "./core/intel.ts";
 import type { MissingPatch, PatchProof, PatchResult, PatchState } from "./core/patching.ts";
@@ -296,6 +297,8 @@ export interface Patching {
   schedule: { expression: string; lastRun?: string; status?: string } | null;
   lastScanAt?: string; lastInstallAt?: string; lastProof?: PatchProof; due: { at: string; overdue: boolean };
   job?: { id: string; kind: "scan" | "install" };
+  /** Goal R (#605): what the patches that are not shown hold. Only when the list was cut. */
+  left?: LeftOut;
   /** Goal G (#545): the CISA list and EPSS for the CVE numbers of the shown patches. Absent from an older bridge: then nothing was read. */
   intel?: CveIntel[];
   /** When the two sources were read, and whether from the cache (the age of the evidence). */

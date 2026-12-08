@@ -319,6 +319,7 @@ export function cardView<A>(
         ))}
         {explaining?.explain && (
           <ExplainRow
+            key={explaining.title}
             title={explaining.title}
             row={explaining.explain}
             kit={kit}

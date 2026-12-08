@@ -15,6 +15,10 @@ export interface OssScan {
   capped: number;
   /** The scanner's own totals for the whole server (Goal H, #551), or null when the answer has no usable totals line: that is "not read", never 0. */
   counts: OssCounts | null;
+  /** Goal R (#605): set when the server put the findings on the CISA list FIRST (`oss-order cisa N`, N rows of the list are on it). Absent: rating order only. */
+  cisaFirst?: number;
+  /** A page read with an Offset (`oss-offset N`): it does not start the list, so it claims nothing about what is before it. */
+  laterPage?: true;
   /** Finding rows this answer printed (the rows above merge several packages of one CVE). */
   printed: number;
 }
@@ -59,7 +63,9 @@ export function parseOss(output: string): OssScan {
     byCve.set(cve, row);
   }
   const cap = lines.map((l) => /^oss-capped (\d+)$/.exec(l)).find((m) => m);
-  return { total: Number(seen[2]), rows: [...byCve.values()], capped: cap ? Number(cap[1]) : 0, counts: readCounts(lines, Number(seen[2])), printed };
+  const order = lines.map((l) => /^oss-order cisa (\d{1,6})$/.exec(l)).find((m) => m);
+  const later = lines.some((l) => /^oss-offset [1-9]\d{0,5}$/.test(l));
+  return { total: Number(seen[2]), rows: [...byCve.values()], capped: cap ? Number(cap[1]) : 0, counts: readCounts(lines, Number(seen[2])), printed, ...(later ? { laterPage: true as const } : order ? { cisaFirst: Number(order[1]) } : {}) };
 }
 
 /** The `oss-counts` line, or null when it is missing or does not add up (the totals are then "not read"). */
@@ -72,12 +78,23 @@ function readCounts(lines: string[], total: number): OssCounts | null {
 }
 
 const n = (x: number): string => x.toLocaleString("en-GB");
+/** Goal R (#605): what the cut can have left out. The server puts the CISA list first only when it could read the list. */
+const cutWords = ({ cisaFirst, laterPage, printed }: Pick<OssScan, "cisaFirst" | "laterPage" | "printed">): string =>
+  laterPage
+    ? "This is a later page of a scan, not its start, so rows that attackers use may be in the pages before it."
+    : cisaFirst === undefined
+    ? "The CISA list was not used to pick these rows, so a flaw that attackers use may be among those left out."
+    : cisaFirst > printed
+      ? `${n(cisaFirst)} rows are on the CISA list of flaws that attackers use; this answer holds only the first ${n(printed)}, by rating. EPSS was not used for this cut.`
+      : `${cisaFirst ? `All ${n(cisaFirst)} rows on the CISA list of flaws that attackers use are in this answer.` : "No row is on the CISA list of flaws that attackers use."} The other rows are by rating; EPSS was not used for this cut.`;
+
 /** One plain sentence for the page: what the scanner found on the server, and how much of it this answer holds. A count that was not read says so. */
-export function scanCoverage(scan: Pick<OssScan, "counts" | "printed">): string {
+export function scanCoverage(scan: Pick<OssScan, "counts" | "printed" | "cisaFirst" | "laterPage">): string {
   const c = scan.counts;
   if (!c) return "The scanner's totals were not read, so how many findings this answer leaves out is not known.";
   const left = Math.max(0, c.distinct - scan.printed);
-  return `The scanner found ${n(c.distinct)} findings (${n(c.cves)} different CVE numbers): ${n(c.critical)} critical, ${n(c.high)} high, ${n(c.medium)} medium, ${n(c.low)} low${c.unknown ? `, ${n(c.unknown)} unknown` : ""}; ${n(c.withFix)} have a fix and ${n(c.noFix)} have none. This answer holds ${n(scan.printed)} of them${left ? `; ${n(left)} are not in it` : ""}.`;
+  const all = `The scanner found ${n(c.distinct)} findings (${n(c.cves)} different CVE numbers): ${n(c.critical)} critical, ${n(c.high)} high, ${n(c.medium)} medium, ${n(c.low)} low${c.unknown ? `, ${n(c.unknown)} unknown` : ""}; ${n(c.withFix)} have a fix and ${n(c.noFix)} have none. This answer holds ${n(scan.printed)} of them${left ? `; ${n(left)} are not in it` : ""}.`;
+  return left ? `${all} ${cutWords(scan)}` : all;
 }
 
 /** The `Cves` parameter of the command: at most 60 CVE numbers (a row is about 100 characters and Systems Manager keeps 24,000) in one run. Anything that is not a CVE number is dropped. */
@@ -169,8 +186,18 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
   // the whole list by a digest and all must agree; several pages without one cannot be trusted.
   const digestOf = (p: string) => /^oss-digest ([0-9a-f]{16,64})$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[1];
   const digest = digestOf(pages[0]);
+  const orderOf = (p: string) => /^oss-order .+$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[0];
+  // Only a merge that begins with the first page of the list may carry its order.
+  const laterLine = /^oss-offset \d+$/m.exec(pages[0].split("\n").map((l) => l.trim()).join("\n"))?.[0];
+  const order = parsed[0].laterPage ? undefined : orderOf(pages[0]);
   if (pages.length > 1 && !digest) throw new Error("A scan page names no digest of the list, so pages cannot be told to be one scan. Scan again.");
+  // Ordered pages say where they start, so a page that is missing in between is seen: only an unbroken run may speak for the list.
+  const startOf = (p: string) => Number(/^oss-offset (\d+)$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[1] ?? 0);
+  let next = startOf(pages[0]);
   pages.forEach((p, i) => {
+    if (orderOf(pages[0]) && startOf(p) !== next) throw new Error("The pages of the scan do not follow one another (a page is missing or twice). Scan again.");
+    next += p.split("\n").filter((l) => l.trim().startsWith("oss-finding ")).length;
+    if (orderOf(p) !== orderOf(pages[0])) throw new Error("The pages of the scan do not belong together (the order differs). Scan again.");
     if (digestOf(p) !== digest) throw new Error("The pages of the scan do not belong together (the lists differ). Scan again.");
     if (parsed[i].total !== first.total || !same(parsed[i].counts, first.counts)) throw new Error("The pages of the scan do not belong together (the totals differ). Scan again.");
     for (const line of p.split("\n").map((l) => l.trim()).filter((l) => l.startsWith("oss-finding "))) {
@@ -192,6 +219,8 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
   return [
     head,
     ...(digest ? [`oss-digest ${digest}`] : []),
+    ...(order ? [order] : []),
+    ...(parsed[0].laterPage && laterLine ? [laterLine] : []), // the merged answer is still not the start of the list
     ...(c ? [`oss-counts ${c.distinct} ${c.critical} ${c.high} ${c.medium} ${c.low} ${c.unknown} ${c.withFix} ${c.noFix} ${c.cves}`] : []),
     ...kept, ...(left ? [`oss-capped ${left}`] : []), `oss-end ${kept.length}`,
   ].join("\n") + "\n";

@@ -3,6 +3,7 @@
 import type { Deferral } from '../../../../contract/deferrals.ts';
 import type { Patching } from '../../../../contract/operations.ts';
 import { findingRow, serverRow } from '../../../../contract/explainrows.ts';
+import { leftOutWords } from '../../../../../app/src/core/risk.ts';
 import {
   callFor,
   callLine,
@@ -250,7 +251,7 @@ export function patchingFacts(
     patches.push({
       id: 'more',
       title: `…and ${p.patches - p.missing.length} more`,
-      text: 'The old page installs all of them. They have no call yet.',
+      text: `The old page installs all of them. They have no call yet.${p.left ? ` ${leftOutWords(p.left)}` : ''}`,
     });
   const rhythm: Row[] = [
     timeRow('scan', 'Last scan', p.lastScanAt),
