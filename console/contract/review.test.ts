@@ -43,5 +43,7 @@ test('one verdict for a notice, and one review for each fix and finding with no 
   assert.equal(noticeReviews(row({ fixes: [{ ...fix, on: undefined }] }))[0].verdict, 'needs-review');
   const [review] = noticeReviews(row({ fixes: [fix] }));
   assert.equal(review.key, 'fix:zlib@1.2');
-  assert.equal(review.card[0].answer, 'not known'); // "soon" names no rating
+  assert.equal(review.card[0].answer, 'not known');
+  // "urgent" is a call to hurry, not the source's rating.
+  assert.equal(noticeReviews(row({ fixes: [{ ...fix, urgency: 'urgent' }] }))[0].card[0].answer, 'not known');
 });

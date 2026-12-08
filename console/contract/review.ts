@@ -21,8 +21,8 @@ export function noticeReviews(n: NoticeRow): RowReview[] {
       reviewOf(reviewKey('fix', `${f.pkg}@${f.fixedVersion}`), `${f.pkg} → ${f.fixedVersion}`, {
         answered: true,
         shownOn: f.on ?? [],
-        // As the call rule reads a group: only "urgent" names a rating.
-        severity: f.urgency === 'urgent' ? 'Critical' : '',
+        // No rating: "urgent" is also set for a CVE on the CISA list, or when that list was not read, so it is not
+        // what the source said. The card then says "not known".
         intel: f.intel ?? [],
         ...(f.restart ? { restart: true } : {}),
         ...doubt,

@@ -68,7 +68,9 @@ const confidence = (answered: boolean, shownOn: string[], readAt?: string): stri
   // An earlier list of targets is no claim about a check that did not answer.
   const n = answered === true ? named(shownOn).length : 0;
   if (!n) return NOT_KNOWN;
-  const when = readAt && !Number.isNaN(Date.parse(readAt)) ? `read ${dayText(readAt)}` : `time of the read ${NOT_KNOWN}`;
+  // The day in Singapore time, as the pages write the time of a scan.
+  const at = Date.parse(readAt ?? "");
+  const when = Number.isNaN(at) ? `time of the read ${NOT_KNOWN}` : `read ${dayText(new Date(at + 8 * 3600_000).toISOString())} (SGT)`;
   return `Shown on ${plural(n, "target")}, ${when}. Affected version not confirmed, and the fix is not tried.`;
 };
 

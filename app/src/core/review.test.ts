@@ -60,7 +60,9 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.match(full[1].answer, /Not on the CISA list · EPSS 20%/);
   assert.equal(full[2].answer, NOT_KNOWN);
   assert.match(full[3].answer, /needs a restart/);
-  assert.match(full[4].answer, /^Shown on 2 targets, read 9 Dec 2026\./);
+  assert.match(full[4].answer, /^Shown on 2 targets, read 9 Dec 2026 \(SGT\)\./);
+  // 18:41 UTC is already the next day in Singapore.
+  assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN, readAt: "2026-12-08T18:41:00Z" })[4].answer, /read 9 Dec 2026 \(SGT\)/);
   assert.match(scoreCard({ answered: true, intel: [], restart: false, shownOn: SHOWN })[3].answer, /^No restart needed\./);
   assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN })[4].answer, /time of the read not known/);
 });
