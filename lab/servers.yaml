@@ -413,6 +413,9 @@ Resources:
                           kev = set()
                       rows = sorted(set(pick), key=lambda x: (x[1] not in kev, rank.get(x[2], 1), x[5] == "-", x[1], x[3], x))  # the whole row last: the same order on every page run
                       print("oss-order", "cisa %d" % sum(1 for r in rows if r[1] in kev) if kev else "rating")
+                      # A later page says so: alone it must never be read as the start of the list.
+                      if offset:
+                          print("oss-offset", offset)
                       # A page is only one part of the list: every page names the whole list by this digest, so the merge can refuse pages of two scans.
                       print("oss-digest", hashlib.sha256("\n".join(" ".join(r) for r in rows).encode()).hexdigest()[:32])
                       rows = rows[offset:]

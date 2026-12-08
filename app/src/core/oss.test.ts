@@ -214,7 +214,7 @@ test("parseOss: the oss-counts line is read; an answer with no line, or a line t
 test("scanCoverage: says what the scanner found in all and what this answer leaves out; no totals is said, not guessed", () => {
   const scan = parseOss(withCounts("oss-counts 6539 12 1480 3100 1854 93 2300 4239 2433\n"));
   assert.equal(scan.printed, 4);
-  assert.equal(scanCoverage(scan), "The scanner found 6,539 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,854 low, 93 unknown; 2,300 have a fix and 4,239 have none. This answer holds 4 of them; 6,535 are not in it. The rows are by rating only (the CISA list was not used), so a flaw that attackers use may be among those left out.");
+  assert.equal(scanCoverage(scan), "The scanner found 6,539 findings (2,433 different CVE numbers): 12 critical, 1,480 high, 3,100 medium, 1,854 low, 93 unknown; 2,300 have a fix and 4,239 have none. This answer holds 4 of them; 6,535 are not in it. The CISA list was not used to pick these rows, so a flaw that attackers use may be among those left out.");
   assert.match(scanCoverage(parseOss(OK)), /totals were not read, so how many findings this answer leaves out is not known/);
   assert.doesNotMatch(scanCoverage(parseOss(OK)), /\b0\b/);
   // nothing left out: no "are not in it"
@@ -302,5 +302,9 @@ test("the scan program on the server puts the CISA list first, and says rating o
   writeFileSync(join(dir, "kev.json"), JSON.stringify({ vulnerabilities: [{ cveID: "CVE-2026-1002" }, ...Array.from({ length: 600 }, (_, i) => ({ cveID: `CVE-2000-${1000 + i}` }))] }));
   const scan = parseOss(run());
   assert.deepEqual([scan.rows.map((r) => r.cve), scan.cisaFirst], [["CVE-2026-1002", "CVE-2026-1001"], 1]);
+  // A later page alone never says that the rows on the list are in it (Codex P2 on #608), and a merge that starts there carries no order.
+  const second = parseOss(execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" }));
+  assert.deepEqual([second.laterPage, second.cisaFirst, second.rows.map((r) => r.cve)], [true, undefined, ["CVE-2026-1001"]]);
+  assert.doesNotMatch(mergeScanPages([execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" })]), /oss-order/);
   assert.match(scanCoverage({ ...scan, printed: 1, counts: { distinct: 2, critical: 1, high: 0, medium: 0, low: 1, unknown: 0, withFix: 2, noFix: 0, cves: 2 } }), /All 1 rows on the CISA list/);
 });
