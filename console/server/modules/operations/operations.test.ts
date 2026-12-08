@@ -178,6 +178,11 @@ test('a declined second approval ends the first row; a started fix stays started
     ['declined', 'Declined'],
   );
   assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
+  // A later refused duplicate (newest first, as the journal lists them) does not hide an unknown or running result.
+  for (const state of ['unknown', 'started', 'approved']) {
+    const history = ['failed', state].map((s) => req(s, s, null, { pendingId: 'p1' }));
+    assert.equal(row(history, [decline('done')]).state, state);
+  }
   // A fix that started, runs, or has an unknown result is never hidden behind "Declined".
   for (const state of ['done', 'unknown', 'started', 'approved']) {
     assert.equal(row([req('s', state, null, { pendingId: 'p1' })], [decline('done')]).state, state);

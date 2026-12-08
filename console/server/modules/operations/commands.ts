@@ -263,7 +263,9 @@ export const secondOutcomes = (
   for (const r of [...requests].reverse()) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
     if (typeof pendingId !== 'string' || r.state === 'asked') continue;
-    if (outcomes.get(pendingId) === 'done') continue;
+    const had = outcomes.get(pendingId);
+    // A later refused duplicate never hides a started, running or unknown result.
+    if (had === 'done' || (had && had !== 'failed' && r.state === 'failed')) continue;
     outcomes.set(pendingId, r.state);
   }
   for (const r of declines) {
