@@ -18,9 +18,9 @@ test("a flaw on the CISA list comes first however late its name sorts, then EPSS
   assert.deepEqual(names(riskFirst(ROWS, (r) => r.cves, INTEL, (r) => ratingRank(r.rating))), ["zzz-used", "c", "b", "a"]);
 });
 
-test("with no evidence read the order does not change, and the cut says it does not know", () => {
+test("with no evidence read the cut is by rating, and says it does not know the rest", () => {
   const none: CveIntel[] = ROWS.map((r) => ({ cve: r.cves[0], kev: { state: "not-read" }, epss: { state: "not-read" } }));
-  assert.deepEqual(names(riskFirst(ROWS, (r) => r.cves, none, (r) => ratingRank(r.rating))), names(ROWS));
+  assert.deepEqual(names(riskFirst(ROWS, (r) => r.cves, none, (r) => ratingRank(r.rating))), ["b", "a", "c", "zzz-used"]);
   assert.equal(leftOutWords(leftOut(ROWS, (r) => r.cves, none)), "Whether any of those not shown is on the CISA list is not known. Highest EPSS not shown: not known.");
 });
 

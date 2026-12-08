@@ -39,10 +39,9 @@ function tierOf(risk: Risk, rank: number): number {
 /**
  * The rows in the order a cut must keep them: by tier; then EPSS and rating where something is urgent (tiers 0 and 1), and
  * rating before EPSS elsewhere, so a missing score never puts a critical row under a low one. With no evidence read at all
- * the order does not change.
+ * every row is in tier 2, so the cut is by rating, and rows of one rating keep the order they came in.
  */
 export function riskFirst<T>(rows: T[], cvesOf: (row: T) => string[], intel: CveIntel[], rank: (row: T) => number): T[] {
-  if (!intel.some((i) => i.kev.state !== "not-read" || i.epss.state !== "not-read")) return rows;
   const by = byCve(intel);
   return rows
     .map((row) => {
