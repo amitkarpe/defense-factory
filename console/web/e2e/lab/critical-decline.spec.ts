@@ -69,4 +69,22 @@ test('lab: a critical fix that the second manager declines changes nothing', asy
   await expect(line).toContainText('Nothing ran.');
   await expect(line).toContainText('Dev Kumar');
   await dev.screenshot({ path: `${SHOTS}/c-d2-audit.png`, fullPage: true });
+
+  // Goal O, milestone 2: a critical scan answer, recorded only, starts both clocks and says what they count from.
+  const scan = await readNotice(ben, `${SCENARIOS}/critical-scan.oss.txt`);
+  await scan.getByRole('button', { name: /^Record it to (fix|answer) it$/ }).click();
+  const link = scan.locator('[data-part="open-reply"]');
+  await expect(link).toBeVisible({ timeout: 60_000 });
+  const href = await link.getAttribute('href');
+  const reply = await ben.context().newPage();
+  const box = reply.locator('[data-part="reply"]');
+  await expect(async () => {
+    await reply.goto(href!);
+    await expect(box.locator('[data-part="reply-clock-from"]')).toContainText(
+      'Counted from the time this scan was recorded here.',
+    );
+  }).toPass({ timeout: 30_000 });
+  await expect(box.locator('[data-part="reply-clock-reply"]')).toHaveAttribute('data-state', 'running');
+  await expect(box.locator('[data-part="reply-clock-fix"]')).toHaveAttribute('data-state', 'running');
+  await reply.screenshot({ path: `${SHOTS}/c-d3-scan-clock.png`, fullPage: true });
 });
