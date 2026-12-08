@@ -171,7 +171,10 @@ test('a declined second approval ends the first row; a started fix stays started
   const decline = (state: string) => req('d', state, null, { pendingId: 'p1' });
   assert.equal(row([], [decline('asked')]).stateText, 'Waits for a second manager');
   assert.equal(row([], [decline('failed')]).stateText, 'Waits for a second manager');
-  assert.deepEqual([row([], [decline('done')]).state, row([], [decline('done')]).stateText], ['declined', 'Declined']);
+  assert.deepEqual(
+    [row([], [decline('done')]).state, row([], [decline('done')]).stateText],
+    ['declined', 'Declined'],
+  );
   assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
   assert.equal(row([req('s', 'done', null, { pendingId: 'p1' })], [decline('done')]).state, 'done');
 });

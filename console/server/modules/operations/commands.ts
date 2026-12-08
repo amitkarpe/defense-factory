@@ -255,7 +255,10 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
  * this state (and the words that go with it) from here and nowhere else. A fix that was started stays started: a later
  * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it.
  * A decline of the second approval that was carried out ends the first row as "Declined" (Goal O, #592). */
-export const secondOutcomes = (requests: RequestView[], declines: RequestView[] = []): Map<string, string> => {
+export const secondOutcomes = (
+  requests: RequestView[],
+  declines: RequestView[] = [],
+): Map<string, string> => {
   const outcomes = new Map<string, string>();
   for (const r of [...requests].reverse()) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
