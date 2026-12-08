@@ -209,3 +209,35 @@ for (const [name, answer] of [
     await expect(panel.getByRole('button', { name: 'Ask AI' })).toBeEnabled();
   });
 }
+
+test('Goal Q (#594): "Save as note" names the bridge’s copy of the answer and sends no words; the page says what was saved', async ({
+  page,
+}) => {
+  const answerId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  let sent: unknown;
+  await page.route('**/v1/notice/explain', (route) =>
+    route.fulfill({
+      json: {
+        by: BY_AI,
+        trace: TRACE,
+        answerId,
+        parts: [
+          { label: 'What', lines: [{ text: 'Two servers need curl.', source: 'row field: packages' }] },
+        ],
+      },
+    }),
+  );
+  await page.route('**/v1/notice/commands/note', (route) => {
+    sent = route.request().postDataJSON();
+    return route.fulfill({ json: { command: { state: 'done', result: { ok: true } } } });
+  });
+  const drawer = await liveRead(page);
+  await drawer.getByRole('button', { name: /Ask AI/ }).click();
+  const save = drawer.getByRole('button', { name: 'Save as note' });
+  await save.click();
+  await expect(drawer.locator('[data-part="ai-save"]')).toContainText(
+    'Saved as a note: AI answer, not checked.',
+  );
+  await expect(save).toBeDisabled();
+  expect(sent).toEqual({ input: { answerId } });
+});
