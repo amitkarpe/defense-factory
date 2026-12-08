@@ -81,7 +81,7 @@ const cutWords = (cisaFirst: number | undefined, printed: number): string =>
     ? "The rows are by rating only (the CISA list was not used), so a flaw that attackers use may be among those left out."
     : cisaFirst > printed
       ? `${n(cisaFirst)} rows are on the CISA list of flaws that attackers use; this answer holds only the first ${n(printed)}.`
-      : cisaFirst ? `All ${n(cisaFirst)} rows on the CISA list of flaws that attackers use are in this answer.` : "No row is on the CISA list of flaws that attackers use.";
+      : `${cisaFirst ? `All ${n(cisaFirst)} rows on the CISA list of flaws that attackers use are in this answer.` : "No row is on the CISA list of flaws that attackers use."} The other rows are by rating; EPSS was not used for this cut.`;
 
 /** One plain sentence for the page: what the scanner found on the server, and how much of it this answer holds. A count that was not read says so. */
 export function scanCoverage(scan: Pick<OssScan, "counts" | "printed" | "cisaFirst">): string {

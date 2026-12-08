@@ -30,3 +30,10 @@ test("the left-out line states what is on the CISA list and the highest EPSS", (
   // One number without evidence: nothing is claimed for the whole of it.
   assert.equal(leftOut([row("x", 99), ROWS[0]], (r) => r.cves, INTEL).topEpss, null);
 });
+
+test("a critical flaw with no EPSS score yet is not cut before low rows with a known low score", () => {
+  const rows = [row("low-1", 1), row("low-2", 2), row("new-critical", 5, "Critical")];
+  assert.deepEqual(names(riskFirst(rows, (r) => r.cves, [intel(1, false, 0.001), intel(2, false, 0.001), intel(5, false)], (r) => ratingRank(r.rating))), ["new-critical", "low-1", "low-2"]);
+  // The same when its numbers were not read at all.
+  assert.equal(riskFirst(rows, (r) => r.cves, [intel(1, false, 0.001), intel(2, false, 0.001)], (r) => ratingRank(r.rating))[0].name, "new-critical");
+});
