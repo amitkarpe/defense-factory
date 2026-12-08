@@ -70,7 +70,7 @@ ok "a gate that exits 0 runs the preflight on this lab's ports and build folder,
 run DF_E2E_PREFLIGHT_ONLY=1
 [ "$rc" = 0 ] || fail "preflight only did not exit 0 (exit $rc): $(tail -5 "$T/run.out")"
 [ ! -s "$T/aws.log" ] || fail "preflight only called AWS: $(cat "$T/aws.log")"
-expected="people notices outcomes intake failure critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers functions costs patching images images trail"
+expected="people notices outcomes intake failure critical-decline critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers functions costs patching images images trail"
 got="$(grep '^step ' "$T/run.out" | sed -E 's/^step ([^:]+):.*/\1/' | tr '\n' ' ' | sed 's/ $//')"
 [ "$got" = "$expected" ] || fail "the preflight listed the wrong steps.
   expected: $expected
