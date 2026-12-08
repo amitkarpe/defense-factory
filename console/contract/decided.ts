@@ -4,14 +4,19 @@ import type { NoticeRow } from './notice.ts';
 
 export { decidedFor, type Decided } from '../../app/src/core/decided.ts';
 
-/** Every CVE number a notice row names: its fixes and its findings with no fixed version. */
-export const cvesOfNotice = (row: NoticeRow): string[] => [
-  ...new Set(
-    [...row.fixes, ...(row.watch ?? [])].flatMap(
-      (f) => f.cves.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [],
-    ),
-  ),
-];
+/** Every CVE number a notice row names, in any of its lists: a hosted or "not ours" product has its numbers in the
+ * register only, and its earlier confirm must be found too. */
+export const cvesOfNotice = (row: NoticeRow): string[] => {
+  const words = [
+    ...row.fixes.map((f) => f.cves),
+    ...(row.watch ?? []).map((w) => w.cves),
+    ...(row.register ?? []).flatMap((r) => r.cves),
+    ...row.person,
+    ...(row.handled ?? []),
+    ...(row.safe ?? []),
+  ].join(' ');
+  return [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])];
+};
 
 /** One record in plain words. The day is the Singapore day. */
 export function decidedLine(d: Decided): string {
