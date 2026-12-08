@@ -1,5 +1,6 @@
 // The verdict and the score card of one finding (Goal P, milestones 1 and 2, Issue #593). Pure and browser-safe.
 // The three verdict words and the five questions are those of SECURITY.md. Nothing here reads AWS, approves or closes anything.
+import { KNOWN_RATING } from "./call.ts";
 import { dayText, intelSummary, type CveIntel } from "./intel.ts";
 import { plural } from "./plural.ts";
 
@@ -23,7 +24,8 @@ export interface VerdictAnswer { verdict: Verdict; reason: string }
 /** At most this many target names in a reason; the rest are counted. */
 const NAMES_MAX = 5;
 const namesText = (names: string[]): string => (names.length > NAMES_MAX ? `${names.slice(0, NAMES_MAX).join(", ")} and ${names.length - NAMES_MAX} more` : names.join(", "));
-const named = (targets: string[]): string[] => targets.filter((t) => t.trim());
+/** Only real names count. Data that is missing or of the wrong kind names nothing, and never throws. */
+const named = (targets: unknown): string[] => (Array.isArray(targets) ? targets.filter((t): t is string => typeof t === "string" && !!t.trim()) : []);
 const review = (reason: string): VerdictAnswer => ({ verdict: "needs-review", reason });
 
 /** One verdict and its reason. "Needs review" wins over everything that is doubtful, so a finding is never closed silently. */
@@ -44,7 +46,9 @@ export interface CardLine { question: Question; label: string; answer: string }
 export const NOT_KNOWN = "not known";
 
 export interface CardInput {
-  /** The rating of the notice or the scanner; empty or "unknown" means not known. */
+  /** True only when the check that would show the finding answered, as for the verdict. */
+  answered: boolean;
+  /** The rating of the notice or the scanner; any word that is not a rating means not known. */
   severity?: string;
   intel: CveIntel[];
   /** Does the fix need a restart? Absent means not known. */
@@ -54,11 +58,12 @@ export interface CardInput {
   readAt?: string;
 }
 
-const likelihood = (intel: CveIntel[]): string =>
+const likelihood = (intel: CveIntel[] = []): string =>
   intel.some((i) => i.kev.state !== "not-read" || i.epss.state !== "not-read") ? `${intelSummary(intel)}.` : NOT_KNOWN;
 
-const confidence = (shownOn: string[], readAt?: string): string => {
-  const n = named(shownOn).length;
+const confidence = (answered: boolean, shownOn: string[], readAt?: string): string => {
+  // An earlier list of targets is no claim about a check that did not answer.
+  const n = answered === true ? named(shownOn).length : 0;
   if (!n) return NOT_KNOWN;
   const when = readAt && !Number.isNaN(Date.parse(readAt)) ? `read ${dayText(readAt)}` : `time of the read ${NOT_KNOWN}`;
   return `Shown on ${plural(n, "target")}, ${when}. Affected version not confirmed, and the fix is not tried.`;
@@ -67,7 +72,7 @@ const confidence = (shownOn: string[], readAt?: string): string => {
 /** Always the five questions, in the order of SECURITY.md. An answer that no held data gives says "not known". */
 export function scoreCard(row: CardInput): CardLine[] {
   const severity = row.severity?.trim() ?? "";
-  const rated = severity && !/^unknown$/i.test(severity);
+  const rated = KNOWN_RATING.test(severity) || /^informational$/i.test(severity);
   return [
     { question: "impact", label: "Impact", answer: rated ? `Rated ${severity.toLowerCase()} by its source. What can happen here is ${NOT_KNOWN}.` : NOT_KNOWN },
     { question: "likelihood", label: "Likelihood", answer: likelihood(row.intel) },
@@ -77,6 +82,6 @@ export function scoreCard(row: CardInput): CardLine[] {
       question: "recoverability", label: "Recoverability",
       answer: row.restart === true ? "The fix needs a restart. A restart fix is not rolled back automatically." : row.restart === false ? `No restart needed. Whether it can be rolled back is ${NOT_KNOWN}.` : NOT_KNOWN,
     },
-    { question: "confidence", label: "Confidence", answer: confidence(row.shownOn, row.readAt) },
+    { question: "confidence", label: "Confidence", answer: confidence(row.answered, row.shownOn, row.readAt) },
   ];
 }

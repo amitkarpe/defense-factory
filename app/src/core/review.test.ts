@@ -30,12 +30,20 @@ test("verdict: only an answered check can confirm or close; every doubt is Needs
 
 test("score card: always five answers, and what no data gives says not known", () => {
   const unread: CveIntel = { cve: "CVE-2026-0001", kev: { state: "not-read" }, epss: { state: "not-read" } };
-  const empty = scoreCard({ severity: "unknown", intel: [unread], shownOn: [] });
+  const empty = scoreCard({ answered: true, severity: "unknown", intel: [unread], shownOn: [] });
   assert.deepEqual(empty.map((l) => l.question), ["impact", "likelihood", "protection", "recoverability", "confidence"]);
   assert.deepEqual(empty.map((l) => l.answer), Array(5).fill(NOT_KNOWN));
-  assert.equal(scoreCard({ intel: [], shownOn: [] })[1].answer, NOT_KNOWN);
+  assert.equal(scoreCard({ answered: true, intel: [], shownOn: [] })[1].answer, NOT_KNOWN);
+  // A word that is no rating, and a check that did not answer, give no claim.
+  for (const severity of ["UNTRIAGED", "Unspecified", "N/A", "-"]) assert.equal(scoreCard({ answered: true, severity, intel: [], shownOn: [] })[0].answer, NOT_KNOWN, severity);
+  assert.equal(scoreCard({ answered: false, intel: [], shownOn: SHOWN, readAt: "2026-12-09T01:00:00Z" })[4].answer, NOT_KNOWN);
+  // Data that is missing or of the wrong kind never throws.
+  assert.equal(verdictOf({ answered: true } as VerdictInput).verdict, "needs-review");
+  assert.equal(verdictOf({ answered: true, shownOn: [null] as unknown as string[] }).verdict, "needs-review");
+  assert.deepEqual(scoreCard({ answered: true } as Parameters<typeof scoreCard>[0]).map((l) => l.answer), Array(5).fill(NOT_KNOWN));
 
   const full = scoreCard({
+    answered: true,
     severity: "High",
     intel: [{ cve: "CVE-2026-0001", kev: { state: "not-listed" }, epss: { state: "scored", score: 0.2, percentile: 0.9, date: "2026-12-01" } }],
     restart: true,
@@ -47,6 +55,6 @@ test("score card: always five answers, and what no data gives says not known", (
   assert.equal(full[2].answer, NOT_KNOWN);
   assert.match(full[3].answer, /needs a restart/);
   assert.match(full[4].answer, /^Shown on 2 targets, read 9 Dec 2026\./);
-  assert.match(scoreCard({ intel: [], restart: false, shownOn: SHOWN })[3].answer, /^No restart needed\./);
-  assert.match(scoreCard({ intel: [], shownOn: SHOWN })[4].answer, /time of the read not known/);
+  assert.match(scoreCard({ answered: true, intel: [], restart: false, shownOn: SHOWN })[3].answer, /^No restart needed\./);
+  assert.match(scoreCard({ answered: true, intel: [], shownOn: SHOWN })[4].answer, /time of the read not known/);
 });
