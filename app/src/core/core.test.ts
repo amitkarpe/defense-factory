@@ -827,7 +827,7 @@ test("critical: a recorded scan answer starts both clocks and says what they cou
 });
 
 test("proof: each approved group keeps the call it had, and evidence that was not read is never a Defer", () => {
-  const group = { id: "g1", pkg: "rsync", fixedVersion: "3.1", cves: ["CVE-2099-0001"], urgency: "urgent" as const, restart: false, servers: [{ name: "lab-web-1", installed: "3.0" }] };
+  const group = { id: "g1", why: "", pkg: "rsync", fixedVersion: "3.1", cves: ["CVE-2099-0001"], urgency: "urgent" as const, restart: false, servers: [{ name: "lab-web-1", installed: "3.0" }] };
   const listed = { cve: "CVE-2099-0001", kev: { state: "listed" as const, since: "2025-09-29" }, epss: { state: "not-read" as const } };
   assert.deepEqual(proofCalls([group], [listed]), ["rsync → 3.1: Patch now: CVE-2099-0001 is on the CISA list of flaws that attackers use (since 29 Sep 2025)."]);
   assert.match(proofCalls([{ ...group, urgency: "routine" }], [])[0], /^rsync → 3\.1: Plan: check missing evidence: /);
