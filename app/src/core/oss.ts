@@ -188,6 +188,7 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
   const digest = digestOf(pages[0]);
   const orderOf = (p: string) => /^oss-order .+$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[0];
   // Only a merge that begins with the first page of the list may carry its order.
+  const laterLine = /^oss-offset \d+$/m.exec(pages[0].split("\n").map((l) => l.trim()).join("\n"))?.[0];
   const order = parsed[0].laterPage ? undefined : orderOf(pages[0]);
   if (pages.length > 1 && !digest) throw new Error("A scan page names no digest of the list, so pages cannot be told to be one scan. Scan again.");
   pages.forEach((p, i) => {
@@ -214,6 +215,7 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
     head,
     ...(digest ? [`oss-digest ${digest}`] : []),
     ...(order ? [order] : []),
+    ...(parsed[0].laterPage && laterLine ? [laterLine] : []), // the merged answer is still not the start of the list
     ...(c ? [`oss-counts ${c.distinct} ${c.critical} ${c.high} ${c.medium} ${c.low} ${c.unknown} ${c.withFix} ${c.noFix} ${c.cves}`] : []),
     ...kept, ...(left ? [`oss-capped ${left}`] : []), `oss-end ${kept.length}`,
   ].join("\n") + "\n";

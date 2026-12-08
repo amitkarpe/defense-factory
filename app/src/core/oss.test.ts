@@ -305,6 +305,9 @@ test("the scan program on the server puts the CISA list first, and says rating o
   // A later page alone never says that the rows on the list are in it (Codex P2 on #608), and a merge that starts there carries no order.
   const second = parseOss(execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" }));
   assert.deepEqual([second.laterPage, second.cisaFirst, second.rows.map((r) => r.cve)], [true, undefined, ["CVE-2026-1001"]]);
-  assert.doesNotMatch(mergeScanPages([execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" })]), /oss-order/);
+  const merged = mergeScanPages([execFileSync("python3", [join(dir, "run.py"), "", "1"], { encoding: "utf8" })]);
+  assert.doesNotMatch(merged, /oss-order/);
+  assert.equal(parseOss(merged).laterPage, true);
+  assert.match(scanCoverage(parseOss(merged)), /This is a later page of a scan/);
   assert.match(scanCoverage({ ...scan, printed: 1, counts: { distinct: 2, critical: 1, high: 0, medium: 0, low: 1, unknown: 0, withFix: 2, noFix: 0, cves: 2 } }), /All 1 rows on the CISA list/);
 });
