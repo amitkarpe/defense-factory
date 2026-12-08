@@ -472,7 +472,7 @@ function declineSecond(body: { pendingId?: string; reason?: string }) {
   if (!p) throw new Refusal(404, "This approval is not known any more.");
   pending.delete(id);
   const reason = String(body.reason ?? "No reason").slice(0, 80);
-  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: p.m.dropId, what: p.what, outcome: `Nothing ran. The management approval was not given. Reason: ${reason}` });
+  ledger.record({ kind: "declined", mode: "LAB", who: who(), approval: APPROVAL, notice: p.m.dropId, what: p.what, outcome: `Nothing ran. The management approval was not given. Reason: ${reason}${notFixed(p.chosen)}` });
   return { ok: true };
 }
 

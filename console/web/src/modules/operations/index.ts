@@ -2,6 +2,7 @@
 // M5: their fixed commands as buttons, and Approvals, where a manager who did not ask decides a change.
 import type { Deferral } from '../../../../contract/deferrals.ts';
 import type { RowOwner } from '../../../../contract/owners.ts';
+import type { Decided } from '../../../../contract/decided.ts';
 import type {
   Containers,
   Costs,
@@ -255,12 +256,16 @@ export const operationsPages: PageModule = {
         'patching',
         'Patching',
         (a, x) => {
-          const [deferrals, owners] = (x ?? []) as [{ data?: Deferral[] }?, { data?: RowOwner[] }?];
-          return patchingFacts(a, new Date(), deferrals, owners);
+          const [deferrals, owners, decided] = (x ?? []) as [
+            { data?: Deferral[] }?,
+            { data?: RowOwner[] }?,
+            { data?: Decided[] }?,
+          ];
+          return patchingFacts(a, new Date(), deferrals, owners, decided);
         },
         {
           commands: patchingCommands,
-          also: ['/v1/deferrals/items', '/v1/owners/items'],
+          also: ['/v1/deferrals/items', '/v1/owners/items', '/v1/audit/decided'],
           job: (a) => a.job?.id,
         },
       ),

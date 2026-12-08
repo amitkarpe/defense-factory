@@ -6,7 +6,8 @@ import type { AiExplanation } from '../../../../contract/explain.ts';
 import type { ExplainableRow } from '../../../../contract/explainrows.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import type { RowReview } from '../../../../contract/review.ts';
-import { AiPanel, Drawer, ReadingPanel, ReviewList } from '../../kernel/ui/index.ts';
+import type { Decided } from '../../../../contract/decided.ts';
+import { AiPanel, Drawer, ReadingPanel, ReviewList, SeenBefore } from '../../kernel/ui/index.ts';
 import { DeferPanel } from './DeferPanel.tsx';
 import { ListenPanel } from './ListenPanel.tsx';
 import { confirmed, type Answered, type RowDefer } from './facts.ts';
@@ -18,6 +19,7 @@ export function ExplainRow({
   defer,
   listen,
   review,
+  seen,
   onPicked,
   onChanged,
   onClose,
@@ -31,6 +33,8 @@ export function ExplainRow({
   listen?: { pkg: string; servers: string[] };
   /** Goal P: the row's verdict and score card, for a missing patch. */
   review?: RowReview;
+  /** Goal Q: the earlier decisions of a missing patch. Null: not read. Absent: a row with no such list. */
+  seen?: Decided[] | null;
   onPicked?(): void;
   onChanged?(): void;
   onClose(): void;
@@ -70,6 +74,7 @@ export function ExplainRow({
           onPicked={onPicked}
         />
       )}
+      {seen !== undefined && <SeenBefore found={seen} />}
       {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (

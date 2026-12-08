@@ -36,6 +36,7 @@ import {
 export { NOT_CHECKED };
 import { reviewKey, reviewOf, VERDICT_WORDS } from '../../../../../app/src/core/review.ts';
 import type { RowOwner } from '../../../../contract/owners.ts';
+import { decidedFor, seenWords, type Decided } from '../../../../contract/decided.ts';
 
 const SEVERITY: Record<string, Tone> = { Critical: 'danger', Important: 'warn' };
 
@@ -50,6 +51,8 @@ export function patchingFacts(
   deferrals?: { data?: Deferral[] } | null,
   /** The console's answer to /v1/owners/items. Missing: a row says that its owner was not read. */
   owners?: { data?: RowOwner[] } | null,
+  /** Goal Q: the console's answer to /v1/audit/decided. Missing: the drawer says the log was not read. */
+  decided?: { data?: Decided[] } | null,
 ): CardFacts & { checked: boolean } {
   const standing = new Map((deferrals?.data ?? []).map((d) => [d.key, d]));
   const scanned = p.servers.filter((s) => s.operation);
@@ -165,6 +168,12 @@ export function patchingFacts(
           ? `Deferred until ${kept.until.slice(0, 10)} by ${kept.recordedBy}: ${kept.reason}`
           : said.words;
     const read = readAt(m.servers);
+    // A row with no CVE number has no history to look for: no section at all.
+    const seen = !m.cves.length
+      ? undefined
+      : decided?.data
+        ? decidedFor(decided.data, { pkg: m.name, cves: m.cves })
+        : null;
     const review = reviewOf(reviewKey('patch', `${m.name}@${m.version}`), `${m.name} ${m.version}`, {
       answered: true,
       shownOn: m.servers,
@@ -182,10 +191,12 @@ export function patchingFacts(
       id: `${m.name} ${m.version}`,
       title: `${m.name} ${m.version}`,
       review,
+      ...(seen === undefined ? {} : { seen }),
       text: [
         deferText,
         VERDICT_WORDS[review.verdict],
         owner,
+        seenWords(seen ?? []),
         m.servers.join(', '),
         m.cves.join(', '),
         summary,

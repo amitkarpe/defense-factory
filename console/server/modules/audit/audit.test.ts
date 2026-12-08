@@ -537,3 +537,40 @@ test('G42 M3.1: a signed-out reader gets only the safe fields of a patch proof, 
   ).data[0];
   assert.deepEqual(mine, line, 'a signed-in person gets the patch proof as it is');
 });
+
+test('Goal Q (#594): the earlier decisions come from the log; a reader gets no path through them', async () => {
+  const path = '/Users/example/private/fix.log';
+  const results = [
+    {
+      server: 'lab-a',
+      pkg: 'rsync',
+      fixedVersion: '3.4.1',
+      status: 'fixed',
+      cves: ['CVE-2026-1000'],
+      checks: 1,
+      note: path,
+    },
+  ];
+  const proof = {
+    plan: { createdAt: minute(1), files: [], targets: [], digest: 'abc' },
+    results,
+    finishedAt: minute(2),
+    openItems: [path],
+  } as unknown as LedgerEntry['proof'];
+  const declined = entry(2, {
+    kind: 'declined',
+    outcome: `Nothing ran. Reason: ${path}. Not fixed: CVE-2026-1000`,
+  });
+  put(text([entry(1, { kind: 'approved', proof }), declined, entry(3, { kind: 'declined', mode: 'MOCK' })]));
+  const s = live();
+  try {
+    const answer = await ask<{ data: { entryId: string; kind: string }[] }>(s, '/v1/audit/decided');
+    assert.deepEqual(
+      answer.data.map((d) => `${d.entryId} ${d.kind}`),
+      ['id-2 declined', 'id-1 fixed'],
+    );
+    assert.ok(!JSON.stringify(answer).includes(path));
+  } finally {
+    gone();
+  }
+});

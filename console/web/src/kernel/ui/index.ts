@@ -26,6 +26,7 @@ export {
 export { Lines, More, OutLink, PageLink } from './lines.tsx';
 export { Notes, say } from './notes.tsx';
 export { ReviewList } from './review.tsx';
+export { SeenBefore } from './seen.tsx';
 export { Stepper } from './stepper.tsx';
 export { Palette, type Entry } from './palette.tsx';
 export { Banner, EmptyState, ErrorState } from './state.tsx';

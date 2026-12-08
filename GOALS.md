@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. Next: O, then P, then Q (proposed 8 Dec 2026 by the manager; O is started).
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. O and P are done; Q is started (O, P and Q were proposed 8 Dec 2026 by the manager).
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -39,8 +39,8 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M 
 | 13 | **M** — delete-first tidy, no new features | [#574](https://github.com/amitkarpe/defense-factory/issues/574) | **Done** (23 Nov 2026): this page made true (#575), dead code and 11 unused pictures removed (#576, no lost behavior: `./ci.sh` green), one private summary page of v0.9.0 to v0.13.0. |
 | 14 | **N** — an operations demo: live patch fix with two logins, Executor and Approver words, Ask AI, Start here, nightly clean-up | [#577](https://github.com/amitkarpe/defense-factory/issues/577) | **Code merged** (#578 to #587), the demo date has passed; no release. **NOT PROVEN:** the acceptance boxes on the Issue were not ticked or checked again. |
 | 15 | **O** — the record reads true | [#592](https://github.com/amitkarpe/defense-factory/issues/592) | **Done** (#596, #598, #599 and the lab check after them), lab run on 9 Dec 2026 with test approvals: a declined critical fix reads "Declined" and changed nothing; the proof keeps the patch call; a recorded critical scan shows both clocks. No release (a release is public: Amit decides). |
-| 16 | **P** — a verdict, a score card and an owner for each finding | [#593](https://github.com/amitkarpe/defense-factory/issues/593) | Proposed. |
-| 17 | **Q** — a row shows what was decided before | [#594](https://github.com/amitkarpe/defense-factory/issues/594) | Proposed. |
+| 16 | **P** — a verdict, a score card and an owner for each finding | [#593](https://github.com/amitkarpe/defense-factory/issues/593) | **Done** (#601, #602), a read-only lab run on 9 Dec 2026 with test sign-ins. An owner is a label, never an approval. **NOT PROVEN:** protection and reachability; the last review fixes were not run again in the lab. No release (public: Amit decides). |
+| 17 | **Q** — a row shows what was decided before | [#594](https://github.com/amitkarpe/defense-factory/issues/594) | Started 9 Dec 2026. |
 
 *Later, only if Amit asks:* a real consolidated change window (a run that applies several approved fixes and restarts each server once, with its own Approve). It is a new write path, so it is not a goal today (see #567). Optional items 21 to 23 of `docs/FUTURE.md` stay Amit's decisions.
 
