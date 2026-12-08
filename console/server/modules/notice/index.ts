@@ -45,7 +45,7 @@ import type { Bridge } from '../../kernel/bridge.ts';
 import { MAX_BODY } from '../../kernel/http.ts';
 import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
-import { callFor, type CallAnswer } from '../../../../app/src/core/call.ts';
+import { callFor, groupCall, type CallAnswer } from '../../../../app/src/core/call.ts';
 import { intelOfCves, readIntelList, type CveIntel } from '../../../../app/src/core/intel.ts';
 import { sampleIntel } from '../../../../app/src/core/intelsample.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
@@ -76,9 +76,6 @@ const STATES: Record<NoticeState, string> = {
   person: 'A person reads it',
 };
 
-// The group keeps only its urgency: urgent is critical, soon is high or not known (treated as high, so never a Defer), routine is medium or low.
-const RATING: Record<FixGroup['urgency'], string> = { urgent: 'Critical', soon: 'High', routine: 'Moderate' };
-
 /** At most this many no-fix findings are listed on a row; the rest are counted in `watchTotal`. */
 const WATCH_MAX = 50;
 
@@ -96,12 +93,7 @@ const rowOf = (
 ): NoticeRow => {
   const fixes: NoticeFix[] = groups.map((g) => {
     const intel = intelOf(g.cves);
-    // A fix group exists because a server has the package: "affected here" is yes, the version not confirmed.
-    const call = callFor({
-      affected: g.servers.length ? 'yes' : 'unknown',
-      severity: RATING[g.urgency],
-      intel,
-    });
+    const call = groupCall(g, intel);
     return {
       pkg: g.pkg,
       fixedVersion: g.fixedVersion,

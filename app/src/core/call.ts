@@ -2,7 +2,8 @@
 // It PRIORITISES patches using exploit evidence. It does not prove a flaw is exploitable, and "Defer for now" is not "safe":
 // a deferred row stays an open finding with a review-by time. The two numbers (EPSS 0.10 and 0.01) are initial lab policy choices.
 // Only "installed here" is known; network exposure is NOT assessed and the page says so. The call only reads; it never starts a patch.
-import { dayText, epssPercent, EPSS_NOW, EPSS_PLAN, type CveIntel } from "./intel.ts";
+import { dayText, epssPercent, EPSS_NOW, EPSS_PLAN, intelOfCves, type CveIntel } from "./intel.ts";
+import type { FixGroup } from "./match.ts";
 
 export const CALL_RULE_VERSION = 1;
 export type Call = "patch-now" | "plan" | "investigate" | "defer" | "no-fix";
@@ -23,6 +24,21 @@ export interface CallInput {
 /** How long a recommended Defer may stand before a person looks at it again (rule version 1). */
 export const DEFER_REVIEW_DAYS = 7;
 export interface CallAnswer { call: Call; reason: string; /** Only a Defer: the days until its review-by time. */ reviewDays?: number }
+
+/** A fix group keeps only its urgency: urgent is critical, soon is high or not known (treated as high, so never a Defer), routine is medium or low. */
+const GROUP_RATING: Record<FixGroup["urgency"], string> = { urgent: "Critical", soon: "High", routine: "Moderate" };
+/** The call on one fix group. A group exists because a server has the package, so "installed here" is yes. */
+export const groupCall = (g: Pick<FixGroup, "urgency" | "servers" | "cves">, intel: CveIntel[]): CallAnswer | null =>
+  callFor({ affected: g.servers.length ? "yes" : "unknown", severity: GROUP_RATING[g.urgency], intel });
+/** The calls a proof keeps, one line for each approved group, from the evidence the match was read with. */
+export const proofCalls = (chosen: FixGroup[], intel: CveIntel[]): string[] => {
+  const by = new Map(intel.map((i) => [i.cve.toUpperCase(), i]));
+  return chosen.flatMap((g) => {
+    const answer = groupCall(g, intelOfCves(g.cves, by));
+    // The log import accepts a line of 600 characters at most: a proof this code writes must always import again.
+    return answer ? [`${g.pkg} → ${g.fixedVersion}: ${callLine(answer)}`.slice(0, 600)] : [];
+  });
+};
 
 /** The call as one plain line for a row or a log: "Patch now: why." A Defer also says when to look again. */
 export const callLine = (a: CallAnswer): string => `${CALL_WORDS[a.call]}: ${a.reason}${a.reviewDays ? ` Review within ${a.reviewDays} days.` : ""}`;

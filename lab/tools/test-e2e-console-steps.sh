@@ -50,7 +50,7 @@ case "$*" in
       *"rpm -q sudo openssl curl-minimal kernel"*)
         printf 'srv-a\tSuccess\tsudo-1.9.5p2\nopenssl-3.0.8\ncurl-minimal-8.0.1\nkernel-6.1.100\nrunning 6.1.100\n'
         printf 'srv-b\tSuccess\tsudo-1.9.5p2\nopenssl-3.0.8\ncurl-minimal-8.0.1\nkernel-6.1.100\nrunning 6.1.100\n' ;;
-      *"rpm -q rsync"*) c="$(n rsync)"; [ "$c" = 1 ] && v=3.2.3 || v=3.2.7; printf 'rsync-%s\nrsync-%s\n' "$v" "$v" ;;
+      *"rpm -q rsync"*) c="$(n rsync)"; [ "$c" -le 2 ] && v=3.2.3 || v=3.2.7; printf 'rsync-%s\nrsync-%s\n' "$v" "$v" ;;
       *"rpm -q vim-minimal bind-utils"*) c="$(n vim)"; [ "$c" = 1 ] && v=9.0.1 || v=9.0.2
         printf 'bind-utils-9.18.1\nvim-minimal-%s\nbind-utils-9.18.1\nvim-minimal-%s\n' "$v" "$v" ;;
       *"rpm -q jq"*) c="$(n jq)"; [ "$c" = 1 ] && v=1.6 || v=1.7; printf 'jq-%s\njq-%s\n' "$v" "$v" ;;
@@ -162,7 +162,7 @@ grep -q "vite --host" "$T/npx.log" && fail "the old page was started: $(cat "$T/
 ok "the console page started, the old page was never started, and the aws the script found is the fake"
 
 # Every step, in the loop's order: the console spec each step ran, as playwright was called.
-expected="people notices outcomes intake failure critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers-lab functions-lab costs patching images images trail"
+expected="people notices outcomes intake failure critical-decline critical restart fix memory pairs memory-tools scanner earned loop loop loop fleet ways ways rules s3 containers-lab functions-lab costs patching images images trail"
 actual="$(grep "^npx playwright test" "$T/npx.log" | grep "e2e/lab/" | sed -E 's#.*e2e/lab/([a-z0-9-]+)\.spec\.ts#\1#' | tr '\n' ' ' | sed 's/ $//')"
 [ "$actual" = "$expected" ] || fail "the steps did not run in the loop's order.
   expected: $expected
