@@ -311,3 +311,10 @@ test("the scan program on the server puts the CISA list first, and says rating o
   assert.match(scanCoverage(parseOss(merged)), /This is a later page of a scan/);
   assert.match(scanCoverage({ ...scan, printed: 1, counts: { distinct: 2, critical: 1, high: 0, medium: 0, low: 1, unknown: 0, withFix: 2, noFix: 0, cves: 2 } }), /All 1 rows on the CISA list/);
 });
+
+test("mergeScanPages: ordered pages with a gap are refused, so no merge speaks for rows it does not hold (Codex P2 on #608)", () => {
+  const ordered = (from: number, count: number, capped: number) =>
+    page(from, count, capped).replace("oss-digest", `oss-order cisa 250\n${from ? `oss-offset ${from}\n` : ""}oss-digest`);
+  assert.throws(() => mergeScanPages([ordered(0, 200, 250), ordered(400, 50, 0)]), /do not follow one another/);
+  assert.equal(parseOss(mergeScanPages([ordered(0, 200, 250), ordered(200, 200, 50), ordered(400, 50, 0)])).cisaFirst, 250);
+});

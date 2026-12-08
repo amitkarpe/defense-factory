@@ -191,7 +191,12 @@ export function mergeScanPages(pages: string[], ceiling: number = SCAN_ROW_CEILI
   const laterLine = /^oss-offset \d+$/m.exec(pages[0].split("\n").map((l) => l.trim()).join("\n"))?.[0];
   const order = parsed[0].laterPage ? undefined : orderOf(pages[0]);
   if (pages.length > 1 && !digest) throw new Error("A scan page names no digest of the list, so pages cannot be told to be one scan. Scan again.");
+  // Ordered pages say where they start, so a page that is missing in between is seen: only an unbroken run may speak for the list.
+  const startOf = (p: string) => Number(/^oss-offset (\d+)$/m.exec(p.split("\n").map((l) => l.trim()).join("\n"))?.[1] ?? 0);
+  let next = startOf(pages[0]);
   pages.forEach((p, i) => {
+    if (orderOf(pages[0]) && startOf(p) !== next) throw new Error("The pages of the scan do not follow one another (a page is missing or twice). Scan again.");
+    next += p.split("\n").filter((l) => l.trim().startsWith("oss-finding ")).length;
     if (orderOf(p) !== orderOf(pages[0])) throw new Error("The pages of the scan do not belong together (the order differs). Scan again.");
     if (digestOf(p) !== digest) throw new Error("The pages of the scan do not belong together (the lists differ). Scan again.");
     if (parsed[i].total !== first.total || !same(parsed[i].counts, first.counts)) throw new Error("The pages of the scan do not belong together (the totals differ). Scan again.");
