@@ -93,7 +93,12 @@ export function scoreCard(row: CardInput): CardLine[] {
 
 /** The three things one row shows, and the identity its owner is kept under. */
 export interface RowReview extends VerdictAnswer { key: string; label: string; card: CardLine[] }
-/** A row's identity: its kind and its name. A character that a key may not hold is written as its number, so two versions stay two keys. */
-export const reviewKey = (kind: "patch" | "fix" | "watch", name: string): string =>
-  `${kind}:${name.replace(/[^A-Za-z0-9._:@/+-]/g, (c) => `+${c.charCodeAt(0).toString(16)}+`)}`.slice(0, 200);
+/** A short number for a long name (FNV-1a), so two long names that start alike stay two keys. Not a secret and not a proof. */
+const shortHash = (s: string): string => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5).toString(16);
+
+/** A row's identity: its kind and its name. A character that a key may not hold is written as its number between plus signs (a plus sign too), so two versions stay two keys. */
+export const reviewKey = (kind: "patch" | "fix" | "watch", name: string): string => {
+  const key = `${kind}:${name.replace(/[^A-Za-z0-9._:@/-]/g, (c) => `+${c.charCodeAt(0).toString(16)}+`)}`;
+  return key.length <= 200 ? key : `${key.slice(0, 190)}.${shortHash(name)}`;
+};
 export const reviewOf = (key: string, label: string, row: VerdictInput & CardInput): RowReview => ({ key, label: label.slice(0, 120), ...verdictOf(row), card: scoreCard(row) });

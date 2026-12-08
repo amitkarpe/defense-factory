@@ -69,6 +69,10 @@ test("score card: always five answers, and what no data gives says not known", (
 
 test("a row key keeps two versions apart, and a broken intel item does not break the card", () => {
   assert.notEqual(reviewKey("patch", "a@1.0~rc1"), reviewKey("patch", "a@1.0^rc1"));
+  assert.notEqual(reviewKey("patch", "a~"), reviewKey("patch", "a+7e+"));
+  const long = "x".repeat(300);
+  assert.notEqual(reviewKey("patch", `${long}1`), reviewKey("patch", `${long}2`));
+  assert.equal(reviewKey("patch", `${long}1`).length <= 200, true);
   assert.match(reviewKey("patch", "a@1.0~rc1"), /^[a-z]+:[A-Za-z0-9._:@/+-]+$/);
   assert.equal(scoreCard({ answered: true, intel: [null, {}] as unknown as CveIntel[], shownOn: [] })[1].answer, NOT_KNOWN);
 });
