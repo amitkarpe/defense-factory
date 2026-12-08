@@ -543,6 +543,15 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
   delete safe.tidy;
   delete safe.containers;
   delete safe.functions;
+  // Goal Q (#594): a signed-out reader gets which CVE numbers and packages a saved note is about, never its words.
+  if (entry.note)
+    safe.note = {
+      label: '',
+      pkgs: (entry.note.pkgs ?? []).filter(isName),
+      cves: (entry.note.cves ?? []).filter(isCve),
+      parts: [],
+      trace: '',
+    };
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;

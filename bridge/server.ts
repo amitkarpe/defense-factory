@@ -13,6 +13,7 @@ import { isScan, itemsFromFindings, parseOss, SCAN_ALONE, scanCoverage } from ".
 import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAdvisory } from "../app/src/core/advisory.ts";
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
+import { NOTE_GONE, NOTE_LABEL, noteOf, type NoteRecord } from "../app/src/core/note.ts";
 import { answerInstalled, answerSilent, answersFor, readBackAgrees, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
@@ -749,7 +750,26 @@ async function explainRow(body: Record<string, unknown>) {
   // One read-only line in the log, with the reader's trace id on it (the same "AI agent" field as a notice that the reader read).
   ledger.record({ kind: "explained", mode: "LAB", who: who(), approval: APPROVAL, what: String(facts.name), outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: showUse(use) });
   log(`explain: one row read by the AI reader (${showUse(use)})${use.traceFrom === "invoke" ? " [trace id from the Runtime call's response, not from the reader]" : ""}`);
-  return { by: "reader", parts, trace: use.trace ?? "", agent: showUse(use), usage: usageOf(use) };
+  // Goal Q (#594): the bridge keeps its own copy for a while, so a person can save THIS answer and no other words.
+  const answerId = newId();
+  answered.set(answerId, { note: noteOf(facts, parts, use.trace ?? "") });
+  for (const old of [...answered.keys()].slice(0, -ANSWERS_KEPT)) answered.delete(old);
+  return { by: "reader", parts, trace: use.trace ?? "", agent: showUse(use), usage: usageOf(use), answerId };
+}
+
+/** The last Explain answers, in memory only: after a restart a person asks again. `saved`: the log line, once. */
+const ANSWERS_KEPT = 50;
+const answered = new Map<string, { note: NoteRecord; saved?: string }>();
+
+/** A person saves one Explain answer as a note in the log. The AI writes nothing: this runs only on a person's request. */
+function saveNote(body: Record<string, unknown>) {
+  const kept = answered.get(String(body.answerId ?? ""));
+  if (!kept) throw new Refusal(404, NOTE_GONE);
+  if (!kept.saved) {
+    kept.saved = ledger.record({ kind: "note", mode: "LAB", who: who(), approval: APPROVAL, what: kept.note.label, note: kept.note, outcome: `${NOTE_LABEL}. A person saved it. Nothing was sent to a server.` }).id;
+    log("note: one Explain answer saved by a person");
+  }
+  return { ok: true, entryId: kept.saved };
 }
 
 const proofOf = (entryId: string) => ledger.readAll().find((e) => e.id === entryId)?.proof;
@@ -1334,6 +1354,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // A scanned PDF (Goal 18): text recognition on this Mac. It reads only, and nothing leaves the Mac.
     if (path === "/api/scan") { try { const r = await readScan(body); log(`scan read: ${r.pages} page${r.pages === 1 ? "" : "s"}, ${r.text.length} characters, ${r.seconds} s`); return r; } catch (e) { if (e instanceof OcrRefusal) throw new Refusal(e.status, e.message); throw e; } }
     if (path === "/api/explain") return explainRow(body);
+    if (path === "/api/notes/save") return saveNote(body);
     if (path === "/api/match") return doMatch(body.files as { name: string; text: string }[], fromPage(body.problems, 300), fromPage(body.names, 120), body.readOnly === true, body.recordOnly === true);
     if (path === "/api/runs") return startRun(body);
     if (path === "/api/decline") return decline(body);

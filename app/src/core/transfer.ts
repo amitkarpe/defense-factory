@@ -1,6 +1,7 @@
 // Ask the memory, and move it. The memory is the log: a search over its lines, and one file to carry it
 // to another Mac. Pure: no network, no file system. An imported file is untrusted input.
 
+import { NOTE_LABEL, readNote } from "./note.ts";
 import type { EntryKind, LedgerEntry } from "./ledger.ts";
 
 // ---------- search ----------
@@ -24,6 +25,9 @@ function textOf(e: LedgerEntry): string {
   for (const r of e.proof?.results ?? []) parts.push(r.server, r.pkg, r.status, ...(r.cves ?? []));
   for (const l of e.proof?.leftOut ?? []) parts.push(l.kind, l.what, ...l.servers, ...l.cves);
   parts.push(...(e.proof?.plan.files ?? []));
+  // Goal Q (#594): a saved note and a deferral are found by their CVE numbers and packages, like a fix or a decline.
+  if (e.note) parts.push(NOTE_LABEL, e.note.label, ...(e.note.pkgs ?? []), ...(e.note.cves ?? []), ...(e.note.parts ?? []).flatMap((p) => (p.lines ?? []).map((l) => l.text)));
+  if (e.deferral) parts.push(e.deferral.label ?? "", e.deferral.key ?? "", ...(e.deferral.evidence?.intel ?? []).map((i) => i.cve));
   return parts.join(" ").toLowerCase();
 }
 
@@ -53,7 +57,7 @@ export const EXPORT_FORMAT = "defense-factory-memory";
 export const MAX_IMPORT_ENTRIES = 5000;
 // "owner-set" (Goal P) is not imported either: the name is from this Mac's people list.
 // "deferred" and "deferral-ended" (Goal I) are not imported, like "fleet-setting": a deferral is one console's own decision, and a copy on another Mac would stand there with no way to end it (Codex P2 on #557).
-const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "container-proposal", "function-check", "function-fix", "approved-1", "replied", "promoted", "demoted", "explained"];
+const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "container-proposal", "function-check", "function-fix", "approved-1", "replied", "promoted", "demoted", "explained", "note"];
 const OUTCOMES = ["fix", "hosted", "not-ours", "person", "safe", "handled"];
 
 export interface MemoryFile { format: typeof EXPORT_FORMAT; version: 1; exportedAt: string; entries: LedgerEntry[] }
@@ -109,13 +113,16 @@ export function readImport(data: unknown, have: Set<string>, now = new Date()): 
       && isText(e.who, 200) && isText(e.what, 2000) && isText(e.outcome, 2000) && (e.approval === undefined || e.approval === "HUMAN" || e.approval === "TEST")
       && (e.agent === undefined || isText(e.agent, 200)) && (e.notice === undefined || isText(e.notice, 80));
     if (!ok) { refused += 1; continue; }
+    // A note is only its checked fields; a "note" line without a usable one is refused, never kept as an empty note.
+    const note = e.kind === "note" ? readNote(e.note) : null;
+    if (e.kind === "note" && !note) { refused += 1; continue; }
     const id = e.id as string;
     if (have.has(id) || seen.has(id)) { skipped += 1; continue; }
     seen.add(id);
     add.push({ id, at: e.at as string, kind: e.kind as EntryKind, mode: "LAB", who: e.who as string, what: e.what as string, outcome: e.outcome as string,
       ...(e.approval ? { approval: e.approval as LedgerEntry["approval"] } : {}), ...(e.agent ? { agent: e.agent as string } : {}), ...(e.notice ? { notice: e.notice as string } : {}),
       ...(proofOk(e.proof) ? { proof: e.proof as LedgerEntry["proof"] } : {}), ...(answersOk(e.answers) ? { answers: e.answers as LedgerEntry["answers"] } : {}),
-      imported: now.toISOString() });
+      ...(note ? { note } : {}), imported: now.toISOString() });
   }
   return { add, skipped, refused, problem: "" };
 }

@@ -170,6 +170,8 @@ export interface AiExplanation {
   by: typeof BY_AI;
   parts: SourcedPart[];
   trace: string;
+  /** Goal Q (#594): names the bridge's own copy of this answer, so a person can save it as a note. */
+  answerId?: string;
   /** What the call used: the model, the tokens and the seconds the console waited. Absent when the bridge did not say (no footer then). */
   usage?: AiUsage;
 }

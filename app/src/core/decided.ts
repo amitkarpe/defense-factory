@@ -4,12 +4,14 @@
 
 import { dayText } from "./intel.ts";
 import type { LedgerEntry } from "./ledger.ts";
+import { NOTE_LABEL } from "./note.ts";
 
-export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred";
+export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note";
 
 export const DECIDED_WORDS: Record<DecidedKind, string> = {
   fixed: "Fixed", "rolled-back": "Fixed, then rolled back", "not-fixed": "A fix did not complete", skipped: "Left out of a fix",
   declined: "Declined", hosted: "Hosted, no action", "not-ours": "Not ours", deferred: "Deferred",
+  note: `Note (${NOTE_LABEL})`,
 };
 
 /** One earlier decision, and the line of the log that holds it. */
@@ -65,6 +67,8 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
     } else if (e.kind === "hosted" || e.kind === "not-ours") {
       const rows = (e.notice ? drops.get(e.notice)?.answers ?? [] : []).flatMap((a) => a.rows ?? []).filter((r) => r.outcome === e.kind && !r.seen?.confirmed); // a row confirmed earlier keeps its own line
       for (const r of rows) add(e.kind, [r.name], upper(r.cves));
+    } else if (e.kind === "note" && e.note) {
+      add("note", e.note.pkgs ?? [], upper(e.note.cves));
     } else if (e.kind === "deferred" && e.deferral) {
       const d = e.deferral;
       const gone = ended.get(d.id);

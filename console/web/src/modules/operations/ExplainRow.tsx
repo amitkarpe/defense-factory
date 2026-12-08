@@ -10,6 +10,7 @@ import type { Decided } from '../../../../contract/decided.ts';
 import { AiPanel, Drawer, ReadingPanel, ReviewList, SeenBefore } from '../../kernel/ui/index.ts';
 import { DeferPanel } from './DeferPanel.tsx';
 import { ListenPanel } from './ListenPanel.tsx';
+import { noteSaver } from './api.ts';
 import { confirmed, type Answered, type RowDefer } from './facts.ts';
 
 export function ExplainRow({
@@ -78,7 +79,7 @@ export function ExplainRow({
       {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (
-        <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />
+        <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} onSave={noteSaver(done, kit)} />
       )}
       {kit.mode !== 'LIVE' && <AiPanel sample busy={false} answer={null} why="" onAsk={() => undefined} />}
     </Drawer>

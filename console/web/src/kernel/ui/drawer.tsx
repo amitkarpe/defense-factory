@@ -136,10 +136,25 @@ export function AiPanel(props: {
   } | null;
   why: string;
   onAsk(): void;
+  /** Goal Q (#594): keep this answer as a note. Absent: it cannot be saved here. */
+  onSave?(): Promise<void>;
   /** The sample page (MOCK): the button is here so a person finds it, and it says honestly that no AI model is connected. */
   sample?: boolean;
 }) {
   const [pressed, setPressed] = useState(false);
+  // Goal Q: what became of "Save as note", for the answer it was pressed on.
+  const [kept, setKept] = useState<{ answer: unknown; words: string; done: boolean } | null>(null);
+  const mine = kept && kept.answer === props.answer ? kept : null;
+  const save = async () => {
+    const answer = props.answer;
+    setKept({ answer, words: 'Saving…', done: true });
+    try {
+      await props.onSave!();
+      setKept({ answer, words: 'Saved as a note: AI answer, not checked.', done: true });
+    } catch (e) {
+      setKept({ answer, words: `Not saved: ${(e as Error).message}`, done: false });
+    }
+  };
   const why =
     props.why ||
     (props.sample && pressed
@@ -187,6 +202,14 @@ export function AiPanel(props: {
             <p data-part="ai-usage" className="mt-1 text-xs text-muted-foreground">
               {showAiUsage(props.answer.usage)}
             </p>
+          )}
+          {props.onSave && (
+            <div data-part="ai-save" className="mt-2 flex flex-wrap items-center gap-3">
+              <Button onClick={() => void save()} disabled={!!mine?.done}>
+                Save as note
+              </Button>
+              {mine && <span role="status">{mine.words}</span>}
+            </div>
           )}
         </div>
       )}
