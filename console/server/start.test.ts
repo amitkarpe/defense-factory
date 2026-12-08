@@ -17,6 +17,7 @@ import { OVERVIEW_ACTIONS } from './modules/overview/index.ts';
 import { PEOPLE_ACTIONS } from './modules/people/index.ts';
 import { PROFILE_ACTIONS } from './modules/profile/index.ts';
 import { deferralsModule } from './modules/deferrals/index.ts';
+import { ownersModule } from './modules/owners/index.ts';
 import { estateModule } from './modules/estate/index.ts';
 import { viewsModule } from './modules/views/index.ts';
 import { tempFolder } from './test/store.ts';
@@ -102,6 +103,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       ...viewsModule.actions,
       ...estateModule.actions,
       ...deferralsModule.actions,
+      ...ownersModule.actions,
     },
     modules: [
       'audit',
@@ -114,6 +116,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       'views',
       'estate',
       'deferrals',
+      'owners',
     ],
     people: SAMPLE_PEOPLE,
     signedIn: false,

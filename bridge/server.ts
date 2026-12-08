@@ -21,6 +21,7 @@ import type { FixGroup, MatchResult } from "../app/src/core/match.ts";
 import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts";
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { ENDED_ALREADY, endedIn, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
+import { NOT_ON_LIST, ownersIn, parseOwner } from "../app/src/core/owner.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { EXPOSURE_LIMITS } from "../app/src/core/exposure.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, listenersNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
@@ -504,6 +505,22 @@ function deferralRecord(body: unknown) {
   const line = ledger.record({ kind: "deferred", mode: "LAB", who: who(), approval: APPROVAL, what: r.label, deferral,
     outcome: `A person decided to wait on this row until ${deferral.until.slice(0, 10)}. The finding stays open. Nothing was sent or changed on a server.` });
   return { ok: true, deferral: { ...deferral, who: line.who, at: line.at } };
+}
+
+/**
+ * A person picks the owner of one row from the people list (Goal P, #593). One line in the log; nothing runs, nothing is
+ * approved and no call or verdict changes. The same name again is an answer, not a second line.
+ */
+async function ownerSet(body: unknown) {
+  const parsed = parseOwner(body);
+  if (!parsed.ok) throw new Refusal(400, parsed.message);
+  const note = parsed.value;
+  if (note.owner && !findPerson((await loadPeople()).people, note.owner)) throw new Refusal(400, NOT_ON_LIST);
+  const kept = ownersIn(ledger.readAll().filter((e) => e.mode === "LAB")).get(note.key);
+  if (kept && kept.owner === note.owner) return { ok: true, owner: kept };
+  const line = ledger.record({ kind: "owner-set", mode: "LAB", who: who(), approval: APPROVAL, what: note.label, owner: note,
+    outcome: `${note.owner ? `A person picked ${note.owner} as the owner of this row.` : "A person took the owner off this row."} Nothing was sent or changed on a server.` });
+  return { ok: true, owner: { ...note, who: line.who, at: line.at } };
 }
 
 /** A person ends a deferral before its day. One line; the row is read again by the call rule. */
@@ -1299,6 +1316,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/replied") return replied(body);
     if (path === "/api/deferrals/record") return deferralRecord(body);
     if (path === "/api/deferrals/end") return deferralEnd(body);
+    if (path === "/api/owners/set") return ownerSet(body);
     if (path === "/api/fleet") return setFleet(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);
