@@ -415,10 +415,10 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   await shot(page, 'functions-after-check-light');
 });
 
-// A second approval that fails turns the critical fix's first row into "Did not start", and its badge is red, not green
-// (Codex P2 on #454, second strike: one rule gives the row its words and its colour).
+// One rule gives the critical fix's first row its words and its colour (Codex P2 on #454, second strike): a declined
+// fix reads "Declined" in amber, also after a later second approval is refused (Goal O, #592).
 // This test runs before the one that really fixes the example: that fix changes the sample servers for later tests.
-test('M5: a failed second approval turns the first row red: "Did not start", not "done"', async ({
+test('M5: a declined critical fix: the first row says "Declined", and a later second approval starts nothing', async ({
   page,
   request,
 }) => {
@@ -493,13 +493,13 @@ test('M5: a failed second approval turns the first row red: "Did not start", not
   });
   expect(decided.body.command?.state, 'the second approval did not start the fix').toBe('failed');
 
-  // The first row follows: the words and the colour both say it did not start.
+  // The first row follows the decline (Goal O, #592): it no longer waits, and the later refused try does not hide it.
   await page.reload();
   await as(page, manager);
-  const failedRow = page.locator(`[data-row="${waiting!.id}"]`);
-  await expect(failedRow).toContainText('Did not start');
-  await expect(failedRow.locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'danger');
-  await expect(failedRow).not.toContainText('Started on the bridge');
+  const firstRow = page.locator(`[data-row="${waiting!.id}"]`);
+  await expect(firstRow).toContainText('Declined');
+  await expect(firstRow.locator('[data-part="badge"]')).toHaveAttribute('data-badge-tone', 'warn');
+  await expect(firstRow).not.toContainText('Started on the bridge');
 });
 
 // G42 slice 4.4 (Issue #406, ADR 0010): a restart approval outside the window says the window words, and its reason

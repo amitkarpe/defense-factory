@@ -47,7 +47,13 @@ const WHERE: Record<string, string> = {
 const whereIs = (r: OperationRow): string =>
   r.state === 'done' ? (WHERE[r.action] ?? 'The result is in Audit.') : '';
 
-const TONES: Record<string, Tone> = { asked: 'warn', done: 'ok', failed: 'danger', unknown: 'danger' };
+const TONES: Record<string, Tone> = {
+  asked: 'warn',
+  done: 'ok',
+  failed: 'danger',
+  unknown: 'danger',
+  declined: 'warn',
+};
 /** The restart gate's words for an approval (Goal 42, slice 4.4: ADR 0010). Empty unless the request itself says it
  * restarts a server and the saved window is closed now. A notice fix has no `restart`: the old action stays. */
 const windowGate = (row: OperationRow): string =>

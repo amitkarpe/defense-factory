@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { CARDS } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, person, server } from '../../test/app.ts';
-import { operationRows } from './commands.ts';
+import { operationRows, secondOutcomes } from './commands.ts';
 import type { RequestView } from '../../kernel/journal.ts';
 import { operationsModule } from './index.ts';
 
@@ -150,4 +150,64 @@ test('two requests with the same target but another input are not marked as repl
     req('a', 1, { pendingId: 'one' }),
   ]);
   assert.match(same[1].said ?? '', /newer request already does this/);
+});
+
+// Goal O (#592): the first row of a critical fix must not keep waiting after the second approval was declined.
+test('a declined second approval ends the first row; a started fix stays started', () => {
+  const req = (id: string, state: string, result: unknown, input: unknown): RequestView => ({
+    id,
+    seq: 1,
+    target: 'critical fix',
+    state: state as RequestView['state'],
+    askedBy: 'A',
+    askedAt: '2026-12-08T10:00:00Z',
+    decidedBy: null,
+    result,
+    input,
+  });
+  const first = req('first', 'done', { pendingId: 'p1' }, {});
+  const row = (seconds: RequestView[], declines: RequestView[]) =>
+    operationRows('operations.fix-run', [first], null, secondOutcomes(seconds, declines))[0];
+  // Without a decline, a second approval that failed still turns the first row to "Did not start".
+  assert.equal(row([req('f', 'failed', null, { pendingId: 'p1' })], []).stateText, 'Did not start');
+  const decline = (state: string) => req('d', state, null, { pendingId: 'p1' });
+  assert.equal(row([], [decline('asked')]).stateText, 'Waits for a second manager');
+  assert.equal(row([], [decline('failed')]).stateText, 'Waits for a second manager');
+  assert.deepEqual(
+    [row([], [decline('done')]).state, row([], [decline('done')]).stateText],
+    ['declined', 'Declined'],
+  );
+  assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
+  // A later refused duplicate (newest first, as the journal lists them) does not hide an unknown or running result.
+  for (const state of ['unknown', 'started', 'approved']) {
+    const history = ['failed', state].map((s) => req(s, s, null, { pendingId: 'p1' }));
+    assert.equal(row(history, [decline('done')]).state, state);
+  }
+  // A fix that started, runs, or has an unknown result is never hidden behind "Declined".
+  for (const state of ['done', 'unknown', 'started', 'approved']) {
+    assert.equal(row([req('s', state, null, { pendingId: 'p1' })], [decline('done')]).state, state);
+  }
+});
+
+test('a declined row offers no second approval and does not replace an older waiting request', () => {
+  const req = (id: string, seq: number, state: string, result: unknown): RequestView => ({
+    id,
+    seq,
+    target: 'critical fix',
+    state: state as RequestView['state'],
+    askedBy: 'A',
+    askedAt: '2026-12-08T10:00:00Z',
+    decidedBy: null,
+    result,
+    input: {},
+  });
+  const [newer, older] = operationRows(
+    'operations.fix-run',
+    [req('new', 2, 'done', { pendingId: 'p1' }), req('old', 1, 'asked', null)],
+    null,
+    new Map([['p1', 'declined']]),
+  );
+  assert.equal(newer.state, 'declined');
+  assert.equal(newer.pendingId, undefined);
+  assert.equal(older.said, undefined);
 });

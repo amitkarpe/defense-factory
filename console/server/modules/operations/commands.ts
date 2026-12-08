@@ -221,6 +221,7 @@ const STATES: Record<string, string> = {
   done: 'Started on the bridge',
   failed: 'Did not start',
   unknown: 'Result not known',
+  declined: 'Declined',
 };
 /** The job a change started, or the words of its refusal. */
 const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'said'> => {
@@ -252,14 +253,27 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
 
 /** The state of the decided second approval of each critical fix, by the fix's pending id. That fix's first row takes
  * this state (and the words that go with it) from here and nowhere else. A fix that was started stays started: a later
- * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it. */
-export const secondOutcomes = (requests: RequestView[]): Map<string, string> => {
+ * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it.
+ * A decline of the second approval that was carried out ends the first row as "Declined" (Goal O, #592). */
+export const secondOutcomes = (
+  requests: RequestView[],
+  declines: RequestView[] = [],
+): Map<string, string> => {
   const outcomes = new Map<string, string>();
   for (const r of [...requests].reverse()) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
     if (typeof pendingId !== 'string' || r.state === 'asked') continue;
-    if (outcomes.get(pendingId) === 'done') continue;
+    const had = outcomes.get(pendingId);
+    // A later refused duplicate never hides a started, running or unknown result.
+    if (had === 'done' || (had && had !== 'failed' && r.state === 'failed')) continue;
     outcomes.set(pendingId, r.state);
+  }
+  for (const r of declines) {
+    const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
+    if (typeof pendingId !== 'string' || r.state !== 'done') continue;
+    // Only a fix that did not start can read "Declined": a started, running or unknown result keeps its own words.
+    const second = outcomes.get(pendingId);
+    if (second === undefined || second === 'failed') outcomes.set(pendingId, 'declined');
   }
   return outcomes;
 };
@@ -301,8 +315,10 @@ export const operationRows = (
     window,
     ...restarts(action, r.input),
     ...outcome(r),
-    // A fix that was started waits for no one: its row offers no second approval again.
-    ...(pendingOf(r) && seconds.get(pendingOf(r)!) === 'done' ? { pendingId: undefined } : {}),
+    // A fix that was started or declined waits for no one: its row offers no second approval again.
+    ...(pendingOf(r) && ['done', 'declined'].includes(seconds.get(pendingOf(r)!) ?? '')
+      ? { pendingId: undefined }
+      : {}),
   }));
   // Every row that did not run says why, in plain words (Goal N, #577): the bridge's own words when it gave them; a
   // request that waits while a newer one for the same change exists says so; a refusal with no words says that.
@@ -315,7 +331,9 @@ export const operationRows = (
         // The same change means the same input too: two critical fixes share one target but are different fixes.
         JSON.stringify(o.input) === JSON.stringify(requests[i].input) &&
         o.seq > requests[i].seq &&
-        rows[j].state !== 'failed',
+        // A newer request that failed or was declined will not run, so it must not send anyone away from this one.
+        rows[j].state !== 'failed' &&
+        rows[j].state !== 'declined',
     );
     if (row.state === 'asked')
       return newer ? { ...row, said: 'A newer request already does this. Decide that one.' } : row;
