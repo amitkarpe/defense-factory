@@ -336,11 +336,11 @@ Resources:
       UpdateMethod: NewVersion
       Content:
         schemaVersion: "2.2"
-        description: Scans this server with Trivy (open source) and prints one line for each asked CVE that is open here (with no CVE asked, every finding of every rating, with or without a fix, most severe first, 200 rows a page). Changes no package.
+        description: Scans this server with Trivy (open source) and prints one line for each asked CVE that is open here (with no CVE asked, every finding of every rating, with or without a fix, those on the CISA list first, then most severe first, 200 rows a page). Changes no package.
         parameters:
           Cves:
             type: String
-            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding of every rating, with or without a fixed version (critical first, then high and not rated, medium, low; with a fix before without in a rating), 200 rows a page."
+            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding of every rating, with or without a fixed version (those on the CISA list first, then critical, then high and not rated, medium, low; with a fix before without in a rating), 200 rows a page."
             default: ""
             # Only letters, digits, space and minus: safe inside the quotes below. (A pattern that counts each CVE number is too big for the agent's regular-expression engine.)
             allowedPattern: "^[A-Za-z0-9 -]*$"
@@ -366,9 +366,14 @@ Resources:
                     tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
                   fi
                 - $t/trivy rootfs --cache-dir $t/cache --scanners vuln --pkg-types os --skip-dirs /proc,/sys,/dev,/run,/var/lib/defense-factory --format json --quiet -o $t/last.json / >$t/last.log 2>&1 || { echo "oss-error scan $(tail -c 300 $t/last.log | tr '\n' ' ')"; exit 1; }
+                # Goal R (#605): the public CISA list of flaws that attackers use, so such a flaw is never past the page cut. A failed read is no error: the answer then says its order.
+                - |
+                  if [ -z "{{ Cves }}" ] && ! find $t/kev.json -mmin -60 2>/dev/null | grep -q .; then
+                    curl -fsSL --retry 2 --max-time 60 -o $t/kev.new https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json && mv -f $t/kev.new $t/kev.json || rm -f $t/kev.new
+                  fi
                 - |
                   python3 - "{{ Cves }}" "{{ Offset }}" <<'PY'
-                  import hashlib, json, sys
+                  import hashlib, json, os, sys, time
                   want = set(sys.argv[1].split())
                   offset = int(sys.argv[2])
                   data = json.load(open("/var/lib/defense-factory/trivy/last.json"))
@@ -396,7 +401,18 @@ Resources:
                       pick = [line(v) for v in vulns]
                       # A rating the scanner did not give (UNKNOWN) ranks with HIGH: the console treats it as high, so it must never fall to the end of a capped list.
                       rank = {"CRITICAL": 0, "HIGH": 1, "UNKNOWN": 1, "MEDIUM": 2, "LOW": 3}
-                      rows = sorted(set(pick), key=lambda x: (rank.get(x[2], 1), x[5] == "-", x[1], x[3], x))  # the whole row last: the same order on every page run
+                      # The CISA list, only when it is at most a day old and long enough to be the whole list.
+                      kev = set()
+                      try:
+                          path = "/var/lib/defense-factory/trivy/kev.json"
+                          if time.time() - os.path.getmtime(path) < 86400:
+                              kev = {v["cveID"] for v in json.load(open(path))["vulnerabilities"]}
+                      except Exception:
+                          kev = set()
+                      if len(kev) < 500:
+                          kev = set()
+                      rows = sorted(set(pick), key=lambda x: (x[1] not in kev, rank.get(x[2], 1), x[5] == "-", x[1], x[3], x))  # the whole row last: the same order on every page run
+                      print("oss-order", "cisa %d" % sum(1 for r in rows if r[1] in kev) if kev else "rating")
                       # A page is only one part of the list: every page names the whole list by this digest, so the merge can refuse pages of two scans.
                       print("oss-digest", hashlib.sha256("\n".join(" ".join(r) for r in rows).encode()).hexdigest()[:32])
                       rows = rows[offset:]

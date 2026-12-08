@@ -47,6 +47,7 @@ import { namedActions, READER, Refusal } from '../../kernel/auth.ts';
 import { MAIL_NAME, type MailPart, type MailRead, type MailFolder } from '../../../contract/notice.ts';
 import { callFor, groupCall, type CallAnswer } from '../../../../app/src/core/call.ts';
 import { intelOfCves, readIntelList, type CveIntel } from '../../../../app/src/core/intel.ts';
+import { leftOut, leftOutWords, ratingRank, riskFirst } from '../../../../app/src/core/risk.ts';
 import { sampleIntel } from '../../../../app/src/core/intelsample.ts';
 import { answersFor, countOutcomes, replyFor, type NoticeAnswer } from '../../../../app/src/core/notice.ts';
 import { sampleHandled } from '../../../../app/src/core/memory.ts';
@@ -110,16 +111,17 @@ const rowOf = (
   });
   // Goal H (#551): a finding with no fixed version gets the call "No fix yet: watch", most severe first. It is never a patch to apply.
   // An unknown rating counts as High (the call rule never defers it), so it sorts with High.
-  const sevRank = (s?: string): number =>
-    ({ critical: 0, high: 1, unknown: 1, medium: 2, low: 3 })[s ?? 'unknown'] ?? 1;
-  const unfixed = needs
+  const byName = needs
     .filter((p) => p.noFix)
     .sort(
       (a, b) =>
-        sevRank(a.severity) - sevRank(b.severity) ||
+        ratingRank(a.severity) - ratingRank(b.severity) ||
         a.pkg.localeCompare(b.pkg) ||
         a.server.localeCompare(b.server),
     );
+  // Goal R (#605): the list is cut at WATCH_MAX, so what attackers are known to use comes before the rating.
+  const watchIntel = intelOf([...new Set(byName.flatMap((p) => p.cves))]);
+  const unfixed = riskFirst(byName, (p) => p.cves, watchIntel, (p) => ratingRank(p.severity));
   const watch: NoticeWatch[] = unfixed.slice(0, WATCH_MAX).map((p) => {
     const intel = intelOf(p.cves);
     const severity = p.severity ?? 'unknown';
@@ -155,7 +157,15 @@ const rowOf = (
     problems,
     person,
     ...(watch.length
-      ? { watch, ...(unfixed.length > watch.length ? { watchTotal: unfixed.length } : {}) }
+      ? {
+          watch,
+          ...(unfixed.length > watch.length
+            ? {
+                watchTotal: unfixed.length,
+                watchLeft: leftOutWords(leftOut(unfixed.slice(WATCH_MAX), (p) => p.cves, watchIntel)),
+              }
+            : {}),
+        }
       : {}),
   };
 };

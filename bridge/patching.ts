@@ -7,6 +7,7 @@ import { mergeMissing, nextDue, patchOutcome, patchSetText, patchSummary, readPa
   type MissingPatch, type PatchProof, type PatchResult, type PatchState } from "../app/src/core/patching.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
 import { readIntel } from "./intel.ts";
+import { leftOut, ratingRank, riskFirst } from "../app/src/core/risk.ts";
 import { REGION, checkAccount, clean, instances, missingPatches, patchSchedule, patchStates, runPatchBaseline, type Instance } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import { plural } from "../app/src/core/plural.ts";
@@ -65,12 +66,18 @@ export async function patchingNow() {
   const lastInstall = lines.find((e) => e.kind === "patched" && e.patch);
   const scanTimes = [lines.find((e) => e.kind === "patch-scan")?.at, schedule?.lastRun, ...servers.filter((s) => s.operation === "Scan").map((s) => s.at)]
     .filter((t): t is string => !!t && !Number.isNaN(Date.parse(t))).sort();
-  // Goal G M1: exploit intel for the CVE numbers of the shown patches (a separate list: MissingPatch feeds the patch-set digest and stays as it was).
-  const shown = missing.slice(0, SHOWN);
-  const { intel, sources: intelSources } = await readIntel(shown.flatMap((m) => m.cves));
+  // Goal G M1: exploit intel for the CVE numbers (a separate list: MissingPatch feeds the patch-set digest and stays as it was).
+  // Goal R (#605): it is read for EVERY missing patch first, so the cut to SHOWN keeps what attackers are known to use.
+  const all = await readIntel(missing.flatMap((m) => m.cves));
+  const ordered = riskFirst(missing, (m) => m.cves, all.intel, (m) => ratingRank(m.severity));
+  const shown = ordered.slice(0, SHOWN);
+  const left = ordered.length > shown.length ? leftOut(ordered.slice(SHOWN), (m) => m.cves, all.intel) : undefined;
+  // One read answers at most 3000 numbers for EPSS: past that, the shown patches get their own read, so a shown row keeps its score.
+  const onPage = new Set(shown.flatMap((m) => m.cves.map((c) => c.toUpperCase())));
+  const { intel, sources: intelSources } = all.tooMany.length ? await readIntel([...onPage]) : { ...all, intel: all.intel.filter((i) => onPage.has(i.cve)) };
   const running = [...jobs.entries()].find(([, j]) => j.state === "running");
   return {
-    servers, missing: shown, intel, intelSources, scope: { account: "lab", region: REGION }, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
+    servers, missing: shown, ...(left ? { left } : {}), intel, intelSources, scope: { account: "lab", region: REGION }, patches: missing.length, set: digest(missing), summary: patchSummary(servers),
     schedule, lastScanAt: scanTimes.at(-1), lastInstallAt: lastInstall?.patch?.finishedAt, lastProof: lastInstall?.patch,
     due: nextDue(lastInstall?.patch?.finishedAt),
     ...(running ? { job: { id: running[0], kind: running[1].kind } } : {}),

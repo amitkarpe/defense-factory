@@ -46,7 +46,7 @@ export const callLine = (a: CallAnswer): string => `${CALL_WORDS[a.call]}: ${a.r
 /** Said on the page and in the release: what the call does NOT cover (Pro review of #545). */
 export const CALL_LIMITS = "Network exposure not assessed. Installed here; affected version not confirmed. Prioritising only: a deferred row stays an open finding.";
 /** Calls are made only for the rows named here; omitted findings are never counted as deferred or resolved. */
-export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows), scanner findings of every rating, with or without a fixed version (at most 2,000 rows; the scan page says how many it leaves out), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
+export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows, those on the CISA list first, then by EPSS), scanner findings of every rating, with or without a fixed version (at most 2,000 rows; the scan page says how many it leaves out), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
 
 const HIGH = /^(critical|high|important)$/i;
 /** The ratings a source gives that mean something. Any other word ("Unspecified", "UNTRIAGED", "N/A") is no rating. */

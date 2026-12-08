@@ -2,6 +2,7 @@
 // 1 Inbox, 2 Decide, 3 Bundle the "Patch now" rows into ONE approval request, 4 the Approver decides in Approvals, the
 // install runs and is checked again, and the proof is in Audit, 5 Summary. Nothing here is a new rule: the ask is the
 // Patching page's own, the deferral is the Deferral panel's own, and the Approver's decision is made in Approvals.
+import { leftOutWords } from '../../../../../app/src/core/risk.ts';
 import { useEffect, useState } from 'react';
 import { DEFER_DEFAULT_DAYS, DEFER_MAX_DAYS } from '../../../../contract/deferrals.ts';
 import type { OperationRow, Patching } from '../../../../contract/operations.ts';
@@ -239,7 +240,12 @@ export function TodayView({ kit }: { kit: ViewKit }) {
               {inbox!.unlisted > 0 && (
                 <Lines
                   label="More patches"
-                  lines={[{ id: 'more', text: `…and ${inbox!.unlisted} more, not listed here.` }]}
+                  lines={[
+                    {
+                      id: 'more',
+                      text: `…and ${inbox!.unlisted} more, not listed here.${inbox!.patching.left ? ` ${leftOutWords(inbox!.patching.left)}` : ''}`,
+                    },
+                  ]}
                 />
               )}
             </Panel>
