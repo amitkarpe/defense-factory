@@ -178,7 +178,10 @@ test('a declined second approval ends the first row; a started fix stays started
     ['declined', 'Declined'],
   );
   assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
-  assert.equal(row([req('s', 'done', null, { pendingId: 'p1' })], [decline('done')]).state, 'done');
+  // A fix that started, runs, or has an unknown result is never hidden behind "Declined".
+  for (const state of ['done', 'unknown', 'started', 'approved']) {
+    assert.equal(row([req('s', state, null, { pendingId: 'p1' })], [decline('done')]).state, state);
+  }
 });
 
 test('a declined row offers no second approval and does not replace an older waiting request', () => {

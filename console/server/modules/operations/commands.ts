@@ -269,7 +269,9 @@ export const secondOutcomes = (
   for (const r of declines) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
     if (typeof pendingId !== 'string' || r.state !== 'done') continue;
-    if (outcomes.get(pendingId) !== 'done') outcomes.set(pendingId, 'declined');
+    // Only a fix that did not start can read "Declined": a started, running or unknown result keeps its own words.
+    const second = outcomes.get(pendingId);
+    if (second === undefined || second === 'failed') outcomes.set(pendingId, 'declined');
   }
   return outcomes;
 };

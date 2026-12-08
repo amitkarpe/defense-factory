@@ -415,8 +415,8 @@ test('M5: ops checks and asks (patching, image, costs, functions); a manager who
   await shot(page, 'functions-after-check-light');
 });
 
-// A second approval that fails turns the critical fix's first row into "Did not start", and its badge is red, not green
-// (Codex P2 on #454, second strike: one rule gives the row its words and its colour).
+// One rule gives the critical fix's first row its words and its colour (Codex P2 on #454, second strike): a declined
+// fix reads "Declined" in amber, also after a later second approval is refused (Goal O, #592).
 // This test runs before the one that really fixes the example: that fix changes the sample servers for later tests.
 test('M5: a declined critical fix: the first row says "Declined", and a later second approval starts nothing', async ({
   page,
