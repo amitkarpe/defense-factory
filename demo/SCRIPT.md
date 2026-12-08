@@ -1,6 +1,6 @@
 # Defense Factory: the 10-minute demo for the Ops department
 
-**Private.** This stays in the repository. It uses **sample data only** (the console in MOCK): invented servers and functions, nothing real runs, no AWS, no login, nothing leaves the Mac. No video is made (a video is public output and needs Amit's word).
+This script uses **sample data only** (the console in MOCK): invented servers and functions, nothing real runs, no AWS, no login, nothing leaves the Mac. No video is made (a video is public output and needs Amit's word).
 
 ## Before you start (1 minute)
 

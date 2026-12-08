@@ -7,7 +7,7 @@ Reconciled17Nov2026,10:27SGT from Claude's verified local guide844805f. Commands
 | Question | Answer |
 |---|---|
 | What runs | The **console**: a Node server (Hono) plus a Vite page. Mode **MOCK** (sample data, no AWS, no bridge) unless you ask for LIVE |
-| Where the code is | `origin/main` of `amitkarpe/defense-factory` (private). Work on a **git worktree of your own**, never in another session's checkout |
+| Where the code is | `origin/main` of `amitkarpe/defense-factory` (public). Work on a **git worktree of your own**, never in another session's checkout |
 | System | This Mac only. Everything binds to loopback `127.0.0.1`. Node `v26.12.1` (runs `.ts` files directly; no build step for the server). npm |
 | URL of the page | **http://127.0.0.1:4400/** (MOCK and LIVE use the same page port) |
 | URL of the console server (API) | **http://127.0.0.1:4408/** (for example `/v1/meta`) |
