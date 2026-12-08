@@ -71,6 +71,8 @@ export function proofFields(p: Proof): { label: string; value: string }[] {
     { label: 'Advisory', value: p.plan.files.join(', ') },
     ...batchFields(p),
     ...serverChanges(p),
+    // Goal O, milestone 3: what the tool said about each group when it was recorded, not what it would say today.
+    ...(p.calls ?? []).map((c, i) => ({ label: `Call when recorded ${i + 1}`, value: c })),
     ...(p.approver
       ? [{ label: p.secondApprover ? 'First approval' : 'Approved by', value: p.approver }]
       : []),

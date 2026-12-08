@@ -46,6 +46,8 @@ import { hooks } from "./autohooks.ts";
 import { autoPick, autoWhy, startsByItself, DEFAULT_LIMIT, earnedRecord, MAX_LIMIT, openAutoRuns, promoteProblem, recordText, typeName, typeOf, CLEAN_FIXES, CLEAN_RUNS, type AutoRun, type FixType } from "../app/src/core/earned.ts";
 import { knownExploited, scannerKind } from "./aws.ts";
 import { kevLookup, readIntel } from "./intel.ts";
+import { proofCalls } from "../app/src/core/call.ts";
+import type { CveIntel } from "../app/src/core/intel.ts";
 import { loadPeople } from "./people.ts";
 import { SigninRefusal, passwordOn, registered, sessionFacts, sessionPerson, signinOn, signinRoute, whoPasses } from "./signin.ts";
 import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
@@ -86,6 +88,8 @@ interface AgentNote { file: string; summary: string; rows: number; items: { cve:
 interface Match { files: string[]; match: MatchResult; used: boolean; at: number; notes: AgentNote[];
   /** Rows and files that could not be read, and the answer for each file. They stay open on the proof. */
   problems?: string[]; answers?: NoticeAnswer[];
+  /** The CISA list and EPSS evidence this match was read with. The proof keeps the call made on it. */
+  intel?: CveIntel[];
   /** The log line of this drop. Decisions name it, so the reply page can find them. */
   dropId: string;
   /** The no-action outcomes a person already confirmed for this drop. */
@@ -299,7 +303,7 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
       : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
       : `${plural(merged.items.length, "item")} read, ${plural(affected, "server")} affected${handled.length ? `, ${plural(handled.length, "fix")} already handled` : ""}${outcomes ? `. ${outcomes}` : ""}${unread ? `. Could not read: ${plural(unread, "row")}. A person reads it` : ""}${sameText ? `.${sameText}` : ""}`,
     answers, ...(earlier ? { proof: earlier } : {}), ...(use.calls ? { agent: showUse(use) } : {}) });
-  const m: Match = { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers };
+  const m: Match = { files, match, used: false, at: Date.now(), notes, dropId: line.id, confirmed: new Set(), problems: merged.problems, answers, intel };
   matches.set(matchId, m);
   // Earned automation (Goal 11): a fix of a promoted type starts now, with no Approve. Everything else waits, as before.
   // A notice recorded from the console (recordOnly) never starts one: the console asks a manager (M5, PR #270).
@@ -580,8 +584,9 @@ async function finishRun(runId: string, run: Run, plan: Plan, m: Match, chosen: 
   const sum = summarize(run.results);
   // Every affected item is on the proof: skipped on purpose (by whom), needs a person, or could not be read.
   const leftOut = leftOutOf(m.match, chosen, m.problems ?? [], names.approver, m.answers ?? []);
+  const calls = proofCalls(chosen, m.intel ?? []);
   const proof: Proof = {
-    plan, results: run.results, finishedAt: new Date().toISOString(),
+    plan, results: run.results, finishedAt: new Date().toISOString(), ...(calls.length ? { calls } : {}),
     openItems: [...sum.open, ...leftOut.map(leftOutText)], ...(leftOut.length ? { leftOut } : {}),
     mode: "LAB", approver: names.approver, approval: APPROVAL, doer: DOER, reviewer: REVIEWER,
     ...(names.second ? { secondApprover: names.second, critical: { why: names.why ?? [], receivedAt: names.receivedAt ?? plan.createdAt } } : {}),

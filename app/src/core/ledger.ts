@@ -175,6 +175,8 @@ export interface Proof {
   results: TargetResult[];
   finishedAt: string;
   openItems: string[];
+  /** Goal O, milestone 3: the patch call of each approved group, as it was read when the notice was recorded. */
+  calls?: string[];
   /** Every affected item that this fix did not close: skipped on purpose, needs a person, or could not be read. */
   leftOut?: LeftOut[];
   /** The fields below are absent on sample runs. */
