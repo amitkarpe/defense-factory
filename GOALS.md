@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. O, P and Q are done (proposed 8 Dec 2026 by the manager).
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. O, P and Q are done (proposed 8 Dec 2026 by the manager). R is done; S ([#606](https://github.com/amitkarpe/defense-factory/issues/606)) and T ([#607](https://github.com/amitkarpe/defense-factory/issues/607)) are proposed and wait for Amit.
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
@@ -41,6 +41,7 @@ Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M 
 | 15 | **O** — the record reads true | [#592](https://github.com/amitkarpe/defense-factory/issues/592) | **Done** (#596, #598, #599 and the lab check after them), lab run on 9 Dec 2026 with test approvals: a declined critical fix reads "Declined" and changed nothing; the proof keeps the patch call; a recorded critical scan shows both clocks. No release (a release is public: Amit decides). |
 | 16 | **P** — a verdict, a score card and an owner for each finding | [#593](https://github.com/amitkarpe/defense-factory/issues/593) | **Done** (#601, #602), a read-only lab run on 9 Dec 2026 with test sign-ins. An owner is a label, never an approval. **NOT PROVEN:** protection and reachability; the last review fixes were not run again in the lab. No release (public: Amit decides). |
 | 17 | **Q** — a row shows what was decided before | [#594](https://github.com/amitkarpe/defense-factory/issues/594) | **Done** (#603 and the notes pull request), a read-only lab run on 9 Dec 2026 with test sign-ins and test approvals: two saved AI notes were found by CVE number and came back, still marked, into an empty record. **NOT PROVEN:** "Seen before" matched no live row in that run (tests only); the last review fixes were not run again in the lab. No release (public: Amit decides). |
+| 18 | **R** — a flaw that attackers use is never cut off a list | [#605](https://github.com/amitkarpe/defense-factory/issues/605) | **Done** (accepted by the chief of staff in manager mode), a read-only lab run on 9 Dec 2026 with test sign-ins. On one server 2,000 of 6,663 scanner rows were read; all 18 rows on the CISA list were among them, and at least 8 of them would have been left out by the old order. **NOT PROVEN:** the patch list (100 rows) and the no-fix list were never long enough to be cut live (tests only); the scanner page cut uses the CISA list and the rating, not EPSS; protection and reachability. No release (public: Amit decides). |
 
 *Later, only if Amit asks:* a real consolidated change window (a run that applies several approved fixes and restarts each server once, with its own Approve). It is a new write path, so it is not a goal today (see #567). Optional items 21 to 23 of `docs/FUTURE.md` stay Amit's decisions.
 
@@ -54,6 +55,7 @@ The manager keeps this table true. Each v0.N.0 release gets the pictures, the ma
 
 Newest first. Older detail stays in Git history and closed pull requests.
 
+- 9 Dec 2026 (SGT): Goal R done ([#605](https://github.com/amitkarpe/defense-factory/issues/605)). A list that must be cut keeps what attackers are known to use first, and says what it left out; a socket-table read shows under Protection on the score card. Read-only lab run, lab removed after it. No release.
 - 9 Dec 2026 (SGT): Goals O, P and Q done ([#592](https://github.com/amitkarpe/defense-factory/issues/592), [#593](https://github.com/amitkarpe/defense-factory/issues/593), [#594](https://github.com/amitkarpe/defense-factory/issues/594)). A row shows earlier decisions; a person can save an AI answer as a note, marked "AI answer, not checked"; search finds notes and decisions. A note is not an approval and decides nothing. Lab runs were read-only and the lab was removed after each. No release.
 - 8 Dec 2026 (SGT): the repository is public since 2 Dec ([#591](https://github.com/amitkarpe/defense-factory/issues/591)); the "private" wording is corrected, and a tag or release now waits for Amit. Goal N recorded as code merged. Goals O, P and Q proposed. The old PR 536 (a policy sentence with no owner words) is closed without merge.
 - 23 Nov 2026 (SGT), **Goal M done** (#574): this page made true (#575); dead code, unused exports and 11 pictures deleted (#576, 245 lines, `./ci.sh` green); a private summary page of v0.9.0 to v0.13.0 for Amit. No new features. On hold.
