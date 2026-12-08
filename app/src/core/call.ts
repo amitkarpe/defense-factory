@@ -49,7 +49,8 @@ export const CALL_LIMITS = "Network exposure not assessed. Installed here; affec
 export const INPUT_FILTERED = "Calls cover only what was read: the missing patches Patch Manager listed (at most 300 rows), scanner findings of every rating, with or without a fixed version (at most 2,000 rows; the scan page says how many it leaves out), and notice rows that match a server. Anything else is not in these counts and is not deferred or resolved.";
 
 const HIGH = /^(critical|high|important)$/i;
-const KNOWN = /^(critical|high|important|moderate|medium|low|minor|negligible)$/i;
+/** The ratings a source gives that mean something. Any other word ("Unspecified", "UNTRIAGED", "N/A") is no rating. */
+export const KNOWN_RATING = /^(critical|high|important|moderate|medium|low|minor|negligible)$/i;
 
 /**
  * The call and one plain reason, or null when the row is not affected (it keeps its existing state, never a probability-based Defer).
@@ -81,6 +82,6 @@ export function callFor(row: CallInput): CallAnswer | null {
   if (top && top.score >= EPSS_PLAN) return { call: "plan", reason: `EPSS ${epssPercent(top.score)}: at or above ${epssPercent(EPSS_PLAN)}. Not on the CISA list.` };
   if (row.severity && HIGH.test(row.severity.trim())) return { call: "plan", reason: `Rated ${row.severity.trim().toLowerCase()} by its source. Not on the CISA list, ${top ? `EPSS ${epssPercent(top.score)}` : "no EPSS score yet"}.` };
   if (noScore) return { call: "investigate", reason: "FIRST has no EPSS score for this CVE yet, so this is not deferred." };
-  if (!row.severity || !KNOWN.test(row.severity.trim())) return { call: "investigate", reason: "The rating is not known, so this is not deferred." };
+  if (!row.severity || !KNOWN_RATING.test(row.severity.trim())) return { call: "investigate", reason: "The rating is not known, so this is not deferred." };
   return { call: "defer", reviewDays: DEFER_REVIEW_DAYS, reason: `Not on the CISA list, EPSS ${top ? epssPercent(top.score) : "0%"}, rated ${row.severity.trim().toLowerCase()}. Recommended, not an approved exception: still an open finding.` };
 }
