@@ -30,3 +30,9 @@ test("a note line with a broken or sourceless note is refused on import", () => 
     assert.deepEqual([read.add.length, read.refused], [0, 1]);
   }
 });
+
+test("a note of a row with no usable name still survives export and import", () => {
+  const note = noteOf({ name: " \u0007 ", packages: [] }, PARTS, "");
+  assert.equal(note.label, "a row");
+  assert.deepEqual(readNote(JSON.parse(JSON.stringify(note))), note);
+});

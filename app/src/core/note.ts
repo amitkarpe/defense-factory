@@ -31,7 +31,8 @@ const plain = (v: unknown, max: number): string => (typeof v === "string" ? v.re
 export function noteOf(facts: Record<string, unknown>, parts: SourcedPart[], trace: string): NoteRecord {
   const packages = (Array.isArray(facts.packages) ? facts.packages : []).map(record);
   return {
-    label: plain(facts.name, NAME_MAX),
+    // Never empty: the import refuses an empty label, so a saved note must always have one.
+    label: plain(facts.name, NAME_MAX) || "a row",
     pkgs: [...new Set(packages.map((p) => plain(p.package, NAME_MAX)).filter((p) => PACKAGE.test(p)))].slice(0, LIST_MAX),
     cves: [...new Set(packages.flatMap((p) => plain(p.cves, 4000).toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? []))].slice(0, LIST_MAX),
     parts: checkParts(parts),
