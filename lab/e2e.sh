@@ -180,7 +180,7 @@ preflight() {
   if [ -z "${DF_E2E_SKIP_OUTCOMES:-}" ]; then plan outcomes outcomes.spec.ts; fi
   if [ -z "${DF_E2E_SKIP_INTAKE:-}" ]; then plan intake intake.spec.ts; fi
   if [ -z "${DF_E2E_SKIP_FAILURE:-}" ]; then plan failure failure.spec.ts; fi
-  if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then plan critical critical.spec.ts; fi
+  if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then plan critical-decline critical-decline.spec.ts; plan critical critical.spec.ts; fi
   if [ -z "${DF_E2E_SKIP_RESTART:-}" ]; then plan restart restart.spec.ts; fi
   case "${DF_E2E_SOURCE:-}" in inspector|alas) plan source lab-source.spec.ts ;; esac
   if [ -z "${DF_E2E_SKIP_MAIN:-}" ]; then plan fix fix.spec.ts; plan memory memory.spec.ts; fi
@@ -424,6 +424,12 @@ if [ -z "${DF_E2E_SKIP_CRITICAL:-}" ]; then
   rsync_now > "$OUT/critical-before.txt"
   # With the run's own test people every action carries a name, and a critical fix needs two approvals:
   # Ben Tan (ops) asks, Mei Lin and Dev Kumar (managers) decide.
+  # First the second manager says no (Goal O, milestone 5): nothing may change on a server.
+  pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical-decline.spec.ts
+  rsync_now > "$OUT/critical-declined.txt"
+  [ "$(wc -l < "$OUT/critical-declined.txt" | tr -d ' ')" = "2" ] && cmp -s "$OUT/critical-before.txt" "$OUT/critical-declined.txt" \
+    || { echo "STOP: rsync changed on a server although the second approval was declined." >&2; exit 1; }
+  say "    declined critical fix: read back from AWS, rsync is as before on both servers: $(sort -u "$OUT/critical-declined.txt" | tr '\n' ' ')"
   pw env DF_E2E_CRITICAL=1 DF_E2E_SHOTS="$OUT" npx playwright test e2e/lab/critical.spec.ts
   # The critical notice's reply page and both clocks are on the console (docs/FUTURE.md rows 45 and 50); critical.spec.ts
   # checks them. Said out loud, so the log shows what this step covered.

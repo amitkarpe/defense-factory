@@ -169,6 +169,7 @@ test('lab: a critical notice. Two approvals by name, the fix, the proof, the aud
   await expect(field(proof, 'Management approval')).toContainText('Dev Kumar');
   await expect(field(proof, 'Critical')).toContainText('rsync: CVE-2026-70458 is rated critical.');
   await expect(field(proof, 'Critical')).toContainText('The limit is 7 days.');
+  await expect(field(proof, 'Call when recorded 1')).toContainText('rsync → ');
   await expect(field(proof, 'Approval')).toHaveText('Test approval by agent. Not a human approval.');
   await expect(field(proof, 'Proof')).toHaveText('2 of 2 servers fixed and checked again.');
   await dev.screenshot({ path: `${SHOTS}/c-k4-proof.png`, fullPage: true });
