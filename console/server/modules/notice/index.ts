@@ -58,7 +58,7 @@ import { BY_AI, checkAiUsage, type AiExplanation } from '../../../contract/expla
 import { checkParts } from '../../../../app/src/core/sources.ts';
 import { listRoutes, type ListDef } from '../../kernel/list.ts';
 import { sampleLog } from '../operations/api.ts';
-import type { ServerModule } from '../../kernel/module.ts';
+import type { OperationCommand, ServerModule } from '../../kernel/module.ts';
 import { noticeVerdict, VERDICT_WORDS } from '../../../contract/review.ts';
 import { logSource, type Source } from '../audit/api.ts';
 
@@ -66,7 +66,7 @@ import { logSource, type Source } from '../audit/api.ts';
 // the log only, but it is a person's page too (Goal 42, M1 slice 1.1).
 export const NOTICE_ACTIONS = namedActions({
   read: ['notice.read'],
-  write: ['notice.match', 'notice.reply', 'notice.explain'],
+  write: ['notice.match', 'notice.reply', 'notice.explain', 'notice.note', 'notice.keep'],
 });
 export const IN_LIVE = 'In LIVE the AI reader reads it through the bridge. Sign in, then read it.';
 export const IN_MOCK = 'MOCK reads the notice on the sample servers.';
@@ -585,11 +585,31 @@ export function replyAnswer(entries: LedgerEntry[], dropId: string, file: string
   return reply ? { reply, clock: clockFor(entries, dropId, file, now) } : null;
 }
 
+const ANSWER_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+
+/** Goal Q (#594): a person saves one Explain answer as a note. Only the bridge's own copy is saved: the page sends its
+ * name, never words. LIVE only: the sample page has no AI answer. */
+const saveNote: OperationCommand<{ answerId: string }> = {
+  kind: 'operation',
+  action: 'notice.note',
+  approve: 'notice.keep',
+  modes: ['LIVE'],
+  operation: 'note-save',
+  readOnly: true,
+  input(raw) {
+    const id = (raw as { answerId?: unknown } | null)?.answerId;
+    if (typeof id !== 'string' || !ANSWER_ID.test(id)) throw new Refusal(400, 'Name the answer to save.');
+    return { answerId: id };
+  },
+  target: (input) => `note:${input.answerId}`,
+};
+
 /** `source`: the log to read. Without it, the same source as the Audit module (MOCK: the generated lines). */
 export function noticeModule(source?: Source): ServerModule {
   return {
     id: 'notice',
     actions: NOTICE_ACTIONS,
+    commands: [saveNote],
     routes: (kit) => {
       const live = kit.mode === 'LIVE';
       const log = source ?? logSource(kit.mode);
@@ -695,7 +715,14 @@ export function noticeModule(source?: Source): ServerModule {
         if (!parts.length) throw new Refusal(503, 'The AI reader gave no usable answer.');
         const trace = typeof r.trace === 'string' && /^[0-9a-f]{32}$/.test(r.trace) ? r.trace : '';
         const usage = checkAiUsage(r.usage, seconds);
-        return c.json({ by: BY_AI, parts, trace, ...(usage ? { usage } : {}) } satisfies AiExplanation);
+        const answerId = typeof r.answerId === 'string' && ANSWER_ID.test(r.answerId) ? r.answerId : '';
+        return c.json({
+          by: BY_AI,
+          parts,
+          trace,
+          ...(usage ? { usage } : {}),
+          ...(answerId ? { answerId } : {}),
+        } satisfies AiExplanation);
       });
       // The mail folder on the bridge's Mac (Goal 18): the mails that wait, by name only.
       kit.get('/v1/notice/mail', 'notice.match', async (c) => {

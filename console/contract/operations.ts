@@ -42,6 +42,8 @@ export const BRIDGE_OPERATIONS = {
   'notice-drop': { path: '/api/match', readOnly: true },
   // Goal F (#467): the AI reader explains one row, from the row's own fields. It writes nothing and runs nothing.
   'notice-explain': { path: '/api/explain', readOnly: true },
+  // Goal Q (#594): a person saves one Explain answer as a line of the bridge's log. Nothing goes to AWS.
+  'note-save': { path: '/api/notes/save', readOnly: true },
   'fix-run': { path: '/api/runs', readOnly: false },
   'fix-second': { path: '/api/runs/second', readOnly: false },
   'fix-decline-second': { path: '/api/runs/second/decline', readOnly: false },

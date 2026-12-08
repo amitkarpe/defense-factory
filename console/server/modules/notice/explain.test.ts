@@ -142,3 +142,30 @@ test('LIVE: a notice that was read is listed, with its state, newest first (Goal
   );
   assert.ok(after.data.every((r) => r.stateText.length > 0));
 });
+
+test('Goal Q (#594): "Save as note" sends the bridge the name of its own answer and no words; a made-up name is refused', async () => {
+  const answerId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+  const { fb, s } = live(() =>
+    Response.json({ by: 'reader', parts: WHAT, trace: TRACE, answerId, ok: true }),
+  );
+  const r = await s.call('/v1/notice/explain', asPerson, post(JSON.stringify({ facts: aiFacts(row()) })));
+  assert.equal(((await r.json()) as { answerId?: string }).answerId, answerId);
+  const before = asked(fb).length;
+  const keyed = (n: number) => ({ ...asPerson, 'idempotency-key': `note-key-${n}-000000000000` });
+  const bad = await s.call(
+    '/v1/notice/commands/note',
+    keyed(1),
+    post(JSON.stringify({ input: { answerId: 'my own words' } })),
+  );
+  assert.equal(bad.status, 400);
+  assert.equal(asked(fb).length, before, 'nothing reached the bridge');
+  const saved = await s.call(
+    '/v1/notice/commands/note',
+    keyed(2),
+    post(JSON.stringify({ input: { answerId, words: 'extra' } })),
+  );
+  assert.equal(saved.status, 200);
+  const sent = asked(fb).at(-1)!;
+  assert.ok(sent.url.endsWith('/api/notes/save'));
+  assert.deepEqual(JSON.parse(sent.body ?? ''), { answerId });
+});

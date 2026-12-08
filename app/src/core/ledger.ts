@@ -12,6 +12,7 @@ import type { Trail } from "./trail.ts";
 import type { AutoRun, EarnedNote } from "./earned.ts";
 import type { Batch } from "./batches.ts";
 import type { DeferralNote } from "./deferral.ts";
+import type { NoteRecord } from "./note.ts";
 import type { OwnerNote } from "./owner.ts";
 import type { FleetNote } from "./fleet.ts";
 import type { ContainerProof } from "./containers.ts";
@@ -37,11 +38,12 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "explained": the AI reader explained one notice row from its own fields (Goal F, #467). Read only: nothing was sent to a server. The line carries the reader's trace id.
  * "window-override": a manager started a fix that restarts a server while the restart window was closed, with a reason (Goal 33).
  * "deferred": a person recorded that they wait on one "Defer for now" row until a day, with a reason (Goal I, #556). "deferral-ended": a person ended it. Nothing runs and nothing is sent; the finding stays open.
+ * "note": a person saved one Explain answer as a note (Goal Q, #594). It is an AI answer, not checked. Nothing runs.
  * "owner-set": a person picked the owner of one row from the people list (Goal P, #593). Nothing runs and nothing is approved.
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "container-proposal" | "function-check" | "function-fix" | "approved-1" | "replied" | "deferred" | "deferral-ended" | "owner-set" | "promoted" | "demoted" | "fleet-setting" | "window-override" | "explained";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "container-proposal" | "function-check" | "function-fix" | "approved-1" | "replied" | "deferred" | "deferral-ended" | "owner-set" | "note" | "promoted" | "demoted" | "fleet-setting" | "window-override" | "explained";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -257,6 +259,8 @@ export interface LedgerEntry {
   deferral?: DeferralNote;
   /** On an "owner-set" line: the row and the name picked (Goal P, #593). */
   owner?: OwnerNote;
+  /** On a "note" line: the saved answer (Goal Q, #594). */
+  note?: NoteRecord;
   /** On a decision: the id of the drop line it belongs to. */
   notice?: string;
   /** Set on a line that came from a memory file: when it was imported. It was not made on this Mac. */
@@ -294,7 +298,7 @@ const KEY = "defense-factory.ledger.v1";
 export const OPERATOR = SAMPLE_ENGINEER;
 
 /** Lines that record no approval: reading files, and checks that change nothing. */
-export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "explained", "deferred", "deferral-ended", "owner-set", "patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
+export const NO_APPROVAL: ReadonlySet<EntryKind> = new Set<EntryKind>(["drop", "handled", "explained", "deferred", "deferral-ended", "owner-set", "note", "patch-scan", "rule-check", "cost-check", "container-check", "function-check"]);
 /** The name the bridge gives the actor of a lab test. With a people list: "TEST approval by agent, as <person>". */
 export const TEST_ACTOR = "TEST approval by agent";
 /**

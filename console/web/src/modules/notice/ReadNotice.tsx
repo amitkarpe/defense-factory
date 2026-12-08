@@ -39,6 +39,7 @@ import {
   say,
   TextArea,
 } from '../../kernel/ui/index.ts';
+import { noteSaver } from '../operations/api.ts';
 
 /**
  * Goal F (#467): "Ask AI" for one row. The console server asks the bridge, the bridge asks the reader with only the
@@ -70,7 +71,9 @@ function AiExplain({
       setBusy(false);
     }
   };
-  return <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} />;
+  return (
+    <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} onSave={noteSaver(done, kit)} />
+  );
 }
 
 /** What one notice says: the fixes, the servers, and what a person must read. */

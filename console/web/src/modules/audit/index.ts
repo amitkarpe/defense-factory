@@ -21,6 +21,7 @@ import { containersFields } from './proof-containers.ts';
 import { functionsFields } from './proof-functions.ts';
 import { rollbackOffered } from './rollback-offer.ts';
 import { trailWords } from './trail.ts';
+import { noteFields } from './note.ts';
 
 /** A change that was done is green. A change that was refused or taken back is amber. A read is plain. */
 const TONES: Partial<Record<EntryKind, Tone>> = {
@@ -94,6 +95,8 @@ const audit: ListPage<LedgerEntry> = {
       ...(e.imported ? [{ label: 'Imported', value: time(e.imported) }] : []),
       // A fix's proof, as the old page's proof page said it (G41 M2).
       ...(e.proof ? proofFields(e.proof) : []),
+      // A saved Explain answer (Goal Q, #594): each line with its source, under its label.
+      ...(e.note ? noteFields(e.note) : []),
       // A patch install's proof: before and after per server (Goal 42, M3 slice 3.1: FUTURE row 56).
       ...(e.patch ? patchFields(e.patch) : []),
       // A rule fix's proof: one row per finding, before and after (Goal 42, M3 slice 3.2: FUTURE row 57).
