@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import { CARDS } from '../../../contract/operations.ts';
 import { sampleOps } from '../../../../app/src/sampleOps.ts';
 import { fakeBridge, person, server } from '../../test/app.ts';
-import { operationRows } from './commands.ts';
+import { operationRows, secondOutcomes } from './commands.ts';
 import type { RequestView } from '../../kernel/journal.ts';
 import { operationsModule } from './index.ts';
 
@@ -150,4 +150,28 @@ test('two requests with the same target but another input are not marked as repl
     req('a', 1, { pendingId: 'one' }),
   ]);
   assert.match(same[1].said ?? '', /newer request already does this/);
+});
+
+// Goal O (#592): the first row of a critical fix must not keep waiting after the second approval was declined.
+test('a declined second approval ends the first row; a started fix stays started', () => {
+  const req = (id: string, state: string, result: unknown, input: unknown): RequestView => ({
+    id,
+    seq: 1,
+    target: 'critical fix',
+    state: state as RequestView['state'],
+    askedBy: 'A',
+    askedAt: '2026-12-08T10:00:00Z',
+    decidedBy: null,
+    result,
+    input,
+  });
+  const first = req('first', 'done', { pendingId: 'p1' }, {});
+  const row = (seconds: RequestView[], declines: RequestView[]) =>
+    operationRows('operations.fix-run', [first], null, secondOutcomes(seconds, declines))[0];
+  const decline = (state: string) => req('d', state, null, { pendingId: 'p1' });
+  assert.equal(row([], [decline('asked')]).stateText, 'Waits for a second manager');
+  assert.equal(row([], [decline('failed')]).stateText, 'Waits for a second manager');
+  assert.deepEqual([row([], [decline('done')]).state, row([], [decline('done')]).stateText], ['declined', 'Declined']);
+  assert.equal(row([req('s', 'failed', null, { pendingId: 'p1' })], [decline('done')]).stateText, 'Declined');
+  assert.equal(row([req('s', 'done', null, { pendingId: 'p1' })], [decline('done')]).state, 'done');
 });

@@ -221,6 +221,7 @@ const STATES: Record<string, string> = {
   done: 'Started on the bridge',
   failed: 'Did not start',
   unknown: 'Result not known',
+  declined: 'Declined',
 };
 /** The job a change started, or the words of its refusal. */
 const outcome = (r: RequestView): Pick<OperationRow, 'jobId' | 'pendingId' | 'said'> => {
@@ -252,14 +253,20 @@ const restarts = (action: string, input: unknown): Pick<OperationRow, 'restart'>
 
 /** The state of the decided second approval of each critical fix, by the fix's pending id. That fix's first row takes
  * this state (and the words that go with it) from here and nowhere else. A fix that was started stays started: a later
- * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it. */
-export const secondOutcomes = (requests: RequestView[]): Map<string, string> => {
+ * request for the same fix (a duplicate, refused because the pending approval is already used) never changes it.
+ * A decline of the second approval that was carried out ends the first row as "Declined" (Goal O, #592). */
+export const secondOutcomes = (requests: RequestView[], declines: RequestView[] = []): Map<string, string> => {
   const outcomes = new Map<string, string>();
   for (const r of [...requests].reverse()) {
     const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
     if (typeof pendingId !== 'string' || r.state === 'asked') continue;
     if (outcomes.get(pendingId) === 'done') continue;
     outcomes.set(pendingId, r.state);
+  }
+  for (const r of declines) {
+    const pendingId = (r.input as { pendingId?: unknown } | null)?.pendingId;
+    if (typeof pendingId !== 'string' || r.state !== 'done') continue;
+    if (outcomes.get(pendingId) !== 'done') outcomes.set(pendingId, 'declined');
   }
   return outcomes;
 };

@@ -149,7 +149,10 @@ export function operationsModule(): ServerModule {
       // Approvals lists only requests that wait for a different person. A read-only command (a scan, a check, a
       // record of a notice) runs at once for the one who asked, so there is nobody to approve it.
       const asked = (read: Reader, window = windowNow(read)) => {
-        const seconds = secondOutcomes(kit.requests(read, 'operations.fix-second'));
+        const seconds = secondOutcomes(
+          kit.requests(read, 'operations.fix-second'),
+          kit.requests(read, 'operations.fix-decline-second'),
+        );
         return COMMANDS.filter((cmd) => !('readOnly' in cmd && cmd.readOnly))
           .flatMap((cmd) => operationRows(cmd.action, kit.requests(read, cmd.action), window, seconds))
           .sort((a, b) => b.askedAt.localeCompare(a.askedAt));
