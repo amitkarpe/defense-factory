@@ -42,3 +42,22 @@ export function listenLines(
   });
   return [...lines, { text: LIBRARY_NOTE, quiet: true }, { text: answer.limits, quiet: true }];
 }
+
+/**
+ * Goal R (#605): one line for the score card's "Protection" question, after a read. It is a fact about the server's own socket
+ * table and no more: what blocks the port stays "not known", and the call of the row does not change.
+ */
+export function listenFact(
+  pkg: string,
+  servers: readonly string[],
+  answer: { servers: ServerExposure[] },
+): string {
+  const each = servers.map((name) => {
+    const one = answer.servers.find((s) => s.name === name);
+    if (!one?.read) return `${name}: not read`;
+    const mine = listenersOf(one.listeners, pkg);
+    // An empty list is not proof: this package can be a library inside another program.
+    return `${name}: ${mine.length ? mine.map(listenerLine).join(', ') : 'no listening program of this package found (another program may still use it)'}`;
+  });
+  return `What blocks it is not known. Listening, from the server's own socket table: ${each.join('; ')}.`;
+}

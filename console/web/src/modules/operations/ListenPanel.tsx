@@ -4,9 +4,20 @@ import { useState } from 'react';
 import type { ServerExposure } from '../../../../../app/src/core/exposure.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import { Block, Button } from '../../kernel/ui/index.ts';
-import { listenLines, type ListenLine } from './exposure.ts';
+import { listenFact, listenLines, type ListenLine } from './exposure.ts';
 
-export function ListenPanel({ pkg, servers, kit }: { pkg: string; servers: string[]; kit: ViewKit }) {
+export function ListenPanel({
+  pkg,
+  servers,
+  kit,
+  onRead,
+}: {
+  pkg: string;
+  servers: string[];
+  kit: ViewKit;
+  /** Goal R: the one-line fact for the score card; "" when the read failed. */
+  onRead?(fact: string): void;
+}) {
   const [busy, setBusy] = useState(false),
     [lines, setLines] = useState<ListenLine[] | null>(null),
     [why, setWhy] = useState('');
@@ -15,17 +26,14 @@ export function ListenPanel({ pkg, servers, kit }: { pkg: string; servers: strin
     setBusy(true);
     setWhy('');
     try {
-      setLines(
-        listenLines(
-          pkg,
-          servers,
-          await kit.get<{ servers: ServerExposure[]; limits: string }>(
-            `/v1/operations/listeners?${servers.map((n) => `server=${encodeURIComponent(n)}`).join('&')}`,
-          ),
-        ),
+      const answer = await kit.get<{ servers: ServerExposure[]; limits: string }>(
+        `/v1/operations/listeners?${servers.map((n) => `server=${encodeURIComponent(n)}`).join('&')}`,
       );
+      setLines(listenLines(pkg, servers, answer));
+      onRead?.(listenFact(pkg, servers, answer));
     } catch (e) {
       setLines(null);
+      onRead?.('');
       setWhy(e instanceof Error ? e.message : 'It failed.');
     } finally {
       setBusy(false);

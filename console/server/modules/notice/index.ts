@@ -121,7 +121,12 @@ const rowOf = (
     );
   // Goal R (#605): the list is cut at WATCH_MAX, so what attackers are known to use comes before the rating.
   const watchIntel = intelOf([...new Set(byName.flatMap((p) => p.cves))]);
-  const unfixed = riskFirst(byName, (p) => p.cves, watchIntel, (p) => ratingRank(p.severity));
+  const unfixed = riskFirst(
+    byName,
+    (p) => p.cves,
+    watchIntel,
+    (p) => ratingRank(p.severity),
+  );
   const watch: NoticeWatch[] = unfixed.slice(0, WATCH_MAX).map((p) => {
     const intel = intelOf(p.cves);
     const severity = p.severity ?? 'unknown';
