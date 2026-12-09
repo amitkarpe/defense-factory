@@ -30,6 +30,7 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.fix-rollback': ['ops', 'manager'],
   'operations.notice-replied': ['ops', 'manager'],
   'operations.still-check': ['ops', 'manager'],
+  'operations.still-check-all': ['ops', 'manager'],
   'operations.mail-done': ['ops', 'manager'],
   'operations.mail-pull': ['ops', 'manager'],
   'operations.memory-import': ['ops', 'manager'],

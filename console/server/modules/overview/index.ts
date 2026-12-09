@@ -4,6 +4,7 @@
 import type { LabNow, Overview } from '../../../contract/overview.ts';
 import { foldSteps, type AgentEvent } from '../../../../app/src/core/agentsteps.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
+import { stillSummary } from '../../../../app/src/core/still.ts';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
 import { HIDDEN_ERROR, namedActions, READER } from '../../kernel/auth.ts';
 import type { ServerModule } from '../../kernel/module.ts';
@@ -128,6 +129,10 @@ export function overviewOf(
     accounts,
     waiting,
     fleet: log.fleet,
+    // The 90 days end now in LIVE, and at the newest line in MOCK (the sample log has fixed dates).
+    still: (({ goneIds: _ids, ...s }) => s)(
+      stillSummary(entries, live || !log.asOf ? now : new Date(log.asOf)),
+    ),
   };
 }
 

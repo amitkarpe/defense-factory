@@ -4,6 +4,7 @@
 import type { Deferral } from '../../../../contract/deferrals.ts';
 import type { NoticeRow } from '../../../../contract/notice.ts';
 import type { Containers, Patching, Rules } from '../../../../contract/operations.ts';
+import type { Overview } from '../../../../contract/overview.ts';
 import { CALL_WORDS, type Call } from '../../../../../app/src/core/call.ts';
 import type { ViewKit } from '../../kernel/module.ts';
 import type { Tone } from '../../kernel/ui/index.ts';
@@ -64,20 +65,36 @@ function itemsOf(p: Patching, deferrals: { data?: Deferral[] } | null): Item[] {
     }));
 }
 
+/** Goal AB (#618): a fix whose newest check says it no longer holds comes back to the top of the day. No row when none is gone. */
+export function stillSource(overview: Pick<Overview, 'still'> | null): Source | null {
+  const gone = overview?.still.gone ?? 0;
+  if (gone <= 0) return null;
+  return {
+    id: 'still-gone',
+    title: 'Fixes that no longer hold',
+    text: `${gone} proof${gone === 1 ? '' : 's'} of a fix from the last 90 days ${gone === 1 ? 'was' : 'were'} read again and the server no longer has the fixed version. Look at ${gone === 1 ? 'it' : 'them'} in the Audit.`,
+    to: '/audit?kind=approved',
+    badge: { text: `${gone} to look at`, tone: 'danger' },
+  };
+}
+
 /** Reads every source. Patching is the one the wizard cannot do without: when it fails, the read fails. */
 export async function readInbox(kit: ViewKit): Promise<Inbox> {
-  const [patching, deferrals, notices, rules, containers] = await Promise.allSettled([
+  const [patching, deferrals, notices, rules, containers, overview] = await Promise.allSettled([
     kit.get<Patching>('/v1/operations/patching'),
     kit.get<{ data?: Deferral[] }>('/v1/deferrals/items'),
     kit.get<{ data: NoticeRow[] }>('/v1/notice/samples?limit=200'),
     kit.get<Rules>('/v1/operations/rules'),
     kit.get<Containers>('/v1/operations/containers'),
+    kit.get<Overview>('/v1/overview/summary'),
   ]);
   if (patching.status === 'rejected') throw patching.reason;
   const p = patching.value;
   const items = itemsOf(p, deferrals.status === 'fulfilled' ? deferrals.value : null);
 
   const sources: Source[] = [];
+  const still = stillSource(overview.status === 'fulfilled' ? overview.value : null);
+  if (still) sources.push(still);
   if (notices.status === 'rejected')
     sources.push({
       id: 'notices',

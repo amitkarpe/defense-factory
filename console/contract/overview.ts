@@ -30,6 +30,15 @@ export interface Overview {
   /** Notices that a person must read. */
   waiting: { id: string; why: string }[];
   fleet: { batch: string; window: string };
+  /** Goal AB (#618): the newest "does it still hold?" answer of every proof of the last 90 days. */
+  still: {
+    total: number;
+    holds: number;
+    gone: number;
+    notChecked: number;
+    unchecked: number;
+    newest: string;
+  };
 }
 
 /** The lab and its AI agent (M5 slice 6), for the Overview. MOCK: none, with the words why. */

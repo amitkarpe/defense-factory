@@ -68,3 +68,26 @@ export function stillText(check: StillCheck): string {
     .filter(([s]) => count(s)).map(([s, word]) => `${count(s)} ${word}`);
   return `${STILL_LABEL[check.state]}. Of ${check.rows.length}: ${parts.join(", ")}. Read only: nothing was changed.`;
 }
+
+/** The proofs that "Check all" reads and the Overview counts: fixes made on this Mac, with a fixed server, in the last 90 days. */
+export const STILL_DAYS = 90;
+export function stillProofs<T extends { kind: string; mode: string; at: string; imported?: string; proof?: { results: readonly TargetResult[] } }>(entries: readonly T[], now: Date): T[] {
+  const from = now.getTime() - STILL_DAYS * 24 * 3600_000;
+  return entries.filter((e) => e.kind === "approved" && e.mode === "LAB" && !e.imported && !!e.proof && Date.parse(e.at) >= from && provenRows(e.proof.results).length > 0);
+}
+
+/** One count for each state of the newest check of those proofs, and the proofs that were never checked. */
+export interface StillSummary { total: number; holds: number; gone: number; notChecked: number; unchecked: number; goneIds: string[]; newest: string }
+export function stillSummary(entries: readonly { id: string; kind: string; mode: string; at: string; imported?: string; proof?: { results: readonly TargetResult[]; still?: StillCheck } }[], now: Date): StillSummary {
+  const out: StillSummary = { total: 0, holds: 0, gone: 0, notChecked: 0, unchecked: 0, goneIds: [], newest: "" };
+  for (const e of stillProofs(entries, now)) {
+    out.total += 1;
+    const s = e.proof?.still;
+    if (!s) { out.unchecked += 1; continue; }
+    if (s.state === "holds") out.holds += 1;
+    else if (s.state === "gone") { out.gone += 1; out.goneIds.push(e.id); }
+    else out.notChecked += 1;
+    if (s.at > out.newest) out.newest = s.at;
+  }
+  return out;
+}

@@ -60,6 +60,8 @@ export const BRIDGE_OPERATIONS = {
   'answer-record': { path: '/api/review-answers/record', readOnly: true },
   // Goal W (#612): does a proven fix still hold? The bridge reads the servers with its fixed read-only command and keeps the answer on the proof. Nothing changes.
   'still-check': { path: '/api/still/check', readOnly: true },
+  // Goal AB (#618): every proof of the last 90 days, read once for each server. Reads only; the answers are kept on the proofs.
+  'still-check-all': { path: '/api/still/check-all', readOnly: true },
   // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.
   'earned-promote': { path: '/api/earned/promote', readOnly: false },
   'earned-demote': { path: '/api/earned/demote', readOnly: false },

@@ -14,7 +14,7 @@ import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAd
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { NOTE_GONE, NOTE_LABEL, noteOf, type NoteRecord } from "../app/src/core/note.ts";
-import { provenRows, packagesOf, stillCheckOf, stillText, type StillCheck } from "../app/src/core/still.ts";
+import { provenRows, packagesOf, stillCheckOf, stillProofs, stillText, type StillCheck } from "../app/src/core/still.ts";
 import { answerInstalled, answerSilent, answersFor, readBackAgrees, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
@@ -516,6 +516,46 @@ async function stillCheck(body: { entryId?: unknown }) {
     log(`still check of ${entryId.slice(-6)} by ${APPROVAL === "TEST" ? "a test" : "a person"}: ${stillText(still)}`);
     return { still, text: stillText(still) };
   } finally { checkingStill.delete(entryId); }
+}
+
+/**
+ * Goal AB (#618): every proof of the last 90 days, read once for each server. The same read-only command as one check; the answer is kept on each
+ * proof. A server that was replaced since a fix (launched after its plan) is not read for that proof.
+ */
+async function stillCheckAll() {
+  if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
+  const busy = securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : null);
+  if (busy) throw new Refusal(409, busy);
+  // The newest 200 (the log is oldest first); the reply says how many older ones were left.
+  const every = stillProofs(ledger.readAll(), new Date());
+  const eligible = every.slice(-200);
+  if (!eligible.length) return { checked: 0, holds: 0, gone: 0, notChecked: 0, text: "There is no proof of a fix from the last 90 days to check." };
+  checkingStill.add("all");
+  try {
+    await checkAccount();
+    const all = await instances();
+    const want = new Map<string, Set<string>>();
+    for (const e of eligible) for (const r of provenRows(e.proof!.results)) want.set(r.server, new Set([...(want.get(r.server) ?? []), ...packagesOf(r).map((p) => p.name)]));
+    // One command for each server, in its own try: a server that cannot be asked is "Not checked" and the others are still read.
+    const read = new Map<string, Installed>();
+    await Promise.all([...want].map(async ([server, names]) => {
+      try { for (const [name, have] of await installedNow(new Map([[server, names]]), all)) read.set(name, have); }
+      catch (e) { log(`still check all ${server}: not read (${(e as Error).message})`); }
+    }));
+    const at = new Date().toISOString(), by = who();
+    const count = { holds: 0, gone: 0, notChecked: 0 };
+    for (const e of eligible) {
+      const born = Date.parse(e.proof?.plan?.createdAt ?? ""); // no plan date: no server counts as the same one, so it is "Not checked"
+      const same = new Set(all.filter((s) => Date.parse(s.launched) < born).map((s) => s.name));
+      const now = new Map([...read].filter(([name]) => same.has(name)));
+      let still: StillCheck | undefined;
+      patchProof(e.id, (p) => ({ ...p, still: (still = stillCheckOf(p.results, now, at, by, p.still)) }));
+      if (still) count[still.state === "holds" ? "holds" : still.state === "gone" ? "gone" : "notChecked"] += 1;
+    }
+    const text = `Checked ${eligible.length} proof${eligible.length === 1 ? "" : "s"}: ${count.holds} hold, ${count.gone} no longer hold, ${count.notChecked} not checked. Read only: nothing was changed.${every.length > eligible.length ? ` ${every.length - eligible.length} older proofs were not read.` : ""}`;
+    log(`still check of all proofs by ${APPROVAL === "TEST" ? "a test" : "a person"}: ${text}`);
+    return { checked: eligible.length, ...count, text };
+  } finally { checkingStill.delete("all"); }
 }
 
 function replied(body: { dropId?: string; file?: string }) {
@@ -1405,6 +1445,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
     if (path === "/api/still/check") return stillCheck(body);
+    if (path === "/api/still/check-all") return stillCheckAll();
     if (path === "/api/deferrals/record") return deferralRecord(body);
     if (path === "/api/deferrals/end") return deferralEnd(body);
     if (path === "/api/owners/set") return ownerSet(body);

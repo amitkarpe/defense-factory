@@ -7,7 +7,7 @@ import type { LedgerEntry } from "./ledger.ts";
 import type { MatchResult } from "./match.ts";
 import { handledBefore } from "./memory.ts";
 import type { TargetResult } from "./run.ts";
-import { stillCheckOf, stillRows, stillState, stillText, wentBack } from "./still.ts";
+import { stillCheckOf, stillProofs, stillRows, stillState, stillSummary, stillText, wentBack } from "./still.ts";
 
 const result = (server: string, status: TargetResult["status"] = "fixed", more: Partial<TargetResult> = {}): TargetResult =>
   ({ server, pkg: "sudo", fixedVersion: "1.9.15-1", cves: ["CVE-2026-0001"], status, checks: 1, note: "", ...more });
@@ -89,4 +89,28 @@ test("Seen before and the memory: one fix of two packages for one CVE; either go
   const live = [{ name: "a", launched: "2026-11-01T00:00:00Z" }];
   for (const results of [[row("openssl"), row("openssl-libs")], [row("openssl-libs"), row("openssl")]])
     assert.deepEqual(handledBefore(items, [entry(results)], live, none), []);
+});
+
+test("Goal AB: the summary counts the newest check of each proof of the last 90 days, once; a stopped server is never Holds", () => {
+  const now = new Date("2026-12-09T10:00:00Z");
+  const at = (days: number) => new Date(now.getTime() - days * 24 * 3600_000).toISOString();
+  const line = (id: string, days: number, results: TargetResult[], still?: ReturnType<typeof stillCheckOf>, more: object = {}) =>
+    ({ id, kind: "approved", mode: "LAB", at: at(days), proof: { results, ...(still ? { still } : {}) }, ...more });
+  const ok = new Map([["a", has("0:1.9.15-1")]]), back = new Map([["a", has("0:1.9.14-1")]]);
+  const entries = [
+    line("holds", 1, [result("a")], stillCheckOf([result("a")], ok, at(0), "t")),
+    line("gone", 2, [result("a")], stillCheckOf([result("a")], back, at(0), "t")),
+    line("stopped", 3, [result("a")], stillCheckOf([result("a")], new Map(), at(0), "t")),
+    line("never", 4, [result("a")]),
+    line("old", 91, [result("a")]),
+    line("imported", 5, [result("a")], undefined, { imported: at(0) }),
+    line("not-fixed", 6, [result("a", "not-fixed")]),
+    { id: "decline", kind: "declined", mode: "LAB", at: at(1) },
+    { ...line("sample", 1, [result("a")]), mode: "MOCK" },
+  ];
+  assert.deepEqual(stillProofs(entries, now).map((e) => e.id), ["holds", "gone", "stopped", "never"]);
+  const sum = stillSummary(entries, now);
+  assert.deepEqual({ ...sum, newest: "" }, { total: 4, holds: 1, gone: 1, notChecked: 1, unchecked: 1, goneIds: ["gone"], newest: "" });
+  assert.equal(sum.newest, at(0));
+  assert.deepEqual(stillSummary([], now), { total: 0, holds: 0, gone: 0, notChecked: 0, unchecked: 0, goneIds: [], newest: "" });
 });
