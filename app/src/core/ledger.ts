@@ -326,13 +326,13 @@ export function readLedger(store: Store): LedgerEntry[] {
   } catch { return []; }
 }
 
-/** `who` is the operator unless another person is named (on sample data: the sample manager promotes). */
 /** Changes one line of a store in place (the sample's "does it still hold?" check keeps its answer on the proof). */
 export function patchEntry(store: Store, id: string, change: Partial<LedgerEntry>): void {
   const next = readLedger(store).map((e) => (e.id === id ? { ...e, ...change } : e));
   try { store.setItem(KEY, JSON.stringify(next)); } catch { /* storage full or blocked: the page still works */ }
 }
 
+/** `who` is the operator unless another person is named (on sample data: the sample manager promotes). */
 export function addEntry(store: Store, entry: Omit<LedgerEntry, "id" | "at" | "who"> & { at?: string; who?: string }): LedgerEntry[] {
   const at = entry.at ?? new Date().toISOString();
   const full: LedgerEntry = { ...entry, at, who: entry.who ?? OPERATOR, id: `${at}-${Math.random().toString(36).slice(2, 8)}` };

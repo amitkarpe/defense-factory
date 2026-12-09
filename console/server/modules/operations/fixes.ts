@@ -6,6 +6,7 @@
 import { MAX_BYTES } from '../../../../app/src/core/advisory.ts';
 import type { FixGroup } from '../../../../app/src/core/match.ts';
 import { patchEntry, readLedger, type LedgerEntry, type Proof } from '../../../../app/src/core/ledger.ts';
+import type { Installed } from '../../../../app/src/core/lab.ts';
 import { packagesOf, provenRows, stillCheckOf, stillText } from '../../../../app/src/core/still.ts';
 import type { TargetResult } from '../../../../app/src/core/run.ts';
 import { mockProvider } from '../../../../app/src/core/run.ts';
@@ -314,15 +315,16 @@ export function fixSample() {
         const found = readLedger(storage).find((e) => e.id === entryId && e.proof);
         if (!found?.proof)
           return Promise.reject(new Error('There is no proof of a fix to check on this line.'));
-        const now = new Map(
-          provenRows(found.proof.results).map((r) => [
-            r.server,
-            {
-              kernel: packagesOf(r).find((p) => p.name === 'kernel')?.fixed ?? 'sample',
-              packages: new Map(packagesOf(r).map((p) => [p.name, [p.fixed]])),
-            },
-          ]),
-        );
+        // A sample server holds every fix it was given: all packages of all rows of that server.
+        const now = new Map<string, Installed>();
+        for (const r of provenRows(found.proof.results)) {
+          const have = now.get(r.server) ?? { kernel: 'sample', packages: new Map<string, string[]>() };
+          for (const p of packagesOf(r)) {
+            have.packages.set(p.name, [p.fixed]);
+            if (p.name === 'kernel') have.kernel = p.fixed;
+          }
+          now.set(r.server, have);
+        }
         const still = stillCheckOf(found.proof.results, now, new Date().toISOString(), run.who ?? 'Someone');
         patchEntry(storage, entryId, { proof: { ...found.proof, still } });
         return Promise.resolve({ ok: true, still, text: stillText(still) });
