@@ -124,6 +124,9 @@ export function AnswerBox({
             maxLength={ANSWER_SENTENCE_MAX}
             onChange={(e) => setSentence(e.target.value)}
           />
+          <p className="text-muted-foreground">
+            You can speak the sentence with the dictation of your computer.
+          </p>
           <TextField
             label={`Days it stands (1 to ${ANSWER_MAX_DAYS})`}
             type="number"
@@ -132,6 +135,9 @@ export function AnswerBox({
             value={days}
             onChange={(e) => setDays(e.target.value)}
           />
+          {ready && (
+            <p data-part="answer-readback">{`It will record: ${ANSWER_REASONS[REASONS[reason]]}. "${sentence.trim()}" For ${n} days.`}</p>
+          )}
           <Button
             look="primary"
             disabled={busy || !ready}

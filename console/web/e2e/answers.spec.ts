@@ -26,6 +26,10 @@ test('Answers: a person answers once, and the repeat line shows it and takes a o
   await box.getByRole('button', { name: 'Answer this row' }).click();
   await box.getByLabel('Reason').selectOption({ label: 'A fix is planned' });
   await box.getByLabel('One sentence').fill('The restart is booked for the next window.');
+  // The form reads the answer back before it is recorded.
+  await expect(box).toContainText(
+    'It will record: A fix is planned. "The restart is booked for the next window."',
+  );
   await box.getByRole('button', { name: 'Record the answer' }).click();
   await expect(box).toContainText("A person's answer: A fix is planned. The restart is booked");
   await expect(box).toContainText('Ben Tan');
