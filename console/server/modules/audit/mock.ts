@@ -115,7 +115,9 @@ export function mockSource(
   // A short name for the actions as they are now: a selection carries it, and it is capped in length.
   const revOf = (list: LedgerEntry[]): string => {
     let hash = 0x811c9dc5;
-    const text = list.map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}`).join('\n');
+    const text = list
+      .map((e) => `${e.id}:${e.outcome}:${e.proof ? 1 : 0}:${e.proof?.still?.at ?? ''}`)
+      .join('\n');
     for (let i = 0; i < text.length; i++) hash = Math.imul(hash ^ text.charCodeAt(i), 0x01000193) >>> 0;
     return `mock.${list.length}.${hash.toString(16)}`;
   };

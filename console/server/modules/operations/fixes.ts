@@ -5,7 +5,9 @@
 // MOCK: the old page's own sample backend, in this process.
 import { MAX_BYTES } from '../../../../app/src/core/advisory.ts';
 import type { FixGroup } from '../../../../app/src/core/match.ts';
-import { readLedger, type LedgerEntry, type Proof } from '../../../../app/src/core/ledger.ts';
+import { patchEntry, readLedger, type LedgerEntry, type Proof } from '../../../../app/src/core/ledger.ts';
+import type { Installed } from '../../../../app/src/core/lab.ts';
+import { packagesOf, provenRows, stillCheckOf, stillText } from '../../../../app/src/core/still.ts';
 import type { TargetResult } from '../../../../app/src/core/run.ts';
 import { mockProvider } from '../../../../app/src/core/run.ts';
 import { SAMPLE_TEAM_LEADER } from '../../../../app/src/core/sample.ts';
@@ -166,7 +168,14 @@ export const mailDone = {
 /** New mail of the test mailbox, copied into the mail folder. Receive only. */
 export const mailPull = check('mail-pull', 'Get new mail');
 
+/** Goal W (#612): read the servers of one proven fix again. A check: it reads only, so the person who asks runs it at once. */
+export const stillCheck = {
+  ...check('still-check', 'Check whether a fix still holds'),
+  input: (raw: unknown) => ({ entryId: logId(fields(raw).entryId, 'fix') }),
+};
+
 export const FIX_COMMANDS = [
+  stillCheck,
   noticeDrop,
   fixRun,
   fixSecond,
@@ -297,6 +306,28 @@ export function fixSample() {
         const { answer, chosen: picked } = chosen(i);
         await backend.decline(answer, picked, i.reason);
         return { ok: true };
+      },
+    },
+    // Sample servers never change, so a sample proof always holds. The check says so, on the sample proof.
+    'still-check': {
+      apply: (input, run) => {
+        const entryId = (input as { entryId: string }).entryId;
+        const found = readLedger(storage).find((e) => e.id === entryId && e.proof);
+        if (!found?.proof)
+          return Promise.reject(new Error('There is no proof of a fix to check on this line.'));
+        // A sample server holds every fix it was given: all packages of all rows of that server.
+        const now = new Map<string, Installed>();
+        for (const r of provenRows(found.proof.results)) {
+          const have = now.get(r.server) ?? { kernel: 'sample', packages: new Map<string, string[]>() };
+          for (const p of packagesOf(r)) {
+            have.packages.set(p.name, [p.fixed]);
+            if (p.name === 'kernel') have.kernel = p.fixed;
+          }
+          now.set(r.server, have);
+        }
+        const still = stillCheckOf(found.proof.results, now, new Date().toISOString(), run.who ?? 'Someone');
+        patchEntry(storage, entryId, { proof: { ...found.proof, still } });
+        return Promise.resolve({ ok: true, still, text: stillText(still) });
       },
     },
     'notice-answer': { apply: () => Promise.reject(new Error(LAB_ONLY)) },

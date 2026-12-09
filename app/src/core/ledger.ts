@@ -15,6 +15,7 @@ import type { DeferralNote } from "./deferral.ts";
 import type { NoteRecord } from "./note.ts";
 import type { OwnerNote } from "./owner.ts";
 import type { AnswerNote } from "./personAnswer.ts";
+import type { StillCheck } from "./still.ts";
 import type { FleetNote } from "./fleet.ts";
 import type { ContainerProof } from "./containers.ts";
 import type { FunctionProof } from "./functions.ts";
@@ -194,6 +195,8 @@ export interface Proof {
   /** What checked the result. */
   reviewer?: string;
   scanner?: ScannerCheck;
+  /** The newest "does it still hold?" check a person asked for (Goal W, #612). The servers were read; nothing was changed. */
+  still?: StillCheck;
   /** One or two plain sentences written by the AI agent. It reads; it never runs anything. */
   summary?: string;
   /** Roll-backs offered after a fix that stopped half-way, and what became of them. */
@@ -321,6 +324,12 @@ export function readLedger(store: Store): LedgerEntry[] {
     const data: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(data) ? (data as LedgerEntry[]) : [];
   } catch { return []; }
+}
+
+/** Changes one line of a store in place (the sample's "does it still hold?" check keeps its answer on the proof). */
+export function patchEntry(store: Store, id: string, change: Partial<LedgerEntry>): void {
+  const next = readLedger(store).map((e) => (e.id === id ? { ...e, ...change } : e));
+  try { store.setItem(KEY, JSON.stringify(next)); } catch { /* storage full or blocked: the page still works */ }
 }
 
 /** `who` is the operator unless another person is named (on sample data: the sample manager promotes). */

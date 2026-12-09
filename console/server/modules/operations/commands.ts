@@ -210,6 +210,7 @@ export const NAMES: Record<string, string> = {
   'operations.notice-answer': 'Confirm: no action needed',
   'operations.fix-rollback': 'Roll back a fix',
   'operations.notice-replied': 'The reply was sent',
+  'operations.still-check': 'Check whether a fix still holds',
   'operations.mail-done': 'Move mail into "read"',
   'operations.mail-pull': 'Get new mail',
   'operations.memory-import': 'Import the memory of another Mac',

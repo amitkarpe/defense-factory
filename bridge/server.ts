@@ -14,6 +14,7 @@ import { MAX_BYTES, NOT_TEXT, isTableFile, looksBinary, mergeAdvisories, parseAd
 import { dropAlreadyFixed, foldBehind, isFixed, matchFindings, olderThanAdvisory, type Installed } from "../app/src/core/lab.ts";
 import { earlierNotices, handledBefore, seenBefore, type Compared } from "../app/src/core/memory.ts";
 import { NOTE_GONE, NOTE_LABEL, noteOf, type NoteRecord } from "../app/src/core/note.ts";
+import { provenRows, packagesOf, stillCheckOf, stillText, type StillCheck } from "../app/src/core/still.ts";
 import { answerInstalled, answerSilent, answersFor, readBackAgrees, showOutcomes, OUTCOME_LABEL, type NoticeAnswer } from "../app/src/core/notice.ts";
 import { fixedIn } from "../app/src/core/release.ts";
 import { makeExport, readImport } from "../app/src/core/transfer.ts";
@@ -398,6 +399,7 @@ async function readyFor(plan: Plan): Promise<{ ids: Map<string, string>; servers
   if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not running any more. Drop the files again.`);
   for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is already running on these servers.");
   if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
+  if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
@@ -479,6 +481,42 @@ function declineSecond(body: { pendingId?: string; reason?: string }) {
 }
 
 /** A person says that the reply for a notice was sent. That stops the 72-hour clock. It writes one line; this tool sends nothing. */
+// ---------- does a proven fix still hold? (Goal W, #612) ----------
+// Reads only: the same fixed "check packages" command that verified the fix. The newest answer is kept on that proof.
+const checkingStill = new Set<string>();
+async function stillCheck(body: { entryId?: unknown }) {
+  const entryId = String(body.entryId ?? "");
+  const entry = ledger.readAll().find((e) => e.id === entryId);
+  if (!entry?.proof || entry.mode !== "LAB" || entry.kind !== "approved") throw new Refusal(409, "There is no proof of a fix to check on this line.");
+  if (entry.imported) throw new Refusal(409, "This line came from another Mac. It says nothing about the servers here.");
+  const proven = provenRows(entry.proof.results);
+  if (!proven.length) throw new Refusal(409, "This proof reports no fixed server, so there is nothing to check.");
+  if (checkingStill.has(entryId)) throw new Refusal(409, "A check of this proof is already running.");
+  const busy = securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : null);
+  if (busy) throw new Refusal(409, busy);
+  checkingStill.add(entryId);
+  try {
+    await checkAccount();
+    // Only the servers that stood when the fix was planned: a new server with the same name says nothing about that fix.
+    const born = Date.parse(entry.proof.plan.createdAt);
+    const list = (await instances()).filter((s) => Date.parse(s.launched) < born);
+    const want = new Map<string, Set<string>>();
+    for (const r of proven) want.set(r.server, new Set([...(want.get(r.server) ?? []), ...packagesOf(r).map((p) => p.name)]));
+    // One server at a time in its own try: a server that cannot be asked is "Not checked", and the others are still read.
+    const now = new Map<string, Installed>();
+    await Promise.all([...want].map(async ([server, names]) => {
+      try { for (const [name, have] of await installedNow(new Map([[server, names]]), list)) now.set(name, have); }
+      catch (e) { log(`still check ${server}: not read (${(e as Error).message})`); }
+    }));
+    let still: StillCheck | undefined;
+    // On the proof as it is now: a scanner answer written meanwhile stays.
+    patchProof(entryId, (p) => ({ ...p, still: (still = stillCheckOf(p.results, now, new Date().toISOString(), who(), p.still)) }));
+    if (!still) throw new Refusal(409, "The proof is no longer in the log.");
+    log(`still check of ${entryId.slice(-6)} by ${APPROVAL === "TEST" ? "a test" : "a person"}: ${stillText(still)}`);
+    return { still, text: stillText(still) };
+  } finally { checkingStill.delete(entryId); }
+}
+
 function replied(body: { dropId?: string; file?: string }) {
   const dropId = String(body.dropId ?? ""), file = String(body.file ?? "");
   const log0 = ledger.readAll();
@@ -1061,6 +1099,7 @@ async function startRollback(body: { entryId?: string }) {
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
+  if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
   // Reserved before the first wait: a second click in another tab is refused above (Codex P1 on PR 31).
   rollingBack.add(entryId);
   let ids: Map<string, string>, line: ReturnType<typeof ledger.record>;
@@ -1237,7 +1276,8 @@ const SIGNIN_ORIGINS = new Set([PAGE_PORT, CONSOLE_PAGE].filter(Boolean).map((p)
 
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
-  : rollingBack.size ? "A roll-back is running. Wait until it is done." : null);
+  : rollingBack.size ? "A roll-back is running. Wait until it is done."
+  : checkingStill.size ? "A check of whether a fix still holds is running. Wait until it is done." : null);
 const PATCHING = "Weekly patching is running on these servers. Wait until it is done.";
 const IMAGES = "Image work is running on these servers. Wait until it is done.";
 const RULES = "A rule check or a rule fix is running. Wait until it is done.";
@@ -1358,6 +1398,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
+    if (path === "/api/still/check") return stillCheck(body);
     if (path === "/api/deferrals/record") return deferralRecord(body);
     if (path === "/api/deferrals/end") return deferralEnd(body);
     if (path === "/api/owners/set") return ownerSet(body);
