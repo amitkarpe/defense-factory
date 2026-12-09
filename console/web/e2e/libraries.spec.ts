@@ -17,7 +17,7 @@ test('Libraries inside apps: found with its file, not read, and the limits', asy
   expect(url.searchParams.getAll('server')).toEqual(['sample-server-a', 'sample-server-b']);
   expect(url.searchParams.getAll('cve').length).toBeGreaterThan(0);
   await expect(block).toContainText(
-    /sample-server-a: sample-lib 1\.0\.0 \(npm\) in \/opt\/sample-app\/package-lock\.json: CVE-\d{4}-\d+, fixed in 1\.0\.2/,
+    /sample-server-a: sample-lib 1\.0\.0 \(npm\) in \/opt\/sample-app\/package-lock\.json: CVE-\d{4}-\d+ \(fixed in 1\.0\.2\)/,
   );
   await expect(block).toContainText('sample-server-b: Not read:');
   await expect(block).toContainText(

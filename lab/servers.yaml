@@ -501,7 +501,7 @@ Resources:
           - action: aws:runShellScript
             name: libraries
             inputs:
-              timeoutSeconds: "600"
+              timeoutSeconds: "150"
               runCommand:
                 - set -u
                 - d=/var/lib/defense-factory; t=$d/trivy; v=0.76.2
@@ -513,44 +513,66 @@ Resources:
                     echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $t/trivy.tgz" | sha256sum -c - >/dev/null 2>&1 || { rm -f $t/trivy.tgz; echo "libraries-error checksum"; exit 1; }
                     tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
                   fi
-                - rm -f $t/lib-*.json $t/lib-*.dir
+                # One work folder for each run, so a second run (or one that keeps going after the bridge gave up) never deletes this run's files.
+                - w=$(mktemp -d $t/work-XXXXXX); trap 'find "$w" -delete' EXIT
                 - |
+                  # Two looks at each folder: "fs" reads lock and package files (package-lock.json, requirements.txt, pom.xml ...), "rootfs" reads what is
+                  # installed (node_modules, jars, installed Python packages). Either one that fails makes the whole read fail: never a half answer.
                   n=0
                   for f in /opt /srv /var/www /usr/local/lib/node_modules; do
                     [ -d "$f" ] || continue
                     n=$((n+1))
-                    $t/trivy fs --cache-dir $t/cache --scanners vuln --skip-dirs /var/lib/defense-factory --format json --quiet -o $t/lib-$n.json "$f" >$t/lib.log 2>&1 || { echo "libraries-error scan $(tail -c 300 $t/lib.log | tr '\n' ' ')"; exit 1; }
-                    echo "$f" > $t/lib-$n.dir
+                    for m in fs rootfs; do
+                      $t/trivy $m --cache-dir $t/cache --scanners vuln --skip-dirs /var/lib/defense-factory --format json --quiet -o $w/lib-$n-$m.json "$f" >$w/lib.log 2>&1 || { echo "libraries-error scan $(tail -c 300 $w/lib.log | tr '\n' ' ')"; exit 1; }
+                    done
+                    echo "$f" > $w/lib-$n.dir
                     echo "FOLDER $f"
                   done
                 - |
-                  python3 - "{{ Cves }}" <<'PY'
+                  python3 - "{{ Cves }}" "$w" <<'PY'
                   import glob, json, os, re, sys
                   want = set(sys.argv[1].split())
-                  rows = []
-                  for path in sorted(glob.glob("/var/lib/defense-factory/trivy/lib-*.json")):
-                      data = json.load(open(path))
-                      base = open(path[:-5] + ".dir").read().strip()
-                      for res in data.get("Results") or []:
-                          if res.get("Class") != "lang-pkgs":
-                              continue
-                          for v in res.get("Vulnerabilities") or []:
-                              cve = v.get("VulnerabilityID", "")
-                              if not re.fullmatch(r"CVE-\d{4}-\d{4,7}", cve) or (want and cve not in want):
+                  work = sys.argv[2]
+                  rows = set()
+                  dirs = sorted(glob.glob(work + "/lib-*.dir"))
+                  for d in dirs:
+                      base = open(d).read().strip()
+                      for mode in ("fs", "rootfs"):
+                          path = d[:-4] + "-" + mode + ".json"
+                          # A folder that was announced but has no answer file is a failed read, never "none found".
+                          if not os.path.exists(path):
+                              print("libraries-error missing answer")
+                              sys.exit(1)
+                          data = json.load(open(path))
+                          for res in data.get("Results") or []:
+                              if res.get("Class") != "lang-pkgs":
                                   continue
-                              def word(x):
-                                  return re.sub(r"[^A-Za-z0-9._@+:~-]", "_", str(x))[:128] or "_"
-                              fixed = (v.get("FixedVersion") or "").split(",")[0].strip()
-                              # Trivy names the file relative to the scanned folder: the page shows the whole path.
-                              target = str(res.get("Target", ""))
-                              target = target if target.startswith("/") else os.path.normpath(base + "/" + target)
-                              target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", target)
-                              rows.append(("LIB", cve, word(res.get("Type", "lib")), word(v.get("PkgName", "")), word(v.get("InstalledVersion", "")), word(fixed) if fixed else "-", target))
-                  rows = sorted(set(rows))
-                  more = 1 if len(rows) > 200 else 0
-                  for r in rows[:200]:
-                      print(" ".join(r))
-                  print("END", min(len(rows), 200), more)
+                              for v in res.get("Vulnerabilities") or []:
+                                  cve = v.get("VulnerabilityID", "")
+                                  if not re.fullmatch(r"CVE-\d{4}-\d{4,7}", cve) or (want and cve not in want):
+                                      continue
+                                  def word(x):
+                                      return re.sub(r"[^A-Za-z0-9._@+:~-]", "_", str(x))[:128] or "_"
+                                  fixed = (v.get("FixedVersion") or "").split(",")[0].strip()
+                                  # The file: the one Trivy names for the installed package, else the target. Trivy names it relative to the scanned folder.
+                                  target = str(v.get("PkgPath") or res.get("Target", ""))
+                                  target = target if target.startswith("/") else os.path.normpath(base + "/" + target)
+                                  if not re.search(r"[.]|/", os.path.basename(target)) or target == base:
+                                      target = base
+                                  target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", target)
+                                  rows.add(("LIB", cve, word(res.get("Type", "lib")), word(v.get("PkgName", "")), word(v.get("InstalledVersion", "")), word(fixed) if fixed else "-", target))
+                  out, size, more = [], 0, 0
+                  for r in sorted(rows):
+                      line = " ".join(r)
+                      # Systems Manager keeps 24,000 characters: stop before that, so the end line is never lost.
+                      if len(out) >= 200 or size + len(line) + 1 > 18000:
+                          more = 1
+                          break
+                      out.append(line)
+                      size += len(line) + 1
+                  for line in out:
+                      print(line)
+                  print("END", len(out), more)
                   PY
 
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes

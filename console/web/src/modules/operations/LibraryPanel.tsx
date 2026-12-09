@@ -11,7 +11,17 @@ export const askedCves = (cves: string[] | undefined, mode: string): string[] =>
     .filter((c) => (mode === 'LIVE' ? /^CVE-\d{4}-\d{4,7}$/ : /^(?:SAMPLE-)?CVE-[\w-]+$/).test(c))
     .slice(0, 60);
 
-export function LibraryPanel({ servers, cves, kit }: { servers: string[]; cves: string[]; kit: ViewKit }) {
+export function LibraryPanel({
+  servers: all,
+  cves,
+  kit,
+}: {
+  servers: string[];
+  cves: string[];
+  kit: ViewKit;
+}) {
+  // The bridge reads at most 20 servers in one ask: the rest is said, never silently left out.
+  const servers = all.slice(0, 20);
   const [busy, setBusy] = useState(false),
     [lines, setLines] = useState<{ text: string; quiet?: boolean }[] | null>(null),
     [why, setWhy] = useState('');
@@ -32,7 +42,13 @@ export function LibraryPanel({ servers, cves, kit }: { servers: string[]; cves: 
         const one = answer.servers.find((s) => s.name === name);
         return one ? libraryLines(one, cves) : [`${name}: Not read (this server gave no answer).`];
       });
-      setLines([...rows.map((text) => ({ text })), { text: answer.limits, quiet: true }]);
+      setLines([
+        ...rows.map((text) => ({ text })),
+        ...(all.length > servers.length
+          ? [{ text: `${all.length - servers.length} more servers were not asked (20 at most).` }]
+          : []),
+        { text: answer.limits, quiet: true },
+      ]);
     } catch (e) {
       setLines(null);
       setWhy(e instanceof Error ? e.message : 'It failed.');

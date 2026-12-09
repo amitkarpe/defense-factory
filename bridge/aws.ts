@@ -163,7 +163,10 @@ const librariesQueue = new Map<string, Promise<unknown>>();
 export async function librariesNow(list: Instance[], cves: string[]): Promise<ServerLibraries[]> {
   return Promise.all(list.map((server) => {
     const go = async (): Promise<ServerLibraries> => {
-      const r = await send(LIBRARIES_DOCUMENT, server.id, { Cves: [cves.join(" ")] }, 10 * 60_000, `defense-factory libraries ${server.name}`);
+      // The command itself stops after 150 seconds; the console waits 180. A first run that must fetch Trivy and its database may end as "not read": ask again.
+      let r;
+      try { r = await send(LIBRARIES_DOCUMENT, server.id, { Cves: [cves.join(" ")] }, 160_000, `defense-factory libraries ${server.name}`); }
+      catch (e) { return { name: server.name, read: false as const, message: `Not read: the library read of ${server.name} could not be sent (${clean((e as Error).message).slice(0, 120)}).` }; }
       return librariesFromRun(server.name, { status: r.status, output: r.output, error: r.error ? clean(r.error) : undefined });
     };
     const run = (librariesQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);

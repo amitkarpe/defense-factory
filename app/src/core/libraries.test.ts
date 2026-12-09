@@ -8,7 +8,7 @@ test("a finding is read with its folder, and the end line must match", () => {
   const r = ok("FOLDER /opt\nLIB CVE-2020-8203 npm lodash 4.17.15 4.17.19 /opt/demo/package-lock.json\nEND 1 0\n");
   assert.ok(r.read);
   assert.deepEqual(r.read && r.findings.map((f) => [f.name, f.version, f.fixed, f.file]), [["lodash", "4.17.15", "4.17.19", "/opt/demo/package-lock.json"]]);
-  assert.deepEqual(libraryLines(r, ["CVE-2020-8203"]), ["a: lodash 4.17.15 (npm) in /opt/demo/package-lock.json: CVE-2020-8203, fixed in 4.17.19"]);
+  assert.deepEqual(libraryLines(r, ["CVE-2020-8203"]), ["a: lodash 4.17.15 (npm) in /opt/demo/package-lock.json: CVE-2020-8203 (fixed in 4.17.19)"]);
 });
 
 test("a cut, odd or partly missing read is not read, never 'nothing found'", () => {
@@ -30,6 +30,6 @@ test("one library and file with two CVE numbers is one line; no fixed version is
   const r = ok("FOLDER /srv\nLIB CVE-2020-1111 pip django 2.2.0 2.2.28 /srv/app/requirements.txt\nLIB CVE-2020-2222 pip django 2.2.0 - /srv/app/requirements.txt\nEND 2 1\n");
   const lines = libraryLines(r, []);
   assert.equal(lines.length, 2);
-  assert.match(lines[0], /django 2\.2\.0 \(pip\) in \/srv\/app\/requirements\.txt: CVE-2020-1111, CVE-2020-2222, fixed in 2\.2\.28/);
+  assert.match(lines[0], /django 2\.2\.0 \(pip\) in \/srv\/app\/requirements\.txt: CVE-2020-1111 \(fixed in 2\.2\.28\), CVE-2020-2222 \(no fixed version known\)/);
   assert.match(lines[1], /left out/);
 });

@@ -1,6 +1,6 @@
 // Libraries inside apps (Goal Z, #616). Pure: it reads the text that the read-only `libraries` command printed for one server (Trivy, open
 // source, run over a short list of app folders) and says which asked CVE numbers were found in a library, in which folder. It never says
-// "safe" or "exploitable". A server that did not answer is "not read"; a read that found nothing in the listed folders says only that.
+// a verdict on whether a flaw can be used. A server that did not answer is "not read"; a read that found nothing in the listed folders says only that.
 
 /** The folders the command looks in. Others are not looked at; the page says so. */
 export const LIBRARY_FOLDERS = ["/opt", "/srv", "/var/www", "/usr/local/lib/node_modules"] as const;
@@ -58,7 +58,7 @@ export function librariesFromRun(name: string, run: { status: string; output: st
 }
 
 /** Said next to the lines: what was and was not looked at. */
-export const LIBRARY_LIMITS = "Only the listed app folders were read, for libraries that a lock file or a package file names. Libraries built into a program, jars inside jars and folders that are not listed are not seen. This is not proof that a flaw can be used.";
+export const LIBRARY_LIMITS = "Only the listed app folders were read: lock and package files, and what is installed there (node_modules, jars, Python packages). Libraries built into a program, jars inside jars and folders that are not listed are not seen. A read can run out of time on a server that has never been scanned: ask again. This is not proof that a flaw can be used.";
 
 /** One plain line for a finding: "lodash 4.17.15 (npm) in /opt/demo/package-lock.json: CVE-2020-8203, fixed in 4.17.19". */
 export const libraryLine = (f: LibFinding): string => `${f.name} ${f.version} (${f.kind}) in ${f.file}: ${f.cve}${f.fixed ? `, fixed in ${f.fixed}` : ", no fixed version known"}`;
@@ -70,6 +70,7 @@ export function libraryLines(s: ServerLibraries, asked: string[]): string[] {
     return [`${s.name}: none of ${asked.length ? asked.join(", ") : "the findings"} was found in a library of ${s.folders.length ? s.folders.join(", ") : "the listed folders (none exists here)"}.`];
   const by = new Map<string, LibFinding[]>();
   for (const f of s.findings) by.set(`${f.file}|${f.name}|${f.version}`, [...(by.get(`${f.file}|${f.name}|${f.version}`) ?? []), f]);
-  return [...by.values()].map((g) => `${s.name}: ${g[0].name} ${g[0].version} (${g[0].kind}) in ${g[0].file}: ${g.map((f) => f.cve).join(", ")}${g[0].fixed ? `, fixed in ${g[0].fixed}` : ", no fixed version known"}`)
+  // Each CVE number has its own fixed version: the line names them one by one, never one version for all.
+  return [...by.values()].map((g) => `${s.name}: ${g[0].name} ${g[0].version} (${g[0].kind}) in ${g[0].file}: ${g.map((f) => `${f.cve}${f.fixed ? ` (fixed in ${f.fixed})` : " (no fixed version known)"}`).join(", ")}`)
     .concat(s.truncated ? [`${s.name}: more findings were left out of this list.`] : []);
 }
