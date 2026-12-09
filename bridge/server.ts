@@ -490,13 +490,15 @@ async function stillCheck(body: { entryId?: unknown }) {
   if (entry.imported) throw new Refusal(409, "This line came from another Mac. It says nothing about the servers here.");
   const proven = provenRows(entry.proof.results);
   if (!proven.length) throw new Refusal(409, "This proof reports no fixed server, so there is nothing to check.");
+  if (checkingStill.has(entryId)) throw new Refusal(409, "A check of this proof is already running.");
   const busy = securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : null);
   if (busy) throw new Refusal(409, busy);
-  if (checkingStill.has(entryId)) throw new Refusal(409, "A check of this proof is already running.");
   checkingStill.add(entryId);
   try {
     await checkAccount();
-    const list = await instances();
+    // Only the servers that stood when the fix was planned: a new server with the same name says nothing about that fix.
+    const born = Date.parse(entry.proof.plan.createdAt);
+    const list = (await instances()).filter((s) => Date.parse(s.launched) < born);
     const want = new Map<string, Set<string>>();
     for (const r of proven) want.set(r.server, new Set([...(want.get(r.server) ?? []), ...packagesOf(r).map((p) => p.name)]));
     // One server at a time in its own try: a server that cannot be asked is "Not checked", and the others are still read.
@@ -1272,7 +1274,8 @@ const SIGNIN_ORIGINS = new Set([PAGE_PORT, CONSOLE_PAGE].filter(Boolean).map((p)
 
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
-  : rollingBack.size ? "A roll-back is running. Wait until it is done." : null);
+  : rollingBack.size ? "A roll-back is running. Wait until it is done."
+  : checkingStill.size ? "A check of whether a fix still holds is running. Wait until it is done." : null);
 const PATCHING = "Weekly patching is running on these servers. Wait until it is done.";
 const IMAGES = "Image work is running on these servers. Wait until it is done.";
 const RULES = "A rule check or a rule fix is running. Wait until it is done.";

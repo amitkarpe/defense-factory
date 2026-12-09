@@ -30,6 +30,13 @@ test("an answer with no running kernel is not an answer: never Holds", () => {
   assert.equal(stillRows([result("a")], new Map([["a", empty]]))[0].state, "not-checked");
 });
 
+test("a package missing from the answer is not read: never Holds, never No longer holds", () => {
+  const cut: Installed = { kernel: "6.1.1-1", packages: new Map() };
+  const row = stillRows([result("a")], new Map([["a", cut]]))[0];
+  assert.equal(row.state, "not-checked");
+  assert.match(row.fact, /not in the answer/);
+});
+
 test("a restart fix holds only when the running kernel is the fixed one", () => {
   const kernel = result("a", "fixed", { pkg: "kernel", fixedVersion: "6.1.9-1", restart: true });
   const old: Installed = { kernel: "6.1.1-1", packages: new Map([["kernel", ["0:6.1.9-1", "0:6.1.1-1"]]]) };

@@ -67,7 +67,8 @@ function batchFields(p: Proof): { label: string; value: string }[] {
 /** Goal W (#612): the newest "does it still hold?" check. It is a read of the servers, never a promise: "Holds" is said only when every server was read. */
 function stillFields(p: Proof): { label: string; value: string }[] {
   const s = p.still;
-  if (!s) return [];
+  // Shaped by the bridge; a line that is not shaped like a check shows nothing, rather than breaking the page.
+  if (!s || !Array.isArray(s.rows) || !STILL_LABEL[s.state] || Number.isNaN(Date.parse(s.at))) return [];
   const day = new Date(Date.parse(s.at) + 8 * 3600_000).toISOString().slice(0, 10);
   return [
     {

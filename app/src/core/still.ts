@@ -26,9 +26,12 @@ export function stillRows(results: readonly TargetResult[], now: ReadonlyMap<str
     const have = now.get(r.server);
     if (!have?.kernel) return { ...base, state: "not-checked" as const, fact: "The server could not be read." };
     const packages = packagesOf(r);
+    // A package the fix installed that is missing from the answer may be a cut answer: say "not read", never "Holds".
+    const missing = packages.filter((p) => !(have.packages.get(p.name) ?? []).length);
+    if (missing.length) return { ...base, state: "not-checked" as const, fact: `${missing.map((p) => p.name).join(", ")} was not in the answer of the server.` };
     const facts = packages.map((p) => {
       const versions = have.packages.get(p.name) ?? [];
-      return versions.length ? `${p.name} is ${versions.join(" and ")}, fixed in ${p.fixed}` : `${p.name} is not installed`;
+      return versions.length ? `${p.name} is ${versions.join(" and ")}, fixed in ${p.fixed}` : p.name;
     });
     if (r.restart) facts.push(`running kernel ${have.kernel}`);
     return { ...base, state: isFixed(packages, !!r.restart, have) ? ("holds" as const) : ("gone" as const), fact: `${facts.join("; ")}.` };

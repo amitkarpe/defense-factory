@@ -500,6 +500,17 @@ test("ask the memory: a question finds the lines by product, CVE number, server 
   assert.equal(filterLog(log, "hosted", "nobody").length, 0);
 });
 
+test("move the memory: a check of the servers of another Mac does not come in with its proof (Goal W)", () => {
+  const plan = { files: ["a.csv"], createdAt: "2026-11-10T00:00:00Z", targets: [], digest: "d" };
+  const still = { at: "2026-11-11T00:00:00Z", by: "Ana", state: "holds", rows: [] };
+  const line: LedgerEntry = { id: "w1", at: "2026-11-10T01:00:00Z", kind: "approved", mode: "LAB", who: "Ana", what: "sudo", outcome: "1 of 1 servers fixed",
+    proof: { plan, finishedAt: "2026-11-10T01:05:00Z", openItems: [], results: [{ server: "lab-a", pkg: "sudo", fixedVersion: "1", status: "fixed", checks: 1, note: "" }], still } as never };
+  const back = readImport(JSON.parse(JSON.stringify(makeExport([line]))), new Set());
+  assert.equal(back.add.length, 1);
+  assert.ok(back.add[0].proof, "the proof itself comes in");
+  assert.equal(back.add[0].proof?.still, undefined);
+});
+
 test("move the memory: an AI explanation line (with its trace id) survives an export and an import", () => {
   const line: LedgerEntry = { id: "2026-11-19T00:00:00.000Z-ex", at: "2026-11-19T00:00:00Z", kind: "explained", mode: "LAB", who: "Ana", what: "notice.csv", outcome: "The AI reader explained this row from its own fields. Nothing was written to a server.", agent: "AI agent. Trace 0123456789abcdef0123456789abcdef" };
   const back = readImport(JSON.parse(JSON.stringify(makeExport([line]))), new Set());

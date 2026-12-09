@@ -91,6 +91,12 @@ function proofOk(p: unknown): boolean {
     && (r.change === undefined || (isRecord(r.change) && isList(r.change.packages))));
 }
 
+/** Goal W (#612): a check of the servers is true for this Mac only. A line from another Mac never brings its own. */
+function withoutStill(p: NonNullable<LedgerEntry["proof"]>): NonNullable<LedgerEntry["proof"]> {
+  const { still: _other, ...rest } = p;
+  return rest;
+}
+
 function answersOk(a: unknown): boolean {
   return isList(a) && a.length <= 20 && a.every((x) => isRecord(x) && isText(x.file, 200) && isList(x.rows) && x.rows.length <= 600
     && x.rows.every((r) => isRecord(r) && OUTCOMES.includes(String(r.outcome)) && isText(r.name, 200) && isCves(r.cves) && isText(r.appliesTo, 2000)
@@ -126,7 +132,7 @@ export function readImport(data: unknown, have: Set<string>, now = new Date()): 
     seen.add(id);
     add.push({ id, at: e.at as string, kind: e.kind as EntryKind, mode: "LAB", who: e.who as string, what: e.what as string, outcome: e.outcome as string,
       ...(e.approval ? { approval: e.approval as LedgerEntry["approval"] } : {}), ...(e.agent ? { agent: e.agent as string } : {}), ...(e.notice ? { notice: e.notice as string } : {}),
-      ...(proofOk(e.proof) ? { proof: e.proof as LedgerEntry["proof"] } : {}), ...(answersOk(e.answers) ? { answers: e.answers as LedgerEntry["answers"] } : {}),
+      ...(proofOk(e.proof) ? { proof: withoutStill(e.proof as NonNullable<LedgerEntry["proof"]>) } : {}), ...(answersOk(e.answers) ? { answers: e.answers as LedgerEntry["answers"] } : {}),
       ...(note ? { note } : {}), imported: now.toISOString() });
   }
   return { add, skipped, refused, problem: "" };
