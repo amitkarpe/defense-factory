@@ -19,7 +19,7 @@ import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
 import { containersFields } from './proof-containers.ts';
 import { functionsFields } from './proof-functions.ts';
-import { rollbackOffered } from './rollback-offer.ts';
+import { rollbackOffered, stillOffered } from './rollback-offer.ts';
 import { trailWords } from './trail.ts';
 import { noteFields } from './note.ts';
 
@@ -140,6 +140,26 @@ const audit: ListPage<LedgerEntry> = {
         if (!('ids' in selection)) throw new Error('Pick one line.');
         const t = await kit.get<Trail>(`/v1/audit/entries/${encodeURIComponent(selection.ids[0])}/trail`);
         return trailWords(t);
+      },
+    },
+    {
+      // Goal W (#612): read the servers of a proven fix again. It reads only; the answer is kept on the proof.
+      id: 'still-check',
+      title: 'Check again',
+      icon: RefreshIcon,
+      action: 'operations.still-check',
+      one: true,
+      shown: stillOffered,
+      run: async (selection, kit) => {
+        if (!('ids' in selection)) throw new Error('Pick one line.');
+        const answer = await kit.post<Answered>('/v1/operations/commands/still-check', {
+          input: { entryId: selection.ids[0] },
+        });
+        return confirmed(
+          answer,
+          'Checked. The proof says what the servers have now. Nothing was changed.',
+          'done',
+        );
       },
     },
     {

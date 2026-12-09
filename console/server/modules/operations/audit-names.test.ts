@@ -32,6 +32,7 @@ const INPUTS: Record<string, object> = {
   'notice-answer': { matchId: 'match-1', outcome: 'hosted' },
   'fix-rollback': { entryId: 'line-1' },
   'notice-replied': { dropId: 'line-1', file: 'a.csv' },
+  'still-check': { entryId: 'line-1' },
   'mail-done': { names: ['a.eml'] },
   'mail-pull': {},
   'memory-import': { file: { format: EXPORT_FORMAT, version: 1, entries: [] } },

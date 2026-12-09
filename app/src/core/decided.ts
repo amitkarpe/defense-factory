@@ -6,11 +6,12 @@ import { dayText } from "./intel.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { NOTE_LABEL } from "./note.ts";
 import { ANSWER_MARK, answerEnded, reasonWords } from "./personAnswer.ts";
+import { wentBack } from "./still.ts";
 
-export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note" | "answer";
+export type DecidedKind = "gone" | "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note" | "answer";
 
 export const DECIDED_WORDS: Record<DecidedKind, string> = {
-  fixed: "Fixed", "rolled-back": "Fixed, then rolled back", "not-fixed": "A fix did not complete", skipped: "Left out of a fix",
+  gone: "Fixed, then found gone back", fixed: "Fixed", "rolled-back": "Fixed, then rolled back", "not-fixed": "A fix did not complete", skipped: "Left out of a fix",
   declined: "Declined", hosted: "Hosted, no action", "not-ours": "Not ours", deferred: "Deferred",
   note: `Note (${NOTE_LABEL})`,
   answer: ANSWER_MARK,
@@ -52,15 +53,21 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
     if (e.kind === "approved" && e.proof) {
       // One record for each package and result: a fix can hold on one server and not on another.
       const by = new Map<string, { kind: DecidedKind; pkg: string; cves: string[]; servers: string[] }>();
+      // Goal W (#612): the newest check of this proof, if a person asked for one on this Mac.
+      const still = e.imported ? undefined : e.proof.still;
       for (const r of e.proof.results ?? []) {
-        const kind = STATUS[r.status];
+        const kind = STATUS[r.status] === "fixed" && wentBack(still, r.server, r.pkg) ? ("gone" as const) : STATUS[r.status];
         if (!kind) continue;
         const g = by.get(`${kind}|${r.pkg}`) ?? { kind, pkg: r.pkg, cves: [], servers: [] };
         g.cves = upper([...g.cves, ...(r.cves ?? [])]);
         g.servers = uniq([...g.servers, r.server]);
         by.set(`${kind}|${r.pkg}`, g);
       }
-      for (const g of by.values()) add(g.kind, [g.pkg], g.cves, g.servers.join(", "));
+      for (const g of by.values()) {
+        // "Holds" is said only when the newest check read every one of these servers and found the fix.
+        const held = g.kind === "fixed" && still && g.servers.every((s) => still.rows.some((r) => r.server === s && r.pkg === g.pkg && r.state === "holds"));
+        add(g.kind, [g.pkg], g.cves, held ? `${g.servers.join(", ")}. Held when checked on ${day(still.at)}.` : g.servers.join(", "));
+      }
       for (const l of e.proof.leftOut ?? []) if (l.kind === "skipped") add("skipped", [l.what.split(" → ")[0]], upper(l.cves), (l.servers ?? []).join(", "));
     } else if (e.kind === "declined") {
       // Only the bridge's own "Not fixed:" list counts: a CVE number in a person's typed reason is not what was declined.

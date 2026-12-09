@@ -3,6 +3,7 @@
 import { summarize, type Approval, type Proof, type Undo } from '../../../../../app/src/core/ledger.ts';
 import { batchLines } from '../../../../../app/src/core/batches.ts';
 import { span } from '../../../../../app/src/core/critical.ts';
+import { STILL_LABEL } from '../../../../../app/src/core/still.ts';
 
 export const TEST_WORDS = 'Test approval by agent. Not a human approval.';
 
@@ -63,6 +64,22 @@ function batchFields(p: Proof): { label: string; value: string }[] {
   ];
 }
 
+/** Goal W (#612): the newest "does it still hold?" check. It is a read of the servers, never a promise: "Holds" is said only when every server was read. */
+function stillFields(p: Proof): { label: string; value: string }[] {
+  const s = p.still;
+  if (!s) return [];
+  const day = new Date(Date.parse(s.at) + 8 * 3600_000).toISOString().slice(0, 10);
+  return [
+    {
+      label: 'Does it still hold?',
+      value: `${STILL_LABEL[s.state]}. Checked ${day} (SGT) by ${s.by}. Read only: nothing was changed.`,
+    },
+    ...s.rows
+      .filter((r) => r.state !== 'holds')
+      .map((r, i) => ({ label: `Check ${i + 1}`, value: `${r.server}: ${STILL_LABEL[r.state]}. ${r.fact}` })),
+  ];
+}
+
 export function proofFields(p: Proof): { label: string; value: string }[] {
   const sum = summarize(p.results);
   const plural = sum.total === 1 ? '' : 's';
@@ -95,6 +112,7 @@ export function proofFields(p: Proof): { label: string; value: string }[] {
       : []),
     ...(p.summary ? [{ label: 'AI agent', value: `🤖 ${p.summary}` }] : []),
     ...(p.scanner ? [{ label: 'Second check', value: p.scanner.note }] : []),
+    ...stillFields(p),
     ...sum.open.map((o, i) => ({ label: `Not fixed ${i + 1}`, value: o })),
     ...(p.undo ?? []).map((u, i) => ({ label: `Roll-back ${i + 1}`, value: undoValue(u) })),
   ];

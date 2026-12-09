@@ -1,5 +1,6 @@
 // Memory: what was already handled. It is read from the log of approved fixes; there is no second store to keep in step.
 
+import { wentBack } from "./still.ts";
 import type { AdvisoryItem, Severity } from "./advisory.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import type { Handled, MatchResult } from "./match.ts";
@@ -23,6 +24,8 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
     for (const r of p.results) {
       if (r.status !== "fixed") continue;
       if (!live.some((s) => s.name === r.server && Date.parse(s.launched) < Date.parse(p.plan.createdAt))) continue;
+      // Goal W (#612): a later check saw this one gone back. It is not "handled", and an older fix of the same CVE does not stand in for it.
+      if (!e.imported && wentBack(p.still, r.server, r.pkg)) { for (const cve of r.cves ?? []) seen.add(`${cve}|${r.server}`); continue; }
       for (const cve of r.cves ?? []) {
         if (!asked.has(cve) || seen.has(`${cve}|${r.server}`)) continue;
         seen.add(`${cve}|${r.server}`);

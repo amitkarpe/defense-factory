@@ -1,0 +1,72 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import type { AdvisoryItem } from "./advisory.ts";
+import { decidedIn } from "./decided.ts";
+import type { Installed } from "./lab.ts";
+import type { LedgerEntry } from "./ledger.ts";
+import type { MatchResult } from "./match.ts";
+import { handledBefore } from "./memory.ts";
+import type { TargetResult } from "./run.ts";
+import { stillCheckOf, stillRows, stillState, stillText, wentBack } from "./still.ts";
+
+const result = (server: string, status: TargetResult["status"] = "fixed", more: Partial<TargetResult> = {}): TargetResult =>
+  ({ server, pkg: "sudo", fixedVersion: "1.9.15-1", cves: ["CVE-2026-0001"], status, checks: 1, note: "", ...more });
+const has = (version: string, kernel = "6.1.1-1"): Installed => ({ kernel, packages: new Map([["sudo", [version]]]) });
+
+test("a proven row holds at the fixed version, goes back below it, and is not checked with no answer", () => {
+  const results = [result("a"), result("b"), result("c"), result("d", "not-fixed")];
+  const rows = stillRows(results, new Map([["a", has("0:1.9.15-1")], ["b", has("0:1.9.14-1")]]));
+  assert.deepEqual(rows.map((r) => [r.server, r.state]), [["a", "holds"], ["b", "gone"], ["c", "not-checked"]]);
+  assert.match(rows[1].fact, /sudo is 0:1\.9\.14-1, fixed in 1\.9\.15-1/);
+  assert.equal(stillState(rows), "gone");
+  assert.equal(stillState(rows.filter((r) => r.server !== "b")), "not-checked");
+  assert.equal(stillState(rows.slice(0, 1)), "holds");
+  assert.equal(stillState([]), "not-checked");
+  assert.equal(stillText({ at: "", by: "", state: "gone", rows }), "No longer holds. Of 3: 1 hold, 1 went back, 1 not read. Read only: nothing was changed.");
+});
+
+test("an answer with no running kernel is not an answer: never Holds", () => {
+  const empty: Installed = { kernel: "", packages: new Map() };
+  assert.equal(stillRows([result("a")], new Map([["a", empty]]))[0].state, "not-checked");
+});
+
+test("a restart fix holds only when the running kernel is the fixed one", () => {
+  const kernel = result("a", "fixed", { pkg: "kernel", fixedVersion: "6.1.9-1", restart: true });
+  const old: Installed = { kernel: "6.1.1-1", packages: new Map([["kernel", ["0:6.1.9-1", "0:6.1.1-1"]]]) };
+  const now: Installed = { ...old, kernel: "6.1.9-1" };
+  assert.equal(stillRows([kernel], new Map([["a", old]]))[0].state, "gone");
+  assert.equal(stillRows([kernel], new Map([["a", now]]))[0].state, "holds");
+});
+
+test("a later check that cannot read a server does not clear a row that went back; a good read does", () => {
+  const first = stillCheckOf([result("a")], new Map([["a", has("0:1.9.14-1")]]), "2026-12-09T01:00:00Z", "Ops");
+  assert.equal(first.state, "gone");
+  const unread = stillCheckOf([result("a")], new Map(), "2026-12-09T02:00:00Z", "Ops", first);
+  assert.equal(unread.state, "gone");
+  assert.match(unread.rows[0].fact, /Not read since\.$/);
+  const again = stillCheckOf([result("a")], new Map(), "2026-12-09T03:00:00Z", "Ops", unread);
+  assert.equal(again.rows[0].fact, unread.rows[0].fact);
+  const back = stillCheckOf([result("a")], new Map([["a", has("0:1.9.15-1")]]), "2026-12-09T04:00:00Z", "Ops", again);
+  assert.equal(back.state, "holds");
+  assert.equal(wentBack(back, "a", "sudo"), false);
+  assert.equal(wentBack(unread, "a", "sudo"), true);
+});
+
+test("Seen before and the memory: a fix that went back is no longer Fixed and is not handled", () => {
+  const fix = (still?: unknown, more: object = {}) => ({
+    id: "fix-1", at: "2026-12-09T00:00:00Z", who: "Ops", mode: "LAB", kind: "approved", what: "w", outcome: "o", ...more,
+    proof: { plan: { createdAt: "2026-12-09T00:00:00Z" }, results: [result("a")], finishedAt: "2026-12-09T00:05:00Z", openItems: [], still },
+  }) as unknown as LedgerEntry;
+  const items = [{ pkg: "sudo", cve: "CVE-2026-0001" }] as unknown as AdvisoryItem[];
+  const live = [{ name: "a", launched: "2026-12-08T00:00:00Z" }];
+  const open = { groups: [], needsPerson: [] } as unknown as MatchResult;
+  const held = stillCheckOf([result("a")], new Map([["a", has("0:1.9.15-1")]]), "2026-12-09T01:00:00Z", "Ops");
+  const gone = stillCheckOf([result("a")], new Map([["a", has("0:1.9.14-1")]]), "2026-12-09T02:00:00Z", "Ops");
+  assert.equal(handledBefore(items, [fix()], live, open).length, 1);
+  assert.equal(decidedIn([fix()])[0].kind, "fixed");
+  assert.match(decidedIn([fix(held)])[0].note, /^a\. Held when checked on /);
+  assert.equal(handledBefore(items, [fix(gone)], live, open).length, 0);
+  assert.equal(decidedIn([fix(gone)])[0].kind, "gone");
+  // A check that came inside a memory file was read from another Mac's servers: it says nothing here.
+  assert.equal(decidedIn([fix(gone, { imported: "2026-12-09T03:00:00Z" })])[0].kind, "fixed");
+});

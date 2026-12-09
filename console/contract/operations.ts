@@ -58,6 +58,8 @@ export const BRIDGE_OPERATIONS = {
   'owner-set': { path: '/api/owners/set', readOnly: true },
   // Goal S (#606): a person answers a "Needs review" line. One log line, nothing runs: one person, no second look.
   'answer-record': { path: '/api/review-answers/record', readOnly: true },
+  // Goal W (#612): does a proven fix still hold? The bridge reads the servers with its fixed read-only command and keeps the answer on the proof. Nothing changes.
+  'still-check': { path: '/api/still/check', readOnly: true },
   // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.
   'earned-promote': { path: '/api/earned/promote', readOnly: false },
   'earned-demote': { path: '/api/earned/demote', readOnly: false },
