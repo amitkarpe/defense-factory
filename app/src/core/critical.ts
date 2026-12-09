@@ -76,6 +76,7 @@ const FUTURE_SLACK_MS = 10 * 60_000;
 /** The `Date:` line in the head of a mail (the text of a mail starts with its Subject, From and Date lines). An ISO time, or undefined. */
 export function mailDateOf(text: string): string | undefined {
   for (const line of text.split("\n").slice(0, 12)) {
+    if (!line.trim()) break; // the head ends at the first empty line: a quoted "Date:" in the body is not the mail's date
     const m = /^Date:\s*(.{6,80})$/i.exec(line.trim());
     if (!m) continue;
     const t = Date.parse(m[1]);
@@ -132,9 +133,9 @@ export function clockFor(entries: LedgerEntry[], dropId: string, file: string, n
   // Goal AA (#617): from the mail's own date when the bridge kept one; and one clock for each finding: a critical CVE number that an earlier,
   // still open notice already counts from keeps that earlier start, so a later notice or scan never starts a second clock.
   const own = answer.start ? Date.parse(answer.start.at) : Date.parse(drop.at);
-  const joined = earlierOpenStart(entries, drop, answer);
+  const joined = sharedOpenStart(entries, drop, answer);
   const received = joined && joined.at < own ? joined.at : own;
-  const words = joined && joined.at < own ? `Joined the clock of an earlier notice (${joined.file}) that is still open for ${joined.cve}: counted from ${day(new Date(joined.at).toISOString())}.` : answer.start?.text ?? "";
+  const words = joined && joined.at < own ? `Joined the clock of another notice (${joined.file}) that is open for ${joined.cve}: counted from ${day(new Date(joined.at).toISOString())}.` : answer.start?.text ?? "";
   const replied = entries.filter((e) => e.kind === "replied" && e.notice === dropId && e.what === file).map((e) => Date.parse(e.at)).sort((a, b) => a - b)[0];
   const reply = replyFor(entries, dropId, file);
   // The fix is done when every row is closed: at the time of the last decision or fix. With nothing to decide, at once.
@@ -145,17 +146,24 @@ export function clockFor(entries: LedgerEntry[], dropId: string, file: string, n
 }
 
 /**
- * The earliest start of an earlier notice of this lab that has one of this answer's critical CVE numbers and whose fix is not done.
- * An earlier notice is one recorded before this one. A closed fix does not count: a new notice about the same number after a fix starts afresh.
+ * The earliest start of another notice of this lab that has one of this answer's critical CVE numbers and was open while this one was:
+ * its fix is not done, or it was done after this notice was recorded (closing the old notice must not move the new one's start).
+ * A fix done before this notice was recorded does not count: a new notice about the same number after a fix starts afresh.
+ * Every notice of the set takes the earliest start, so a number never has two clocks.
  */
-function earlierOpenStart(entries: LedgerEntry[], drop: LedgerEntry, answer: NoticeAnswer): { at: number; file: string; cve: string } | undefined {
+function sharedOpenStart(entries: LedgerEntry[], drop: LedgerEntry, answer: NoticeAnswer): { at: number; file: string; cve: string } | undefined {
   const mine = new Set((answer.critical ?? []).map((c) => c.cve));
   let best: { at: number; file: string; cve: string } | undefined;
   for (const e of entries) {
-    if (e.id === drop.id || e.mode !== "LAB" || e.imported || Date.parse(e.at) >= Date.parse(drop.at)) continue;
+    if (e.id === drop.id || e.mode !== "LAB" || e.imported) continue;
     for (const a of e.answers ?? []) {
       const shared = (a.critical ?? []).find((c) => mine.has(c.cve));
-      if (!shared || replyFor(entries, e.id, a.file)?.closed) continue;
+      if (!shared) continue;
+      const reply = replyFor(entries, e.id, a.file);
+      if (reply?.closed) {
+        const closedAt = Math.max(0, ...reply.lines.map((l) => (l.at ? Date.parse(l.at) : 0)).filter((t) => !Number.isNaN(t)));
+        if (closedAt <= Date.parse(drop.at)) continue;
+      }
       const at = a.start ? Date.parse(a.start.at) : Date.parse(e.at);
       if (!best || at < best.at) best = { at, file: a.file, cve: shared.cve };
     }

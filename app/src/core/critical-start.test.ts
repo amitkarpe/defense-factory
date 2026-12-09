@@ -14,6 +14,7 @@ test("the mail's Date line is read from the head of the notice text; no usable d
   assert.equal(mailDateOf("Subject: x\nDate: not a date\n\nBody"), undefined);
   assert.equal(mailDateOf("cve,package\nCVE-2026-0001,openssl"), undefined);
   assert.equal(mailDateOf(`${"line\n".repeat(20)}Date: Mon, 07 Dec 2026 10:00:00 +0000`), undefined); // not in the head
+  assert.equal(mailDateOf("Subject: x\nFrom: a@b\n\n> Date: Mon, 07 Dec 2026 10:00:00 +0000\nDate: Mon, 07 Dec 2026 10:00:00 +0000"), undefined); // after the head
 });
 
 test("the clock starts at the mail's date when it is believable, never later than the recording", () => {
@@ -61,7 +62,7 @@ test("a later notice or scan of the same critical number joins the open clock; a
   const now = new Date(rec + 60_000);
   const c = clockFor([first, later], "d2", "b.eml", now)!;
   assert.equal(c.receivedAt, first.at);
-  assert.match(c.from!, /^Joined the clock of an earlier notice \(a\.eml\) that is still open for CVE-2026-0001: counted from 7 Dec 2026\.$/);
+  assert.match(c.from!, /^Joined the clock of another notice \(a\.eml\) that is open for CVE-2026-0001: counted from 7 Dec 2026\.$/);
   // Another number does not join. The earlier notice itself has its own clock.
   assert.equal(clockFor([first, other], "d3", "c.eml", now)!.receivedAt, RECORDED);
   assert.equal(clockFor([first, later], "d1", "a.eml", now)!.receivedAt, first.at);
@@ -74,4 +75,18 @@ test("a later notice or scan of the same critical number joins the open clock; a
   assert.equal(clockFor([{ ...first, imported: iso(rec) }, later], "d2", "b.eml", now)!.receivedAt, RECORDED);
   // The open list stays ordered by least time left: the joined clock is the nearer one.
   assert.deepEqual(openClocks([first, later, other], now).map((x) => x.file), ["a.eml", "b.eml", "c.eml"]);
+});
+
+test("closing the old notice later does not move the new one; two notices of one number share the earliest start", () => {
+  const x = drop("d1", iso(rec - 5 * DAY), "x.eml", "CVE-2026-0001", startOf(iso(rec - 5 * DAY), iso(rec - 5 * DAY)));
+  const y = drop("d2", iso(rec - 4 * DAY), "y.eml", "CVE-2026-0001", startOf(iso(rec - 8 * DAY), iso(rec - 4 * DAY)));
+  const now = new Date(rec);
+  // X was recorded first with the later start; Y's mail is older. Both count from Y's start: one clock.
+  assert.equal(clockFor([x, y], "d1", "x.eml", now)!.receivedAt, iso(rec - 8 * DAY));
+  assert.equal(clockFor([x, y], "d2", "y.eml", now)!.receivedAt, iso(rec - 8 * DAY));
+  // X is closed after Y was recorded: Y still counts from the shared start, and X too.
+  const done: LedgerEntry = { id: "f1", at: iso(rec - 1 * DAY), kind: "approved", mode: "LAB", who: "m", what: "rsync", outcome: "", notice: "d1",
+    proof: { plan: { createdAt: iso(rec - 1 * DAY), files: ["x.eml"], targets: [], digest: "d" }, finishedAt: iso(rec - 1 * DAY), openItems: [],
+      results: [{ server: "a", pkg: "rsync", fixedVersion: "1", cves: ["CVE-2026-0001"], status: "fixed", checks: 1, note: "" }] } };
+  assert.equal(clockFor([x, y, done], "d2", "y.eml", now)!.receivedAt, iso(rec - 8 * DAY));
 });
