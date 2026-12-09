@@ -283,7 +283,13 @@ const pendingOf = (r: RequestView): string | undefined => {
   return typeof id === 'string' && id ? id : undefined;
 };
 
-const DECLINES = new Set(['operations.fix-decline', 'operations.fix-decline-second']);
+/** Changes that only write a line in the log: nothing is sent to a server, so their row never says "Started". */
+const RECORDS: Record<string, string> = {
+  'operations.fix-decline': 'Decline recorded',
+  'operations.fix-decline-second': 'Decline recorded',
+  'operations.notice-answer': 'Confirmation recorded',
+  'operations.notice-replied': 'Reply recorded',
+};
 
 /** The state and the words of a request's row: one rule, so the badge and the text cannot disagree. A critical fix's first
  * row follows its second approval (done, failed, unknown ...) or waits for it ("asked"); every other row shows its own. */
@@ -293,9 +299,8 @@ const rowState = (
   seconds: Map<string, string>,
 ): { state: string; stateText: string } => {
   const pending = pendingOf(r);
-  // A decline starts nothing, so its own row does not say that something started.
-  if (!pending && r.state === 'done' && DECLINES.has(action))
-    return { state: r.state, stateText: 'Decline recorded' };
+  if (!pending && r.state === 'done' && RECORDS[action])
+    return { state: r.state, stateText: RECORDS[action] };
   if (!pending) return { state: r.state, stateText: STATES[r.state] ?? r.state };
   const second = seconds.get(pending);
   return second

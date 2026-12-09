@@ -128,7 +128,7 @@ test('rows that did not run say why, in plain words', () => {
   assert.match(rows[2].said ?? '', /newer request already does this/);
 });
 
-test('the row of a decline says the decline was recorded, never that something started', () => {
+test('the row of a change that only records a line never says that something started', () => {
   const done: RequestView = {
     id: 'd',
     seq: 1,
@@ -140,8 +140,15 @@ test('the row of a decline says the decline was recorded, never that something s
     result: null,
     input: { pendingId: 'one' },
   };
-  for (const action of ['operations.fix-decline', 'operations.fix-decline-second'])
-    assert.equal(operationRows(action, [done])[0].stateText, 'Decline recorded');
+  const words = ['fix-decline', 'fix-decline-second', 'notice-answer', 'notice-replied'].map(
+    (name) => operationRows(`operations.${name}`, [done])[0].stateText,
+  );
+  assert.deepEqual(words, [
+    'Decline recorded',
+    'Decline recorded',
+    'Confirmation recorded',
+    'Reply recorded',
+  ]);
   assert.equal(operationRows('operations.patch-install', [done])[0].stateText, 'Started on the bridge');
 });
 
