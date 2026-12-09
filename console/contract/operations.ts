@@ -56,6 +56,8 @@ export const BRIDGE_OPERATIONS = {
   'deferral-end': { path: '/api/deferrals/end', readOnly: true },
   // Goal P (#593): a person picks the owner of one row. One log line, nothing runs: one person, no second look.
   'owner-set': { path: '/api/owners/set', readOnly: true },
+  // Goal S (#606): a person answers a "Needs review" line. One log line, nothing runs: one person, no second look.
+  'answer-record': { path: '/api/review-answers/record', readOnly: true },
   // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.
   'earned-promote': { path: '/api/earned/promote', readOnly: false },
   'earned-demote': { path: '/api/earned/demote', readOnly: false },

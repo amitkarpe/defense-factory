@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type {
   NoticeFix,
+  NoticeNeed,
   NoticeRow,
   NoticeSources,
   NoticeState,
@@ -194,6 +195,37 @@ const personOf = (match: MatchResult): string[] => [
   ...(match.unchecked ?? []).map((u) => `${u}. Could not be checked, because no lab server answered.`),
 ];
 
+/** At most this many products that need a person are listed with a card; the rest are counted in `needsTotal`. */
+const NEEDS_MAX = 30;
+
+/** Goal S (#606): the lines of `personOf` by product, so each product gets a card, an owner and an answer. A name that
+ * may not be shown (a path, a very long name) gets no card: under a shared stand-in word, the answer of one product
+ * would show on another. Its line stays in `person`, and the page counts it in `needsTotal`. */
+export const needsOf = (match: MatchResult): Pick<NoticeRow, 'needs' | 'needsTotal'> => {
+  const rows = new Map<string, NoticeNeed>();
+  const unnamed = new Set<string>();
+  const add = (name: string, cves: string[], why: string, on?: string) => {
+    const id = name.toLowerCase();
+    if (plain(name, '') !== name) return void unnamed.add(id);
+    const row = rows.get(id) ?? rows.set(id, { name, cves: [], why }).get(id)!;
+    const known = cves.map((c) => c.toUpperCase()).filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c));
+    row.cves = [...new Set([...row.cves, ...known])];
+    if (on) row.on = [...new Set([...(row.on ?? []), on])];
+  };
+  // A finding with no fixed version is not here: it has its own line in `watch`.
+  for (const p of match.needsPerson ?? [])
+    if (!p.noFix) add(p.pkg, p.cves, `${p.server}: ${p.reason}`, p.server);
+  for (const r of match.register ?? [])
+    if (r.outcome === 'person') add(r.product ?? r.name, r.cves ?? [], r.reason);
+  for (const u of match.unchecked ?? []) {
+    const { name, cve } = splitEntry(u);
+    add(name, cve ? [cve] : [], 'Could not be checked, because no lab server answered.');
+  }
+  const needs = [...rows.values()].slice(0, NEEDS_MAX);
+  const total = rows.size + unnamed.size;
+  return { ...(needs.length ? { needs } : {}), ...(total > needs.length ? { needsTotal: total } : {}) };
+};
+
 /** A day, in Singapore time: the day of an earlier proof, as a plain day. */
 const dayOf = (iso: string | undefined): string => {
   const at = Date.parse(iso ?? '');
@@ -330,6 +362,7 @@ export function fromBridge(name: string, answer: unknown): NoticeRow {
   }));
   return {
     ...row,
+    ...needsOf(match),
     ...(a.agent ? { agent: a.agent } : {}),
     // Goal 41, slice 2.2f: the scanner may not be finished with a server, as the old page said in its needs-a-person box.
     ...(match.scannerBehind ? { behind: true } : {}),
@@ -385,6 +418,7 @@ function readScan(name: string, text: string, order: number): NoticeRow {
       ),
       source: SCAN_SOURCE_LINE,
       coverage,
+      ...needsOf(match),
     };
   } catch (e) {
     return {
@@ -425,7 +459,7 @@ export function readNotice(name: string, text: string, order = 0, sampleLog: Led
     (g) => criticalWhy(g.cves, critical),
     sampleIntel,
   );
-  return handled.length ? { ...row, handled } : row;
+  return { ...row, ...needsOf(found), ...(handled.length ? { handled } : {}) };
 }
 
 /**
@@ -481,6 +515,7 @@ export async function readPilot(
   );
   return {
     ...row,
+    ...needsOf(found),
     answers: { fix: n.fix, hosted: n.hosted, notOurs: n['not-ours'], person: n.person },
     safe: Object.entries(found.safeBecause ?? {}).map(([cve, why]) => `${cve}: ${why}`),
     fromFile: true,

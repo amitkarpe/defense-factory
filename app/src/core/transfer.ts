@@ -1,6 +1,7 @@
 // Ask the memory, and move it. The memory is the log: a search over its lines, and one file to carry it
 // to another Mac. Pure: no network, no file system. An imported file is untrusted input.
 
+import { ANSWER_MARK } from "./personAnswer.ts";
 import { NOTE_LABEL, readNote } from "./note.ts";
 import type { EntryKind, LedgerEntry } from "./ledger.ts";
 
@@ -28,6 +29,8 @@ function textOf(e: LedgerEntry): string {
   // Goal Q (#594): a saved note and a deferral are found by their CVE numbers and packages, like a fix or a decline.
   // A note's answer words are not searched: a signed-out reader does not get them, and a search must not guess them.
   if (e.note) parts.push(NOTE_LABEL, e.note.label, ...(e.note.pkgs ?? []), ...(e.note.cves ?? []));
+  // Goal S (#606): a person's answer is found by its product and CVE numbers. Its sentence is not searched, as for a note.
+  if (e.review) parts.push(ANSWER_MARK, e.review.product, e.review.label, ...e.review.cves);
   if (e.deferral) parts.push(e.deferral.label ?? "", e.deferral.key ?? "", ...(e.deferral.evidence?.intel ?? []).map((i) => i.cve));
   return parts.join(" ").toLowerCase();
 }
@@ -57,6 +60,7 @@ export function filterLog(entries: LedgerEntry[], kind: string, who: string): Le
 export const EXPORT_FORMAT = "defense-factory-memory";
 export const MAX_IMPORT_ENTRIES = 5000;
 // "owner-set" (Goal P) is not imported either: the name is from this Mac's people list.
+// "review-answer" (Goal S) is not imported: a person confirms only an answer that was given on this Mac.
 // "deferred" and "deferral-ended" (Goal I) are not imported, like "fleet-setting": a deferral is one console's own decision, and a copy on another Mac would stand there with no way to end it (Codex P2 on #557).
 const KINDS: EntryKind[] = ["drop", "approved", "declined", "rollback", "handled", "hosted", "not-ours", "patch-scan", "patched", "image-made", "image-replace", "image-rollback", "image-deleted", "rule-check", "rule-fix", "cost-check", "tidied", "container-check", "container-fix", "container-proposal", "function-check", "function-fix", "approved-1", "replied", "promoted", "demoted", "explained", "note"];
 const OUTCOMES = ["fix", "hosted", "not-ours", "person", "safe", "handled"];

@@ -97,7 +97,7 @@ export interface RowReview extends VerdictAnswer { key: string; label: string; c
 const shortHash = (s: string): string => [...s].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193) >>> 0, 0x811c9dc5).toString(16);
 
 /** A row's identity: its kind and its name. A character that a key may not hold is written as its number between plus signs (a plus sign too), so two versions stay two keys. */
-export const reviewKey = (kind: "patch" | "fix" | "watch", name: string): string => {
+export const reviewKey = (kind: "patch" | "fix" | "watch" | "person", name: string): string => {
   const key = `${kind}:${name.replace(/[^A-Za-z0-9._:@/-]/g, (c) => `+${c.charCodeAt(0).toString(16)}+`)}`;
   return key.length <= 200 ? key : `${key.slice(0, 190)}.${shortHash(name)}`;
 };

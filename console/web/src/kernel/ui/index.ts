@@ -25,6 +25,7 @@ export {
 } from './dashboard.tsx';
 export { Lines, More, OutLink, PageLink } from './lines.tsx';
 export { Notes, say } from './notes.tsx';
+export { AnswerBox } from './answer.tsx';
 export { ReviewList } from './review.tsx';
 export { SeenBefore } from './seen.tsx';
 export { Stepper } from './stepper.tsx';
