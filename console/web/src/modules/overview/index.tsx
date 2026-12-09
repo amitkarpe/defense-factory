@@ -104,7 +104,10 @@ function StillPanel({ still, kit, again }: { still: Overview['still']; kit: View
       );
       const r = a.command.result;
       setSaid(a.command.state === 'done' ? (r?.text ?? 'Checked.') : (r?.error ?? 'The check did not run.'));
+      // The console copies the lab's log a few seconds after the bridge wrote the new answers: read the counts again twice.
       again();
+      setTimeout(again, 5_000);
+      setTimeout(again, 15_000);
     } catch (e) {
       setSaid((e as Error).message);
     } finally {
