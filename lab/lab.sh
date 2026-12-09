@@ -529,6 +529,7 @@ cmd_rule_fault() {
 # which has no inbound rule. The test then shows two different answers for two servers. "clear" puts server b back and deletes the group.
 net_probe_group() { aws ec2 describe-security-groups --filters "Name=group-name,Values=$STACK-net-probe" --query 'SecurityGroups[0].GroupId' --output text; }
 cmd_net_rule() {
+  case "${1:-}" in open|clear) ;; *) die "Usage: lab/lab.sh net-rule <open|clear>" ;; esac
   check_account
   local id base group vpc
   id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-b" \
@@ -546,6 +547,9 @@ cmd_net_rule() {
         aws ec2 authorize-security-group-ingress --group-id "$group" \
           --ip-permissions 'IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=192.0.2.0/24,Description=defense-factory network test}]' > /dev/null
       fi
+      # Every time: a first run that stopped after the group was made leaves a group with no rule. A rule that is already there is not an error.
+      aws ec2 authorize-security-group-ingress --group-id "$group" \
+        --ip-permissions 'IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=192.0.2.0/24,Description=defense-factory network test}]' > /dev/null 2>&1 || true
       aws ec2 modify-instance-attribute --instance-id "$id" --groups "$base" "$group" ;;
     clear)
       aws ec2 modify-instance-attribute --instance-id "$id" --groups "$base"

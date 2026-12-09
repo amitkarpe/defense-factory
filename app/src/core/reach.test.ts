@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { netFactsFrom, reachLines, reachOf, type NaclEntry, type NetFacts, type RawNet, type SgRule } from "./reach.ts";
+import { netFactsFrom, netRead, reachLines, reachOf, type NaclEntry, type NetFacts, type RawNet, type SgRule } from "./reach.ts";
 
 const ssh = { proto: "tcp", port: 22, scope: "all" } as const;
 const rule = (id: string, source: SgRule["source"], port = 22): SgRule => ({ id, group: "sg-a", proto: "tcp", from: port, to: port, source });
@@ -115,4 +115,13 @@ test("a prefix list, a narrower access list entry or a narrower gateway route is
   assert.equal(reachOf(ssh, { ...base, nacl: other }).state, "open");
   const routes = netFactsFrom({ ...raw(), routes: { RouteTables: [{ Associations: [{ SubnetId: "subnet-1" }], Routes: [{ DestinationCidrBlock: "198.51.100.0/24", GatewayId: "igw-1", State: "active" }] }] } });
   assert.equal(routes.route, "partial");
+});
+
+test("a very wide range is not worked out, and a server whose every read failed has read nothing", () => {
+  const r = reachOf(ssh, { ...base, rules: [rule("sgr-half", { kind: "v4", value: "0.0.0.0/1" })] });
+  assert.equal(r.state, "not-known");
+  assert.match(r.text, /so wide/);
+  assert.equal(netRead({ groups: [], rules: null, publicIp: null, route: null, nacl: null }), false);
+  assert.equal(netRead(base), true);
+  assert.equal(netRead(undefined), false);
 });

@@ -9,7 +9,7 @@ import {
 } from '../../../../../app/src/core/exposure.ts';
 import { plural } from '../../../../../app/src/core/plural.ts';
 import { dayText } from '../../../../../app/src/core/intel.ts';
-import { reachOf } from '../../../../../app/src/core/reach.ts';
+import { netRead, reachOf } from '../../../../../app/src/core/reach.ts';
 
 export interface ListenLine {
   text: string;
@@ -69,7 +69,7 @@ export function listenFact(
     const net = one.net;
     return `${name}: ${mine.map((l) => (net ? `${listenerLine(l)}. ${reachOf(l, net).text}` : listenerLine(l))).join(' ')}`;
   });
-  const read = answer.servers.some((s) => s.read && s.net && servers.includes(s.name));
+  const read = answer.servers.some((s) => s.read && netRead(s.net) && servers.includes(s.name));
   if (!read)
     return `What blocks it is not known. Listening, from the server's own socket table: ${each.join('; ')}.`;
   const day = dayText(new Date(now.getTime() + 8 * 3600_000).toISOString());

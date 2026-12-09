@@ -49,6 +49,12 @@ function naclFor(entries: NaclEntry[], proto: string, port: number): { entry?: N
   return at < 0 ? {} : { entry: hits[at], partial: hits.slice(0, at)[0] };
 }
 
+/** Was any network fact read for this server? A server whose every read failed has none, and the page must not say that rules were read. */
+export const netRead = (f: NetFacts | undefined): boolean => !!f && (!!f.rules || !!f.route || !!f.nacl || f.publicIp !== null);
+
+/** A range so wide (a /7 or wider) that a few of them together can cover the whole internet. */
+const veryWide = (cidr: string): boolean => cidr !== INTERNET && Number(cidr.split("/")[1] ?? 32) <= 7;
+
 /** What the network rules show for one listener, for IPv4. */
 export function reachOf(l: Pick<Listener, "proto" | "port" | "scope">, f: NetFacts): Reach {
   const what = `${l.proto} ${l.port}`;
@@ -59,6 +65,8 @@ export function reachOf(l: Pick<Listener, "proto" | "port" | "scope">, f: NetFac
   if (!v4.length) return { state: "blocked", text: `No inbound rule of ${f.groups.join(", ") || "the server's security groups"} allows ${what} from IPv4 addresses.` };
   const wide = v4.filter((r) => r.source.kind === "v4" && r.source.value === INTERNET);
   if (!wide.length) {
+    const broad = v4.find((r) => r.source.kind === "v4" && veryWide(r.source.value));
+    if (broad) return { state: "not-known", text: `Not known for ${what}: rule ${broad.id} allows ${broad.source.value}, a range so wide that the rules together may cover the whole internet.` };
     // A prefix list can hold the whole internet and its entries are not read: not known, never "not the whole internet".
     const list = v4.find((r) => r.source.kind === "list");
     if (list) return { state: "not-known", text: `Not known for ${what}: rule ${list.id} allows a prefix list, and its entries were not read.` };
