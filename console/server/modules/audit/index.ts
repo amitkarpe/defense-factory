@@ -196,6 +196,19 @@ function readerProof(p: Proof): Proof {
     ...(p.critical && isTime(p.critical.receivedAt) && isTime(p.finishedAt)
       ? { critical: { why: [], receivedAt: p.critical.receivedAt } }
       : {}),
+    // Goal W (#612): a signed-out reader gets the state and which server and package went back, never the facts or who checked.
+    ...(p.still && Array.isArray(p.still.rows) && isTime(p.still.at)
+      ? {
+          still: {
+            at: p.still.at,
+            by: '',
+            state: p.still.state,
+            rows: p.still.rows
+              .filter((r) => isName(r.server) && isName(r.pkg))
+              .map((r) => ({ server: r.server, pkg: r.pkg, cves: [], state: r.state, fact: '' })),
+          },
+        }
+      : {}),
     ...(p.scanner && isOneOf(SCANNER_STATE, p.scanner.state) && isTime(p.scanner.at)
       ? { scanner: { state: p.scanner.state, at: p.scanner.at, note: HIDDEN_NOTE } }
       : {}),

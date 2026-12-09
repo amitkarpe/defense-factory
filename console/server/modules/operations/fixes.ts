@@ -317,7 +317,10 @@ export function fixSample() {
         const now = new Map(
           provenRows(found.proof.results).map((r) => [
             r.server,
-            { kernel: 'sample', packages: new Map(packagesOf(r).map((p) => [p.name, [p.fixed]])) },
+            {
+              kernel: packagesOf(r).find((p) => p.name === 'kernel')?.fixed ?? 'sample',
+              packages: new Map(packagesOf(r).map((p) => [p.name, [p.fixed]])),
+            },
           ]),
         );
         const still = stillCheckOf(found.proof.results, now, new Date().toISOString(), run.who ?? 'Someone');

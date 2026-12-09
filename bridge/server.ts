@@ -399,6 +399,7 @@ async function readyFor(plan: Plan): Promise<{ ids: Map<string, string>; servers
   if (gone.length) throw new Refusal(409, `${gone.join(", ")} is not running any more. Drop the files again.`);
   for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is already running on these servers.");
   if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
+  if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
@@ -1098,6 +1099,7 @@ async function startRollback(body: { entryId?: string }) {
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
   if (costsBusy()) throw new Refusal(409, "A tidy-up is running. Wait until it is done.");
+  if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
   // Reserved before the first wait: a second click in another tab is refused above (Codex P1 on PR 31).
   rollingBack.add(entryId);
   let ids: Map<string, string>, line: ReturnType<typeof ledger.record>;

@@ -73,7 +73,7 @@ function stillFields(p: Proof): { label: string; value: string }[] {
   return [
     {
       label: 'Does it still hold?',
-      value: `${STILL_LABEL[s.state]}. Checked ${day} (SGT) by ${s.by}. Read only: nothing was changed.`,
+      value: `${STILL_LABEL[s.state]}. Checked ${day} (SGT)${s.by ? ` by ${s.by}` : ''}. Read only: nothing was changed.`,
     },
     ...s.rows
       .filter((r) => r.state !== 'holds')

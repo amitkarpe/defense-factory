@@ -21,11 +21,14 @@ export function handledBefore(items: AdvisoryItem[], entries: LedgerEntry[], liv
   for (const e of newestFirst) {
     const p = e.proof;
     if (e.kind !== "approved" || e.mode !== "LAB" || !p) continue;
+    // Goal W (#612): one fix can have two packages for one CVE; if either went back, the CVE on that server is not handled by this fix, in any order of the rows.
+    const back = new Set<string>();
+    if (!e.imported) for (const r of p.results) if (r.status === "fixed" && wentBack(p.still, r.server, r.pkg)) for (const cve of r.cves ?? []) back.add(`${cve}|${r.server}`);
     for (const r of p.results) {
       if (r.status !== "fixed") continue;
       if (!live.some((s) => s.name === r.server && Date.parse(s.launched) < Date.parse(p.plan.createdAt))) continue;
       // Goal W (#612): a later check saw this one gone back. It is not "handled", and an older fix of the same CVE does not stand in for it.
-      if (!e.imported && wentBack(p.still, r.server, r.pkg)) { for (const cve of r.cves ?? []) seen.add(`${cve}|${r.server}`); continue; }
+      for (const cve of r.cves ?? []) if (back.has(`${cve}|${r.server}`)) seen.add(`${cve}|${r.server}`);
       for (const cve of r.cves ?? []) {
         if (!asked.has(cve) || seen.has(`${cve}|${r.server}`)) continue;
         seen.add(`${cve}|${r.server}`);

@@ -77,3 +77,16 @@ test("Seen before and the memory: a fix that went back is no longer Fixed and is
   // A check that came inside a memory file was read from another Mac's servers: it says nothing here.
   assert.equal(decidedIn([fix(gone, { imported: "2026-12-09T03:00:00Z" })])[0].kind, "fixed");
 });
+
+test("Seen before and the memory: one fix of two packages for one CVE; either going back reopens it, in any order of the rows", () => {
+  const plan = { files: ["a.csv"], createdAt: "2026-11-10T00:00:00Z", targets: [], digest: "d" };
+  const row = (pkg: string): TargetResult => ({ server: "a", pkg, fixedVersion: "2", cves: ["CVE-2026-1"], status: "fixed", checks: 1, note: "" });
+  const back = { at: "2026-11-11T00:00:00Z", by: "t", state: "gone" as const, rows: [{ server: "a", pkg: "openssl-libs", cves: ["CVE-2026-1"], state: "gone" as const, fact: "" }] };
+  const entry = (results: TargetResult[]): LedgerEntry => ({ id: "e", at: "2026-11-10T01:00:00Z", kind: "approved", mode: "LAB", who: "t", what: "x", outcome: "x",
+    proof: { plan, finishedAt: "2026-11-10T01:05:00Z", openItems: [], results, still: back } });
+  const items = [{ cve: "CVE-2026-1", pkg: "openssl", fixed: "2" }] as never;
+  const none = { groups: [], needsPerson: [] } as never;
+  const live = [{ name: "a", launched: "2026-11-01T00:00:00Z" }];
+  for (const results of [[row("openssl"), row("openssl-libs")], [row("openssl-libs"), row("openssl")]])
+    assert.deepEqual(handledBefore(items, [entry(results)], live, none), []);
+});
