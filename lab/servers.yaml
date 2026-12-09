@@ -513,22 +513,24 @@ Resources:
                     echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $t/trivy.tgz" | sha256sum -c - >/dev/null 2>&1 || { rm -f $t/trivy.tgz; echo "libraries-error checksum"; exit 1; }
                     tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
                   fi
-                - rm -f $t/lib-*.json
+                - rm -f $t/lib-*.json $t/lib-*.dir
                 - |
                   n=0
                   for f in /opt /srv /var/www /usr/local/lib/node_modules; do
                     [ -d "$f" ] || continue
                     n=$((n+1))
                     $t/trivy fs --cache-dir $t/cache --scanners vuln --skip-dirs /var/lib/defense-factory --format json --quiet -o $t/lib-$n.json "$f" >$t/lib.log 2>&1 || { echo "libraries-error scan $(tail -c 300 $t/lib.log | tr '\n' ' ')"; exit 1; }
+                    echo "$f" > $t/lib-$n.dir
                     echo "FOLDER $f"
                   done
                 - |
                   python3 - "{{ Cves }}" <<'PY'
-                  import glob, json, re, sys
+                  import glob, json, os, re, sys
                   want = set(sys.argv[1].split())
                   rows = []
                   for path in sorted(glob.glob("/var/lib/defense-factory/trivy/lib-*.json")):
                       data = json.load(open(path))
+                      base = open(path[:-5] + ".dir").read().strip()
                       for res in data.get("Results") or []:
                           if res.get("Class") != "lang-pkgs":
                               continue
@@ -539,9 +541,10 @@ Resources:
                               def word(x):
                                   return re.sub(r"[^A-Za-z0-9._@+:~-]", "_", str(x))[:128] or "_"
                               fixed = (v.get("FixedVersion") or "").split(",")[0].strip()
-                              target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", str(res.get("Target", "")))
-                              if not target.startswith("/"):
-                                  continue
+                              # Trivy names the file relative to the scanned folder: the page shows the whole path.
+                              target = str(res.get("Target", ""))
+                              target = target if target.startswith("/") else os.path.normpath(base + "/" + target)
+                              target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", target)
                               rows.append(("LIB", cve, word(res.get("Type", "lib")), word(v.get("PkgName", "")), word(v.get("InstalledVersion", "")), word(fixed) if fixed else "-", target))
                   rows = sorted(set(rows))
                   more = 1 if len(rows) > 200 else 0
