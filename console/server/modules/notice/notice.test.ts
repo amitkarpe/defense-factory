@@ -27,6 +27,7 @@ import {
   replyAnswer,
   sampleNotices,
   TOO_MANY_FILES,
+  needsOf,
 } from './index.ts';
 
 const memory = () => {
@@ -217,4 +218,21 @@ test('MOCK: the sample notices show fixture intel on every fix, and one is on th
   const fixes = rows.flatMap((r) => r.fixes);
   assert.ok(fixes.length > 0 && fixes.every((f) => f.intel && f.intel.length === f.cves.split(', ').length));
   assert.ok(fixes.some((f) => f.intel?.some((i) => i.cve === 'CVE-2026-14457' && i.kev.state === 'listed')));
+});
+
+test('a name that may not be shown gets no card, so no answer of one product shows on another', () => {
+  const row = (name: string) => ({
+    outcome: 'person' as const,
+    name,
+    names: [name],
+    cves: ['CVE-2026-0001'],
+    reason: 'r',
+  });
+  const found = needsOf({
+    groups: [],
+    needsPerson: [],
+    notHere: [],
+    register: [row('vendor/widget-a'), row('vendor/widget-b'), row('Widget')],
+  });
+  assert.deepEqual([found.needs?.map((n) => n.name), found.needsTotal], [['Widget'], 3]);
 });

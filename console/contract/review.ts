@@ -67,13 +67,9 @@ export function answerRows(n: NoticeRow): Map<string, AnswerRow> {
   const rows = new Map<string, AnswerRow>();
   const add = (key: string, product: string, words: string, label: string, on: string[]) => {
     const cves = [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])];
-    if (cves.length)
-      rows.set(key, {
-        product: product.slice(0, 120),
-        cves,
-        label: label.slice(0, 120),
-        on: on.slice(0, 200),
-      });
+    // A name too long to keep whole is not cut: two products must not share one answer.
+    if (cves.length && product.length <= 120)
+      rows.set(key, { product, cves, label: label.slice(0, 120), on: on.slice(0, 200) });
   };
   for (const w of n.watch ?? [])
     add(reviewKey('watch', `${w.pkg}@${w.server}`), w.pkg, w.cves, `${w.pkg} on ${w.server}`, [w.server]);

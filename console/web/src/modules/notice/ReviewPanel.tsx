@@ -33,7 +33,7 @@ export function NoticeReviewPanel({ row, kit }: { row: NoticeRow; kit: ListTools
       <ReviewList
         note={
           row.needsTotal
-            ? `${row.needsTotal} products need a person; ${row.needs?.length} of them have a card here.`
+            ? `${row.needsTotal} products need a person; ${row.needs?.length ?? 0} of them have a card here.`
             : ''
         }
         more={(review) => {
