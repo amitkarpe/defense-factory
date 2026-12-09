@@ -128,6 +128,30 @@ test('rows that did not run say why, in plain words', () => {
   assert.match(rows[2].said ?? '', /newer request already does this/);
 });
 
+test('the row of a change that only records a line never says that something started', () => {
+  const done: RequestView = {
+    id: 'd',
+    seq: 1,
+    target: 'Decline a critical fix',
+    state: 'done',
+    askedBy: 'A',
+    askedAt: '2026-12-09T10:00:00Z',
+    decidedBy: 'B',
+    result: null,
+    input: { pendingId: 'one' },
+  };
+  const words = ['fix-decline', 'fix-decline-second', 'notice-answer', 'notice-replied'].map(
+    (name) => operationRows(`operations.${name}`, [done])[0].stateText,
+  );
+  assert.deepEqual(words, [
+    'Decline recorded',
+    'Decline recorded',
+    'Confirmation recorded',
+    'Reply recorded',
+  ]);
+  assert.equal(operationRows('operations.patch-install', [done])[0].stateText, 'Started on the bridge');
+});
+
 test('two requests with the same target but another input are not marked as replaced', () => {
   const req = (id: string, seq: number, input: unknown): RequestView => ({
     id,

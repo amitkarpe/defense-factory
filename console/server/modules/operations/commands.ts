@@ -283,10 +283,24 @@ const pendingOf = (r: RequestView): string | undefined => {
   return typeof id === 'string' && id ? id : undefined;
 };
 
+/** Changes that only write a line in the log: nothing is sent to a server, so their row never says "Started". */
+const RECORDS: Record<string, string> = {
+  'operations.fix-decline': 'Decline recorded',
+  'operations.fix-decline-second': 'Decline recorded',
+  'operations.notice-answer': 'Confirmation recorded',
+  'operations.notice-replied': 'Reply recorded',
+};
+
 /** The state and the words of a request's row: one rule, so the badge and the text cannot disagree. A critical fix's first
  * row follows its second approval (done, failed, unknown ...) or waits for it ("asked"); every other row shows its own. */
-const rowState = (r: RequestView, seconds: Map<string, string>): { state: string; stateText: string } => {
+const rowState = (
+  action: string,
+  r: RequestView,
+  seconds: Map<string, string>,
+): { state: string; stateText: string } => {
   const pending = pendingOf(r);
+  if (!pending && r.state === 'done' && RECORDS[action])
+    return { state: r.state, stateText: RECORDS[action] };
   if (!pending) return { state: r.state, stateText: STATES[r.state] ?? r.state };
   const second = seconds.get(pending);
   return second
@@ -310,7 +324,7 @@ export const operationRows = (
     askedBy: r.askedBy,
     askedAt: r.askedAt,
     // A critical fix after its first approval waits for a second manager: nothing ran yet (slice 5).
-    ...rowState(r, seconds),
+    ...rowState(action, r, seconds),
     decidedBy: r.decidedBy ?? '',
     window,
     ...restarts(action, r.input),
