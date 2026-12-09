@@ -1,7 +1,9 @@
 // Local exposure (Goal J, milestone 1, Issue #561). Pure: it reads the text of a server's own socket table and says, for each
 // listener, the port and whether it listens on all addresses, on this machine only, or on one address.
 // It is LOCAL only: firewalls, security groups and routes are not read, so it never says "reachable from the network",
-// "safe" or "exploitable". It never changes the call (call rule v1). Cut or odd text is refused, never read as "no listener".
+// "safe" or "exploitable". It never changes the call (call rule v1). Goal X (#613) adds the AWS network rules next to it (core/reach.ts). Cut or odd text is refused, never read as "no listener".
+
+import type { NetFacts } from "./reach.ts";
 
 /**
  * Is this text an IPv4 or an IPv6 address? Pure (no node:net: the console page bundles this file, and a browser has no node:net;
@@ -142,7 +144,8 @@ export function listenersOf(all: Listener[], pkg: string): Listener[] {
 
 /** What one server gave back, as the page reads it. A read that did not finish or did not parse is "not read", never "nothing listens". */
 export type ServerExposure =
-  | { name: string; read: true; listeners: Listener[]; lines: string[] }
+  // Goal X (#613): `net` holds what the AWS network rules of this server showed, when they were read. It is absent on an older answer.
+  | { name: string; read: true; listeners: Listener[]; lines: string[]; net?: NetFacts }
   | { name: string; read: false; message: string };
 
 /** `run` is the answer of the read-only `listeners` command: its status, what it printed and a short reason. */

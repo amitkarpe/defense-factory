@@ -4,7 +4,8 @@
 
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
-import { EXPOSURE_LIMITS, exposureFromRun, type ServerExposure } from "./core/exposure.ts";
+import { exposureFromRun, type ServerExposure } from "./core/exposure.ts";
+import { REACH_LIMITS, type NetFacts } from "./core/reach.ts";
 import { readInspector } from "./core/inspector-images.ts";
 import { judgeCandidate, proposeFix, type FixProposal } from "./core/image-fix.ts";
 import { proposalFile, proposalSetText, type ProposalFile } from "./core/image-proposal.ts";
@@ -560,7 +561,17 @@ const SAMPLE_TABLE = [
   `OWNER 410 sample-openssl`, `OWNER 300 sample-bash`, `END 4`,
 ].join("\n");
 function listeners(only?: string[]): { servers: ServerExposure[]; limits: string } {
-  return { limits: EXPOSURE_LIMITS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map((b) => exposureFromRun(b.name, { status: "Success", output: b.name === S.boxes[0].name ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") })) };
+  // Goal X (#613): the first server's network rules, invented: one rule lets the whole internet to port 443; nothing else comes in.
+  const net: NetFacts = {
+    groups: ["sg-sample"], publicIp: true, route: "internet",
+    rules: [{ id: "sgr-sample-https", group: "sg-sample", proto: "tcp", from: 443, to: 443, source: { kind: "v4", value: "0.0.0.0/0" } }],
+    nacl: [{ num: 100, action: "allow", proto: "-1", from: null, to: null, cidr: "0.0.0.0/0" }],
+  };
+  const read = (b: { name: string }): ServerExposure => {
+    const one = exposureFromRun(b.name, { status: "Success", output: b.name === S.boxes[0].name ? SAMPLE_TABLE : SAMPLE_TABLE.split("\n").slice(0, 2).join("\n") });
+    return one.read && b.name === S.boxes[0].name ? { ...one, net } : one;
+  };
+  return { limits: `The server's own socket table was read. ${REACH_LIMITS}`, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map(read) };
 }
 export const sampleOps = {
   listeners,
