@@ -55,7 +55,7 @@ export interface Row {
   /** The deferral on this row: standing, or reopened (its day passed or its evidence changed). Counted by the page's filter. */
   deferState?: 'standing' | 'reopened';
   /** Goal J (#561): a missing patch names its package and the servers that miss it, so the drawer can look where that package listens. */
-  listen?: { pkg: string; servers: string[] };
+  listen?: { pkg: string; servers: string[]; cves?: string[] };
   /** A row derived from the rows of one call (the restart groups): it follows that call's filter but is never counted as a finding. */
   follows?: Call;
 }

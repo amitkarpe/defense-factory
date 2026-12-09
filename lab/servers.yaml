@@ -478,6 +478,78 @@ Resources:
                   done
                   echo "END $rows"
 
+  # Goal Z (#616): libraries inside apps. READ ONLY: Trivy (open source, the same fixed program as scan-oss) reads the lock and package files in a short list of
+  # app folders and prints the asked CVE numbers it finds in a library, with the file. It installs nothing on the system and changes no package or file of an app.
+  Libraries:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-libraries"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Reads the lock and package files in /opt, /srv, /var/www and /usr/local/lib/node_modules with Trivy (open source) and prints each asked CVE found in a library, with its file. Changes nothing.
+        parameters:
+          Cves:
+            type: String
+            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding (at most 200 lines)."
+            default: ""
+            allowedPattern: "^[A-Za-z0-9 -]*$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: libraries
+            inputs:
+              timeoutSeconds: "600"
+              runCommand:
+                - set -u
+                - d=/var/lib/defense-factory; t=$d/trivy; v=0.76.2
+                - touch $d/last-used || true
+                - mkdir -p $t
+                - |
+                  if [ ! -x $t/trivy ]; then
+                    curl -fsSL --retry 3 -o $t/trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz || { echo "libraries-error download"; exit 1; }
+                    echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $t/trivy.tgz" | sha256sum -c - >/dev/null 2>&1 || { rm -f $t/trivy.tgz; echo "libraries-error checksum"; exit 1; }
+                    tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
+                  fi
+                - rm -f $t/lib-*.json
+                - |
+                  n=0
+                  for f in /opt /srv /var/www /usr/local/lib/node_modules; do
+                    [ -d "$f" ] || continue
+                    n=$((n+1))
+                    $t/trivy fs --cache-dir $t/cache --scanners vuln --skip-dirs /var/lib/defense-factory --format json --quiet -o $t/lib-$n.json "$f" >$t/lib.log 2>&1 || { echo "libraries-error scan $(tail -c 300 $t/lib.log | tr '\n' ' ')"; exit 1; }
+                    echo "FOLDER $f"
+                  done
+                - |
+                  python3 - "{{ Cves }}" <<'PY'
+                  import glob, json, re, sys
+                  want = set(sys.argv[1].split())
+                  rows = []
+                  for path in sorted(glob.glob("/var/lib/defense-factory/trivy/lib-*.json")):
+                      data = json.load(open(path))
+                      for res in data.get("Results") or []:
+                          if res.get("Class") != "lang-pkgs":
+                              continue
+                          for v in res.get("Vulnerabilities") or []:
+                              cve = v.get("VulnerabilityID", "")
+                              if not re.fullmatch(r"CVE-\d{4}-\d{4,7}", cve) or (want and cve not in want):
+                                  continue
+                              def word(x):
+                                  return re.sub(r"[^A-Za-z0-9._@+:~-]", "_", str(x))[:128] or "_"
+                              fixed = (v.get("FixedVersion") or "").split(",")[0].strip()
+                              target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", str(res.get("Target", "")))
+                              if not target.startswith("/"):
+                                  continue
+                              rows.append(("LIB", cve, word(res.get("Type", "lib")), word(v.get("PkgName", "")), word(v.get("InstalledVersion", "")), word(fixed) if fixed else "-", target))
+                  rows = sorted(set(rows))
+                  more = 1 if len(rows) > 200 else 0
+                  for r in rows[:200]:
+                      print(" ".join(r))
+                  print("END", min(len(rows), 200), more)
+                  PY
+
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
   # nothing. It covers the servers of this stack (two to eight) and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.

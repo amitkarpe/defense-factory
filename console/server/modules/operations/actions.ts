@@ -7,6 +7,7 @@ export const OPERATIONS_ACTIONS: Policy = {
   'operations.patch-scan': ['ops', 'manager'],
   // Goal J (#561): reads each server's own socket table (a read-only command). Nothing changes.
   'operations.listeners': ['ops', 'manager'],
+  'operations.libraries': ['ops', 'manager'],
   'operations.patch-install': ['ops', 'manager'],
   'operations.image-make': ['ops', 'manager'],
   'operations.image-replace': ['ops', 'manager'],

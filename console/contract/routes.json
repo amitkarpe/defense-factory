@@ -20,6 +20,7 @@
     { "method": "GET", "path": "/api/people", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/servers", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/listeners", "owner": "bridge", "readOnly": true },
+    { "method": "GET", "path": "/api/libraries", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/ledger", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/memory/export", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/patching", "owner": "bridge", "readOnly": true },
@@ -249,6 +250,7 @@
     { "method": "GET", "path": "/v1/estate/resources", "owner": "console" },
     { "method": "GET", "path": "/v1/estate/resources/facets", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/listeners", "owner": "console" },
+    { "method": "GET", "path": "/v1/operations/libraries", "owner": "console" },
     { "method": "GET", "path": "/v1/estate/targets", "owner": "console" },
     { "method": "POST", "path": "/v1/estate/compare", "owner": "console" }
   ]

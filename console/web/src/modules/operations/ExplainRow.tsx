@@ -9,6 +9,7 @@ import type { RowReview } from '../../../../contract/review.ts';
 import type { Decided } from '../../../../contract/decided.ts';
 import { AiPanel, Drawer, ReadingPanel, ReviewList, SeenBefore } from '../../kernel/ui/index.ts';
 import { DeferPanel } from './DeferPanel.tsx';
+import { askedCves, LibraryPanel } from './LibraryPanel.tsx';
 import { ListenPanel } from './ListenPanel.tsx';
 import { noteSaver } from './api.ts';
 import { confirmed, type Answered, type RowDefer } from './facts.ts';
@@ -31,7 +32,7 @@ export function ExplainRow({
   /** Goal I: the row's deferral facts, for a missing patch. */
   defer?: RowDefer;
   /** Goal J: the package of a missing patch and the servers that miss it. */
-  listen?: { pkg: string; servers: string[] };
+  listen?: { pkg: string; servers: string[]; cves?: string[] };
   /** Goal P: the row's verdict and score card, for a missing patch. */
   review?: RowReview;
   /** Goal Q: the earlier decisions of a missing patch. Null: not read. Absent: a row with no such list. */
@@ -88,6 +89,9 @@ export function ExplainRow({
       )}
       {seen !== undefined && <SeenBefore found={seen} />}
       {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} onRead={setListening} />}
+      {listen && askedCves(listen.cves, kit.mode).length ? (
+        <LibraryPanel servers={listen.servers} cves={askedCves(listen.cves, kit.mode)} kit={kit} />
+      ) : null}
       {defer && <DeferPanel defer={defer} kit={kit} onChanged={() => onChanged?.()} />}
       {kit.mode === 'LIVE' && kit.may('notice.explain') && (
         <AiPanel busy={busy} answer={done} why={why} onAsk={() => void ask()} onSave={noteSaver(done, kit)} />

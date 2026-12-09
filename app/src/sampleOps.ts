@@ -2,6 +2,7 @@
 // Everything here is invented: two made-up servers, made-up names, round dollar figures. Nothing real runs and nothing leaves the page.
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
+import { LIBRARY_FOLDERS, LIBRARY_LIMITS, librariesFromRun, type ServerLibraries } from "./core/libraries.ts";
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { exposureFromRun, type ServerExposure } from "./core/exposure.ts";
@@ -573,8 +574,16 @@ function listeners(only?: string[]): { servers: ServerExposure[]; limits: string
   };
   return { limits: `The server's own socket table was read. ${REACH_LIMITS}`, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map(read) };
 }
+/** Goal Z (#616), MOCK: the libraries read for the two sample servers. The first server is read and has one invented library; the second answer is cut (no end line): not read. */
+function libraries(only?: string[]): { servers: ServerLibraries[]; limits: string; folders: readonly string[] } {
+  const read = (b: { name: string }): ServerLibraries =>
+    librariesFromRun(b.name, { status: "Success", output: b.name === S.boxes[0].name
+      ? ["FOLDER /opt", "LIB CVE-2026-0001 npm sample-lib 1.0.0 1.0.2 /opt/sample-app/package-lock.json", "END 1 0"].join("\n")
+      : "FOLDER /opt" });
+  return { limits: LIBRARY_LIMITS, folders: LIBRARY_FOLDERS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map(read) };
+}
 export const sampleOps = {
-  listeners,
+  listeners, libraries,
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
