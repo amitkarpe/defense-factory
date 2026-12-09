@@ -73,5 +73,6 @@ export function listenFact(
   if (!read)
     return `What blocks it is not known. Listening, from the server's own socket table: ${each.join('; ')}.`;
   const day = dayText(new Date(now.getTime() + 8 * 3600_000).toISOString());
-  return `AWS network rules, read ${day} (SGT), for IPv4 only. ${each.join(' | ')} A firewall on the server, a load balancer and IPv6 are not known.`;
+  const stops = each.map((t) => (/[.]$/.test(t) ? t : `${t}.`));
+  return `AWS network rules, read ${day} (SGT), for IPv4 only. ${stops.join(' | ')} A firewall on the server, a load balancer and IPv6 are not known.`;
 }

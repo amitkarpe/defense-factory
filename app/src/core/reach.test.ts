@@ -102,3 +102,17 @@ test("an answer that is missing or odd stays not read", () => {
   // No public address on the server is a fact, not a missing read.
   assert.equal(netFactsFrom(raw({ instance: { publicIp: null, subnet: "subnet-1", groups: ["sg-a"] } })).publicIp, false);
 });
+
+test("a prefix list, a narrower access list entry or a narrower gateway route is not worked out: not known, never blocked or open", () => {
+  assert.equal(reachOf(ssh, { ...base, rules: [rule("sgr-pl", { kind: "list", value: "a prefix list" })] }).state, "not-known");
+  const partial: NaclEntry[] = [{ num: 90, action: "allow", proto: "-1", from: null, to: null, cidr: "203.0.113.0/24" }, ...allow];
+  assert.equal(reachOf(ssh, { ...base, nacl: partial }).state, "not-known");
+  const denyThenAllow: NaclEntry[] = [{ num: 90, action: "deny", proto: "-1", from: null, to: null, cidr: "198.51.100.0/24" }, ...allow];
+  assert.equal(reachOf(ssh, { ...base, nacl: denyThenAllow }).state, "not-known");
+  assert.equal(reachOf(ssh, { ...base, route: "partial" }).state, "not-known");
+  // An entry for another port does not make it partial.
+  const other: NaclEntry[] = [{ num: 90, action: "deny", proto: "6", from: 80, to: 80, cidr: "198.51.100.0/24" }, ...allow];
+  assert.equal(reachOf(ssh, { ...base, nacl: other }).state, "open");
+  const routes = netFactsFrom({ ...raw(), routes: { RouteTables: [{ Associations: [{ SubnetId: "subnet-1" }], Routes: [{ DestinationCidrBlock: "198.51.100.0/24", GatewayId: "igw-1", State: "active" }] }] } });
+  assert.equal(routes.route, "partial");
+});

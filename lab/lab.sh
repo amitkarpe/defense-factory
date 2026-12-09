@@ -541,7 +541,7 @@ cmd_net_rule() {
       if [ "$group" = "None" ]; then
         vpc="$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].VpcId' --output text)"
         group="$(aws ec2 create-security-group --group-name "$STACK-net-probe" --description "Defense Factory network test. Delete it." --vpc-id "$vpc" \
-          --tag-specifications "ResourceType=security-group,Tags=[{Key=Name,Value=$STACK-net-probe},{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=network-test},{Key=cleanup,Value=delete}]" \
+          --tag-specifications "ResourceType=security-group,Tags=[{Key=Name,Value=$STACK-net-probe},{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=network-test},{Key=cleanup,Value=delete},{Key=created,Value=$(date -u +%F)},{Key=Lab,Value=$LAB},{Key=Owner,Value=$OWNER},{Key=TTL,Value=$(TZ=UTC date -v+"$TTL_HOURS"H +%FT%TZ 2>/dev/null || TZ=UTC date -d "+$TTL_HOURS hours" +%FT%TZ)}]" \
           --query GroupId --output text)"
         aws ec2 authorize-security-group-ingress --group-id "$group" \
           --ip-permissions 'IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=192.0.2.0/24,Description=defense-factory network test}]' > /dev/null

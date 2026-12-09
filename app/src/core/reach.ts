@@ -21,7 +21,8 @@ export interface NetFacts {
   groups: string[];
   rules: SgRule[] | null;
   publicIp: boolean | null;
-  route: "internet" | "none" | null;
+  /** "internet": the default route goes to an internet gateway. "partial": only a narrower range does. "none": no route to a gateway. */
+  route: "internet" | "partial" | "none" | null;
   nacl: NaclEntry[] | null;
 }
 
@@ -38,9 +39,14 @@ const protoMatches = (rule: string, proto: string): boolean => protoOf(rule) ===
 const portMatches = (from: number | null, to: number | null, port: number): boolean => from === null || to === null || (from <= port && port <= to);
 const INTERNET = "0.0.0.0/0";
 
-/** The first entry (lowest number) of the access list that covers the whole internet for this port, or none. */
-function naclFor(entries: NaclEntry[], proto: string, port: number): NaclEntry | undefined {
-  return [...entries].sort((a, b) => a.num - b.num).find((e) => e.cidr === INTERNET && protoMatches(e.proto, proto) && portMatches(e.from, e.to, port));
+/**
+ * The first entry (lowest number) of the access list that covers the whole internet for this port. `partial` is a lower-numbered entry for a
+ * narrower range that also covers the port: it decides for some addresses only, so the whole-internet answer is not worked out then.
+ */
+function naclFor(entries: NaclEntry[], proto: string, port: number): { entry?: NaclEntry; partial?: NaclEntry } {
+  const hits = [...entries].sort((a, b) => a.num - b.num).filter((e) => protoMatches(e.proto, proto) && portMatches(e.from, e.to, port));
+  const at = hits.findIndex((e) => e.cidr === INTERNET);
+  return at < 0 ? {} : { entry: hits[at], partial: hits.slice(0, at)[0] };
 }
 
 /** What the network rules show for one listener, for IPv4. */
@@ -53,6 +59,9 @@ export function reachOf(l: Pick<Listener, "proto" | "port" | "scope">, f: NetFac
   if (!v4.length) return { state: "blocked", text: `No inbound rule of ${f.groups.join(", ") || "the server's security groups"} allows ${what} from IPv4 addresses.` };
   const wide = v4.filter((r) => r.source.kind === "v4" && r.source.value === INTERNET);
   if (!wide.length) {
+    // A prefix list can hold the whole internet and its entries are not read: not known, never "not the whole internet".
+    const list = v4.find((r) => r.source.kind === "list");
+    if (list) return { state: "not-known", text: `Not known for ${what}: rule ${list.id} allows a prefix list, and its entries were not read.` };
     const who = [...new Set(v4.map((r) => r.source.value))].join(", ");
     return { state: "limited", text: `Only ${who} may reach ${what}: rule ${v4.map((r) => r.id).join(", ")}. Not the whole internet.` };
   }
@@ -60,10 +69,12 @@ export function reachOf(l: Pick<Listener, "proto" | "port" | "scope">, f: NetFac
   if (f.publicIp === null) return { state: "not-known", text: `Not known for ${what}: rule ${rule} allows the whole internet, but whether the server has a public address was not read.` };
   if (!f.publicIp) return { state: "blocked", text: `The server has no public IPv4 address, although rule ${rule} allows the whole internet to ${what}.` };
   if (f.route === null) return { state: "not-known", text: `Not known for ${what}: rule ${rule} allows the whole internet, but the subnet's route was not read.` };
+  if (f.route === "partial") return { state: "not-known", text: `Not known for ${what}: rule ${rule} allows the whole internet, but the subnet routes only part of it to an internet gateway.` };
   if (f.route === "none") return { state: "blocked", text: `The subnet has no route to an internet gateway, although rule ${rule} allows the whole internet to ${what}.` };
   if (!f.nacl) return { state: "not-known", text: `Not known for ${what}: rule ${rule} allows the whole internet, but the network access list was not read.` };
-  const acl = naclFor(f.nacl, l.proto, l.port);
+  const { entry: acl, partial } = naclFor(f.nacl, l.proto, l.port);
   if (!acl) return { state: "not-known", text: `Not known for ${what}: no entry of the network access list covers it.` };
+  if (partial) return { state: "not-known", text: `Not known for ${what}: access list rule ${partial.num} covers only part of the internet, so the whole-internet answer is not worked out.` };
   if (acl.action === "deny") return { state: "blocked", text: `Network access list rule ${acl.num} denies ${what}, although rule ${rule} allows the whole internet.` };
   return { state: "open", text: `The network rules let the whole internet reach ${what}: rule ${rule} allows 0.0.0.0/0, the subnet routes to an internet gateway, access list rule ${acl.num} allows it.` };
 }
@@ -109,7 +120,10 @@ export function netFactsFrom(raw: RawNet): NetFacts {
   let route: NetFacts["route"] = null;
   if (Array.isArray(tables) && subnet) {
     const table = tables.find((t) => (t.Associations ?? []).some((x) => x.SubnetId === subnet)) ?? tables.find((t) => (t.Associations ?? []).some((x) => x.Main));
-    if (table?.Routes) route = table.Routes.some((r) => r.DestinationCidrBlock === INTERNET && r.State === "active" && /^igw-/.test(r.GatewayId ?? "")) ? "internet" : "none";
+    if (table?.Routes) {
+      const out = table.Routes.filter((r) => r.State === "active" && /^igw-/.test(r.GatewayId ?? ""));
+      route = out.some((r) => r.DestinationCidrBlock === INTERNET) ? "internet" : out.length ? "partial" : "none";
+    }
   }
   return { groups, rules, publicIp: inst ? !!inst.publicIp : null, route, nacl };
 }
