@@ -7,6 +7,7 @@ import type { ServerModule } from '../kernel/module.ts';
 import { MOCK_PROVIDER } from '../modules/automation/index.ts';
 import { MOCK_PROVIDER as DEFERRALS_MOCK } from '../modules/deferrals/index.ts';
 import { MOCK_PROVIDER as OWNERS_MOCK } from '../modules/owners/index.ts';
+import { MOCK_PROVIDER as ANSWERS_MOCK } from '../modules/answers/index.ts';
 import { OPERATIONS_MOCK } from '../modules/operations/index.ts';
 import { demoModule, mockProvider } from './demo.ts';
 import { tempStore } from './store.ts';
@@ -57,7 +58,14 @@ export function server(
     label: 'TEST',
     provider:
       mode === 'MOCK'
-        ? { ...mock.provider, ...MOCK_PROVIDER, ...OPERATIONS_MOCK, ...DEFERRALS_MOCK, ...OWNERS_MOCK }
+        ? {
+            ...mock.provider,
+            ...MOCK_PROVIDER,
+            ...OPERATIONS_MOCK,
+            ...DEFERRALS_MOCK,
+            ...OWNERS_MOCK,
+            ...ANSWERS_MOCK,
+          }
         : undefined,
   });
   // LIVE: the server follows its sources every few seconds. Here, before each request, so a test sees what it wrote.

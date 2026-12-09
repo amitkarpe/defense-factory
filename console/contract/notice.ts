@@ -32,6 +32,16 @@ export interface NoticeWatch {
   call: CallAnswer;
 }
 
+/** Goal S (#606): one product that a person must look at, so it gets a card, an owner and a place for an answer. */
+export interface NoticeNeed {
+  name: string;
+  cves: string[];
+  /** Why a person must look (the first reason, when there are several). */
+  why: string;
+  /** The servers it was seen on, when a server gave the line. */
+  on?: string[];
+}
+
 export type NoticeState = 'fixes' | 'nothing' | 'person';
 
 /** One notice, read as the old page reads it on sample data. */
@@ -64,6 +74,10 @@ export interface NoticeRow {
   fromFile?: true;
   /** Servers where a person must check a package (the matcher could not decide). */
   person: string[];
+  /** Goal S: the same lines by product, at most 30; `needsTotal` counts them all when there are more. A finding with no
+   * fixed version has its own line in `watch`. */
+  needs?: NoticeNeed[];
+  needsTotal?: number;
   /** LIVE: what the AI reader used (calls and tokens), when it read free text. */
   agent?: string;
   /** Pilot mode and LIVE (Goal 41): each row of the notice gets one of the four answers, counted once per package. */

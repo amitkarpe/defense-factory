@@ -5,13 +5,15 @@
 import { dayText } from "./intel.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { NOTE_LABEL } from "./note.ts";
+import { ANSWER_MARK, ANSWER_REASONS } from "./personAnswer.ts";
 
-export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note";
+export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note" | "answer";
 
 export const DECIDED_WORDS: Record<DecidedKind, string> = {
   fixed: "Fixed", "rolled-back": "Fixed, then rolled back", "not-fixed": "A fix did not complete", skipped: "Left out of a fix",
   declined: "Declined", hosted: "Hosted, no action", "not-ours": "Not ours", deferred: "Deferred",
   note: `Note (${NOTE_LABEL})`,
+  answer: ANSWER_MARK,
 };
 
 /** One earlier decision, and the line of the log that holds it. */
@@ -69,6 +71,9 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
       for (const r of rows) add(e.kind, [r.name], upper(r.cves));
     } else if (e.kind === "note" && e.note) {
       add("note", e.note.pkgs ?? [], upper(e.note.cves));
+    } else if (e.kind === "review-answer" && e.review) {
+      const a = e.review;
+      add("answer", [a.product], upper(a.cves), `${ANSWER_REASONS[a.reason] ?? "reason not known"}. ${Date.parse(a.until) <= now.getTime() ? `It ended on ${day(a.until)}.` : `Until ${day(a.until)}.`}`);
     } else if (e.kind === "deferred" && e.deferral) {
       const d = e.deferral;
       const gone = ended.get(d.id);

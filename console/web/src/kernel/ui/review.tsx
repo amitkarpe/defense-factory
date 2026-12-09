@@ -1,6 +1,6 @@
 // Goal P (#593): the verdict, the score card and the owner of each row, in a drawer. A part only: the module gives the
 // reviews, the read and the way to pick an owner.
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { VERDICT_WORDS, type RowReview } from '../../../../contract/review.ts';
 import { Block } from './drawer.tsx';
 import { SelectField } from './field.tsx';
@@ -21,6 +21,10 @@ export function ReviewList(props: {
   onPicked?(): void;
   /** The drawer's own title names the row already, so the block's title does not say it again. */
   one?: boolean;
+  /** More of one row's block, under its owner (Goal S: a person's answer). */
+  more?(review: RowReview): ReactNode;
+  /** One line above the rows, such as how many are not shown. */
+  note?: string;
 }) {
   const [owners, setOwners] = useState<Owners>({ of: null, names: [] });
   const [asked, setAsked] = useState(0);
@@ -59,6 +63,7 @@ export function ReviewList(props: {
   };
   return (
     <>
+      {props.note && <p className="mb-4 text-sm">{props.note}</p>}
       {props.reviews.map((r) => {
         const owner = owners.of?.get(r.key) ?? '';
         // A name that left the people list still shows: it is what the log says.
@@ -85,6 +90,7 @@ export function ReviewList(props: {
                 onChange={(i) => void choose(r, i < 0 ? '' : names[i])}
               />
             )}
+            {props.more?.(r)}
           </Block>
         );
       })}

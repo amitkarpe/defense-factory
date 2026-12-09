@@ -23,6 +23,7 @@ import { compareVersionRelease, parseEvr, showEvr } from "../app/src/core/rpm.ts
 import { makePlan, runPlan, type Change, type FixProvider, type Plan, type Target, type TargetResult } from "../app/src/core/run.ts";
 import { ENDED_ALREADY, endedIn, NOT_DEFER, NO_DEFERRAL, deferrable, parseRecord, standingIn, untilOf, type DeferralNote } from "../app/src/core/deferral.ts";
 import { NOT_ON_LIST, ownersIn, parseOwner } from "../app/src/core/owner.ts";
+import { answersIn, confirmProblem, noteOfAnswer, parseAnswer } from "../app/src/core/personAnswer.ts";
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { EXPOSURE_LIMITS } from "../app/src/core/exposure.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, listenersNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
@@ -524,6 +525,27 @@ async function ownerSet(body: unknown) {
   const line = ledger.record({ kind: "owner-set", mode: "LAB", who: who(), approval: APPROVAL, what: note.label, owner: note,
     outcome: `${note.owner ? `A person picked ${note.owner} as the owner of this row.` : "A person took the owner off this row."} Nothing was sent or changed on a server.` });
   return { ok: true, owner: { ...note, who: line.who, at: line.at } };
+}
+
+/**
+ * A person answers a "Needs review" line (Goal S, #606): one line in the log. Nothing runs, nothing is approved, no verdict
+ * changes and nothing closes. A confirm repeats a standing answer of this log, never more than it says.
+ */
+function reviewAnswer(body: unknown) {
+  const parsed = parseAnswer(body);
+  if (!parsed.ok) throw new Refusal(400, parsed.message);
+  const r = parsed.value, now = new Date();
+  const kept = answersIn(ledger.readAll());
+  const problem = confirmProblem(r, kept, now);
+  if (problem) throw new Refusal(409, problem);
+  const note = noteOfAnswer(r, newId().replaceAll("-", ""), now);
+  // The same answer by the same person for the same day is an answer, not a second line: the console may have lost the first.
+  const same = kept.find((a) => a.who === who() && a.product === r.product && a.cves.join() === r.cves.join() && a.label === r.label
+    && a.reason === r.reason && a.sentence === r.sentence && a.confirms === r.confirms && a.until.slice(0, 10) === note.until.slice(0, 10));
+  if (same) return { ok: true, answer: same };
+  const line = ledger.record({ kind: "review-answer", mode: "LAB", who: who(), approval: APPROVAL, what: r.label, review: note,
+    outcome: `A person ${r.confirms ? "confirmed an earlier answer" : "answered this row"}. It is their word, not a proof: the finding stays open and nothing was sent to a server.` });
+  return { ok: true, answer: { ...note, who: line.who, at: line.at, ...(APPROVAL === "TEST" ? { test: true } : {}) } };
 }
 
 /** A person ends a deferral before its day. One line; the row is read again by the call rule. */
@@ -1339,6 +1361,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
     if (path === "/api/deferrals/record") return deferralRecord(body);
     if (path === "/api/deferrals/end") return deferralEnd(body);
     if (path === "/api/owners/set") return ownerSet(body);
+    if (path === "/api/review-answers/record") return reviewAnswer(body);
     if (path === "/api/fleet") return setFleet(body);
     if (path === "/api/earned/promote") return promote(body);
     if (path === "/api/earned/demote") return demote(body);

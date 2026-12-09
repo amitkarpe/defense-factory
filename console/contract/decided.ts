@@ -12,6 +12,7 @@ export const cvesOfNotice = (row: NoticeRow): string[] => {
     ...(row.watch ?? []).map((w) => w.cves),
     ...(row.register ?? []).flatMap((r) => r.cves),
     ...row.person,
+    ...(row.needs ?? []).flatMap((p) => p.cves),
     ...(row.handled ?? []),
     ...(row.safe ?? []),
   ].join(' ');

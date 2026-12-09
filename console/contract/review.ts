@@ -7,13 +7,13 @@ import {
   type RowReview,
   type Verdict,
 } from '../../app/src/core/review.ts';
-import type { NoticeRow } from './notice.ts';
+import type { NoticeNeed, NoticeRow } from './notice.ts';
 
 export { VERDICT_WORDS, type RowReview, type Verdict };
 
 const FROM_FILE = 'It comes from an inventory file: no scanner and no read-back shows it.';
 
-/** One review for each fix and each finding with no fixed version. */
+/** One review for each fix, each finding with no fixed version and each product that needs a person. */
 export function noticeReviews(n: NoticeRow): RowReview[] {
   const doubt = n.fromFile ? { doubt: FROM_FILE } : {};
   return [
@@ -38,7 +38,34 @@ export function noticeReviews(n: NoticeRow): RowReview[] {
         ...doubt,
       }),
     ),
+    ...(n.needs ?? []).map((p) =>
+      reviewOf(needKey(p), needLabel(p), {
+        answered: true,
+        shownOn: p.on ?? [],
+        doubt: p.why,
+        intel: [],
+      }),
+    ),
   ];
+}
+
+const needKey = (p: NoticeNeed): string =>
+  reviewKey('person', `${p.name.toLowerCase()}@${[...p.cves].sort().join(',')}`);
+const needLabel = (p: NoticeNeed): string =>
+  `${p.name}${p.cves.length === 1 ? ` (${p.cves[0]})` : p.cves.length ? ` (${p.cves.length} CVEs)` : ''}`;
+
+/** Goal S (#606): the "Needs review" rows that a person may answer, by their review key: the product and its CVE numbers.
+ * A row with no CVE number has none: a product name alone is not the same question. */
+export function answerRows(n: NoticeRow): Map<string, { product: string; cves: string[]; label: string }> {
+  const rows = new Map<string, { product: string; cves: string[]; label: string }>();
+  const add = (key: string, product: string, words: string, label: string) => {
+    const cves = [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])].slice(0, 100);
+    if (cves.length) rows.set(key, { product: product.slice(0, 120), cves, label: label.slice(0, 120) });
+  };
+  for (const w of n.watch ?? [])
+    add(reviewKey('watch', `${w.pkg}@${w.server}`), w.pkg, w.cves, `${w.pkg} on ${w.server}`);
+  for (const p of n.needs ?? []) add(needKey(p), p.name, p.cves.join(' '), needLabel(p));
+  return rows;
 }
 
 /** One verdict for the whole notice: "Needs review" while anything in it waits for a person. */

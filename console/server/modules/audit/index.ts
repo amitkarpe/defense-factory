@@ -552,6 +552,8 @@ export function forViewer(entry: LedgerEntry, actor: Actor): LedgerEntry {
       parts: [],
       trace: '',
     };
+  // Goal S (#606): the same for a person's answer: what it is about, never its sentence.
+  if (entry.review) safe.review = { ...entry.review, sentence: '' };
   const shown: LedgerEntry = entry.proof ? { ...safe, proof: readerProof(entry.proof) } : safe;
   // A patch install's proof is drawn from safe fields only (Goal 42, M3 slice 3.1: FUTURE row 56).
   const withPatch = entry.patch ? { ...shown, patch: readerPatch(entry.patch) } : shown;
