@@ -30,6 +30,18 @@ export interface Overview {
   /** Notices that a person must read. */
   waiting: { id: string; why: string }[];
   fleet: { batch: string; window: string };
+  /** Goal AA (#617): the critical notices that are still open, the least time left first. LIVE only; MOCK has none. */
+  due: {
+    dropId: string;
+    file: string;
+    /** The reply and the fix: what is left, in words. */
+    reply: string;
+    fix: string;
+    /** overdue: a part that is not done is past its time. soon: one is due in under 24 hours. open: otherwise. */
+    state: 'overdue' | 'soon' | 'open';
+    /** The moment the clocks count from, in words. Empty for a notice counted from the day it was recorded. */
+    from: string;
+  }[];
   /** Goal AB (#618): the newest "does it still hold?" answer of every proof of the last 90 days. */
   still: {
     total: number;
