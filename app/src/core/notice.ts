@@ -44,6 +44,8 @@ export interface NoticeAnswer {
   critical?: CriticalCve[];
   /** The file was the answer of the scan command, not a notice from a sender. The clock then says what it counts from. */
   scan?: true;
+  /** Goal AA (#617): the moment the critical clocks count from, and why that moment (the mail's own date, or the day it was recorded here). */
+  start?: { at: string; from: "recorded" | "mail" | "capped" | "future"; text: string };
 }
 
 /** A notice may be kept for later comparison when it has at most this many rows. */

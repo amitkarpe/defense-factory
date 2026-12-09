@@ -78,6 +78,22 @@ export function stillSource(overview: Pick<Overview, 'still'> | null): Source | 
   };
 }
 
+/** Goal AA (#617): the open critical notices, the least time left first, as rows at the top of Today. Red when over, amber under 24 hours. */
+export function dueSources(overview: Pick<Overview, 'due'> | null): Source[] {
+  return (overview?.due ?? []).map((d) => ({
+    id: `due-${d.dropId}-${d.file}`,
+    title: `Critical notice: ${d.file}`,
+    text: `Reply: ${d.reply}. Fix: ${d.fix}.${d.from ? ` ${d.from}` : ''}`,
+    to: `/notice/reply?drop=${encodeURIComponent(d.dropId)}&file=${encodeURIComponent(d.file)}`,
+    badge:
+      d.state === 'overdue'
+        ? { text: 'Overdue', tone: 'danger' as const }
+        : d.state === 'soon'
+          ? { text: 'Under 24 hours', tone: 'warn' as const }
+          : { text: 'Open', tone: 'info' as const },
+  }));
+}
+
 /** Reads every source. Patching is the one the wizard cannot do without: when it fails, the read fails. */
 export async function readInbox(kit: ViewKit): Promise<Inbox> {
   const [patching, deferrals, notices, rules, containers, overview] = await Promise.allSettled([
@@ -92,7 +108,7 @@ export async function readInbox(kit: ViewKit): Promise<Inbox> {
   const p = patching.value;
   const items = itemsOf(p, deferrals.status === 'fulfilled' ? deferrals.value : null);
 
-  const sources: Source[] = [];
+  const sources: Source[] = dueSources(overview.status === 'fulfilled' ? overview.value : null);
   const still = stillSource(overview.status === 'fulfilled' ? overview.value : null);
   if (still) sources.push(still);
   if (notices.status === 'rejected')

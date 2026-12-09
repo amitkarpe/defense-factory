@@ -3,6 +3,7 @@
 // (Notice), the sample resources (Estate) and the people (People). MOCK: their sample data. LIVE: the console's copy of the lab's log (M3 slice 3) and the people file, read-only.
 import type { LabNow, Overview } from '../../../contract/overview.ts';
 import { foldSteps, type AgentEvent } from '../../../../app/src/core/agentsteps.ts';
+import { openClocks } from '../../../../app/src/core/critical.ts';
 import { CLEAN_FIXES } from '../../../../app/src/core/earned.ts';
 import { stillSummary } from '../../../../app/src/core/still.ts';
 import type { LedgerEntry } from '../../../../app/src/core/ledger.ts';
@@ -129,6 +130,23 @@ export function overviewOf(
     accounts,
     waiting,
     fleet: log.fleet,
+    // Goal AA (#617): the open critical notices, the least time left first. In MOCK the sample log has no lab notice, so none.
+    due: openClocks(entries, now).map((c) => {
+      const open = [c.reply, c.fix].filter((p) => !p.doneAt);
+      const soon = open.some((p) => Date.parse(p.due) - now.getTime() < 24 * 3600_000);
+      return {
+        dropId: c.dropId,
+        file: c.file,
+        reply: c.reply.text,
+        fix: c.fix.text,
+        state: open.some((p) => p.state === 'overdue')
+          ? ('overdue' as const)
+          : soon
+            ? ('soon' as const)
+            : ('open' as const),
+        from: c.from ?? '',
+      };
+    }),
     // The 90 days end now in LIVE, and at the newest line in MOCK (the sample log has fixed dates).
     still: (({ goneIds: _ids, ...s }) => s)(
       stillSummary(entries, live || !log.asOf ? now : new Date(log.asOf)),

@@ -60,7 +60,7 @@ import { awsEnv, identityNow, session, sessionName } from "./identity.ts";
 import { CONSOLE_PAGE, LAB } from "./lab.ts";
 import { TrailRefusal, trailFor } from "./trail.ts";
 import { findPerson, managersFor, secondProblem, showPerson, type Person } from "../app/src/core/people.ts";
-import { criticalCves, criticalWhy } from "../app/src/core/critical.ts";
+import { clockFor, criticalCves, criticalWhy, mailDateOf, startOf } from "../app/src/core/critical.ts";
 import { plural } from "../app/src/core/plural.ts";
 
 // Goal 19: the ports of this lab (lab/labs.json; worker1: 4401 and 4400). DF_BRIDGE_PORT and DF_PAGE_PORT still win.
@@ -304,6 +304,17 @@ async function doMatch(inputs: { name: string; text: string }[], pageProblems: s
   const unread = unreadRows(merged.problems).length;
   // The AI agent's reading is named as such in the log.
   const sameText = answers.filter((a) => a.sameAs).map((a) => ` The AI agent read ${a.file} as the same advice as ${a.sameAs!.file}; its items were checked again.`).join("");
+  // Goal AA (#617): a critical notice's clocks count from the mail's own date when it is believable; the answer keeps which date and why.
+  // A notice with no usable date counts from the recording, as before (no start is kept).
+  const recordedAt = new Date().toISOString();
+  const nameOf = (f: { name: string }) => String(f?.name ?? "file").slice(0, 120);
+  for (const [i, a] of answers.entries()) {
+    if (!a.critical?.length || a.scan) continue;
+    // The same position when the names agree (two files may share a name); else by name.
+    const text = (inputs[i] && nameOf(inputs[i]) === a.file ? inputs[i] : inputs.find((f) => nameOf(f) === a.file))?.text;
+    const s = startOf(mailDateOf(typeof text === "string" ? text : ""), recordedAt);
+    if (s.from !== "recorded") a.start = s;
+  }
   const line = ledger.record({ kind: nothingNew ? "handled" : "drop", mode: "LAB", who: who(), approval: APPROVAL, what: (dropped.length ? dropped : files).join(", ") || "No readable file",
     outcome: nothingNew ? `${beforeText}. No new task was started.${sameText}`
       : !merged.items.length && unread && !answers.some((a) => a.unread) ? `Could not be read. A person reads it. ${unreadRows(merged.problems)[0]}`
@@ -467,8 +478,11 @@ async function secondApproval(body: { pendingId?: string; windowReason?: unknown
   const closed = windowLate();
   if (closed) throw new Refusal(409, closed);
   if (!pending.delete(id)) throw new Refusal(409, "This fix was already decided.");
-  const drop = ledger.readAll().find((e) => e.id === p.m.dropId);
-  return begin(p.m, p.chosen, p.plan, ids, servers, { approver: p.firstWho, second: who(), why: p.why, receivedAt: drop?.at ?? p.plan.createdAt });
+  const all = ledger.readAll();
+  const drop = all.find((e) => e.id === p.m.dropId);
+  // The start of the clock the reply page shows: the earliest one among this notice's critical files (own date or a joined earlier clock).
+  const starts = (drop?.answers ?? []).map((a) => clockFor(all, p.m.dropId, a.file)?.receivedAt).filter((t): t is string => !!t).sort();
+  return begin(p.m, p.chosen, p.plan, ids, servers, { approver: p.firstWho, second: who(), why: p.why, receivedAt: starts[0] ?? drop?.at ?? p.plan.createdAt });
 }
 
 /** A critical fix that waits for the second approval is declined. Nothing ran. */
