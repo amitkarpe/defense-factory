@@ -26,13 +26,25 @@ test('Where it listens: read, not read, and the limits, light and dark', async (
   await expect(block).toContainText('sample-server-a: sample-proxy: port 8443 (tcp), this machine only');
   await expect(block).toContainText('sample-server-b: Not read:');
   await expect(block).not.toContainText('sample-server-b: no listening');
+  // Goal X (#613): the AWS network rules are read too. Server a: one rule lets the whole internet to 443; 8443 listens on this machine only.
   await expect(block).toContainText(
-    "Only the server's own socket table was read. Firewalls and security groups were not",
+    'sample-server-a: sample-proxy: port 443 (tcp), all addresses. The network rules let the whole internet reach tcp 443',
   );
+  await expect(block).toContainText('sgr-sample-https');
+  await expect(block).toContainText(
+    'sample-proxy: port 8443 (tcp), this machine only. tcp 8443 listens on this machine only',
+  );
+  await expect(block).toContainText(
+    "The server's own socket table was read. Only AWS network rules were read",
+  );
+  await expect(block).toContainText('This does not say whether the program can be attacked.');
   await expect(block).not.toContainText(/\b(is|are) (reachable|exploitable|safe)\b/);
   // Goal R (#605): the same read answers Protection on the score card; what blocks the port stays not known.
   const card = drawer.locator('[data-part="review"]');
-  await expect(card).toContainText('Protection: What blocks it is not known.');
+  await expect(card).toContainText('Protection: AWS network rules, read');
+  await expect(card).toContainText('for IPv4 only');
+  await expect(card).toContainText('A firewall on the server, a load balancer and IPv6 are not known.');
+  await expect(card).not.toContainText(/exploitable|\bsafe\b/);
   await expect(card).toContainText('sample-server-a: sample-proxy: port 443 (tcp), all addresses');
   await page.mouse.move(0, 0);
   expect(await findings(page)).toEqual([]);

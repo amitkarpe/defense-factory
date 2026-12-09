@@ -15,6 +15,8 @@
 #   lab/lab.sh fault a clear        Removes every planted fault again.
 #   lab/lab.sh rule-fault open      For the rule-check test: one inbound rule on this stack's security group that reaches nothing.
 #   lab/lab.sh rule-fault clear     Removes that again.
+#   lab/lab.sh net-rule open        For the network-protection test (Goal X): server b gets a second security group with one inbound rule, ssh from 192.0.2.0/24 (a range for examples: nothing is there). Server a keeps no inbound rule.
+#   lab/lab.sh net-rule clear       Puts server b back and deletes that group.
 #   lab/lab.sh leftovers plant      For the tidy-up test: one small disk that no server uses, and one snapshot of it.
 #   lab/lab.sh leftovers clear      Deletes those again.
 #   lab/lab.sh buckets plant        For the S3 test (Goal 16): two small sample buckets of this lab. They hold no object and are not public. One lacks Block Public
@@ -355,7 +357,7 @@ cmd_imagebuilder() {
 cmd_down() {
   check_account
   local status; status="$(stack_status)"
-  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; ib_clear; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
+  [ "$status" != "NONE" ] || { echo "Stack $STACK does not exist."; ib_clear; net_probe_sweep; delete_images; delete_before_fix; cmd_leftovers clear; cmd_buckets clear; cmd_containers clear; cmd_functions clear; free_lock; return 0; }
   ib_clear
   # A snapshot from before a fix that AWS has not finished must not lose its server or be deleted: its disk would stay "deleting" for about 40 minutes (#469).
   wait_before_fix || echo "A snapshot from before a fix is still pending after the wait: the stack is deleted, the snapshot is left and listed below."
@@ -367,6 +369,7 @@ cmd_down() {
   aws cloudformation wait stack-delete-complete --stack-name "$STACK"
   record "down complete: stack $STACK"
   echo "Stack $STACK: $(stack_status)"
+  net_probe_sweep
   delete_images
   delete_before_fix
   cmd_leftovers clear
@@ -519,6 +522,48 @@ cmd_rule_fault() {
   esac
   record "rule fault on the security group of $STACK: $1"
   echo "Inbound rules on the security group of $STACK: $(aws ec2 describe-security-group-rules --filters "Name=group-id,Values=$group" --query 'length(SecurityGroupRules[?!IsEgress])' --output text)"
+}
+
+# Goal X (#613), for the network-protection test only. Server b gets a second security group with ONE inbound rule: ssh from 192.0.2.0/24,
+# a range set aside for examples (RFC 5737). Nothing is ever there, so nothing is opened to the internet. Server a keeps the stack's group,
+# which has no inbound rule. The test then shows two different answers for two servers. "clear" puts server b back and deletes the group.
+net_probe_group() { aws ec2 describe-security-groups --filters "Name=group-name,Values=$STACK-net-probe" --query 'SecurityGroups[0].GroupId' --output text; }
+cmd_net_rule() {
+  check_account
+  local id base group vpc
+  id="$(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$STACK-b" \
+    Name=instance-state-name,Values=running --query 'Reservations[0].Instances[0].InstanceId' --output text)"
+  [ "$id" != "None" ] || die "Server $STACK-b is not running."
+  base="$(aws cloudformation describe-stack-resource --stack-name "$STACK" --logical-resource-id ServerGroup --query StackResourceDetail.PhysicalResourceId --output text)"
+  group="$(net_probe_group)"
+  case "${1:-}" in
+    open)
+      if [ "$group" = "None" ]; then
+        vpc="$(aws ec2 describe-instances --instance-ids "$id" --query 'Reservations[0].Instances[0].VpcId' --output text)"
+        group="$(aws ec2 create-security-group --group-name "$STACK-net-probe" --description "Defense Factory network test. Delete it." --vpc-id "$vpc" \
+          --tag-specifications "ResourceType=security-group,Tags=[{Key=Name,Value=$STACK-net-probe},{Key=project,Value=defense-factory},{Key=owner,Value=amit},{Key=environment,Value=lab},{Key=purpose,Value=network-test},{Key=cleanup,Value=delete}]" \
+          --query GroupId --output text)"
+        aws ec2 authorize-security-group-ingress --group-id "$group" \
+          --ip-permissions 'IpProtocol=tcp,FromPort=22,ToPort=22,IpRanges=[{CidrIp=192.0.2.0/24,Description=defense-factory network test}]' > /dev/null
+      fi
+      aws ec2 modify-instance-attribute --instance-id "$id" --groups "$base" "$group" ;;
+    clear)
+      aws ec2 modify-instance-attribute --instance-id "$id" --groups "$base"
+      [ "$group" = "None" ] || aws ec2 delete-security-group --group-id "$group" ;;
+    *) die "Usage: lab/lab.sh net-rule <open|clear>" ;;
+  esac
+  record "network test group on $STACK-b: $1"
+  echo "Security groups of $STACK-b: $(aws ec2 describe-instances --instance-ids "$id" --query 'length(Reservations[0].Instances[0].SecurityGroups)' --output text). Network test groups: $([ "$(net_probe_group)" = None ] && echo 0 || echo 1)"
+}
+# After the stack is gone: the test group, if it is still there (the servers that held it no longer exist).
+net_probe_sweep() {
+  local group n
+  for n in 1 2 3 4 5 6; do
+    group="$(net_probe_group)"; [ "$group" != "None" ] || return 0
+    aws ec2 delete-security-group --group-id "$group" > /dev/null 2>&1 && { record "network test group deleted"; return 0; }
+    sleep 10
+  done
+  echo "The network test group of $STACK is still there. Delete it with: aws ec2 delete-security-group --group-id <its id>"
 }
 
 # For the tidy-up test only (Goal 10). It plants two leftovers of this project, so that the cost card has
@@ -1048,6 +1093,7 @@ case "${1:-}" in
   images) cmd_images ;;
   fault) cmd_fault "${2:-}" "${3:-}" "${4:-}" ;;
   rule-fault) cmd_rule_fault "${2:-}" ;;
+  net-rule) cmd_net_rule "${2:-}" ;;
   leftovers) cmd_leftovers "${2:-}" ;;
   buckets) cmd_buckets "${2:-}" ;;
   containers) cmd_containers "${2:-}" ;;

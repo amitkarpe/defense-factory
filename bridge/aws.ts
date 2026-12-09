@@ -8,6 +8,7 @@
 import type { ClosedFinding } from "../app/src/core/inspector.ts";
 import { cveChunks, parseCisaList, parseOss } from "../app/src/core/oss.ts";
 import { exposureFromRun, type ServerExposure } from "../app/src/core/exposure.ts";
+import { netFactsFrom, type NetFacts, type RawNet } from "../app/src/core/reach.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
 import { readFile } from "node:fs/promises";
@@ -148,6 +149,32 @@ export async function listenersNow(list: Instance[]): Promise<ServerExposure[]> 
     listenersQueue.set(server.id, run);
     return run;
   }));
+}
+
+/**
+ * Goal X (#613): the AWS network rules of these servers: the security groups, the subnet's network access list and route table, and the
+ * public address. Describe calls only, nothing is sent to a server. A fact that could not be read is null, never "no rule".
+ */
+export async function networkNow(list: Instance[]): Promise<Map<string, NetFacts>> {
+  const none: NetFacts = { groups: [], rules: null, publicIp: null, route: null, nacl: null };
+  const out = new Map<string, NetFacts>();
+  await Promise.all(list.map(async (server) => {
+    try {
+      const rows = await aws<[string | null, string, string, string[]][]>(["ec2", "describe-instances", "--instance-ids", server.id,
+        "--query", "Reservations[].Instances[].[PublicIpAddress,SubnetId,VpcId,SecurityGroups[].GroupId]"]);
+      const row = rows?.[0];
+      if (!row) return void out.set(server.name, none);
+      const [publicIp, subnet, vpc, groups] = row;
+      const instance = { publicIp, subnet, groups: groups ?? [] };
+      const [rules, acls, routes] = await Promise.all([
+        instance.groups.length ? aws<RawNet["rules"]>(["ec2", "describe-security-group-rules", "--filters", `Name=group-id,Values=${instance.groups.join(",")}`]).catch(() => null) : null,
+        aws<RawNet["acls"]>(["ec2", "describe-network-acls", "--filters", `Name=association.subnet-id,Values=${subnet}`]).catch(() => null),
+        aws<RawNet["routes"]>(["ec2", "describe-route-tables", "--filters", `Name=vpc-id,Values=${vpc}`]).catch(() => null),
+      ]);
+      out.set(server.name, netFactsFrom({ instance, rules, acls, routes }));
+    } catch { out.set(server.name, none); }
+  }));
+  return out;
 }
 
 /** Trivy findings for these CVE numbers on these servers. Every call scans again, so the answer is the state of the server now. */
