@@ -8,6 +8,7 @@
 import type { ClosedFinding } from "../app/src/core/inspector.ts";
 import { cveChunks, parseCisaList, parseOss } from "../app/src/core/oss.ts";
 import { exposureFromRun, type ServerExposure } from "../app/src/core/exposure.ts";
+import { librariesFromRun, type ServerLibraries } from "../app/src/core/libraries.ts";
 import { netFactsFrom, type NetFacts, type RawNet } from "../app/src/core/reach.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
@@ -31,6 +32,8 @@ export const UNDO_DOCUMENT = documentName(LAB, "undo-update");
 export const OSS_DOCUMENT = documentName(LAB, "scan-oss");
 /** Goal J (#561): the read-only command that prints the listening sockets of one server. */
 export const LISTENERS_DOCUMENT = documentName(LAB, "listeners");
+/** Goal Z (#616): the read-only command that prints the asked CVE numbers found in the libraries of a few app folders. */
+export const LIBRARIES_DOCUMENT = documentName(LAB, "libraries");
 /** "this project's and this lab's", for a `--query` on a resource with Tags. */
 const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
@@ -147,6 +150,27 @@ export async function listenersNow(list: Instance[]): Promise<ServerExposure[]> 
     };
     const run = (listenersQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);
     listenersQueue.set(server.id, run);
+    return run;
+  }));
+}
+
+const librariesQueue = new Map<string, Promise<unknown>>();
+
+/**
+ * Goal Z (#616): the libraries inside the app folders of each server. Sends ONLY the read-only `libraries` command, once to each server
+ * (no retry, no second command). A server whose read failed, was cut or did not parse comes back as "not read", never as "none found".
+ */
+export async function librariesNow(list: Instance[], cves: string[]): Promise<ServerLibraries[]> {
+  return Promise.all(list.map((server) => {
+    const go = async (): Promise<ServerLibraries> => {
+      // The command itself stops after 150 seconds; the console waits 180. A first run that must fetch Trivy and its database may end as "not read": ask again.
+      let r;
+      try { r = await send(LIBRARIES_DOCUMENT, server.id, { Cves: [cves.join(" ")] }, 160_000, `defense-factory libraries ${server.name}`); }
+      catch (e) { return { name: server.name, read: false as const, message: `Not read: the library read of ${server.name} could not be sent (${clean((e as Error).message).slice(0, 120)}).` }; }
+      return librariesFromRun(server.name, { status: r.status, output: r.output, error: r.error ? clean(r.error) : undefined });
+    };
+    const run = (librariesQueue.get(server.id) ?? Promise.resolve()).catch(() => undefined).then(go);
+    librariesQueue.set(server.id, run);
     return run;
   }));
 }

@@ -478,6 +478,103 @@ Resources:
                   done
                   echo "END $rows"
 
+  # Goal Z (#616): libraries inside apps. READ ONLY: Trivy (open source, the same fixed program as scan-oss) reads the lock and package files in a short list of
+  # app folders and prints the asked CVE numbers it finds in a library, with the file. It installs nothing on the system and changes no package or file of an app.
+  Libraries:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-libraries"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Reads the lock and package files in /opt, /srv, /var/www and /usr/local/lib/node_modules with Trivy (open source) and prints each asked CVE found in a library, with its file. Changes nothing.
+        parameters:
+          Cves:
+            type: String
+            description: "CVE numbers, separated by spaces (at most 60). Empty means every finding (at most 200 lines)."
+            default: ""
+            allowedPattern: "^[A-Za-z0-9 -]*$"
+        mainSteps:
+          - action: aws:runShellScript
+            name: libraries
+            inputs:
+              timeoutSeconds: "150"
+              runCommand:
+                - set -u
+                - d=/var/lib/defense-factory; t=$d/trivy; v=0.76.2
+                - touch $d/last-used || true
+                - mkdir -p $t
+                - |
+                  if [ ! -x $t/trivy ]; then
+                    curl -fsSL --retry 3 -o $t/trivy.tgz https://github.com/aquasecurity/trivy/releases/download/v$v/trivy_${v}_Linux-64bit.tar.gz || { echo "libraries-error download"; exit 1; }
+                    echo "bc0fc726e017b8927a62b2d3531d7a84ee01769daf5c99ed866dced54089fdbf  $t/trivy.tgz" | sha256sum -c - >/dev/null 2>&1 || { rm -f $t/trivy.tgz; echo "libraries-error checksum"; exit 1; }
+                    tar -xzf $t/trivy.tgz -C $t trivy && rm -f $t/trivy.tgz
+                  fi
+                # One work folder for each run, so a second run (or one that keeps going after the bridge gave up) never deletes this run's files.
+                - w=$(mktemp -d $t/work-XXXXXX); trap 'find "$w" -delete' EXIT
+                - |
+                  # Two looks at each folder: "fs" reads lock and package files (package-lock.json, requirements.txt, pom.xml ...), "rootfs" reads what is
+                  # installed (node_modules, jars, installed Python packages). Either one that fails makes the whole read fail: never a half answer.
+                  n=0
+                  for f in /opt /srv /var/www /usr/local/lib/node_modules; do
+                    [ -d "$f" ] || continue
+                    n=$((n+1))
+                    for m in fs rootfs; do
+                      $t/trivy $m --cache-dir $t/cache --scanners vuln --skip-dirs /var/lib/defense-factory --format json --quiet -o $w/lib-$n-$m.json "$f" >$w/lib.log 2>&1 || { echo "libraries-error scan $(tail -c 300 $w/lib.log | tr '\n' ' ')"; exit 1; }
+                    done
+                    echo "$f" > $w/lib-$n.dir
+                    echo "FOLDER $f"
+                  done
+                - |
+                  python3 - "{{ Cves }}" "$w" <<'PY'
+                  import glob, json, os, re, sys
+                  want = set(sys.argv[1].split())
+                  work = sys.argv[2]
+                  rows = set()
+                  dirs = sorted(glob.glob(work + "/lib-*.dir"))
+                  for d in dirs:
+                      base = open(d).read().strip()
+                      for mode in ("fs", "rootfs"):
+                          path = d[:-4] + "-" + mode + ".json"
+                          # A folder that was announced but has no answer file is a failed read, never "none found".
+                          if not os.path.exists(path):
+                              print("libraries-error missing answer")
+                              sys.exit(1)
+                          data = json.load(open(path))
+                          for res in data.get("Results") or []:
+                              if res.get("Class") != "lang-pkgs":
+                                  continue
+                              for v in res.get("Vulnerabilities") or []:
+                                  cve = v.get("VulnerabilityID", "")
+                                  if not re.fullmatch(r"CVE-\d{4}-\d{4,7}", cve) or (want and cve not in want):
+                                      continue
+                                  def word(x):
+                                      return re.sub(r"[^A-Za-z0-9._@+:~-]", "_", str(x))[:128] or "_"
+                                  fixed = (v.get("FixedVersion") or "").split(",")[0].strip()
+                                  # The file: the one Trivy names for the installed package, else the target. Trivy names it relative to the scanned folder.
+                                  target = str(v.get("PkgPath") or res.get("Target", ""))
+                                  target = target if target.startswith("/") else os.path.normpath(base + "/" + target)
+                                  if not re.search(r"[.]|/", os.path.basename(target)) or target == base:
+                                      target = base
+                                  target = re.sub(r"[^A-Za-z0-9._@+:~/-]", "_", target)
+                                  rows.add(("LIB", cve, word(res.get("Type", "lib")), word(v.get("PkgName", "")), word(v.get("InstalledVersion", "")), word(fixed) if fixed else "-", target))
+                  out, size, more = [], 0, 0
+                  for r in sorted(rows):
+                      line = " ".join(r)
+                      # Systems Manager keeps 24,000 characters: stop before that, so the end line is never lost.
+                      if len(out) >= 200 or size + len(line) + 1 > 18000:
+                          more = 1
+                          break
+                      out.append(line)
+                      size += len(line) + 1
+                  for line in out:
+                      print(line)
+                  print("END", len(out), more)
+                  PY
+
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
   # nothing. It covers the servers of this stack (two to eight) and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.

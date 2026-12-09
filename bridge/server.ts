@@ -28,7 +28,8 @@ import { answersIn, confirmProblem, noteOfAnswer, parseAnswer } from "../app/src
 import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText, NOT_STARTED_NOTE, openCounts, scannerPairs, serverCounts, showSeconds, snapshotFallback, summarize, summaryCountOk, undosFor, unreadRows, type Approval, type Proof, type ScannerCheck, type Undo } from "../app/src/core/ledger.ts";
 import { EXPOSURE_LIMITS } from "../app/src/core/exposure.ts";
 import { REACH_LIMITS, netRead } from "../app/src/core/reach.ts";
-import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, listenersNow, networkNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
+import { LIBRARY_FOLDERS, LIBRARY_LIMITS } from "../app/src/core/libraries.ts";
+import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, librariesNow, listenersNow, networkNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import * as teamMemory from "./team-memory.ts";
 import { OcrRefusal, readScan } from "./ocr.ts";
@@ -1395,6 +1396,15 @@ async function route(req: IncomingMessage): Promise<unknown> {
       const nets = await networkNow(chosen.filter((i) => servers.some((s) => s.name === i.name && s.read)));
       return { servers: servers.map((s) => (s.read && nets.has(s.name) ? { ...s, net: nets.get(s.name) } : s)),
         limits: [...nets.values()].some(netRead) ? `The server's own socket table was read. ${REACH_LIMITS}` : EXPOSURE_LIMITS };
+    }
+    // Goal Z (#616): the asked CVE numbers found in the libraries of a few app folders on each named server. One read-only command to each server.
+    if (path === "/api/libraries") {
+      const names = [...new Set(url.searchParams.getAll("server"))];
+      if (!names.length || names.length > 20 || names.some((n) => !/^[\w.:-]{1,80}$/.test(n))) throw new Refusal(400, "Name between 1 and 20 servers.");
+      const cves = [...new Set(url.searchParams.getAll("cve"))];
+      if (cves.length > 60 || cves.some((c) => !/^CVE-\d{4}-\d{4,7}$/.test(c))) throw new Refusal(400, "Name at most 60 CVE numbers.");
+      const chosen = (await instances()).filter((i) => names.includes(i.name));
+      return { servers: await librariesNow(chosen, cves), limits: LIBRARY_LIMITS, folders: LIBRARY_FOLDERS };
     }
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.

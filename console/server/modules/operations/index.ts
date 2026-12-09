@@ -130,6 +130,14 @@ export function operationsModule(): ServerModule {
         if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
         return c.json(await c.var.bridge.listeners(c.req.queries('server') ?? []));
       });
+      // Goal Z (#616): the asked CVE numbers found in the libraries of a few app folders. MOCK: the sample's answer. LIVE: one read-only command to each server.
+      kit.get('/v1/operations/libraries', 'operations.libraries', async (c) => {
+        if (!live) return c.json(sampleOps.libraries(c.req.queries('server') ?? []));
+        if (!c.var.bridge) throw new Refusal(503, 'The bridge on this Mac does not answer.');
+        return c.json(
+          await c.var.bridge.libraries(c.req.queries('server') ?? [], c.req.queries('cve') ?? []),
+        );
+      });
       // A fix run of a notice (slice 5): MOCK, the sample's run here; LIVE, the bridge's read route.
       kit.get('/v1/operations/runs/:id', 'operations.read', async (c) => {
         const id = c.req.param('id') ?? '';
