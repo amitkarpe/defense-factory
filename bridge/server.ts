@@ -526,7 +526,9 @@ async function stillCheckAll() {
   if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
   const busy = securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : null);
   if (busy) throw new Refusal(409, busy);
-  const eligible = stillProofs(ledger.readAll(), new Date()).slice(0, 200);
+  // The newest 200 (the log is oldest first); the reply says how many older ones were left.
+  const every = stillProofs(ledger.readAll(), new Date());
+  const eligible = every.slice(-200);
   if (!eligible.length) return { checked: 0, holds: 0, gone: 0, notChecked: 0, text: "There is no proof of a fix from the last 90 days to check." };
   checkingStill.add("all");
   try {
@@ -543,14 +545,14 @@ async function stillCheckAll() {
     const at = new Date().toISOString(), by = who();
     const count = { holds: 0, gone: 0, notChecked: 0 };
     for (const e of eligible) {
-      const born = Date.parse(e.proof!.plan.createdAt);
+      const born = Date.parse(e.proof?.plan?.createdAt ?? ""); // no plan date: no server counts as the same one, so it is "Not checked"
       const same = new Set(all.filter((s) => Date.parse(s.launched) < born).map((s) => s.name));
       const now = new Map([...read].filter(([name]) => same.has(name)));
       let still: StillCheck | undefined;
       patchProof(e.id, (p) => ({ ...p, still: (still = stillCheckOf(p.results, now, at, by, p.still)) }));
       if (still) count[still.state === "holds" ? "holds" : still.state === "gone" ? "gone" : "notChecked"] += 1;
     }
-    const text = `Checked ${eligible.length} proof${eligible.length === 1 ? "" : "s"}: ${count.holds} hold, ${count.gone} no longer hold, ${count.notChecked} not checked. Read only: nothing was changed.`;
+    const text = `Checked ${eligible.length} proof${eligible.length === 1 ? "" : "s"}: ${count.holds} hold, ${count.gone} no longer hold, ${count.notChecked} not checked. Read only: nothing was changed.${every.length > eligible.length ? ` ${every.length - eligible.length} older proofs were not read.` : ""}`;
     log(`still check of all proofs by ${APPROVAL === "TEST" ? "a test" : "a person"}: ${text}`);
     return { checked: eligible.length, ...count, text };
   } finally { checkingStill.delete("all"); }

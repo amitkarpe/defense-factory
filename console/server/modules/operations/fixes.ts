@@ -340,7 +340,8 @@ export function fixSample() {
         const at = new Date().toISOString();
         let checked = 0;
         for (const e of readLedger(storage)) {
-          if (e.kind !== 'approved' || !e.proof || !provenRows(e.proof.results).length) continue;
+          if (e.kind !== 'approved' || e.imported || !e.proof || !provenRows(e.proof.results).length)
+            continue;
           const now = new Map<string, Installed>();
           for (const r of provenRows(e.proof.results)) {
             const have = now.get(r.server) ?? { kernel: 'sample', packages: new Map<string, string[]>() };
