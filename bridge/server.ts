@@ -536,12 +536,12 @@ function reviewAnswer(body: unknown) {
   if (!parsed.ok) throw new Refusal(400, parsed.message);
   const r = parsed.value, now = new Date();
   const kept = answersIn(ledger.readAll());
-  const problem = confirmProblem(r, kept, now);
+  const problem = confirmProblem(r, kept, now, APPROVAL === "TEST");
   if (problem) throw new Refusal(409, problem);
   const note = noteOfAnswer(r, newId().replaceAll("-", ""), now);
   // The same answer by the same person for the same day is an answer, not a second line: the console may have lost the first.
   const same = kept.find((a) => a.who === who() && a.product === r.product && a.cves.join() === r.cves.join() && a.label === r.label
-    && a.reason === r.reason && a.sentence === r.sentence && a.confirms === r.confirms && a.until.slice(0, 10) === note.until.slice(0, 10));
+    && a.reason === r.reason && a.sentence === r.sentence && a.confirms === r.confirms && (a.on ?? []).join() === r.on.join() && a.until.slice(0, 10) === note.until.slice(0, 10));
   if (same) return { ok: true, answer: same };
   const line = ledger.record({ kind: "review-answer", mode: "LAB", who: who(), approval: APPROVAL, what: r.label, review: note,
     outcome: `A person ${r.confirms ? "confirmed an earlier answer" : "answered this row"}. It is their word, not a proof: the finding stays open and nothing was sent to a server.` });

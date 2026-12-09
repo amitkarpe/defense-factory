@@ -17,6 +17,7 @@ const record: AnswerRecord = {
   reason: 'planned',
   sentence: 'The change is booked.',
   days: 30,
+  on: [],
 };
 let made = 0;
 const send = (s: ReturnType<typeof server>, headers: Record<string, string>, input: unknown) =>

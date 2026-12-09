@@ -42,7 +42,8 @@ export function noticeReviews(n: NoticeRow): RowReview[] {
       reviewOf(needKey(p), needLabel(p), {
         answered: true,
         shownOn: p.on ?? [],
-        doubt: p.why,
+        // A product that needs a person is never "Confirmed", also when its reason is empty.
+        doubt: [p.why || 'A person must look.', n.fromFile ? FROM_FILE : ''].filter(Boolean).join(' '),
         intel: [],
       }),
     ),
@@ -56,15 +57,27 @@ const needLabel = (p: NoticeNeed): string =>
 
 /** Goal S (#606): the "Needs review" rows that a person may answer, by their review key: the product and its CVE numbers.
  * A row with no CVE number has none: a product name alone is not the same question. */
-export function answerRows(n: NoticeRow): Map<string, { product: string; cves: string[]; label: string }> {
-  const rows = new Map<string, { product: string; cves: string[]; label: string }>();
-  const add = (key: string, product: string, words: string, label: string) => {
-    const cves = [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])].slice(0, 100);
-    if (cves.length) rows.set(key, { product: product.slice(0, 120), cves, label: label.slice(0, 120) });
+export interface AnswerRow {
+  product: string;
+  cves: string[];
+  label: string;
+  on: string[];
+}
+export function answerRows(n: NoticeRow): Map<string, AnswerRow> {
+  const rows = new Map<string, AnswerRow>();
+  const add = (key: string, product: string, words: string, label: string, on: string[]) => {
+    const cves = [...new Set(words.toUpperCase().match(/CVE-\d{4}-\d{4,7}/g) ?? [])];
+    if (cves.length)
+      rows.set(key, {
+        product: product.slice(0, 120),
+        cves,
+        label: label.slice(0, 120),
+        on: on.slice(0, 200),
+      });
   };
   for (const w of n.watch ?? [])
-    add(reviewKey('watch', `${w.pkg}@${w.server}`), w.pkg, w.cves, `${w.pkg} on ${w.server}`);
-  for (const p of n.needs ?? []) add(needKey(p), p.name, p.cves.join(' '), needLabel(p));
+    add(reviewKey('watch', `${w.pkg}@${w.server}`), w.pkg, w.cves, `${w.pkg} on ${w.server}`, [w.server]);
+  for (const p of n.needs ?? []) add(needKey(p), p.name, p.cves.join(' '), needLabel(p), p.on ?? []);
   return rows;
 }
 

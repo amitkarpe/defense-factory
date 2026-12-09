@@ -7,6 +7,7 @@ export {
   answerEnded,
   answerFor,
   answerWords,
+  sameServers,
   type Answered,
   type AnswerFact,
   type AnswerReason,

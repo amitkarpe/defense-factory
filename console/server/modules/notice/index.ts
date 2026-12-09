@@ -205,7 +205,8 @@ const needsOf = (match: MatchResult): Pick<NoticeRow, 'needs' | 'needsTotal'> =>
     const row =
       rows.get(name.toLowerCase()) ??
       rows.set(name.toLowerCase(), { name, cves: [], why }).get(name.toLowerCase())!;
-    row.cves = [...new Set([...row.cves, ...cves.filter((c) => /^CVE-\d{4}-\d{4,7}$/i.test(c))])];
+    const known = cves.map((c) => c.toUpperCase()).filter((c) => /^CVE-\d{4}-\d{4,7}$/.test(c));
+    row.cves = [...new Set([...row.cves, ...known])];
     if (on) row.on = [...new Set([...(row.on ?? []), on])];
   };
   // A finding with no fixed version is not here: it has its own line in `watch`.

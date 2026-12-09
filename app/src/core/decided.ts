@@ -5,7 +5,7 @@
 import { dayText } from "./intel.ts";
 import type { LedgerEntry } from "./ledger.ts";
 import { NOTE_LABEL } from "./note.ts";
-import { ANSWER_MARK, ANSWER_REASONS } from "./personAnswer.ts";
+import { ANSWER_MARK, answerEnded, reasonWords } from "./personAnswer.ts";
 
 export type DecidedKind = "fixed" | "rolled-back" | "not-fixed" | "skipped" | "declined" | "hosted" | "not-ours" | "deferred" | "note" | "answer";
 
@@ -73,7 +73,7 @@ export function decidedIn(entries: readonly LedgerEntry[], mode: "LAB" | "MOCK" 
       add("note", e.note.pkgs ?? [], upper(e.note.cves));
     } else if (e.kind === "review-answer" && e.review) {
       const a = e.review;
-      add("answer", [a.product], upper(a.cves), `${ANSWER_REASONS[a.reason] ?? "reason not known"}. ${Date.parse(a.until) <= now.getTime() ? `It ended on ${day(a.until)}.` : `Until ${day(a.until)}.`}`);
+      add("answer", [a.product], upper(a.cves), `${reasonWords(a.reason)}, for ${a.label}. ${answerEnded(a, now) ? `It ended on ${day(a.until)}.` : `Until ${day(a.until)}.`}`);
     } else if (e.kind === "deferred" && e.deferral) {
       const d = e.deferral;
       const gone = ended.get(d.id);

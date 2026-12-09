@@ -9,6 +9,7 @@ import {
   answerEnded,
   answerFor,
   answerWords,
+  sameServers,
   type AnswerFact,
   type AnswerReason,
   type AnswerRecord,
@@ -25,7 +26,7 @@ export function AnswerBox({
   may,
   send,
 }: {
-  row: { product: string; cves: string[]; label: string };
+  row: { product: string; cves: string[]; label: string; on: string[] };
   /** Null: the earlier answers were not read, which is never "none". */
   all: readonly AnswerFact[] | null;
   may: boolean;
@@ -37,7 +38,11 @@ export function AnswerBox({
     [days, setDays] = useState(String(ANSWER_DEFAULT_DAYS)),
     [busy, setBusy] = useState(false);
   const now = new Date();
-  const found = all && answerFor(all, row);
+  const found = all && answerFor(all, row, now);
+  // A confirm repeats an answer only for the servers it was given for.
+  const here = !!found && sameServers(found.answer, row);
+  // At most 100 CVE numbers in one answer; the box then says which numbers an answer does not name.
+  const named = row.cves.slice(0, 100);
   const n = Number(days);
   const ready =
     reason >= 0 && sentence.trim().length > 0 && Number.isInteger(n) && n >= 1 && n <= ANSWER_MAX_DAYS;
@@ -47,6 +52,8 @@ export function AnswerBox({
       await send(input);
       say(said, 'ok');
       setOpen(false);
+      setReason(-1);
+      setSentence('');
     } catch (e) {
       say((e as Error).message, 'danger');
     } finally {
@@ -67,12 +74,13 @@ export function AnswerBox({
           {answerWords(found, now).map((line) => (
             <p key={line}>{line}</p>
           ))}
+          {!here && <p>It was given for other servers. Write an answer for this row.</p>}
           <p className="text-muted-foreground">
             It is a person&rsquo;s word, not a proof. The row stays open.
           </p>
         </>
       )}
-      {may && found && !answerEnded(found.answer, now) && (
+      {may && found && here && !answerEnded(found.answer, now) && (
         <Button
           disabled={busy || !found.answer.sentence}
           data-action="answer-confirm"
@@ -81,7 +89,8 @@ export function AnswerBox({
               {
                 product: row.product,
                 // Only the CVE numbers that the earlier answer names: a confirm never answers more.
-                cves: found.covered,
+                cves: found.covered.slice(0, 100),
+                on: row.on,
                 label: row.label,
                 reason: found.answer.reason,
                 sentence: found.answer.sentence,
@@ -129,7 +138,7 @@ export function AnswerBox({
             data-action="answer-record"
             onClick={() =>
               void record(
-                { ...row, reason: REASONS[reason], sentence: sentence.trim(), days: n },
+                { ...row, cves: named, reason: REASONS[reason], sentence: sentence.trim(), days: n },
                 'The answer is recorded. The row stays open.',
               )
             }

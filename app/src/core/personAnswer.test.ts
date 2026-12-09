@@ -4,11 +4,11 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { decidedIn } from "./decided.ts";
 import type { LedgerEntry } from "./ledger.ts";
-import { CONFIRM_DIFFERS, CONFIRM_ENDED, CONFIRM_GONE, answerFor, answerWords, answersIn, confirmProblem, noteOfAnswer, parseAnswer, type AnswerRecord } from "./personAnswer.ts";
+import { CONFIRM_DIFFERS, CONFIRM_ENDED, CONFIRM_GONE, CONFIRM_TEST, answerFor, answerWords, answersIn, confirmProblem, noteOfAnswer, parseAnswer, type AnswerRecord } from "./personAnswer.ts";
 import { searchLog } from "./transfer.ts";
 
 const NOW = new Date("2026-12-09T04:00:00Z");
-const record: AnswerRecord = { product: "SampleProduct", cves: ["CVE-2026-0001", "CVE-2026-0002"], label: "SampleProduct (2 CVEs)", reason: "not-used", sentence: "We do not load that module.", days: 30 };
+const record: AnswerRecord = { product: "SampleProduct", cves: ["CVE-2026-0001", "CVE-2026-0002"], label: "SampleProduct (2 CVEs)", reason: "not-used", sentence: "We do not load that module.", days: 30, on: ["web-1"] };
 const ID = "a".repeat(32);
 const line = (r = record, at = NOW, over: Partial<LedgerEntry> = {}): LedgerEntry => ({ id: "l1", at: at.toISOString(), kind: "review-answer", mode: "LAB", who: "Dana", what: r.label, outcome: "A person answered this row.", review: noteOfAnswer(r, ID, at), ...over });
 const kept = answersIn([line()]);
@@ -39,8 +39,20 @@ test("a confirm repeats a standing answer and never answers more", () => {
   assert.equal(confirmProblem(record, [], NOW), "");
   assert.equal(confirmProblem(confirm, [], NOW), CONFIRM_GONE);
   assert.equal(confirmProblem(confirm, kept, new Date("2027-02-01T00:00:00Z")), CONFIRM_ENDED);
-  for (const bad of [{ cves: ["CVE-2026-0003"] }, { reason: "planned" as const }, { sentence: "Another." }, { product: "Other" }])
+  for (const bad of [{ cves: ["CVE-2026-0003"] }, { reason: "planned" as const }, { sentence: "Another." }, { product: "Other" }, { on: ["db-2"] }, { on: ["web-1", "db-2"] }, { on: [] }])
     assert.equal(confirmProblem({ ...confirm, ...bad }, kept, NOW), CONFIRM_DIFFERS);
+});
+
+test("an answer for one server is not confirmed for another, and a test answer is not a person's", () => {
+  const web = { product: "SampleProduct", cves: ["CVE-2026-0001"], on: ["db-2"] };
+  assert.equal(answerFor(kept, web, NOW)!.answer.id, ID); // it is shown, with the row it was given for
+  const own = { ...kept[0], id: "c".repeat(32), on: ["db-2"], at: "2026-12-01T00:00:00Z" };
+  assert.equal(answerFor([...kept, own], web, NOW)!.answer.id, own.id); // one for this server comes first
+  assert.equal(answerFor([{ ...own, until: "2026-12-02T00:00:00Z" }, ...kept], web, NOW)!.answer.id, ID); // one that stands comes before one that ended
+  const test = [{ ...kept[0], test: true as const }];
+  const confirm = { ...record, confirms: ID };
+  assert.equal(confirmProblem(confirm, test, NOW), CONFIRM_TEST);
+  assert.equal(confirmProblem(confirm, test, NOW, true), "");
 });
 
 test("sample lines say nothing about a lab; history and search find an answer, and search not by its sentence", () => {

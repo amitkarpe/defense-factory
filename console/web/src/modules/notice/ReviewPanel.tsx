@@ -41,6 +41,8 @@ export function NoticeReviewPanel({ row, kit }: { row: NoticeRow; kit: ListTools
           if (!found || answers === undefined) return null;
           return (
             <AnswerBox
+              // A half-written answer never moves to another notice's row.
+              key={`${row.id}:${review.key}`}
               row={found}
               all={answers}
               may={kit.may('answers.record')}
