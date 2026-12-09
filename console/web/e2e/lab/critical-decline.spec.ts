@@ -62,6 +62,10 @@ test('lab: a critical fix that the second manager declines changes nothing', asy
     await expect(first).toContainText('Declined');
   }).toPass({ timeout: 60_000 });
   await expect(first).not.toContainText('Waits for a second manager');
+  // Goal T (#607): the decline's own row says what happened, and not that something started.
+  const own = dev.getByRole('row').filter({ hasText: 'Decline a critical fix' }).first();
+  await expect(own).toContainText('Decline recorded');
+  await expect(own).not.toContainText('Started on the bridge');
   await dev.screenshot({ path: `${SHOTS}/c-d1-declined.png`, fullPage: true });
   expect(await commandsSent(dev)).toBe(before);
 
