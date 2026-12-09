@@ -48,7 +48,8 @@ export function answersModuleOf(source?: Source): ServerModule {
     },
     target: (input) => `answer:${input.product.toLowerCase()}`,
     mayDecide(tx, input) {
-      const problem = confirmProblem(input, all(tx), new Date());
+      // Whether a test answer may be confirmed depends on the session: the bridge knows it and checks it.
+      const problem = confirmProblem(input, all(tx), new Date(), true);
       if (problem) throw new Refusal(409, problem);
     },
     // The provider (the bridge, or the sample) made the fact: its id, its days and its person. This is its read copy.

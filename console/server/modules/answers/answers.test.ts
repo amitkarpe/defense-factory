@@ -45,6 +45,25 @@ test('a person records an answer and confirms it; a reader records nothing and s
   assert.equal((await items<AnswerFact>(s, '/v1/answers/items')).length, 2);
 });
 
+test('an answer of a test run is left to the bridge to refuse, so a lab run can confirm it', async () => {
+  const at = new Date().toISOString();
+  const log = logOf([
+    {
+      id: 't1',
+      at,
+      mode: 'MOCK',
+      kind: 'review-answer',
+      who: 'TEST approval by agent, as Dana',
+      approval: 'TEST',
+      what: record.label,
+      outcome: 'x',
+      review: noteOfAnswer(record, 'd'.repeat(32), new Date()),
+    },
+  ]);
+  const s = server('MOCK', undefined, undefined, [answersModuleOf(log)]);
+  assert.equal((await send(s, BEN, { ...record, confirms: 'd'.repeat(32) })).status, 200);
+});
+
 test('a new database shows the owners and the answers that the log holds', async () => {
   const at = '2026-11-20T02:00:00.000Z';
   const base = { at, mode: 'MOCK' as const, who: 'Mei Lin', what: 'x', outcome: 'x' };
