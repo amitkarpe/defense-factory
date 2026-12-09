@@ -1,10 +1,11 @@
 // The Overview: the console's home page. One answer from the server (/v1/overview/summary), drawn with the
 // dashboard parts of kernel/ui. Every number leads to the list behind it.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import type { LabNow, Overview } from '../../../../contract/overview.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
 import {
   BarList,
+  Button,
   CleanIcon,
   count,
   DeclinedIcon,
@@ -89,28 +90,98 @@ function LabPanel({ kit }: { kit: ViewKit }) {
   );
 }
 
+/** Goal AB (#618): is everything that was fixed still fixed? The counts come from the newest check kept on each proof. */
+function StillPanel({ still, kit, again }: { still: Overview['still']; kit: ViewKit; again: () => void }) {
+  const [said, setSaid] = useState(''),
+    [busy, setBusy] = useState(false);
+  const check = async () => {
+    setBusy(true);
+    setSaid('');
+    try {
+      const a = await kit.post<{ command: { state: string; result?: { text?: string; error?: string } } }>(
+        '/v1/operations/commands/still-check-all',
+        { input: {} },
+      );
+      const r = a.command.result;
+      setSaid(a.command.state === 'done' ? (r?.text ?? 'Checked.') : (r?.error ?? 'The check did not run.'));
+      again();
+    } catch (e) {
+      setSaid((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const audit = '/audit?kind=approved';
+  return (
+    <Panels>
+      <Panel
+        title="Is everything I fixed still fixed?"
+        hint={`last 90 days${still.newest ? ` · newest check ${time(still.newest)}` : ''}`}
+      >
+        <ItemList
+          empty="No proof of a fix from the last 90 days."
+          rows={
+            still.total
+              ? [
+                  { id: 'holds', title: 'Holds', text: String(still.holds), to: audit },
+                  {
+                    id: 'gone',
+                    title: 'No longer holds',
+                    text: String(still.gone),
+                    to: audit,
+                    ...(still.gone ? { badge: { text: 'Look at it', tone: 'danger' as const } } : {}),
+                  },
+                  {
+                    id: 'not',
+                    title: 'Not checked (server did not answer)',
+                    text: String(still.notChecked),
+                    to: audit,
+                  },
+                  { id: 'new', title: 'Never checked', text: String(still.unchecked), to: audit },
+                ]
+              : []
+          }
+        />
+        {kit.may('operations.still-check-all') && (
+          <ItemList empty="" rows={said ? [{ id: 'said', title: 'Last check', text: said }] : []} />
+        )}
+        {kit.may('operations.still-check-all') && (
+          <Button data-action="still-check-all" disabled={busy} onClick={() => void check()}>
+            {busy ? 'Checking…' : 'Check all'}
+          </Button>
+        )}
+      </Panel>
+    </Panels>
+  );
+}
+
 function OverviewView({ kit }: { kit: ViewKit }) {
   const [answer, setAnswer] = useState<Overview | null>(null),
     [error, setError] = useState('');
   // Asked again every minute: in LIVE the days and the clean record move with the clock, also with no new line.
-  useEffect(() => {
-    let current = true;
-    const load = () =>
+  const load = useCallback(
+    () =>
       kit.get<Overview>('/v1/overview/summary').then(
         (o) => {
-          if (!current) return;
           setAnswer(o);
           setError('');
         },
-        (e: Error) => current && setError(e.message),
-      );
-    void load();
-    const timer = setInterval(() => void load(), 60_000);
+        (e: Error) => setError(e.message),
+      ),
+    [kit],
+  );
+  useEffect(() => {
+    let current = true;
+    const loadNow = () => {
+      if (current) void load();
+    };
+    loadNow();
+    const timer = setInterval(loadNow, 60_000);
     return () => {
       current = false;
       clearInterval(timer);
     };
-  }, [kit]);
+  }, [load]);
   if (error && !answer) return <ErrorState title="The overview did not load" text={error} />;
   if (!answer) return <Skeleton />;
   const o = answer;
@@ -214,6 +285,7 @@ function OverviewView({ kit }: { kit: ViewKit }) {
           />
         </Panel>
       </Panels>
+      <StillPanel still={o.still} kit={kit} again={() => void load()} />
       {kit.mode === 'LIVE' && <LabPanel kit={kit} />}
     </>
   );

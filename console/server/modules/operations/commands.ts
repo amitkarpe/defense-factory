@@ -211,6 +211,7 @@ export const NAMES: Record<string, string> = {
   'operations.fix-rollback': 'Roll back a fix',
   'operations.notice-replied': 'The reply was sent',
   'operations.still-check': 'Check whether a fix still holds',
+  'operations.still-check-all': 'Check whether all fixes still hold',
   'operations.mail-done': 'Move mail into "read"',
   'operations.mail-pull': 'Get new mail',
   'operations.memory-import': 'Import the memory of another Mac',

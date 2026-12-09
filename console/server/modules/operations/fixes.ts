@@ -174,8 +174,12 @@ export const stillCheck = {
   input: (raw: unknown) => ({ entryId: logId(fields(raw).entryId, 'fix') }),
 };
 
+/** Goal AB (#618): the same read for every proof of the last 90 days. A check too: it reads only. */
+export const stillCheckAll = check('still-check-all', 'Check whether all fixes still hold');
+
 export const FIX_COMMANDS = [
   stillCheck,
+  stillCheckAll,
   noticeDrop,
   fixRun,
   fixSecond,
@@ -328,6 +332,34 @@ export function fixSample() {
         const still = stillCheckOf(found.proof.results, now, new Date().toISOString(), run.who ?? 'Someone');
         patchEntry(storage, entryId, { proof: { ...found.proof, still } });
         return Promise.resolve({ ok: true, still, text: stillText(still) });
+      },
+    },
+    // Goal AB (#618): the same for every sample proof of the last 90 days (sample time is the newest line's, so the sample log always counts).
+    'still-check-all': {
+      apply: (_input, run) => {
+        const at = new Date().toISOString();
+        let checked = 0;
+        for (const e of readLedger(storage)) {
+          if (e.kind !== 'approved' || !e.proof || !provenRows(e.proof.results).length) continue;
+          const now = new Map<string, Installed>();
+          for (const r of provenRows(e.proof.results)) {
+            const have = now.get(r.server) ?? { kernel: 'sample', packages: new Map<string, string[]>() };
+            for (const p of packagesOf(r)) {
+              have.packages.set(p.name, [p.fixed]);
+              if (p.name === 'kernel') have.kernel = p.fixed;
+            }
+            now.set(r.server, have);
+          }
+          patchEntry(storage, e.id, {
+            proof: { ...e.proof, still: stillCheckOf(e.proof.results, now, at, run.who ?? 'Someone') },
+          });
+          checked += 1;
+        }
+        return Promise.resolve({
+          ok: true,
+          checked,
+          text: `Checked ${checked} sample proof${checked === 1 ? '' : 's'}: all hold. Sample servers never change.`,
+        });
       },
     },
     'notice-answer': { apply: () => Promise.reject(new Error(LAB_ONLY)) },
