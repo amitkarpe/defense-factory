@@ -20,6 +20,10 @@ test('Shield: the look shows the exact change and says it is not a fix; a packag
     await route.fulfill({ response, json: body });
   });
   await page.goto('/patching');
+  // The page settles first (the rows are drawn), so the person switch is not replaced under the click.
+  await expect(page.getByRole('listitem').filter({ hasText: 'httpd' }).first()).toBeVisible({
+    timeout: 60_000,
+  });
   await as(page, 'Ben Tan');
   await page
     .getByRole('listitem')
