@@ -648,7 +648,13 @@ export async function shieldService(instanceId: string, service: ShieldService, 
   return send(SHIELD_DOCUMENT, instanceId, parameters, 90_000, `defense-factory shield ${action} ${service}`);
 }
 
-interface OwnRule { ruleId: string; groupId: string; record: RuleRecord }
+export interface OwnRule { ruleId: string; groupId: string; record: RuleRecord }
+
+/** How many running servers use one security group (a read). A rule of a shared group changes the network of all of them. */
+export async function groupUsers(groupId: string): Promise<number> {
+  if (!/^sg-[0-9a-f]{8,17}$/.test(groupId)) return 0;
+  return (await aws<number>(["ec2", "describe-instances", "--filters", `Name=instance.group-id,Values=${groupId}`, "Name=instance-state-name,Values=pending,running", "--query", "length(Reservations[].Instances[])"])) ?? 0;
+}
 const CIDR4 = /^(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
 
 /** The inbound IPv4 rules, of this project's own security groups on one server, that let `port` in. IPv6 and "all protocols" rules are not read. */

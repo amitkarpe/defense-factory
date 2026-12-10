@@ -35,6 +35,8 @@ test("the change in words, and the rule without any identifier", () => {
   assert.equal(ruleText({ ...rule, to: 8090 }), "tcp 8080-8090 from 192.0.2.0/24");
   assert.equal(shieldWhat({ server: "a", service: up, rule }), "Shield a: stop and disable httpd and remove the inbound rule tcp 8080 from 192.0.2.0/24");
   assert.equal(shieldWhat({ server: "a", service: { ...up, enabled: "disabled" } }), "Shield a: stop and disable httpd (it does not start at boot)");
+  assert.equal(shieldWhat({ server: "a", rule, sharedBy: 2 }), "Shield a: remove the inbound rule tcp 8080 from 192.0.2.0/24 (the group is used by 2 servers, so it changes all of them)");
+  assert.equal(shieldWhat({ server: "a", rule, sharedBy: 1 }), "Shield a: remove the inbound rule tcp 8080 from 192.0.2.0/24");
   assert.equal(shieldOffered({}), false);
   assert.equal(shieldOffered({ service: { ...up, active: "inactive" } }), false);
   assert.equal(shieldOffered({ service: up }), true);

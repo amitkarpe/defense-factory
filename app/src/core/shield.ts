@@ -50,16 +50,18 @@ export interface ShieldPlan {
   service?: ServiceState;
   /** Set when exactly one inbound rule of the project's own group lets the service's port in. */
   rule?: RuleRecord;
+  /** How many running servers use the group of that rule: removing the rule changes the network of all of them. */
+  sharedBy?: number;
   /** Why nothing, or only part, is on offer: said in words. */
   notes: string[];
   at: string;
 }
 
 /** The change in one sentence, for the approval and the Audit line. */
-export function shieldWhat(p: Pick<ShieldPlan, "server" | "service" | "rule">): string {
+export function shieldWhat(p: Pick<ShieldPlan, "server" | "service" | "rule" | "sharedBy">): string {
   const parts = [
     p.service ? `stop and disable ${p.service.name}${p.service.enabled === "enabled" ? "" : " (it does not start at boot)"}` : "",
-    p.rule ? `remove the inbound rule ${ruleText(p.rule)}` : "",
+    p.rule ? `remove the inbound rule ${ruleText(p.rule)}${p.sharedBy && p.sharedBy > 1 ? ` (the group is used by ${p.sharedBy} servers, so it changes all of them)` : ""}` : "",
   ].filter(Boolean);
   return `Shield ${p.server}: ${parts.join(" and ") || "nothing"}`;
 }

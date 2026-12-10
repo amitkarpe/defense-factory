@@ -589,7 +589,7 @@ function shield(server: string, service: string): { plan: ShieldPlan; limits: st
   const base = { planId: "00000000-0000-4000-8000-000000000001", server, notes: [] as string[], at };
   if (!isShieldService(service)) return { limits: SHIELD_LIMITS, plan: { ...base, notes: [`${service.slice(0, 60)} is not on the list of services a shield may stop.`] } };
   return { limits: SHIELD_LIMITS, plan: { ...base, service: { name: service, active: "active", enabled: "enabled", ports: ["tcp:8080"] },
-    rule: { groupName: "sample-group", proto: "tcp", from: 8080, to: 8080, cidr: "192.0.2.0/24", description: "sample rule" } } };
+    rule: { groupName: "sample-group", proto: "tcp", from: 8080, to: 8080, cidr: "192.0.2.0/24", description: "sample rule" }, sharedBy: 1 } };
 }
 export const sampleOps = {
   listeners, libraries, shield,

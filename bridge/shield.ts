@@ -6,7 +6,7 @@
 // Only on this lab's own servers and this project's own security groups. No other command is sent from here.
 
 import { randomUUID } from "node:crypto";
-import { checkAccount, clean, instances, ownRulesFor, removeOwnRule, restoreOwnRule, ruleThere, shieldRead, shieldService } from "./aws.ts";
+import { checkAccount, clean, groupUsers, instances, ownRulesFor, removeOwnRule, restoreOwnRule, ruleThere, shieldRead, shieldService } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import type { Approval } from "../app/src/core/ledger.ts";
 import { isShieldService, ruleText, shieldHolds, shieldOffered, shieldOutcome, shieldSteps, shieldWhat, undoOutcome,
@@ -48,7 +48,7 @@ export async function shieldPlan(server: string, service: string): Promise<Shiel
       else {
         const found = (await Promise.all(read.state.ports.map((p) => { const [proto, port] = p.split(":"); return ownRulesFor(inst.id, proto as "tcp" | "udp", Number(port)); }))).flat();
         const unique = [...new Map(found.map((r) => [`${r.record.groupName}|${r.record.proto}|${r.record.from}|${r.record.to}|${r.record.cidr}`, r])).values()];
-        if (unique.length === 1) plan.rule = unique[0].record;
+        if (unique.length === 1) { plan.rule = unique[0].record; plan.sharedBy = await groupUsers(unique[0].groupId); }
         else if (unique.length > 1) notes.push(`${unique.length} inbound rules of this project's own groups let it in. A person chooses; none is offered here.`);
         else notes.push("No inbound rule of this project's own security groups lets it in.");
       }
