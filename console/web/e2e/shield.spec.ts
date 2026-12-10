@@ -7,16 +7,23 @@ test('Shield: the look shows the exact change and says it is not a fix; a packag
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 1500 });
+  let other = '';
   await page.route('**/v1/operations/patching', async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { missing: { name: string }[] };
+    other = body.missing.find((m, i) => i > 0 && m.name !== 'httpd')?.name ?? '';
     body.missing = body.missing.map((m, i) => (i === 0 ? { ...m, name: 'httpd' } : m));
     await route.fulfill({ response, json: body });
   });
   await page.goto('/patching');
   await as(page, 'Ben Tan');
-  const other = page.getByRole('listitem').filter({ hasText: 'sample-kernel' });
-  await other.getByRole('button', { name: /^Explain sample-kernel/ }).click();
+  expect(other).not.toBe('');
+  await page
+    .getByRole('listitem')
+    .filter({ hasText: other })
+    .getByRole('button', { name: new RegExp(`^Explain ${other}`) })
+    .first()
+    .click();
   await expect(page.getByRole('dialog').locator('[data-part="shield"]')).toHaveCount(0);
   await page.keyboard.press('Escape');
   const row = page.getByRole('listitem').filter({ hasText: 'httpd' });
