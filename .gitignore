@@ -19,3 +19,7 @@ dfg38/agentcore/aws-targets.json
 dfg38/agentcore/.cli/
 dfg38/agentcore/cdk/dist/
 dfg38/agentcore/cdk/cdk.out/
+
+# Goal AD: a report of affected.sh names servers
+affected-report*.md
+my-servers/
