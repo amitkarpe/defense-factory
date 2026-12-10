@@ -12,10 +12,17 @@ test('Shield: the look shows the exact change and says it is not a fix; a packag
   await page.route('**/v1/operations/patching', async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { missing: { name: string }[] };
-    const first = body.missing[0];
+    // Whole rows of our own, so the page draws them whatever the sample holds.
+    const row = {
+      version: '1.0-1',
+      severity: 'Important',
+      security: true,
+      cves: [],
+      servers: ['sample-server-a', 'sample-server-b'],
+    };
     body.missing = [
-      { ...first, name: 'httpd' },
-      { ...first, name: other },
+      { ...row, name: 'httpd' },
+      { ...row, name: other },
     ];
     await route.fulfill({ response, json: body });
   });
