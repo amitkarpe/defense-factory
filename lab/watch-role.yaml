@@ -1,0 +1,38 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Defense Factory. The read-only role for watched servers (Goals AE and AF, #626, #630). It can change nothing.
+
+# Deploy it once in the account whose servers you want to read:
+#   aws cloudformation deploy --stack-name defense-factory-watch-role --template-file lab/watch-role.yaml --capabilities CAPABILITY_NAMED_IAM
+# Anyone in that account who is allowed sts:AssumeRole on it can take it. No other account can.
+
+Resources:
+  # This is the whole of what the product may do on a server it did not set up. No managed policy is attached.
+  WatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-watch
+      Description: Defense Factory reads the patch state of watched servers. It can change nothing.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: read-patch-state
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:DescribeInstances
+                  - ssm:DescribeInstanceInformation
+                  - ssm:DescribeInstancePatchStates
+                  - ssm:DescribeInstancePatches
+                  - ssm:ListInventoryEntries
+                Resource: "*"
+      Tags:
+        - { Key: project, Value: defense-factory-watched }
+        - { Key: access, Value: read-only }
