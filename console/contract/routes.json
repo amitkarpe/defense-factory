@@ -22,6 +22,8 @@
     { "method": "GET", "path": "/api/listeners", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/libraries", "owner": "bridge", "readOnly": true },
     { "method": "GET", "path": "/api/shield/plan", "owner": "bridge", "readOnly": true },
+    { "method": "GET", "path": "/api/watched", "owner": "bridge", "readOnly": true },
+    { "method": "POST", "path": "/api/watched/change", "owner": "bridge" },
     { "method": "POST", "path": "/api/shield/apply", "owner": "bridge" },
     { "method": "POST", "path": "/api/shield/undo", "owner": "bridge" },
     { "method": "GET", "path": "/api/ledger", "owner": "bridge", "readOnly": true },
@@ -262,6 +264,8 @@
     { "method": "GET", "path": "/v1/operations/libraries", "owner": "console" },
     { "method": "GET", "path": "/v1/operations/shield", "owner": "console" },
     { "method": "GET", "path": "/v1/estate/targets", "owner": "console" },
-    { "method": "POST", "path": "/v1/estate/compare", "owner": "console" }
+    { "method": "POST", "path": "/v1/estate/compare", "owner": "console" },
+    { "method": "GET", "path": "/v1/watch/servers", "owner": "console" },
+    { "method": "POST", "path": "/v1/watch/change", "owner": "console" }
   ]
 }

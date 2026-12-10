@@ -41,6 +41,8 @@ import { ContainerRefusal, containerJob, containersNow, startContainerCheck, sta
 import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
 import { ShieldRefusal, shieldApply, shieldBusy, shieldPlan, shieldUndo } from "./shield.ts";
+import { watchedNow } from "./watch.ts";
+import { watchedRefusal } from "../app/src/core/watch.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { checkExplainFacts, explainText } from "../app/src/core/explainfacts.ts";
@@ -1404,6 +1406,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
       try { return { file: list.file, people: list.people, problems: list.problems, signin: await signinOn(), registered: await registered(), password: await passwordOn() }; }
       catch (e) { if (e instanceof SigninRefusal) return { file: list.file, people: list.people, problems: [...list.problems, e.message], signin: true, registered: [], password: false }; throw e; } }
     if (path === "/api/servers") return { servers: await labServers(await instances()) };
+    // Goal AE (#626): servers this product did not set up, read with a read-only role. Nothing is sent to them.
+    if (path === "/api/watched") return watchedNow();
     // Goal J (#561): where each lab server listens (its own socket table only). One read-only command to each server; nothing changes.
     // Only the servers the page names (Codex P2 on #564): the row's own servers, never the rest of the lab.
     if (path === "/api/listeners") {
@@ -1476,6 +1480,8 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // The work of this request runs in AWS under a session with the sender's name (Goal 15).
     return actor.run(sender, () => session.run({ name: sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), began: Date.now() }, async () => {
     await awsEnv();
+    // Goal AE (#626): a change asked for a watched server is refused here too, whatever the page does. No AWS call.
+    if (path === "/api/watched/change") throw new Refusal(403, watchedRefusal(String(body.server ?? "").slice(0, 80) || "This server"));
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);

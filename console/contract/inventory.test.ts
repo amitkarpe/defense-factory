@@ -48,6 +48,8 @@ const READS: Record<string, string> = {
   'GET /api/shield/plan': 'GET /v1/operations/shield',
   'GET /api/earned': 'GET /v1/automation/types',
   'GET /api/fleet': 'GET /v1/automation/fleet',
+  'GET /api/watched': 'GET /v1/watch/servers',
+  'POST /api/watched/change': 'POST /v1/watch/change',
   // The memory file (slice 6): the Audit export writes the same format, of the lines a person selects (all of them).
   'GET /api/memory/export': 'POST /v1/audit/entries/export',
   'GET /api/trail': 'GET /v1/audit/entries/:id/trail',

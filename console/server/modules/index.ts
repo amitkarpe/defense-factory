@@ -1,4 +1,5 @@
 // One line for each module.
+import { watchModule } from './watch/index.ts';
 import type { ServerModule } from '../kernel/module.ts';
 import { auditModule } from './audit/index.ts';
 import { automationModule } from './automation/index.ts';
@@ -27,6 +28,7 @@ export const MODULES: ServerModule[] = [
   deferralsModule,
   ownersModule,
   answersModule,
+  watchModule,
 ];
 
 /** MOCK: the modules' providers. Each changes nothing outside this process. */
