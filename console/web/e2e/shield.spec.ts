@@ -7,17 +7,20 @@ test('Shield: the look shows the exact change and says it is not a fix; a packag
   page,
 }) => {
   await page.setViewportSize({ width: 1280, height: 1500 });
-  let other = '';
+  // Two rows of our own, made from the card's first row: one on the list, one off it (the sample data may hold only one package).
+  const other = 'sample-other-package';
   await page.route('**/v1/operations/patching', async (route) => {
     const response = await route.fetch();
     const body = (await response.json()) as { missing: { name: string }[] };
-    other = body.missing.find((m, i) => i > 0 && m.name !== 'httpd')?.name ?? '';
-    body.missing = body.missing.map((m, i) => (i === 0 ? { ...m, name: 'httpd' } : m));
+    const first = body.missing[0];
+    body.missing = [
+      { ...first, name: 'httpd' },
+      { ...first, name: other },
+    ];
     await route.fulfill({ response, json: body });
   });
   await page.goto('/patching');
   await as(page, 'Ben Tan');
-  expect(other).not.toBe('');
   await page
     .getByRole('listitem')
     .filter({ hasText: other })
