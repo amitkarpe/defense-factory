@@ -3,9 +3,9 @@ import assert from "node:assert/strict";
 import { answerFor, fixesByCve, parsePackageList } from "./affected.ts";
 
 const fixes = fixesByCve({ "openssl|CVE-2026-1": ["1:3.0.8-1.amzn2023.0.14"], "openssl-libs|CVE-2026-1": ["1:3.0.8-1.amzn2023.0.14"], "kernel|CVE-2026-2": ["6.1.90-1.amzn2023"] });
-const al = (lines: string[]) => parsePackageList("web-1", `${lines.join("\n")}\nbash-5.2.15-1.amzn2023.0.2.x86_64\nzlib-1.2.11-33.amzn2023.0.5.x86_64\n`);
+const al = (lines: string[]) => parsePackageList("web-1", `${lines.join("\n")}\nbash-5.2.15-1.amzn2023.0.2.x86_64\nglibc-2.34-52.amzn2023.0.11.x86_64\nsystem-release-2023.7.20250512-0.amzn2023.noarch\n`);
 
-test("three list shapes are read: rpm -qa, rpm with a format, dpkg-query, and Systems Manager inventory", () => {
+test("the list shapes are read: rpm -qa, rpm with a format, dpkg-query, and Systems Manager inventory", () => {
   const plain = parsePackageList("a", "openssl-libs-3.0.8-1.amzn2023.0.13.x86_64\ngpg-pubkey-d832c631-6515c85e\n");
   assert.deepEqual([plain.packages, plain.unread], [[{ name: "openssl-libs", version: "3.0.8-1.amzn2023.0.13" }], []]);
   const formatted = parsePackageList("a", "openssl-libs\t1\t3.0.8-1.amzn2023.0.13\nkernel\t(none)\t6.1.90-1.amzn2023\n");
@@ -37,8 +37,13 @@ test("affected, not affected, and a person decides", () => {
   assert.equal(one([], "CVE-2026-9").verdict, "a person decides");
   const newer = one(["openssl-3.5.8-1.amzn2023.0.3.x86_64"]);
   assert.deepEqual([newer.verdict, /newer version line/.test(newer.why)], ["not affected", true]);
+  // A newer major version has no fix of its own in the advisory: a higher number is not proof.
+  assert.equal(one(["openssl-4.0.0-1.amzn2023.x86_64"]).verdict, "a person decides");
+  // A list that was filtered or cut: a package that is not in it may still be installed.
+  const cut = answerFor(parsePackageList("a", "bash-5.2.15-1.amzn2023.0.2.x86_64\n"), "CVE-2026-1", fixes.get("CVE-2026-1"));
+  assert.deepEqual([cut.verdict, /does not look whole/.test(cut.why)], ["a person decides", true]);
   // With the epoch in the list, rpm's own order is used.
-  const exact = (epoch: string) => answerFor(parsePackageList("a", `openssl\t${epoch}\t3.5.8-1.amzn2023.0.3\n`), "CVE-2026-1", fixes.get("CVE-2026-1")).verdict;
+  const exact = (epoch: string) => answerFor(al([`openssl\t${epoch}\t3.5.8-1.amzn2023.0.3`]), "CVE-2026-1", fixes.get("CVE-2026-1")).verdict;
   assert.deepEqual([exact("1"), exact("(none)")], ["not affected", "a person decides"]);
   // kernel-tools of the 6.12 line against a fix of the 6.1 line with epoch 1: a higher number, but not proof.
   const lines = fixesByCve({ "kernel-tools|CVE-2026-3": ["1:6.1.186-228.amzn2023"] }).get("CVE-2026-3");

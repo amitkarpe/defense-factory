@@ -1,18 +1,19 @@
 // Goal AD (#625): "which of my servers have this flaw?" with no cloud call and no account. It reads package lists that a
 // person made (rpm -qa, dpkg-query, or Systems Manager inventory), one file for each server, and the cached public
 // Amazon Linux 2023 advisories (lab/tools/alas-refresh.sh). Nothing is sent anywhere. Start it with ./affected.sh.
-import { readFileSync, statSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, resolve } from "node:path";
 import { answerFor, fixesByCve, MAX_LIST_BYTES, parsePackageList, type Answer, type PackageList } from "../../app/src/core/affected.ts";
 import { feedStaleDays } from "../../app/src/core/alas.ts";
 import { compareVersionRelease, parseEvr } from "../../app/src/core/rpm.ts";
 import { loadAlas } from "../../bridge/alas.ts";
 
 const USE = `Usage:
-  ./affected.sh CVE-2024-6387 [more CVEs] web1.txt web2.txt     which servers have these flaws
-  ./affected.sh --all web1.txt web2.txt                         every flaw Amazon names a fix for, per server
+  ./affected.sh CVE-2024-6387 [more CVEs] my-servers/*.txt       which servers have these flaws
+  ./affected.sh --all my-servers/*.txt                           every flaw Amazon names a fix for, per server
 
-  Make one file for each server (its name is the server's name):
+  Make one file for each server (its name is the server's name), in my-servers/ or outside this repository:
     rpm -qa --qf '%{NAME}\\t%{EPOCH}\\t%{VERSION}-%{RELEASE}\\n' > web1.txt     Amazon Linux (the exact one)
     rpm -qa > web1.txt                                           also read; it does not show the epoch
     dpkg-query -W > web1.txt                                     Debian or Ubuntu (read, but not answered)
@@ -38,6 +39,21 @@ for (let i = 0; i < argv.length; i++) {
   else files.push(a);
 }
 if (!files.length || (!all && !cves.length)) stop(`Name at least one CVE (or --all) and one list file.\n${USE}`);
+
+// This repository is public. A list, the report or the inventory names real servers, so none of them may be a file that
+// Git would take: inside this repository, only a place that Git ignores (my-servers/).
+const repo = realpathSync(join(import.meta.dirname, "..", ".."));
+for (const file of [...files, out, ...(inventory ? [inventory] : [])]) {
+  let full = resolve(file);
+  try { full = join(realpathSync(dirname(full)), basename(full)); } catch { continue; }
+  if (!full.startsWith(`${repo}/`)) continue;
+  try { execFileSync("git", ["-C", repo, "check-ignore", "-q", full], { stdio: "ignore" }); } catch (error) {
+    if ((error as { status?: number }).status === 1) stop(`${file} is inside this public repository and Git would take it. Put your lists in my-servers/ (Git ignores it) or outside the repository.`);
+  }
+}
+for (const file of [out, ...(inventory ? [inventory] : [])]) {
+  if (files.some((f) => resolve(f) === resolve(file))) stop(`${file} is one of your lists. Choose another name for what is saved.`);
+}
 
 const lists: PackageList[] = files.map((file) => {
   let text = "";
@@ -70,7 +86,7 @@ const report: string[] = [
   "",
   "| Server | Operating system | Packages read | Lines not read |",
   "|---|---|---|---|",
-  ...lists.map((l) => `| ${cell(l.server)} | ${l.os} | ${l.packages.length} | ${l.unread.length} |`),
+  ...lists.map((l) => `| ${cell(l.server)}${l.takenAt ? ` (read ${sgt(l.takenAt)})` : ""} | ${l.os} | ${l.packages.length} | ${l.unread.length} |`),
 ];
 if (all) {
   for (const l of lists) {
@@ -98,7 +114,7 @@ if (all) {
 report.push("", "## What this does not say", "",
   "- It compares installed version numbers with the versions Amazon names. It does not say the flaw can be exploited, and it does not see a fix put in by hand.",
   "- A flaw Amazon names no fix for is never called \"not affected\".",
-  "- A package from a newer version line than the fix names (openssh 9.9 against a fix for 8.7) counts as fixed, as the server's own package tool counts it. The answer says when this is so.",
+  "- A newer minor version than the fix names (openssl 3.2 against a fix for 3.0) counts as fixed, as the server's own package tool counts it. The answer says so. A newer major version is a person's.",
   "- Patch Manager can differ: it waits 7 days before it lists a new advisory, and its list of CVE numbers for one package can be shorter than the server's own list.",
   "- Only packages in the lists are seen: not libraries inside applications, and not containers.");
 const unread = lists.filter((l) => l.unread.length);

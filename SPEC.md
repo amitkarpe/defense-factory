@@ -197,8 +197,8 @@ Your own package list (Goal AD, #625). `./affected.sh` reads one package list fo
 
 - Each server gets "affected", "not affected" or "a person decides" for a CVE number, with the version compared and the advisory. The answers are saved as one file.
 - A line that cannot be read is listed. A server whose list has such a line is never called "not affected". A CVE that Amazon names no fix for, and a list that is not Amazon Linux 2023, are a person's.
-- "Not affected" follows the version order of rpm. One name with two version lines and a higher epoch on the fix (the kernel tools) is a person's.
-- The package lists, the report and the inventory file stay on the computer and never enter Git.
+- "Not affected" follows the version order of rpm. A newer major version than the fix names, a lower epoch (the kernel tools), and a list without `bash`, `glibc` and `system-release` are a person's.
+- The package lists, the report and the inventory file stay on the computer and never enter Git: inside the repository the tool refuses a file that Git would take.
 
 ## Out of scope
 

@@ -16,6 +16,8 @@ export interface PackageList {
   os: "Amazon Linux 2023" | "Debian or Ubuntu" | "not known";
   kind: ListKind;
   packages: ListedPackage[];
+  /** When the server was read, when the list says it (Systems Manager). */
+  takenAt?: string;
   /** Lines that were not read, in the words of the file (line number and the start of the line). */
   unread: string[];
 }
@@ -64,13 +66,14 @@ function fromSsm(data: { Entries: unknown[] }): Pick<PackageList, "packages" | "
 export function parsePackageList(server: string, text: string): PackageList {
   const none: PackageList = { server, os: "not known", kind: "rpm", packages: [], unread: [] };
   if (text.length > MAX_LIST_BYTES) return { ...none, unread: ["the file is larger than 8 MB"] };
-  let packages: ListedPackage[] = [], unread: string[] = [], kind: ListKind = "rpm";
+  let packages: ListedPackage[] = [], unread: string[] = [], kind: ListKind = "rpm", takenAt: string | undefined;
   if (text.trimStart().startsWith("{")) {
-    let data: { Entries?: unknown; NextToken?: unknown };
+    let data: { Entries?: unknown; NextToken?: unknown; CaptureTime?: unknown };
     try { data = JSON.parse(text); } catch { return { ...none, unread: ["the file is not valid JSON"] }; }
     if (!Array.isArray(data.Entries)) return { ...none, unread: ["the JSON has no \"Entries\" list"] };
     ({ packages, unread } = fromSsm({ Entries: data.Entries }));
     kind = "ssm";
+    if (typeof data.CaptureTime === "string" && !Number.isNaN(Date.parse(data.CaptureTime))) takenAt = data.CaptureTime;
     // A page of a longer answer: the rest of the packages is not here, so nothing may be called "not installed".
     if (data.NextToken) return { server, os: "not known", kind, packages, unread: [...unread, "the file is only the first page of the inventory (it has a NextToken)"] };
   } else {
@@ -88,15 +91,18 @@ export function parsePackageList(server: string, text: string): PackageList {
   }
   const amazon = packages.filter((p) => p.version.includes("amzn2023")).length;
   const os = amazon > packages.length / 2 ? "Amazon Linux 2023" : kind === "dpkg" ? "Debian or Ubuntu" : "not known";
-  return { server, os, kind, packages, unread };
+  return { server, os, kind, packages, unread, ...(takenAt ? { takenAt } : {}) };
 }
 
 const KERNEL_TOOLS = /^(kernel-(tools|libbpf|headers|devel)|bpftool|perf|python3-perf)(-.+)?$/;
 const lineOfVersion = (version: string): string => version.split(".").slice(0, 2).join(".");
+const majorOfVersion = (version: string): string => version.split(".")[0];
+/** In every Amazon Linux. A list without them was filtered or cut, so a package that is not in it may still be installed. */
+const ALWAYS_THERE = ["bash", "glibc", "system-release"];
 const newerLine = (f: Finding): boolean => lineOfVersion(parseEvr(f.installed).version) !== lineOfVersion(parseEvr(f.fixed).version);
 
 export type Verdict = "affected" | "not affected" | "a person decides";
-export interface Finding { name: string; installed: string; fixed: string; advisory?: string; older: boolean; otherLine?: boolean }
+export interface Finding { name: string; installed: string; fixed: string; advisory?: string; older: boolean; unproven?: "epoch" | "major" }
 export interface Answer { cve: string; server: string; verdict: Verdict; why: string; findings: Finding[] }
 
 /** Every CVE of the index with the packages and fixed versions Amazon names for it. */
@@ -123,17 +129,22 @@ export function answerFor(list: PackageList, cve: string, fixes: [string, string
       const id = idOf(name, cve);
       const have = parseEvr(p.version), want = parseEvr(fixed);
       const older = compareVersionRelease(have, want) < 0;
-      // One name can hold two version lines (kernel-tools 6.1 and 6.12). A higher number of another line is not proof of
-      // the fix when the fix has a higher epoch: rpm and Patch Manager count such a package as older. When the list has no
-      // epoch, only the kernel's tools are read this way (openssl-libs has an epoch that a plain list does not show).
-      const epochShort = p.epoch === undefined ? KERNEL_TOOLS.test(name) && want.epoch > 0 : want.epoch > p.epoch;
-      const otherLine = !older && epochShort && lineOfVersion(have.version) !== lineOfVersion(want.version);
-      findings.push({ name, installed: p.version, fixed, ...(id ? { advisory: id } : {}), older, ...(otherLine ? { otherLine } : {}) });
+      // A higher number is not always proof of the fix. A newer MAJOR version has no fix of its own in the advisory
+      // (openssh 9 against a fix for 8). A lower epoch is older for rpm, whatever the number says. When the list has no
+      // epoch, only the kernel's tools are read that way (openssl-libs has an epoch that a plain list does not show).
+      const epochShort = p.epoch === undefined
+        ? KERNEL_TOOLS.test(name) && want.epoch > 0 && lineOfVersion(have.version) !== lineOfVersion(want.version)
+        : want.epoch > p.epoch;
+      const unproven = older ? undefined : epochShort ? "epoch" : majorOfVersion(have.version) !== majorOfVersion(want.version) ? "major" : undefined;
+      findings.push({ name, installed: p.version, fixed, ...(id ? { advisory: id } : {}), older, ...(unproven ? { unproven } : {}) });
     }
   }
+  const whole = ALWAYS_THERE.every((n) => list.packages.some((p) => p.name === n));
   const names = fixes.map(([n]) => n);
   const named = `${names.slice(0, 3).join(", ")}${names.length > 3 ? ` and ${names.length - 3} more` : ""}`;
+  const notWhole = `The list does not look whole: ${ALWAYS_THERE.join(", ")} are in every Amazon Linux and not all are in it.`;
   if (!findings.length) {
+    if (!whole) return person(notWhole);
     return list.unread.length
       ? person(`None of the packages the advisory names (${named}) was found, but ${list.unread.length} lines of the list were not read.`)
       : { ...base, verdict: "not affected", why: `None of the packages the advisory names is installed (${named}).` };
@@ -148,8 +159,12 @@ export function answerFor(list: PackageList, cve: string, fixes: [string, string
   if (old.length) {
     return { ...base, findings, verdict: "a person decides", why: `${words(old[0])}, and a new enough ${old[0].name} is installed too: the list does not say which one runs.` };
   }
-  const other = findings.find((f) => f.otherLine);
-  if (other) return { ...base, findings, verdict: "a person decides", why: `${other.name} ${other.installed} is from another version line than the fix names (${other.fixed}). Amazon's tools count it as older; the number alone does not prove the fix.` };
+  const doubt = findings.find((f) => f.unproven);
+  if (doubt) {
+    const why = doubt.unproven === "epoch" ? "rpm counts it as older (the fix has a higher epoch)" : "it is a newer major version, and Amazon names no fix for it";
+    return { ...base, findings, verdict: "a person decides", why: `${doubt.name} ${doubt.installed} has a higher number than the fix names (${doubt.fixed}), but that is not proof: ${why}.` };
+  }
+  if (!whole) return { ...base, findings, verdict: "a person decides", why: notWhole };
   if (list.unread.length) return { ...base, findings, verdict: "a person decides", why: `The packages found are new enough, but ${list.unread.length} lines of the list were not read.` };
   const first = findings.find(newerLine) ?? findings[0];
   const line = newerLine(first) ? ` It is a newer version line than the fix names: the server's own package tool counts it as fixed.` : "";

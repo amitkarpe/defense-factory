@@ -23,8 +23,9 @@ done
 node -e '
 const fs = require("node:fs"), path = require("node:path");
 const [dir, out] = process.argv.slice(1);
-const Entries = fs.readdirSync(dir).sort().flatMap((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")).Entries ?? []);
+const pages = fs.readdirSync(dir).sort().map((f) => JSON.parse(fs.readFileSync(path.join(dir, f), "utf8")));
+const Entries = pages.flatMap((p) => p.Entries ?? []);
 if (!Entries.length) { console.error("STOP: Systems Manager has no software inventory for this server."); process.exit(1); }
-fs.writeFileSync(out, JSON.stringify({ Entries }) + "\n", { mode: 0o600 });
+fs.writeFileSync(out, JSON.stringify({ CaptureTime: pages[0].CaptureTime, Entries }) + "\n", { mode: 0o600 });
 console.log(`${Entries.length} packages saved in ${out}`);
 ' "$pages" "$2"
