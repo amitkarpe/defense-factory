@@ -86,6 +86,7 @@ Resources:
       Tags: [{ Key: Name, Value: fleet-report }, { Key: project, Value: defense-factory-watched }, { Key: owner, Value: amit }, { Key: environment, Value: lab }, { Key: TTL, Value: !Ref ReviewDate }]
 
   # No role on purpose: Systems Manager does not manage it, so the product must say "cannot be read".
+  # (An account with Default Host Management Configuration on would manage it anyway.)
   FleetLegacy:
     Type: AWS::EC2::Instance
     Properties:

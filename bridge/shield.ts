@@ -5,7 +5,6 @@
 //   3. undo  (after Approve): puts the service and the rule back as they were recorded, reads back.
 // Only on this lab's own servers and this project's own security groups. No other command is sent from here.
 
-import { watchedRefusal } from "../app/src/core/watch.ts";
 import { LAB } from "./lab.ts";
 import { randomUUID } from "node:crypto";
 import { checkAccount, clean, groupUsers, instances, ownRulesFor, removeOwnRule, restoreOwnRule, ruleThere, shieldRead, shieldService } from "./aws.ts";
@@ -28,8 +27,8 @@ const log = (text: string) => console.log(`${new Date().toISOString()} ${clean(t
 const serverOf = async (name: string) => {
   if (!/^[\w.:-]{1,80}$/.test(name)) throw new ShieldRefusal(400, "Name one server.");
   const one = (await instances()).find((i) => i.name === name);
-  // A name that is not of this lab's stack was never ours: it is only watched (Goal AE), so the refusal says that.
-  if (!one) throw name.startsWith(`${LAB.stack}-`) ? new ShieldRefusal(409, `${name} is not running any more.`) : new ShieldRefusal(403, watchedRefusal(name));
+  // A name that is not of this lab's stack was never ours (a watched server, or a typing mistake), so the refusal says that.
+  if (!one) throw name.startsWith(`${LAB.stack}-`) ? new ShieldRefusal(409, `${name} is not running any more.`) : new ShieldRefusal(403, `${name} is not one of this lab's servers. The product changes only the servers it set up. Nothing was sent.`);
   return one;
 };
 

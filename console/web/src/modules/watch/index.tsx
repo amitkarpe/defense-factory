@@ -50,7 +50,7 @@ function Server({ s, kit }: { s: WatchedServer; kit: ViewKit }) {
                   ? `Cannot be read. ${s.why}`
                   : s.missing.length
                     ? `${s.missing.length} patches missing`
-                    : 'No patch missing on the last scan',
+                    : 'No patch missing on the last scan, by its owner’s patch baseline (it can wait days before it lists a new fix)',
             },
             { label: 'Patch Manager scan', value: s.scannedAt ? day(s.scannedAt) : 'none' },
             ...(first.length

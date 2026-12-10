@@ -13,6 +13,8 @@ export const WATCH_ROLE = "defense-factory-watch";
 const NO_ROLE = "The read-only role for watched servers could not be taken (lab/watch.sh up makes it). Nothing was read.";
 /** The most servers one reading covers. More than this is said, never silently cut. */
 const MOST = 50;
+/** The words for any read AWS did not answer. AWS's own error names accounts and resources, so it is not passed on. */
+const NOT_READ = "AWS did not answer a read of the watched servers. Nothing was read, so no server is shown as up to date.";
 
 function run(args: string[], env: NodeJS.ProcessEnv): Promise<unknown> {
   return new Promise((resolve, reject) => {
@@ -41,35 +43,49 @@ async function watchEnv(): Promise<NodeJS.ProcessEnv> {
 /** Every server of the Region that does not carry this product's own project tag, with what Patch Manager says about it. */
 export async function watchedNow(): Promise<Watched & { note: string }> {
   const env = await watchEnv();
+  return readWatched(env).catch((e: Error) => {
+    // Only AWS's short error code goes to the bridge's own screen.
+    console.error(`watched read failed: ${/\((\w+)\)/.exec(e.message)?.[1] ?? "no code"}`);
+    throw new Error(NOT_READ);
+  });
+}
+
+async function readWatched(env: NodeJS.ProcessEnv): Promise<Watched & { note: string }> {
   const rows = (await run(["ec2", "describe-instances", "--filters", "Name=instance-state-name,Values=pending,running,stopping,stopped",
     "--query", "Reservations[].Instances[].[InstanceId,State.Name,Tags[?Key==`Name`]|[0].Value,Tags[?Key==`project`]|[0].Value]"], env) ?? []) as [string, string, string | null, string | null][];
-  const outside = rows.filter(([, , , project]) => project !== PROJECT);
+  // Sorted by identifier (never shown), so that two servers with one name keep their numbers from one reading to the next.
+  const outside = rows.filter(([, , , project]) => project !== PROJECT).sort(([a], [b]) => a.localeCompare(b));
   const some = outside.slice(0, MOST);
   const ids = some.map(([id]) => id);
   const info = new Map<string, { ping: string; platform: string }>();
-  const scans = new Map<string, { at: string }>();
+  const scans = new Map<string, { at: string; open: number }>();
   if (ids.length) {
     const managed = (await run(["ssm", "describe-instance-information", "--query", "InstanceInformationList[].[InstanceId,PingStatus,PlatformName,PlatformVersion]"], env) ?? []) as [string, string, string | null, string | null][];
     for (const [id, ping, platform, version] of managed) info.set(id, { ping, platform: `${platform ?? "not known"} ${version ?? ""}`.trim() });
-    const states = (await run(["ssm", "describe-instance-patch-states", "--instance-ids", ...ids, "--query", "InstancePatchStates[].[InstanceId,OperationEndTime]"], env) ?? []) as [string, string][];
-    for (const [id, at] of states) scans.set(id, { at });
+    const states = (await run(["ssm", "describe-instance-patch-states", "--instance-ids", ...ids, "--query", "InstancePatchStates[].[InstanceId,OperationEndTime,MissingCount,FailedCount,InstalledPendingRebootCount]"], env) ?? []) as [string, string, number?, number?, number?][];
+    for (const [id, at, missing, failed, waiting] of states) scans.set(id, { at, open: (missing ?? 0) + (failed ?? 0) + (waiting ?? 0) });
   }
-  const servers = [];
   const seenNames = new Set<string>();
-  for (const [id, power, tag] of some) {
+  const named = some.map(([id, power, tag]) => {
     // A name is for people. Two servers with one name, or none, are told apart by a number, never by the identifier.
     const plain = clean(tag ?? "").trim().slice(0, 60) || "server without a name";
     let name = plain;
     for (let n = 2; seenNames.has(name); n++) name = `${plain} (${n})`;
     seenNames.add(name);
-    const seen: Seen = { name, power, info: info.get(id), scan: scans.get(id) };
-    if (seen.scan) {
-      try {
-        seen.patches = ((await run(["ssm", "describe-instance-patches", "--instance-id", id, "--filters", "Key=State,Values=Missing", "--query", "Patches[].[Title,Severity]"], env) ?? []) as [string, string][])
-          .map(([title, severity]) => ({ title, severity }));
-      } catch { seen.patches = undefined; }
-    }
-    servers.push(watchedServer(seen));
+    return { id, seen: { name, power, info: info.get(id), scan: scans.get(id) } as Seen };
+  });
+  const servers = [];
+  // Five at a time: fifty servers one by one would take minutes.
+  for (let i = 0; i < named.length; i += 5) {
+    servers.push(...await Promise.all(named.slice(i, i + 5).map(async ({ id, seen }) => {
+      if (seen.scan) {
+        try {
+          seen.patches = ((await run(["ssm", "describe-instance-patches", "--instance-id", id, "--filters", "Key=State,Values=Missing,Failed,InstalledPendingReboot", "--query", "Patches[].[Title,Severity,State]"], env) ?? []) as [string, string, string][])
+            .map(([title, severity, state]) => ({ title, severity, state }));
+        } catch { seen.patches = undefined; }
+      }
+      return watchedServer(seen);
+    })));
   }
   const note = outside.length > MOST ? `${outside.length} servers were found; only the first ${MOST} are shown.` : "";
   return { readAt: new Date().toISOString(), servers: servers.sort((a, b) => a.name.localeCompare(b.name)), note };

@@ -1477,7 +1477,7 @@ async function route(req: IncomingMessage): Promise<unknown> {
       } catch (e) { if (e instanceof SigninRefusal) throw new Refusal(e.status, e.message); throw e; }
     }
     // Goal AE (#626): a change asked for a watched server is refused here too, whoever asks and whatever the page does. No AWS call.
-    if (path === "/api/watched/change") throw new Refusal(403, watchedRefusal(String(body.server ?? "").slice(0, 80) || "This server"));
+    if (path === "/api/watched/change") throw new Refusal(403, watchedRefusal(typeof body?.server === "string" && /^[\w .:()-]{1,80}$/.test(body.server) ? body.server : "This server"));
     const sender = await actorOf(req);
     // The work of this request runs in AWS under a session with the sender's name (Goal 15).
     return actor.run(sender, () => session.run({ name: sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), began: Date.now() }, async () => {
