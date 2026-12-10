@@ -12,6 +12,7 @@ export AWS_PROFILE="${DF_LAB_PROFILE:-lab}"
 export AWS_REGION="${DF_LAB_REGION:-ap-southeast-1}"
 export AWS_DEFAULT_REGION="$AWS_REGION" AWS_PAGER=""
 STACK="defense-factory-watched"
+ROLE_STACK="defense-factory-watch-role"
 IMAGE_NAME="${DF_LAB_IMAGE_NAME:-al2023-ami-2023.7.20250512.0-kernel-6.1-x86_64}"
 ACCOUNT_FILE="${DF_LAB_ACCOUNT_FILE:-$HOME/.config/defense-factory/lab-account}"
 
@@ -38,7 +39,9 @@ cmd_up() {
   image="$(aws ec2 describe-images --owners amazon --include-deprecated --filters "Name=name,Values=$IMAGE_NAME" --query 'Images[0].ImageId' --output text)"
   [ "$image" != "None" ] || die "Image '$IMAGE_NAME' not found."
   review="$(date -v+1d +%d-%m-%y 2>/dev/null || date -d '+1 day' +%d-%m-%y)"
-  aws cloudformation deploy --stack-name "$STACK" --template-file "$(dirname "$0")/watch.yaml" --capabilities CAPABILITY_NAMED_IAM \
+  aws cloudformation deploy --stack-name "$ROLE_STACK" --template-file "$(dirname "$0")/watch-role.yaml" --capabilities CAPABILITY_NAMED_IAM \
+    --tags project=defense-factory-watched owner=amit environment=lab
+  aws cloudformation deploy --stack-name "$STACK" --template-file "$(dirname "$0")/watch.yaml" \
     --parameter-overrides "VpcId=$vpc" "SubnetId=$subnet" "ImageId=$image" "ReviewDate=$review" \
     --tags project=defense-factory-watched owner=amit environment=lab
   echo "Up. Next: lab/watch.sh scan"
@@ -87,6 +90,8 @@ cmd_down() {
   check_account
   aws cloudformation delete-stack --stack-name "$STACK"
   aws cloudformation wait stack-delete-complete --stack-name "$STACK"
+  aws cloudformation delete-stack --stack-name "$ROLE_STACK"
+  aws cloudformation wait stack-delete-complete --stack-name "$ROLE_STACK"
   echo "Servers left: $(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query 'length(Reservations[])' --output text)"
 }
 

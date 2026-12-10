@@ -30,6 +30,17 @@ More: [`app/README.md`](app/README.md).
 
 Phase 1 covers EC2 servers in a personal lab. See `INTENT.md` and `GOALS.md`.
 
+## Your AWS servers on one page (read-only)
+
+One page on your computer about your own AWS servers. It changes nothing: it works only with a role that can only read.
+
+1. Turn on Systems Manager Inventory for the servers (they must be managed by Systems Manager).
+2. Create the role once: `aws cloudformation deploy --stack-name defense-factory-watch-role --template-file lab/watch-role.yaml --capabilities CAPABILITY_NAMED_IAM`
+3. Write `~/.config/defense-factory/watch` with three lines: `profile=…`, `region=…`, `account=…`
+4. Run `./watch-my-servers.sh`, open the page and type a CVE number.
+
+It reads Amazon Linux 2023 only; other systems say "a person decides". Proven in a personal lab, not on a company account.
+
 ## Which of my servers have this flaw?
 
 No cloud and no account. Your package lists stay on your computer; only the public Amazon Linux advisory file is downloaded.

@@ -320,3 +320,5 @@ About USD 0.07 an hour for two `t3.small` servers with public addresses (2 GiB o
 ## Watch only (Goal AE)
 
 `lab/watch.sh up` makes a read-only role and three small stand-in servers that the product did not set up. `scan` is their owner's Patch Manager scan, `prove` shows that AWS refuses a write made with the role, and `down` deletes the stack. The page "Watched servers" then lists them. The servers shut themselves down after 3 hours.
+
+`lab/watch.sh up` also turns Systems Manager Inventory on for the two managed stand-in servers, so `./watch-my-servers.sh` (Goal AF, #630) can be proven against them.

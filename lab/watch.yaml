@@ -1,5 +1,5 @@
 AWSTemplateFormatVersion: "2010-09-09"
-Description: Defense Factory. Watch only (Goal AE, #626). A role that can only read patch state, and three small servers that stand in for a fleet this product did not set up.
+Description: Defense Factory. Watch only (Goal AE, #626). Three small servers that stand in for a fleet this product did not set up. The read-only role is lab/watch-role.yaml.
 
 Parameters:
   VpcId: { Type: "AWS::EC2::VPC::Id" }
@@ -10,37 +10,6 @@ Parameters:
   ReviewDate: { Type: String, Description: "TTL tag, DD-MM-YY" }
 
 Resources:
-  # This is the whole of what the product may do on a server it did not set up. No managed policy is attached.
-  WatchRole:
-    Type: AWS::IAM::Role
-    Properties:
-      RoleName: defense-factory-watch
-      Description: Defense Factory reads the patch state of watched servers. It can change nothing.
-      MaxSessionDuration: 3600
-      AssumeRolePolicyDocument:
-        Version: "2012-10-17"
-        Statement:
-          - Effect: Allow
-            Principal:
-              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
-            Action: sts:AssumeRole
-      Policies:
-        - PolicyName: read-patch-state
-          PolicyDocument:
-            Version: "2012-10-17"
-            Statement:
-              - Effect: Allow
-                Action:
-                  - ec2:DescribeInstances
-                  - ssm:DescribeInstanceInformation
-                  - ssm:DescribeInstancePatchStates
-                  - ssm:DescribeInstancePatches
-                Resource: "*"
-      Tags:
-        - { Key: project, Value: defense-factory-watched }
-        - { Key: owner, Value: amit }
-        - { Key: environment, Value: lab }
-
   FleetGroup:
     Type: AWS::EC2::SecurityGroup
     Properties:
@@ -92,3 +61,11 @@ Resources:
     Properties:
       LaunchTemplate: { LaunchTemplateId: !Ref FleetTemplate, Version: !GetAtt FleetTemplate.LatestVersionNumber }
       Tags: [{ Key: Name, Value: fleet-legacy }, { Key: project, Value: defense-factory-watched }, { Key: owner, Value: amit }, { Key: environment, Value: lab }, { Key: TTL, Value: !Ref ReviewDate }]
+
+  # The fleet's owner turns Systems Manager Inventory on (Goal AF, #630): the packages of the two managed servers.
+  FleetInventory:
+    Type: AWS::SSM::Association
+    Properties:
+      Name: AWS-GatherSoftwareInventory
+      ScheduleExpression: rate(1 day)
+      Targets: [{ Key: InstanceIds, Values: [!Ref FleetWeb, !Ref FleetReport] }]

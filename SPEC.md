@@ -207,6 +207,17 @@ In the lab (Goal AE, #626), watch only. The page "Watched servers" lists the ser
 - A server that cannot be read (stopped, not managed by Systems Manager, no scan, a scan over 14 days old) is listed with the reason and is never counted as having nothing missing.
 - Lab only. Using it on any other account stays the owner's word (`POLICY.md`).
 
+## Your own servers, read-only (Goal AF, #630)
+
+`./watch-my-servers.sh` shows one page about the servers of the account a person configured. It needs no lab stack, no sign-in pool and no installed packages.
+
+- Configuration (profile, Region, expected account) is a file outside Git. The profile is used for two calls: who am I, and take the role. A different account stops the start.
+- Every other call is made as the role of `lab/watch-role.yaml`, which can only read. The server listens on this computer only and has no change route; any method but a read is refused, and so is another host name.
+- For a CVE number each server is "affected", "not affected" or "a person decides", from its Systems Manager inventory and the Amazon Linux 2023 advisories. A server that was not read (stopped, not managed, agent off, no inventory, inventory older than 14 days, a half-read list) is never "not affected".
+- Nothing is sent to a server and no AI is called.
+
+Proven only in the personal lab. Using it on any other account is the owner's word (`POLICY.md`).
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.
