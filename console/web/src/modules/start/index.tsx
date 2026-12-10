@@ -84,7 +84,11 @@ function StartView({ kit }: { kit: ViewKit }) {
         Four steps from a finding to a proof. Pick the step you are on, or take the guided way. The whole card
         is a link.
       </Lead>
-      {kit.sample && <TrySample sample={kit.sample} />}
+      {kit.sample && (
+        <Panels>
+          <TrySample sample={kit.sample} />
+        </Panels>
+      )}
       <Panels>
         <StepCard
           to="/notice"
