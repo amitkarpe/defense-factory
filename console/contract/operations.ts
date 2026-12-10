@@ -60,6 +60,9 @@ export const BRIDGE_OPERATIONS = {
   'answer-record': { path: '/api/review-answers/record', readOnly: true },
   // Goal W (#612): does a proven fix still hold? The bridge reads the servers with its fixed read-only command and keeps the answer on the proof. Nothing changes.
   'still-check': { path: '/api/still/check', readOnly: true },
+  // Goal Y (#619): a shield is NOT a fix: it stops one service of a short list and/or removes one inbound rule of this project's own group, after Approve; the undo puts both back.
+  'shield-apply': { path: '/api/shield/apply', readOnly: false },
+  'shield-undo': { path: '/api/shield/undo', readOnly: false },
   // Goal AB (#618): every proof of the last 90 days, read once for each server. Reads only; the answers are kept on the proofs.
   'still-check-all': { path: '/api/still/check-all', readOnly: true },
   // Automation (slice 6): promote or stop a fix type, and the fleet settings. Each writes a line of the log.

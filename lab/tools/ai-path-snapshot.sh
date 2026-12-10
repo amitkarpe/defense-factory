@@ -13,7 +13,7 @@
 # With "explained" it prints the number of those lines, so a step can say how many explanations it made.
 # With "list" it prints those calls instead, so a failed step names them.
 ledger="${1:?ledger file}"; audit="${2:?audit file}"
-changes() { grep -Ev '^[a-z0-9-]+ (describe-|list-|get-|lookup-|batch-get-|head-)|^(sts assume-role|s3 ls|dynamodb query|dynamodb scan) *$|^ssm send-command defense-factory-lab-[a-z][a-z0-9]{1,11}-(check-packages|scan-oss|health|scan-now|listeners) *$' "$audit" 2>/dev/null; }
+changes() { grep -Ev '^[a-z0-9-]+ (describe-|list-|get-|lookup-|batch-get-|head-)|^(sts assume-role|s3 ls|dynamodb query|dynamodb scan) *$|^ssm send-command defense-factory-lab-[a-z][a-z0-9]{1,11}-(check-packages|scan-oss|health|scan-now|listeners|libraries|shield-read) *$' "$audit" 2>/dev/null; }
 if [ "${3:-}" = "list" ]; then changes; exit 0; fi
 explained() { grep -cF '"kind":"explained"' "$ledger" 2>/dev/null || true; }
 if [ "${3:-}" = "explained" ]; then n="$(explained)"; echo "${n:-0}"; exit 0; fi

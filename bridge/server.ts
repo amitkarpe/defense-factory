@@ -29,6 +29,7 @@ import { TEST_ACTOR, afterRollback, leftOutOf, leftOutSum, notFixed, leftOutText
 import { EXPOSURE_LIMITS } from "../app/src/core/exposure.ts";
 import { REACH_LIMITS, netRead } from "../app/src/core/reach.ts";
 import { LIBRARY_FOLDERS, LIBRARY_LIMITS } from "../app/src/core/libraries.ts";
+import { SHIELD_LIMITS } from "../app/src/core/shield.ts";
 import { CHECK_DOCUMENT, UPDATE_DOCUMENT, checkAccount, clean, commandsSent, closedFindingsFor, findingsFor, instances, labServers, librariesNow, listenersNow, networkNow, parseCheck, parseUpdate, runDocument, scanNow, scannerName, undoUpdate, healthOf, snapshotBefore, deleteSnapshotsBefore, restoreBefore, PACKAGE_NAME, REGION } from "./aws.ts";
 import * as ledger from "./ledger.ts";
 import * as teamMemory from "./team-memory.ts";
@@ -39,6 +40,7 @@ import { PatchRefusal, patchJob, patchingBusy, patchingNow, startInstall, startS
 import { ContainerRefusal, containerJob, containersNow, startContainerCheck, startContainerPropose, startContainerRebuild } from "./containers.ts";
 import { FunctionRefusal, functionJob, functionsNow, startFunctionCheck, startFunctionFix } from "./functions.ts";
 import { CostRefusal, costJob, costsBusy, costsNow, startCostCheck, startTidy } from "./costs.ts";
+import { ShieldRefusal, shieldApply, shieldBusy, shieldPlan, shieldUndo } from "./shield.ts";
 import { RuleRefusal, ruleJob, rulesBusy, rulesNow, startCheck, startFix } from "./rules.ts";
 import { ImageRefusal, imageJob, imagesBusy, imagesNow, startDelete, startMake, startReplace, startRollback as startImageRollback } from "./images.ts";
 import { checkExplainFacts, explainText } from "../app/src/core/explainfacts.ts";
@@ -413,6 +415,7 @@ async function readyFor(plan: Plan): Promise<{ ids: Map<string, string>; servers
   for (const r of runs.values()) if (r.state === "running" && r.servers.some((s) => servers.includes(s))) throw new Refusal(409, "A fix is already running on these servers.");
   if (rollingBack.size) throw new Refusal(409, "A roll-back is running. Wait until it is done.");
   if (checkingStill.size) throw new Refusal(409, "A check of whether a fix still holds is running. Wait until it is done.");
+  if (shieldBusy()) throw new Refusal(409, "A shield or an undo is running. Wait until it is done.");
   if (patchingBusy()) throw new Refusal(409, "Weekly patching is running on these servers. Wait until it is done.");
   if (imagesBusy()) throw new Refusal(409, "Image work is running on these servers. Wait until it is done.");
   if (rulesBusy()) throw new Refusal(409, "A rule check or a rule fix is running. Wait until it is done.");
@@ -1333,7 +1336,8 @@ const SIGNIN_ORIGINS = new Set([PAGE_PORT, CONSOLE_PAGE].filter(Boolean).map((p)
 /** One kind of work on the servers at a time: a fix or a roll-back from the Security tab, weekly patching, or image work. */
 const securityWork = () => ([...runs.values()].some((r) => r.state === "running") ? "A fix is running on these servers. Wait until it is done."
   : rollingBack.size ? "A roll-back is running. Wait until it is done."
-  : checkingStill.size ? "A check of whether a fix still holds is running. Wait until it is done." : null);
+  : checkingStill.size ? "A check of whether a fix still holds is running. Wait until it is done."
+  : shieldBusy() ? "A shield or an undo is running. Wait until it is done." : null);
 const PATCHING = "Weekly patching is running on these servers. Wait until it is done.";
 const IMAGES = "Image work is running on these servers. Wait until it is done.";
 const RULES = "A rule check or a rule fix is running. Wait until it is done.";
@@ -1341,6 +1345,7 @@ const TIDY = "A tidy-up is running. Wait until it is done.";
 const beforePatching = () => securityWork() ?? (imagesBusy() ? IMAGES : rulesBusy() ? RULES : costsBusy() ? TIDY : null);
 const beforeImages = () => securityWork() ?? (patchingBusy() ? PATCHING : rulesBusy() ? RULES : costsBusy() ? TIDY : null);
 const beforeRules = () => securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : costsBusy() ? TIDY : null);
+const beforeShield = () => beforeRules() ?? (rulesBusy() ? RULES : null);
 const beforeTidy = () => securityWork() ?? (patchingBusy() ? PATCHING : imagesBusy() ? IMAGES : rulesBusy() ? RULES : null);
 
 async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
@@ -1419,6 +1424,12 @@ async function route(req: IncomingMessage): Promise<unknown> {
       if (cves.length > 60 || cves.some((c) => !/^CVE-\d{4}-\d{4,7}$/.test(c))) throw new Refusal(400, "Name at most 60 CVE numbers.");
       const chosen = (await instances()).filter((i) => names.includes(i.name));
       return { servers: await librariesNow(chosen, cves), limits: LIBRARY_LIMITS, folders: LIBRARY_FOLDERS };
+    }
+    // Goal Y (#619): the dry run of a shield. It reads one service and the security group rules; it changes nothing.
+    if (path === "/api/shield/plan") {
+      const server = url.searchParams.get("server") ?? "", service = url.searchParams.get("service") ?? "";
+      if (!/^[\w.:-]{1,80}$/.test(server) || !/^[\w.@-]{1,60}$/.test(service)) throw new Refusal(400, "Name one server and one service.");
+      return { plan: await shieldPlan(server, service), limits: SHIELD_LIMITS };
     }
     if (path === "/api/ledger") return { entries: ledger.readAll().slice(0, 1000) };
     // The memory as one file, to carry it to another Mac. Names only: the log never holds an account number or a resource identifier.
@@ -1508,6 +1519,9 @@ async function route(req: IncomingMessage): Promise<unknown> {
     // A check only reads (Prowler): it does not wait for patching, image work or a tidy-up. A second check or a running rule fix still stops it.
     if (path === "/api/rules/check") return startCheck(who(), APPROVAL, () => null);
     if (path === "/api/rules/fix") return startFix(body, who(), APPROVAL, beforeRules);
+    // Goal Y (#619): after Approve. The shield and its undo. Not a fix: the line says "Shielded, not fixed".
+    if (path === "/api/shield/apply") return shieldApply(body, who(), APPROVAL, beforeShield);
+    if (path === "/api/shield/undo") return shieldUndo(body, who(), APPROVAL, beforeShield);
     if (path === "/api/images/make") return startMake(who(), APPROVAL, beforeImages);
     if (path === "/api/images/replace") return startReplace(body, who(), APPROVAL, beforeImages);
     if (path === "/api/images/rollback") return startImageRollback(who(), APPROVAL, beforeImages);
@@ -1543,7 +1557,7 @@ const server = createServer((req: IncomingMessage, res: ServerResponse) => {
   route(req).then(
     (data) => { res.writeHead(200, { "content-type": "application/json", "cache-control": "no-store" }); res.end(JSON.stringify(data)); },
     (e: unknown) => {
-      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof CostRefusal || e instanceof ContainerRefusal || e instanceof FunctionRefusal || e instanceof TrailRefusal ? e.status : 502;
+      const status = e instanceof Refusal || e instanceof PatchRefusal || e instanceof ImageRefusal || e instanceof RuleRefusal || e instanceof ShieldRefusal || e instanceof CostRefusal || e instanceof ContainerRefusal || e instanceof FunctionRefusal || e instanceof TrailRefusal ? e.status : 502;
       const message = clean(e instanceof Error ? e.message : "Something went wrong.");
       if (status >= 500) log(`error ${req.method} ${req.url}: ${message}`);
       res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });

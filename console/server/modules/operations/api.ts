@@ -36,6 +36,8 @@ const KIND: Record<string, EntryKind> = {
   'operations.container-propose': 'container-proposal',
   'operations.function-check': 'function-check',
   'operations.function-fix': 'function-fix',
+  'operations.shield-apply': 'shielded',
+  'operations.shield-undo': 'unshielded',
 };
 
 /** "done" is the journal's word for the job being handed over: the work is followed on its own page, so the line does not claim more. */

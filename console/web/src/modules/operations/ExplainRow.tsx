@@ -11,6 +11,7 @@ import { AiPanel, Drawer, ReadingPanel, ReviewList, SeenBefore } from '../../ker
 import { DeferPanel } from './DeferPanel.tsx';
 import { askedCves, LibraryPanel } from './LibraryPanel.tsx';
 import { ListenPanel } from './ListenPanel.tsx';
+import { ShieldPanel, shieldable } from './ShieldPanel.tsx';
 import { noteSaver } from './api.ts';
 import { confirmed, type Answered, type RowDefer } from './facts.ts';
 
@@ -89,6 +90,9 @@ export function ExplainRow({
       )}
       {seen !== undefined && <SeenBefore found={seen} />}
       {listen && <ListenPanel pkg={listen.pkg} servers={listen.servers} kit={kit} onRead={setListening} />}
+      {listen && shieldable(listen.pkg) && (
+        <ShieldPanel pkg={listen.pkg} servers={listen.servers} kit={kit} />
+      )}
       {listen && askedCves(listen.cves, kit.mode).length ? (
         <LibraryPanel servers={listen.servers} cves={askedCves(listen.cves, kit.mode)} kit={kit} />
       ) : null}

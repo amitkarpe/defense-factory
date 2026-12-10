@@ -19,6 +19,7 @@ import type { StillCheck } from "./still.ts";
 import type { FleetNote } from "./fleet.ts";
 import type { ContainerProof } from "./containers.ts";
 import type { FunctionProof } from "./functions.ts";
+import type { ShieldProof } from "./shield.ts";
 import { plural } from "./plural.ts";
 import { SAMPLE_ENGINEER } from "./sample.ts";
 
@@ -43,10 +44,11 @@ import { SAMPLE_ENGINEER } from "./sample.ts";
  * "note": a person saved one Explain answer as a note (Goal Q, #594). It is an AI answer, not checked. Nothing runs.
  * "review-answer": a person answered a "Needs review" line (Goal S, #606). Their word, not a proof: nothing runs and nothing closes.
  * "owner-set": a person picked the owner of one row from the people list (Goal P, #593). Nothing runs and nothing is approved.
+ * "shielded": an approved shield (Goal Y, #619): one service of a short list was stopped and disabled, and/or one inbound rule of this project's own security group was removed. It is NOT a fix: the flaw is still in the package. The proof can be undone. "unshielded": a person undid it.
  * "promoted": a fix type with a clean record may run with no Approve from now on. "demoted": it waits for Approve again (a fix did not hold, or a person stopped it).
  */
 export type EntryKind = "drop" | "approved" | "declined" | "rollback" | "handled" | "hosted" | "not-ours" | "patch-scan" | "patched"
-  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "container-proposal" | "function-check" | "function-fix" | "approved-1" | "replied" | "deferred" | "deferral-ended" | "owner-set" | "note" | "review-answer" | "promoted" | "demoted" | "fleet-setting" | "window-override" | "explained";
+  | "image-made" | "image-replace" | "image-rollback" | "image-deleted" | "rule-check" | "rule-fix" | "cost-check" | "tidied" | "container-check" | "container-fix" | "container-proposal" | "function-check" | "function-fix" | "approved-1" | "shielded" | "unshielded" | "replied" | "deferred" | "deferral-ended" | "owner-set" | "note" | "review-answer" | "promoted" | "demoted" | "fleet-setting" | "window-override" | "explained";
 
 /** HUMAN: a person pressed Approve. TEST: an agent pressed it in a lab test; never counted as a human approval. */
 export type Approval = "HUMAN" | "TEST";
@@ -241,6 +243,8 @@ export interface LedgerEntry {
   made?: ImageMade;
   /** On a "rule-fix" line: each fix, and what Prowler said before and after. */
   rules?: RuleProof;
+  /** On a "shielded" line: what was stopped or removed, the read-back, and the undo (Goal Y, #619). */
+  shield?: ShieldProof;
   /** On a "container-fix" line: each image rebuilt, and what Trivy and the Amazon Linux advisories say library by library. */
   containers?: ContainerProof;
   /** On a "function-fix" line: each function fixed, and what Trivy and OSV say library by library. */

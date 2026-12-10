@@ -43,7 +43,7 @@ function detailOf(event: { requestParameters?: Record<string, unknown> | null })
  * AWS marks every SendCommand as a write; a send of one of these counts as a read-only call (validation #64/4).
  */
 /** The check documents of any lab stack (Goal 19: defense-factory-lab-<name>-check-packages), and the names before Goal 19. */
-export const CHECK_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-(?:check-packages|scan-now|scan-oss|listeners|libraries)$/;
+export const CHECK_DOCUMENT = /^defense-factory(?:-lab-[a-z][a-z0-9]{1,11})?-(?:check-packages|scan-now|scan-oss|listeners|libraries|shield-read)$/;
 
 /**
  * Log lines of a check that changes nothing. A patch scan sends AWS-RunPatchBaseline with Operation=Scan, and AWS hides

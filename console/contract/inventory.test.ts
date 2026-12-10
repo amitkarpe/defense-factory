@@ -45,6 +45,7 @@ const READS: Record<string, string> = {
   // Goal J (#561): where a server listens (its own socket table), read on the Patching drawer.
   'GET /api/listeners': 'GET /v1/operations/listeners',
   'GET /api/libraries': 'GET /v1/operations/libraries',
+  'GET /api/shield/plan': 'GET /v1/operations/shield',
   'GET /api/earned': 'GET /v1/automation/types',
   'GET /api/fleet': 'GET /v1/automation/fleet',
   // The memory file (slice 6): the Audit export writes the same format, of the lines a person selects (all of them).

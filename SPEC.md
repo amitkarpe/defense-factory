@@ -110,6 +110,14 @@ In the lab (Goal 9, rule checks, in the Operations tab):
 - A failed rule on our resources that has no fix here goes to a person.
 - A rule check or a rule fix does not run at the same time as other work on the lab.
 
+In the lab (Goal Y, #619, the shield). A shield is a stop-gap for a package that has a flaw and no installed fix. It is **not a fix**: the page, the proof and the Audit line say "Shielded, not fixed", and the flaw stays in the package.
+
+- **Two new fixed changes, for our own resources only**: the fixed command `shield-service` stops and disables ONE service from a short list (the same list is in the lab template and in the bridge; never the remote shell, the Systems Manager agent or this project's own agent); and one AWS call removes ONE inbound rule of a security group that carries this project's tag. A third command, `shield-read`, only reads one service.
+- **Order, always**: a look first (the dry run: it reads the service and the rules and changes nothing); then Approve of exactly that look (the approver reads the change in words, and the bridge refuses words that are not the look's own); then the bridge reads again and refuses if the server or the rule changed since the look; the decision is written to the log before anything is sent; then the change; then a read-back of the server's own state and of AWS's own rule list.
+- **The undo is recorded**: the service's state before (running or not, started at boot or not) and the rule exactly as it was written (protocol, ports, address, description, group). The undo is its own Approve, and it puts both back and reads back.
+- A shield proves only what the read-back shows: the service stopped and not set to start, the rule gone, no listener left on its ports. It does not prove that the flaw is blocked or that nothing else needed the service. IPv6 rules are not read.
+- A shield does not run at the same time as other work on the servers, and it is never started without Approve. No fix type is promoted to run without Approve by this goal.
+
 In the lab (Goal 10, cost and tidy-up, in the Operations tab):
 
 - **One click reads the lab account** in this one Region (a few seconds). It changes nothing. The page shows what costs money for nothing, each with its cost in dollars a month: a disk that no server uses; a snapshot that no image uses; a stopped server (its disks still cost); a public address that nothing uses; an image older than 90 days, with its snapshots. It also counts the resources with no owner tag or no project tag.

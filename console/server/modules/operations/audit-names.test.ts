@@ -31,6 +31,11 @@ const INPUTS: Record<string, object> = {
   'fix-decline': { matchId: 'match-1', groupIds: ['curl@1.0'], reason: 'Not now' },
   'notice-answer': { matchId: 'match-1', outcome: 'hosted' },
   'fix-rollback': { entryId: 'line-1' },
+  'shield-apply': {
+    planId: '00000000-0000-4000-8000-000000000001',
+    what: 'Shield a: stop and disable httpd',
+  },
+  'shield-undo': { entryId: 'line-1' },
   'notice-replied': { dropId: 'line-1', file: 'a.csv' },
   'still-check': { entryId: 'line-1' },
   'still-check-all': {},
