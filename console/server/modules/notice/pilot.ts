@@ -34,7 +34,7 @@ export function pilotInventory(env: NodeJS.ProcessEnv = process.env): Inventory 
   try {
     const info = statSync(file);
     if (!info.isFile()) return refuse('DF_PILOT_INVENTORY does not point to a file.');
-    if (info.size > MAX_INVENTORY_BYTES) return refuse('The inventory file is larger than 256 KB.');
+    if (info.size > MAX_INVENTORY_BYTES) return refuse('The inventory file is larger than 8 MB.');
     text = readFileSync(file, 'utf8');
   } catch {
     return refuse('the file is not there.');

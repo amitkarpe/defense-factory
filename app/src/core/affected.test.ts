@@ -1,0 +1,39 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { answerFor, fixesByCve, parsePackageList } from "./affected.ts";
+
+const fixes = fixesByCve({ "openssl|CVE-2026-1": ["1:3.0.8-1.amzn2023.0.14"], "openssl-libs|CVE-2026-1": ["1:3.0.8-1.amzn2023.0.14"], "kernel|CVE-2026-2": ["6.1.90-1.amzn2023"] });
+const al = (lines: string[]) => parsePackageList("web-1", `${lines.join("\n")}\nbash-5.2.15-1.amzn2023.0.2.x86_64\nzlib-1.2.11-33.amzn2023.0.5.x86_64\n`);
+
+test("three list shapes are read: rpm -qa, rpm with a format, dpkg-query, and Systems Manager inventory", () => {
+  const plain = parsePackageList("a", "openssl-libs-3.0.8-1.amzn2023.0.13.x86_64\ngpg-pubkey-d832c631-6515c85e\n");
+  assert.deepEqual([plain.packages, plain.unread], [[{ name: "openssl-libs", version: "3.0.8-1.amzn2023.0.13" }], []]);
+  const formatted = parsePackageList("a", "openssl-libs\t1\t3.0.8-1.amzn2023.0.13\nkernel\t(none)\t6.1.90-1.amzn2023\n");
+  assert.equal(formatted.os, "Amazon Linux 2023");
+  assert.equal(formatted.packages.length, 2);
+  const deb = parsePackageList("a", "openssl\t3.0.2-0ubuntu1.18\nlibssl3:amd64\t3.0.2-0ubuntu1.18\n");
+  assert.deepEqual([deb.os, deb.kind, deb.packages[1].name], ["Debian or Ubuntu", "dpkg", "libssl3"]);
+  const ssm = parsePackageList("a", JSON.stringify({ Entries: [{ Name: "openssl", Version: "3.0.8", Release: "1.amzn2023.0.13" }] }));
+  assert.deepEqual([ssm.os, ssm.packages[0].version, ssm.unread.length], ["Amazon Linux 2023", "3.0.8-1.amzn2023.0.13", 0]);
+});
+
+test("a line that cannot be read is listed, and then nothing is called not affected on its account", () => {
+  const list = al(["this is not a package line at all"]);
+  assert.equal(list.unread.length, 1);
+  assert.match(list.unread[0], /^line 1: this is not/);
+  assert.equal(answerFor(list, "CVE-2026-1", fixes.get("CVE-2026-1")).verdict, "a person decides");
+  assert.equal(parsePackageList("a", JSON.stringify({ Entries: [], NextToken: "x" })).unread.length, 1);
+});
+
+test("affected, not affected, and a person decides", () => {
+  const one = (lines: string[], cve = "CVE-2026-1") => answerFor(al(lines), cve, fixes.get(cve), { "openssl|CVE-2026-1": "ALAS2023-2026-100" });
+  const old = one(["openssl-3.0.8-1.amzn2023.0.13.x86_64"]);
+  assert.equal(old.verdict, "affected");
+  assert.match(old.why, /openssl 3\.0\.8-1\.amzn2023\.0\.13 is older than 1:3\.0\.8-1\.amzn2023\.0\.14 \(ALAS2023-2026-100\)/);
+  assert.equal(one(["openssl-3.0.8-1.amzn2023.0.14.x86_64"]).verdict, "not affected");
+  assert.equal(one([]).verdict, "not affected");
+  assert.equal(one(["kernel-6.1.80-1.amzn2023.x86_64", "kernel-6.1.90-1.amzn2023.x86_64"], "CVE-2026-2").verdict, "a person decides");
+  assert.equal(one(["kernel-6.1.80-1.amzn2023.x86_64"], "CVE-2026-2").verdict, "affected");
+  assert.equal(one([], "CVE-2026-9").verdict, "a person decides");
+  assert.equal(answerFor(parsePackageList("d", "openssl\t3.0.2\n"), "CVE-2026-1", fixes.get("CVE-2026-1")).verdict, "a person decides");
+});

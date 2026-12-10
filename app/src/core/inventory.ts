@@ -5,9 +5,9 @@
 import type { Server } from "./match.ts";
 import { parseRegister, type Register } from "./register.ts";
 
-export const MAX_INVENTORY_BYTES = 256 * 1024;
+export const MAX_INVENTORY_BYTES = 8 * 1024 * 1024;
 export const MAX_INVENTORY_SERVERS = 200;
-export const MAX_INVENTORY_PACKAGES = 400;
+export const MAX_INVENTORY_PACKAGES = 5000;
 
 export interface Inventory {
   servers: Server[];
@@ -19,7 +19,7 @@ export interface Inventory {
 
 const NAME = /^[\p{L}\p{N}][\p{L}\p{N} ._+@/:()-]{0,79}$/u;
 const PACKAGE = /^[A-Za-z0-9][A-Za-z0-9._+:@/-]{0,79}$/;
-const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+:~-]{0,59}$/;
+const VERSION = /^[A-Za-z0-9][A-Za-z0-9._+:~^-]{0,59}$/;
 const VIA = ["npm", "pip", "maven"] as const;
 
 const text = (value: unknown, max: number) => (typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "");
@@ -31,7 +31,7 @@ const text = (value: unknown, max: number) => (typeof value === "string" ? value
  */
 export function parseInventory(raw: string): Inventory {
   const fail = (problem: string): Inventory => ({ servers: [], register: null, problems: [problem] });
-  if (raw.length > MAX_INVENTORY_BYTES) return fail("The inventory file is larger than 256 KB.");
+  if (raw.length > MAX_INVENTORY_BYTES) return fail("The inventory file is larger than 8 MB.");
   let data: unknown;
   try { data = JSON.parse(raw); } catch { return fail("The inventory file is not valid JSON."); }
   if (!data || typeof data !== "object" || Array.isArray(data)) return fail("The inventory file must be a JSON object with a \"servers\" list.");
