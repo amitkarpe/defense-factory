@@ -1,0 +1,94 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Defense Factory. Watch only (Goal AE, #626). A role that can only read patch state, and three small servers that stand in for a fleet this product did not set up.
+
+Parameters:
+  VpcId: { Type: "AWS::EC2::VPC::Id" }
+  SubnetId: { Type: "AWS::EC2::Subnet::Id" }
+  ImageId: { Type: "AWS::EC2::Image::Id", Description: "An older Amazon Linux 2023 image, so real old packages are present" }
+  InstanceProfile: { Type: String, Default: defense-factory-lab-ssm }
+  InstanceType: { Type: String, Default: t3.small, AllowedValues: [t3.micro, t3.small] }
+  ReviewDate: { Type: String, Description: "TTL tag, DD-MM-YY" }
+
+Resources:
+  # This is the whole of what the product may do on a server it did not set up. No managed policy is attached.
+  WatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: defense-factory-watch
+      Description: Defense Factory reads the patch state of watched servers. It can change nothing.
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              AWS: !Sub "arn:${AWS::Partition}:iam::${AWS::AccountId}:root"
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: read-patch-state
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action:
+                  - ec2:DescribeInstances
+                  - ssm:DescribeInstanceInformation
+                  - ssm:DescribeInstancePatchStates
+                  - ssm:DescribeInstancePatches
+                Resource: "*"
+      Tags:
+        - { Key: project, Value: defense-factory-watched }
+        - { Key: owner, Value: amit }
+        - { Key: environment, Value: lab }
+
+  FleetGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Stand-in fleet for watch only. No inbound access.
+      VpcId: !Ref VpcId
+      Tags: [{ Key: Name, Value: !Sub "${AWS::StackName}-no-inbound" }, { Key: project, Value: defense-factory-watched }]
+
+  FleetTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      LaunchTemplateData:
+        ImageId: !Ref ImageId
+        InstanceType: !Ref InstanceType
+        InstanceInitiatedShutdownBehavior: terminate
+        MetadataOptions: { HttpTokens: required, HttpEndpoint: enabled }
+        NetworkInterfaces:
+          - DeviceIndex: 0
+            SubnetId: !Ref SubnetId
+            Groups: [!GetAtt FleetGroup.GroupId]
+            AssociatePublicIpAddress: true
+            DeleteOnTermination: true
+        BlockDeviceMappings:
+          - DeviceName: /dev/xvda
+            Ebs: { VolumeSize: 8, VolumeType: gp3, Encrypted: true, DeleteOnTermination: true }
+        UserData:
+          Fn::Base64: |
+            #!/bin/bash
+            # The stand-in lives three hours at most, whatever else happens.
+            shutdown -h +180 "Defense Factory stand-in server: end of life" || true
+
+  FleetWeb:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref FleetTemplate, Version: !GetAtt FleetTemplate.LatestVersionNumber }
+      IamInstanceProfile: !Ref InstanceProfile
+      Tags: [{ Key: Name, Value: fleet-web }, { Key: project, Value: defense-factory-watched }, { Key: owner, Value: amit }, { Key: environment, Value: lab }, { Key: TTL, Value: !Ref ReviewDate }]
+
+  FleetReport:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref FleetTemplate, Version: !GetAtt FleetTemplate.LatestVersionNumber }
+      IamInstanceProfile: !Ref InstanceProfile
+      Tags: [{ Key: Name, Value: fleet-report }, { Key: project, Value: defense-factory-watched }, { Key: owner, Value: amit }, { Key: environment, Value: lab }, { Key: TTL, Value: !Ref ReviewDate }]
+
+  # No role on purpose: Systems Manager does not manage it, so the product must say "cannot be read".
+  # (An account with Default Host Management Configuration on would manage it anyway.)
+  FleetLegacy:
+    Type: AWS::EC2::Instance
+    Properties:
+      LaunchTemplate: { LaunchTemplateId: !Ref FleetTemplate, Version: !GetAtt FleetTemplate.LatestVersionNumber }
+      Tags: [{ Key: Name, Value: fleet-legacy }, { Key: project, Value: defense-factory-watched }, { Key: owner, Value: amit }, { Key: environment, Value: lab }, { Key: TTL, Value: !Ref ReviewDate }]

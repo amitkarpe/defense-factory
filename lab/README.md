@@ -316,3 +316,7 @@ About USD 0.07 an hour for two `t3.small` servers with public addresses (2 GiB o
 - **Console, LIVE:** `DF_TARGETS="lab=main,amit=amit"` maps each target name to its lab row, so to its bridge port (the first is the default). No setting: one target, as before.
 - **Accounts page (LIVE):** each target shows its bridge's read-only `/api/health` and `/api/servers` and its `/api/ledger` lines (with the target name in front when there are two). A bridge that does not answer, or refuses the account, shows **Not checked**, never 0 servers; the other target stays.
 - **A command carries `target`** (default: the first). The bridge of that target runs it; an unknown target is a 400 and is never sent to the default bridge.
+
+## Watch only (Goal AE)
+
+`lab/watch.sh up` makes a read-only role and three small stand-in servers that the product did not set up. `scan` is their owner's Patch Manager scan, `prove` shows that AWS refuses a write made with the role, and `down` deletes the stack. The page "Watched servers" then lists them. The servers shut themselves down after 3 hours.

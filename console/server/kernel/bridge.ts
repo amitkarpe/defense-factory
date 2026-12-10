@@ -45,6 +45,8 @@ export interface Bridge {
   ledger(): Promise<unknown>;
   /** The servers of this bridge's account (read-only). */
   servers(): Promise<unknown>;
+  /** Goal AE (#626): servers this product did not set up, read with a read-only role. */
+  watched(): Promise<unknown>;
   /** Who the session is: the name and role, and the e-mail, method and start that the profile shows (M5 slice 5.1). */
   me(): Promise<unknown>;
 }
@@ -85,6 +87,7 @@ export function bridgePort(options: {
         | '/api/health'
         | '/api/ledger'
         | '/api/servers'
+        | '/api/watched'
         | `/api/listeners?${string}`
         | `/api/libraries?${string}`
         | `/api/shield/plan?${string}`
@@ -142,6 +145,7 @@ export function bridgePort(options: {
       },
       ledger: () => call('/api/ledger', undefined, token),
       servers: () => call('/api/servers', undefined, token),
+      watched: () => call('/api/watched', undefined, token),
       match: (files) => call('/api/match', { files, readOnly: true }, token),
       feeds: () => call('/api/feeds', undefined, token),
       card: (card) => call(`/api/${card}`, undefined, token),

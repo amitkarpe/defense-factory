@@ -802,8 +802,9 @@ test('the AI path writes nothing: a reader on every console route sees no path, 
   // The route list is read: 41 GET and 86 writes today; a list that shrinks to nothing proves nothing.
   expect(walked.gets).toBeGreaterThan(30);
   expect(walked.writes).toBeGreaterThan(80);
-  // The seven POSTs that only read (a notice read, match, mail read, scan and AI explain, an audit export, an estate compare) are walked too.
-  expect(walked.readPosts).toBe(7);
+  // The eight POSTs that only read (a notice read, match, mail read, scan and AI explain, an audit export, an estate compare, a change
+  // of a watched server, which is refused) are walked too.
+  expect(walked.readPosts).toBe(8);
   // Nothing was written: the lines and the audit are as they were.
   const after = (await (await request.get(`${LIST}?limit=1`)).json()) as { total: number; rev: string };
   expect({ total: after.total, rev: after.rev }).toEqual({ total: before.total, rev: before.rev });

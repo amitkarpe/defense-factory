@@ -1,6 +1,7 @@
 // Safety rule (docs/TESTING.md): Network exposure: a MOCK server answers on this Mac only.
 // Cut down from the full file on main: only the cases that no browser step or other test reaches.
 // The real program and the real listener: `node console/server/index.ts`, asked over a socket.
+import { watchModule } from './modules/watch/index.ts';
 import assert from 'node:assert/strict';
 import { request } from 'node:http';
 import { connect } from 'node:net';
@@ -106,6 +107,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       ...deferralsModule.actions,
       ...ownersModule.actions,
       ...answersModule.actions,
+      ...watchModule.actions,
     },
     modules: [
       'audit',
@@ -120,6 +122,7 @@ test('a MOCK server answers the console page only, on this Mac only', async (t) 
       'deferrals',
       'owners',
       'answers',
+      'watch',
     ],
     people: SAMPLE_PEOPLE,
     signedIn: false,

@@ -407,7 +407,7 @@ test('the AI path writes nothing: in pilot mode a reader sees no path from the i
   writeFileSync(file, JSON.stringify(inv));
   const walked = await walkAsReader(request, 'pilot mode');
   expect(walked.gets).toBeGreaterThan(30);
-  expect(walked.readPosts).toBe(7);
+  expect(walked.readPosts).toBe(8);
   // The planted path is really there: a signed-in person reads it, so the walk above had something to miss.
   const mine = await request.get(`${SERVER}/v1/notice/pilot`, {
     headers: { 'x-df-person': encodeURIComponent('Ben Tan') },
