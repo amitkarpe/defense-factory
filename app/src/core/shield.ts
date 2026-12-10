@@ -6,7 +6,7 @@
  * The services a shield may stop. The lab's fixed command refuses any other name too (its parameter lists these same names).
  * Never the remote shell, the Systems Manager agent or this project's own agent.
  */
-export const SHIELD_SERVICES = ["httpd", "nginx", "tomcat", "vsftpd", "named", "dnsmasq", "smb", "cups", "rpcbind", "df-shield-demo"] as const;
+export const SHIELD_SERVICES = ["httpd", "nginx", "tomcat", "vsftpd", "smb", "cups", "rpcbind", "df-shield-demo"] as const;
 export type ShieldService = (typeof SHIELD_SERVICES)[number];
 export const isShieldService = (name: string): name is ShieldService => (SHIELD_SERVICES as readonly string[]).includes(name);
 
@@ -19,20 +19,25 @@ const ENABLED: readonly string[] = ["enabled", "disabled", "static", "other", "u
 export interface ServiceState { name: ShieldService; active: Active; enabled: Enabled; ports: string[] }
 
 /**
- * Reads the answer of the read-only command: `SHIELD <service> <active> <enabled> <ports or -> `, then `END`.
+ * Reads the answer of the read-only command: `SHIELD <service> <active> <enabled> <ports or ->`, `ALL <every listening port or ->` (any process, so a socket unit that keeps the port open is seen), then `END`.
  * Cut or odd text is refused, never read as "stopped".
  */
-export function parseShieldRead(text: string): { ok: true; state: ServiceState } | { ok: false; message: string } {
+export function parseShieldRead(text: string): { ok: true; state: ServiceState; anyPorts: string[] } | { ok: false; message: string } {
   const lines = text.split("\n").map((l) => l.trim()).filter(Boolean);
   const bad = (message: string) => ({ ok: false as const, message });
   if (lines[lines.length - 1] !== "END") return bad("The answer was cut off, so nothing is known.");
   const row = lines.find((l) => l.startsWith("SHIELD "));
   if (!row) return bad("The answer had no service line.");
+  const all = lines.find((l) => l.startsWith("ALL "));
+  if (!all) return bad("The answer had no line of all listening ports.");
   const [, name, active, enabled, ports, ...extra] = row.split(" ");
   if (extra.length || !name || !isShieldService(name) || !ACTIVE.includes(active ?? "") || !ENABLED.includes(enabled ?? "") || !ports) return bad("The service line was not in the expected form.");
   const list = ports === "-" ? [] : ports.split(",");
   if (list.length > 20 || !list.every((p) => /^(tcp|udp):\d{1,5}$/.test(p) && Number(p.split(":")[1]) >= 1 && Number(p.split(":")[1]) <= 65535)) return bad("The port list was not in the expected form.");
-  return { ok: true, state: { name, active: active as Active, enabled: enabled as Enabled, ports: [...new Set(list)] } };
+  const everyone = all.split(" ");
+  const anyList = everyone[1] === "-" ? [] : (everyone[1] ?? "").split(",");
+  if (everyone.length !== 2 || anyList.length > 500 || !anyList.every((p) => /^(tcp|udp):\d{1,5}$/.test(p) && Number(p.split(":")[1]) <= 65535)) return bad("The line of all listening ports was not in the expected form.");
+  return { ok: true, state: { name, active: active as Active, enabled: enabled as Enabled, ports: [...new Set(list)] }, anyPorts: [...new Set(anyList)] };
 }
 
 /** One inbound rule of this project's own security group, written exactly, so that it can be put back. The group is named, not numbered. */
@@ -71,7 +76,7 @@ export const shieldOffered = (p: Pick<ShieldPlan, "service" | "rule">): boolean 
 
 export const SHIELD_LIMITS =
   "A shield is not a fix. It stops one service from a short list and removes one inbound rule of this project's own security group; the flaw stays in the package. "
-  + "It is not known that this blocks the flaw, or what else needs the service, beyond the checks shown. IPv6 rules are not read. The undo puts the service and the rule back as they were written here.";
+  + "It is not known that this blocks the flaw, or what else needs the service, beyond the checks shown. Only a rule for exactly that port is offered; IPv6 rules, rules that name another group and other ways in are not read. A service that a socket unit keeps open is shown as not shielded. The undo puts the service and the rule back as they were written here.";
 
 export type StepStatus = "done" | "failed" | "unknown" | "not-started";
 export interface ShieldStep { kind: "service" | "rule"; what: string; before: string; after: string; status: StepStatus }

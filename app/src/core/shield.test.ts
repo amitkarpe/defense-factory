@@ -9,11 +9,11 @@ const up: ServiceState = { name: "httpd", active: "active", enabled: "enabled", 
 const rule = { groupName: "grp", proto: "tcp" as const, from: 8080, to: 8080, cidr: "192.0.2.0/24", description: "demo" };
 
 test("the answer of the read-only command is read; cut or odd text is refused, never read as stopped", () => {
-  const ok = parseShieldRead("SHIELD httpd active enabled tcp:8080,tcp:8080\nEND\n");
-  assert.deepEqual(ok, { ok: true, state: up });
-  assert.deepEqual(parseShieldRead("SHIELD nginx inactive disabled -\nEND"), { ok: true, state: { name: "nginx", active: "inactive", enabled: "disabled", ports: [] } });
-  for (const bad of ["SHIELD httpd active enabled tcp:8080", "", "END", "SHIELD sshd active enabled -\nEND", "SHIELD httpd running enabled -\nEND",
-    "SHIELD httpd active enabled tcp:99999\nEND", "SHIELD httpd active enabled tcp:80 extra\nEND", "SHIELD httpd active enabled http:80\nEND"]) {
+  const ok = parseShieldRead("SHIELD httpd active enabled tcp:8080,tcp:8080\nALL tcp:22,tcp:8080\nEND\n");
+  assert.deepEqual(ok, { ok: true, state: up, anyPorts: ["tcp:22", "tcp:8080"] });
+  assert.deepEqual(parseShieldRead("SHIELD nginx inactive disabled -\nALL -\nEND"), { ok: true, state: { name: "nginx", active: "inactive", enabled: "disabled", ports: [] }, anyPorts: [] });
+  for (const bad of ["SHIELD httpd active enabled tcp:8080\nALL -", "", "END", "SHIELD httpd active enabled -\nEND", "SHIELD sshd active enabled -\nALL -\nEND", "SHIELD httpd running enabled -\nALL -\nEND",
+    "SHIELD httpd active enabled tcp:99999\nALL -\nEND", "SHIELD httpd active enabled tcp:80 extra\nALL -\nEND", "SHIELD httpd active enabled http:80\nALL -\nEND", "SHIELD httpd active enabled -\nALL http:80\nEND"]) {
     assert.equal(parseShieldRead(bad).ok, false, bad);
   }
 });

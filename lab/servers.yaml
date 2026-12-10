@@ -592,7 +592,7 @@ Resources:
           Service:
             type: String
             description: One service of the shield list.
-            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "named", "dnsmasq", "smb", "cups", "rpcbind", "df-shield-demo"]
+            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "smb", "cups", "rpcbind", "df-shield-demo"]
         mainSteps:
           - action: aws:runShellScript
             name: read
@@ -613,6 +613,10 @@ Resources:
                     [ -n "$p" ] || p=-
                   fi
                 - echo "SHIELD $s $a $e $p"
+                - |
+                  all=$(ss -H -ltnu 2>/dev/null | awk '{ n = split($5, x, ":"); print $1 ":" x[n] }' | sort -u | paste -sd, -) || true
+                  [ -n "$all" ] || all=-
+                  echo "ALL $all"
                 - echo END
 
   ShieldService:
@@ -630,7 +634,7 @@ Resources:
           Service:
             type: String
             description: One service of the shield list.
-            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "named", "dnsmasq", "smb", "cups", "rpcbind", "df-shield-demo"]
+            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "smb", "cups", "rpcbind", "df-shield-demo"]
           Action:
             type: String
             description: stop (the shield) or restore (the undo).

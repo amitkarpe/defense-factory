@@ -633,7 +633,7 @@ export async function baseImageName(imageId: string): Promise<string> {
 // ---------- the shield (Goal Y, #619): stop one service of a short list; remove one inbound rule of this project's own group; each can be put back ----------
 
 /** Reads one service of the shield list on one server: the fixed read-only command. Cut or odd answers are refused, never read as "stopped". */
-export async function shieldRead(instanceId: string, service: string): Promise<{ ok: true; state: ServiceState } | { ok: false; message: string }> {
+export async function shieldRead(instanceId: string, service: string): Promise<{ ok: true; state: ServiceState; anyPorts: string[] } | { ok: false; message: string }> {
   if (!isShieldService(service)) return { ok: false, message: "This service is not on the shield list." };
   const r = await send(SHIELD_READ_DOCUMENT, instanceId, { Service: [service] }, 60_000, `defense-factory shield read ${service}`);
   if (r.status !== "Success") return { ok: false, message: `The service could not be read (${r.status === "NotSent" ? "the command was refused" : r.status === "Unknown" ? "no clear answer" : "the command failed"}).` };
@@ -670,7 +670,7 @@ export async function ownRulesFor(instanceId: string, proto: "tcp" | "udp", port
     const rules = (await aws<[string, string, number, number, string, string | null][] | null>(["ec2", "describe-security-group-rules", "--filters", `Name=group-id,Values=${groupId}`,
       "--query", "SecurityGroupRules[?!IsEgress && CidrIpv4!=null].[SecurityGroupRuleId,IpProtocol,FromPort,ToPort,CidrIpv4,Description]"])) ?? [];
     for (const [ruleId, p, from, to, cidr, description] of rules) {
-      if (p !== proto || typeof from !== "number" || typeof to !== "number" || from > port || to < port || !CIDR4.test(cidr)) continue;
+      if (p !== proto || typeof from !== "number" || typeof to !== "number" || from !== port || to !== port || !CIDR4.test(cidr)) continue;
       out.push({ ruleId, groupId, record: { groupName, proto, from, to, cidr, description: description ?? "" } });
     }
   }

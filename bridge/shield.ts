@@ -50,7 +50,7 @@ export async function shieldPlan(server: string, service: string): Promise<Shiel
         const unique = [...new Map(found.map((r) => [`${r.record.groupName}|${r.record.proto}|${r.record.from}|${r.record.to}|${r.record.cidr}`, r])).values()];
         if (unique.length === 1) { plan.rule = unique[0].record; plan.sharedBy = await groupUsers(unique[0].groupId); }
         else if (unique.length > 1) notes.push(`${unique.length} inbound rules of this project's own groups let it in. A person chooses; none is offered here.`);
-        else notes.push("No inbound rule of this project's own security groups lets it in.");
+        else notes.push("No inbound rule of this project's own security groups lets in exactly that port.");
       }
     }
   }
@@ -62,7 +62,10 @@ export async function shieldPlan(server: string, service: string): Promise<Shiel
 
 const stepOf = (s: string): StepStatus => (s === "Success" ? "done" : s === "Unknown" ? "unknown" : "failed");
 /** The service as the server says it now, or undefined when it could not be read. */
-const stateNow = async (instanceId: string, name: ShieldService): Promise<ServiceState | undefined> => { const r = await shieldRead(instanceId, name); return r.ok ? r.state : undefined; };
+const readNow = async (instanceId: string, name: ShieldService): Promise<{ state: ServiceState; anyPorts: string[] } | undefined> => { const r = await shieldRead(instanceId, name); return r.ok ? { state: r.state, anyPorts: r.anyPorts } : undefined; };
+const stateNow = async (instanceId: string, name: ShieldService): Promise<ServiceState | undefined> => (await readNow(instanceId, name))?.state;
+/** A step that was sent counts as a change even when its answer was not clear: the undo checks the real state first. */
+const touched = (s: { status: string }) => s.status === "done" || s.status === "unknown";
 const same = (a: ServiceState | undefined, b: ServiceState | undefined) => !!a && !!b && a.active === b.active && a.enabled === b.enabled;
 
 /** Approve: the shield of one plan. Refused when the server changed since the plan. The decision is on disk before anything is sent. */
@@ -87,6 +90,7 @@ export async function shieldApply(body: { planId?: unknown; what?: unknown }, wh
     const startedAt = new Date().toISOString();
     const entry = ledger.record({ kind: "shielded", mode: "LAB", who, approval, what: shieldWhat(plan), outcome: "Started" });
     log(`shield ${plan.server}: started (${approval}); ${shieldWhat(plan)}`);
+    try {
     const did: { service: StepStatus; rule: StepStatus } = { service: "not-started", rule: "not-started" };
     if (plan.service) {
       const r = await shieldService(instanceId, plan.service.name, "stop");
@@ -100,7 +104,8 @@ export async function shieldApply(body: { planId?: unknown; what?: unknown }, wh
       log(`shield ${plan.server}: remove rule ${ruleText(plan.rule)}: ${r.status}${r.error ? ` (${clean(r.error).slice(0, 200)})` : ""}`);
     }
     // The read-back: the server's own answer and AWS's own answer, after the change.
-    const after = plan.service ? await stateNow(instanceId, plan.service.name) : undefined;
+    const afterRead = plan.service ? await readNow(instanceId, plan.service.name) : undefined;
+    const after = afterRead?.state;
     let ruleGone: boolean | undefined;
     if (plan.rule) { try { ruleGone = !(await ruleThere(instanceId, plan.rule)); } catch { ruleGone = undefined; } }
     const proof: ShieldProof = {
@@ -108,7 +113,7 @@ export async function shieldApply(body: { planId?: unknown; what?: unknown }, wh
       steps: shieldSteps(plan, { service: after, ruleGone }, did),
       ...(plan.service ? { service: { was: plan.service, ...(after ? { now: after } : {}) } } : {}),
       ...(plan.rule ? { rule: { ...plan.rule, ...(ruleGone === undefined ? {} : { gone: ruleGone }) } } : {}),
-      listenerGone: plan.service ? (after ? !plan.service.ports.some((p) => after.ports.includes(p)) && after.active !== "active" : null) : null,
+      listenerGone: plan.service ? (afterRead ? !plan.service.ports.some((p) => afterRead.anyPorts.includes(p)) && afterRead.state.active !== "active" : null) : null,
       dryRunAt: plan.at, startedAt, finishedAt: new Date().toISOString(), approver: who,
       doer: "Fixed commands: the shield-service command of the lab's Systems Manager (stop and disable one service of the list) and one AWS call that removes one inbound rule of this project's own security group.",
       reviewer: "The server's own state and AWS's own rule list, read again after the change",
@@ -117,11 +122,16 @@ export async function shieldApply(body: { planId?: unknown; what?: unknown }, wh
     const ok = shieldHolds(proof);
     const outcome = shieldOutcome(proof);
     // A shield that changed nothing (no step done, and the service reads back as it was) has nothing to undo. A step with no clear answer that changed the service can be undone.
-    const changed = proof.steps.some((s) => s.status === "done") || (!!plan.service && !!after && !same(after, plan.service));
+    const changed = proof.steps.some(touched) || (!!plan.service && !!after && !same(after, plan.service));
     if (!changed) proof.undo = { state: "failed", note: "Nothing was changed, so there is nothing to undo." };
     ledger.patch(entry.id, { outcome, shield: proof });
     log(`shield ${plan.server}: finished: ${outcome}`);
     return { entryId: entry.id, outcome, ok };
+    } catch (e) {
+      // An error after the start: the line must not stay at "Started". The server and the rule are read by a person; nothing is guessed.
+      ledger.patch(entry.id, { outcome: `Not shown to hold. An error stopped the shield after it started: ${clean((e as Error).message).slice(0, 200)}. Look at the server and the rule by hand.` });
+      throw e;
+    }
   } finally { busy = false; }
 }
 
@@ -133,7 +143,7 @@ export async function shieldUndo(body: { entryId?: unknown }, who: string, appro
   if (proof.undo.state === "done") throw new ShieldRefusal(409, "This shield was already undone.");
   if (proof.undo.state === "unknown") throw new ShieldRefusal(409, "An earlier undo gave no clear answer. A person looks at the server first.");
   const serviceMoved = !!proof.service?.now && !same(proof.service.now, proof.service.was);
-  if (!proof.steps.some((s) => s.status === "done") && !serviceMoved) throw new ShieldRefusal(409, "This shield changed nothing, so there is nothing to undo.");
+  if (!proof.steps.some(touched) && !serviceMoved) throw new ShieldRefusal(409, "This shield changed nothing, so there is nothing to undo.");
   if (busy) throw new ShieldRefusal(409, "A shield or an undo is already running. Wait until it is done.");
   const other = otherWork();
   if (other) throw new ShieldRefusal(409, other);
@@ -144,7 +154,7 @@ export async function shieldUndo(body: { entryId?: unknown }, who: string, appro
     const entry = ledger.record({ kind: "unshielded", mode: "LAB", who, approval, what: `Undo the shield on ${proof.server}`, outcome: "Started", notice: orig.notice });
     const notes: string[] = [];
     let serviceOk = true, ruleOk = true;
-    if (proof.service && (proof.steps.some((s) => s.kind === "service" && s.status === "done") || serviceMoved)) {
+    if (proof.service && (proof.steps.some((s) => s.kind === "service" && touched(s)) || serviceMoved)) {
       const r = await shieldService(inst.id, proof.service.was.name, "restore", proof.service.was);
       serviceOk = r.status === "Success";
       log(`shield undo ${proof.server}: restore ${proof.service.was.name}: ${r.status}`);
@@ -153,7 +163,7 @@ export async function shieldUndo(body: { entryId?: unknown }, who: string, appro
       serviceOk = serviceOk && back;
       notes.push(`${proof.service.was.name}: ${back ? "back as it was" : r.status === "Success" ? "not as it was (read back)" : "not restored"}`);
     }
-    if (proof.rule && proof.steps.some((s) => s.kind === "rule" && s.status === "done")) {
+    if (proof.rule && proof.steps.some((s) => s.kind === "rule" && touched(s))) {
       const rec = { groupName: proof.rule.groupName, proto: proof.rule.proto, from: proof.rule.from, to: proof.rule.to, cidr: proof.rule.cidr, description: proof.rule.description };
       let there = false;
       try { there = await ruleThere(inst.id, rec); } catch { /* read below */ }
