@@ -191,7 +191,7 @@ say "7e/7 The first walk of a new person, from Start here to the proof"
 (cd "$ROOT/console/web" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" DF_CONSOLE_DIR="$OUT/console-e2e-walk" DF_E2E_OUT="$OUT/playwright-walk" npx playwright test -c playwright.walk.config.ts ${DF_CI_BROWSER_ARGS:-}) > "$OUT/browser-walk.log" 2>&1 || { tail -60 "$OUT/browser-walk.log"; exit 1; }
 say "7f/7 A fresh clone and ./try.sh (the README's command)"
 grep -qx './try.sh' "$ROOT/README.md" || { echo "STOP: README.md no longer names ./try.sh, the command that is checked here." >&2; exit 1; }
-git clone -q "$ROOT" "$OUT/fresh" && git -C "$OUT/fresh" checkout -q "$(git -C "$ROOT" rev-parse HEAD)"
+rm -rf "$OUT/fresh"; git clone -q "$ROOT" "$OUT/fresh" && git -C "$OUT/fresh" checkout -q "$(git -C "$ROOT" rev-parse HEAD)"
 (cd "$OUT/fresh" && PATH="$FAKE_AWS/bin:$PATH" DF_CONSOLE_PORT="$CP" DF_CONSOLE_SERVER_PORT="$CS" ./try.sh --check) > "$OUT/fresh-clone.log" 2>&1 || { tail -40 "$OUT/fresh-clone.log"; exit 1; }
 rm -rf "$OUT/fresh"
 if [ -e "$FAKE_AWS/calls" ]; then echo "STOP: the walk or the fresh clone called aws: $(cat "$FAKE_AWS/calls")" >&2; exit 1; fi

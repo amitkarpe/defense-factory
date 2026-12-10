@@ -42,7 +42,7 @@ set -m
 log="$(mktemp)"
 (cd console && exec npm run dev) >"$log" 2>&1 &
 group=$!
-trap 'kill -- "-$group" 2>/dev/null || true; rm -f "$log"' EXIT
+trap 'kill -- "-$group" 2>/dev/null || true; wait "$group" 2>/dev/null || true; rm -f "$log"' EXIT
 answers() { node -e 'fetch(process.argv[1]).then(()=>process.exit(0),()=>process.exit(1))' "$1" 2>/dev/null; }
 i=0
 until answers "http://127.0.0.1:$PAGE/" && answers "http://127.0.0.1:$SERVER/v1/meta"; do

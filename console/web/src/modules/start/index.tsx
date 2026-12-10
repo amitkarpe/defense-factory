@@ -58,7 +58,7 @@ function useCounts(kit: ViewKit): Counts {
 function TrySample({ sample }: { sample: NonNullable<ViewKit['sample']> }) {
   const { asks, approves } = sample;
   return (
-    <Panel title="Try it now on sample data" hint="Nothing here is real">
+    <Panel title="Try it now on sample data" hint="Sample servers only">
       <p>
         One person asks for a fix and a different person approves it. First be {asks} and open the guided way
         below. Then be {approves} and approve it in Approvals. The proof is in Audit.

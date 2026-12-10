@@ -16,6 +16,11 @@ test('from Start here: ask as one person, approve as another, read the proof', a
   const next = page.locator('[data-action="today-next"]');
   await next.click();
   const reasons = page.getByLabel('Why you wait');
+  // The second step is drawn before the fields are counted (there may be none).
+  await expect(page.locator('[data-part="stepper"] [data-step="2"]')).toHaveAttribute(
+    'data-state',
+    'current',
+  );
   for (let i = 0, n = await reasons.count(); i < n; i++) await reasons.nth(i).fill('Next window.');
   await next.click();
   await page.locator('[data-action="today-ask"]').click();
