@@ -1476,12 +1476,12 @@ async function route(req: IncomingMessage): Promise<unknown> {
         return await signinRoute(path, body, list.people, SIGNIN_ORIGINS);
       } catch (e) { if (e instanceof SigninRefusal) throw new Refusal(e.status, e.message); throw e; }
     }
+    // Goal AE (#626): a change asked for a watched server is refused here too, whoever asks and whatever the page does. No AWS call.
+    if (path === "/api/watched/change") throw new Refusal(403, watchedRefusal(String(body.server ?? "").slice(0, 80) || "This server"));
     const sender = await actorOf(req);
     // The work of this request runs in AWS under a session with the sender's name (Goal 15).
     return actor.run(sender, () => session.run({ name: sessionName(sender.person?.name ?? "", APPROVAL === "TEST"), began: Date.now() }, async () => {
     await awsEnv();
-    // Goal AE (#626): a change asked for a watched server is refused here too, whatever the page does. No AWS call.
-    if (path === "/api/watched/change") throw new Refusal(403, watchedRefusal(String(body.server ?? "").slice(0, 80) || "This server"));
     if (path === "/api/runs/second") return secondApproval(body);
     if (path === "/api/runs/second/decline") return declineSecond(body);
     if (path === "/api/replied") return replied(body);
