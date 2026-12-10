@@ -30,6 +30,17 @@ More: [`app/README.md`](app/README.md).
 
 Phase 1 covers EC2 servers in a personal lab. See `INTENT.md` and `GOALS.md`.
 
+## Which of my servers have this flaw?
+
+No cloud and no account. Your package lists stay on your computer; only the public Amazon Linux advisory file is downloaded.
+
+```bash
+rpm -qa --qf '%{NAME}\t%{EPOCH}\t%{VERSION}-%{RELEASE}\n' > web1.txt   # on each server, then bring the file here
+./affected.sh CVE-2024-6387 web1.txt web2.txt
+```
+
+Each server gets "affected", "not affected" or "a person decides", with the version compared and the advisory, saved in one file. `./affected.sh --help` shows the other list shapes (`dpkg-query`, Systems Manager inventory). Only Amazon Linux 2023 is answered; other lists are read and left to a person.
+
 ## Start Here
 
 For agents, `AGENTS.md` is the single entry point (Claude Code reaches it through `CLAUDE.md`). It carries a copy of the Amit core, so every agent, including cloud agents, knows how Amit works.

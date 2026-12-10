@@ -13,10 +13,10 @@ const USE = `Usage:
   ./affected.sh --all web1.txt web2.txt                         every flaw Amazon names a fix for, per server
 
   Make one file for each server (its name is the server's name):
-    rpm -qa > web1.txt                                           Amazon Linux
-    rpm -qa --qf '%{NAME}\\t%{EPOCH}\\t%{VERSION}-%{RELEASE}\\n' > web1.txt
+    rpm -qa --qf '%{NAME}\\t%{EPOCH}\\t%{VERSION}-%{RELEASE}\\n' > web1.txt     Amazon Linux (the exact one)
+    rpm -qa > web1.txt                                           also read; it does not show the epoch
     dpkg-query -W > web1.txt                                     Debian or Ubuntu (read, but not answered)
-    aws ssm list-inventory-entries --instance-id ID --type-name AWS:Application > web1.json
+    lab/tools/ssm-inventory.sh INSTANCE_ID web1.json                Systems Manager inventory, all pages
 
   --out FILE        where the report is saved (default: affected-report.md in this folder)
   --inventory FILE  also save the lists as the pilot inventory (lab/pilot/README.md)`;
@@ -98,6 +98,8 @@ if (all) {
 report.push("", "## What this does not say", "",
   "- It compares installed version numbers with the versions Amazon names. It does not say the flaw can be exploited, and it does not see a fix put in by hand.",
   "- A flaw Amazon names no fix for is never called \"not affected\".",
+  "- A package from a newer version line than the fix names (openssh 9.9 against a fix for 8.7) counts as fixed, as the server's own package tool counts it. The answer says when this is so.",
+  "- Patch Manager can differ: it waits 7 days before it lists a new advisory, and its list of CVE numbers for one package can be shorter than the server's own list.",
   "- Only packages in the lists are seen: not libraries inside applications, and not containers.");
 const unread = lists.filter((l) => l.unread.length);
 if (unread.length) report.push("", "## Lines that were not read", "", ...unread.flatMap((l) => l.unread.slice(0, 20).map((u) => `- ${l.server}: ${u}`)));

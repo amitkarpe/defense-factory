@@ -35,5 +35,14 @@ test("affected, not affected, and a person decides", () => {
   assert.equal(one(["kernel-6.1.80-1.amzn2023.x86_64", "kernel-6.1.90-1.amzn2023.x86_64"], "CVE-2026-2").verdict, "a person decides");
   assert.equal(one(["kernel-6.1.80-1.amzn2023.x86_64"], "CVE-2026-2").verdict, "affected");
   assert.equal(one([], "CVE-2026-9").verdict, "a person decides");
+  const newer = one(["openssl-3.5.8-1.amzn2023.0.3.x86_64"]);
+  assert.deepEqual([newer.verdict, /newer version line/.test(newer.why)], ["not affected", true]);
+  // With the epoch in the list, rpm's own order is used.
+  const exact = (epoch: string) => answerFor(parsePackageList("a", `openssl\t${epoch}\t3.5.8-1.amzn2023.0.3\n`), "CVE-2026-1", fixes.get("CVE-2026-1")).verdict;
+  assert.deepEqual([exact("1"), exact("(none)")], ["not affected", "a person decides"]);
+  // kernel-tools of the 6.12 line against a fix of the 6.1 line with epoch 1: a higher number, but not proof.
+  const lines = fixesByCve({ "kernel-tools|CVE-2026-3": ["1:6.1.186-228.amzn2023"] }).get("CVE-2026-3");
+  assert.equal(answerFor(al(["kernel-tools-6.12.25-32.101.amzn2023.x86_64"]), "CVE-2026-3", lines).verdict, "a person decides");
+  assert.equal(answerFor(al(["kernel-tools-6.1.190-1.amzn2023.x86_64"]), "CVE-2026-3", lines).verdict, "not affected");
   assert.equal(answerFor(parsePackageList("d", "openssl\t3.0.2\n"), "CVE-2026-1", fixes.get("CVE-2026-1")).verdict, "a person decides");
 });

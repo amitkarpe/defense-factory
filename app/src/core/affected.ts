@@ -1,6 +1,7 @@
 // Goal AD (#625): "which of my servers have this flaw?" from the text a person already has (rpm -qa, dpkg-query, or
 // Systems Manager inventory), with no cloud call and no account. Pure: text and the Amazon Linux advisory index in,
-// answers out. An answer is "affected", "not affected" or "a person decides"; nothing unsure is called not affected.
+// answers out. An answer is "affected", "not affected" or "a person decides". "Not affected" is what rpm's own version
+// order says about the packages Amazon names; a case that order cannot settle is a person's.
 
 import { alasAdvisoryOf, type AlasFeed } from "./alas.ts";
 import { compareVersionRelease, parseEvr } from "./rpm.ts";
@@ -8,7 +9,8 @@ import { compareVersionRelease, parseEvr } from "./rpm.ts";
 export const MAX_LIST_BYTES = 8 * 1024 * 1024;
 
 export type ListKind = "rpm" | "dpkg" | "ssm";
-export interface ListedPackage { name: string; version: string }
+/** `epoch` only when the list says it (rpm with a format). Plain `rpm -qa` and Systems Manager do not. */
+export interface ListedPackage { name: string; version: string; epoch?: number }
 export interface PackageList {
   server: string;
   os: "Amazon Linux 2023" | "Debian or Ubuntu" | "not known";
@@ -29,7 +31,7 @@ const unreadLine = (n: number, line: string): string => `line ${n}: ${line.repla
 function lineOf(line: string): (ListedPackage & { kind: ListKind }) | undefined {
   const cols = line.split(/\s+/);
   if (cols.length === 3 && /^(\(none\)|\d+)$/.test(cols[1])) {
-    return NAME.test(cols[0]) && VERSION.test(cols[2]) && cols[2].includes("-") ? { name: cols[0], version: cols[2], kind: "rpm" } : undefined;
+    return NAME.test(cols[0]) && VERSION.test(cols[2]) && cols[2].includes("-") ? { name: cols[0], version: cols[2], epoch: Number(cols[1]) || 0, kind: "rpm" } : undefined;
   }
   if (cols.length === 2) {
     const name = cols[0].replace(/:[a-z0-9]+$/, "");
@@ -80,7 +82,7 @@ export function parsePackageList(server: string, text: string): PackageList {
       const found = lineOf(line);
       if (!found) { unread.push(unreadLine(i + 1, line)); continue; }
       kinds[found.kind] += 1;
-      packages.push({ name: found.name, version: found.version });
+      packages.push({ name: found.name, version: found.version, ...(found.epoch === undefined ? {} : { epoch: found.epoch }) });
     }
     kind = kinds.dpkg > kinds.rpm ? "dpkg" : "rpm";
   }
@@ -89,8 +91,12 @@ export function parsePackageList(server: string, text: string): PackageList {
   return { server, os, kind, packages, unread };
 }
 
+const KERNEL_TOOLS = /^(kernel-(tools|libbpf|headers|devel)|bpftool|perf|python3-perf)(-.+)?$/;
+const lineOfVersion = (version: string): string => version.split(".").slice(0, 2).join(".");
+const newerLine = (f: Finding): boolean => lineOfVersion(parseEvr(f.installed).version) !== lineOfVersion(parseEvr(f.fixed).version);
+
 export type Verdict = "affected" | "not affected" | "a person decides";
-export interface Finding { name: string; installed: string; fixed: string; advisory?: string; older: boolean }
+export interface Finding { name: string; installed: string; fixed: string; advisory?: string; older: boolean; otherLine?: boolean }
 export interface Answer { cve: string; server: string; verdict: Verdict; why: string; findings: Finding[] }
 
 /** Every CVE of the index with the packages and fixed versions Amazon names for it. */
@@ -115,7 +121,14 @@ export function answerFor(list: PackageList, cve: string, fixes: [string, string
   for (const [name, fixed] of fixes) {
     for (const p of list.packages.filter((q) => q.name === name)) {
       const id = idOf(name, cve);
-      findings.push({ name, installed: p.version, fixed, ...(id ? { advisory: id } : {}), older: compareVersionRelease(parseEvr(p.version), parseEvr(fixed)) < 0 });
+      const have = parseEvr(p.version), want = parseEvr(fixed);
+      const older = compareVersionRelease(have, want) < 0;
+      // One name can hold two version lines (kernel-tools 6.1 and 6.12). A higher number of another line is not proof of
+      // the fix when the fix has a higher epoch: rpm and Patch Manager count such a package as older. When the list has no
+      // epoch, only the kernel's tools are read this way (openssl-libs has an epoch that a plain list does not show).
+      const epochShort = p.epoch === undefined ? KERNEL_TOOLS.test(name) && want.epoch > 0 : want.epoch > p.epoch;
+      const otherLine = !older && epochShort && lineOfVersion(have.version) !== lineOfVersion(want.version);
+      findings.push({ name, installed: p.version, fixed, ...(id ? { advisory: id } : {}), older, ...(otherLine ? { otherLine } : {}) });
     }
   }
   const names = fixes.map(([n]) => n);
@@ -135,7 +148,10 @@ export function answerFor(list: PackageList, cve: string, fixes: [string, string
   if (old.length) {
     return { ...base, findings, verdict: "a person decides", why: `${words(old[0])}, and a new enough ${old[0].name} is installed too: the list does not say which one runs.` };
   }
+  const other = findings.find((f) => f.otherLine);
+  if (other) return { ...base, findings, verdict: "a person decides", why: `${other.name} ${other.installed} is from another version line than the fix names (${other.fixed}). Amazon's tools count it as older; the number alone does not prove the fix.` };
   if (list.unread.length) return { ...base, findings, verdict: "a person decides", why: `The packages found are new enough, but ${list.unread.length} lines of the list were not read.` };
-  const first = findings[0];
-  return { ...base, findings, verdict: "not affected", why: `${first.name} ${first.installed} is ${first.fixed} or newer${findings.length > 1 ? `, and the other ${findings.length - 1} named packages are new enough` : ""}.` };
+  const first = findings.find(newerLine) ?? findings[0];
+  const line = newerLine(first) ? ` It is a newer version line than the fix names: the server's own package tool counts it as fixed.` : "";
+  return { ...base, findings, verdict: "not affected", why: `${first.name} ${first.installed} is ${first.fixed} or newer${findings.length > 1 ? `, and the other ${findings.length - 1} named packages are new enough` : ""}.${line}` };
 }
