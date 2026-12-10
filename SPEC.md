@@ -200,6 +200,13 @@ Your own package list (Goal AD, #625). `./affected.sh` reads one package list fo
 - "Not affected" follows the version order of rpm. A newer major version than the fix names, a lower epoch (the kernel tools), and a list without `bash`, `glibc` and `system-release` are a person's.
 - The package lists, the report and the inventory file stay on the computer and never enter Git: inside the repository the tool refuses a file that Git would take.
 
+In the lab (Goal AE, #626), watch only. The page "Watched servers" lists the servers that do not carry this project's tag, with the patches Patch Manager says are missing, and the day of the scan.
+
+- They are read with their own role, `defense-factory-watch` (`lab/watch.yaml`): four read actions and nothing else. The product never takes a wider role for this read, and sends no command to these servers: it does not scan them.
+- Every change asked for one of them is refused in plain words, by the page's server and again by the bridge. Every change path of the bridge acts only on its own stack.
+- A server that cannot be read (stopped, not managed by Systems Manager, no scan, a scan over 14 days old) is listed with the reason and is never counted as having nothing missing.
+- Lab only. Using it on any other account stays the owner's word (`POLICY.md`).
+
 ## Out of scope
 
 - Containers, Docker images, S3 buckets and Lambda functions.

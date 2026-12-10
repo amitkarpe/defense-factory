@@ -3,7 +3,19 @@ import { useEffect, useState } from 'react';
 import type { Watched, WatchedServer } from '../../../../../app/src/core/watch.ts';
 import { watchedSummary } from '../../../../../app/src/core/watch.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
-import { AlertIcon, Badge, Banner, Button, Fields, ListIcon } from '../../kernel/ui/index.ts';
+import {
+  Actions,
+  AlertIcon,
+  Badge,
+  Banner,
+  Button,
+  Fields,
+  Lead,
+  LeadNote,
+  ListIcon,
+  Panel,
+  Panels,
+} from '../../kernel/ui/index.ts';
 
 const day = (iso: string): string =>
   new Date(iso).toLocaleDateString('en-GB', {
@@ -25,42 +37,44 @@ function Server({ s, kit }: { s: WatchedServer; kit: ViewKit }) {
   };
   const first = s.missing.slice(0, SHOWN).map((p) => `${p.name} (${p.severity})`);
   return (
-    <section aria-label={s.name} data-watched={s.name}>
-      <h3>
-        {s.name} <Badge tone="plain">watched, not managed</Badge>
-      </h3>
-      <Fields
-        fields={[
-          { label: 'System', value: s.system },
-          {
-            label: 'State',
-            value:
-              s.state === 'cannot be read'
-                ? `Cannot be read. ${s.why}`
-                : s.missing.length
-                  ? `${s.missing.length} patches missing`
-                  : 'No patch missing on the last scan',
-          },
-          { label: 'Patch Manager scan', value: s.scannedAt ? day(s.scannedAt) : 'none' },
-          ...(first.length
-            ? [
-                {
-                  label: 'Missing',
-                  value: `${first.join(', ')}${s.missing.length > SHOWN ? `, and ${s.missing.length - SHOWN} more` : ''}`,
-                },
-              ]
-            : []),
-        ]}
-      />
-      <Button look="plain" onClick={() => void ask()}>
-        Patch this server
-      </Button>
-      {said && (
-        <Banner tone="warn" icon={AlertIcon}>
-          {said}
-        </Banner>
-      )}
-    </section>
+    <div data-watched={s.name}>
+      <Panel title={s.name}>
+        <Badge tone="plain">watched, not managed</Badge>
+        <Fields
+          fields={[
+            { label: 'System', value: s.system },
+            {
+              label: 'State',
+              value:
+                s.state === 'cannot be read'
+                  ? `Cannot be read. ${s.why}`
+                  : s.missing.length
+                    ? `${s.missing.length} patches missing`
+                    : 'No patch missing on the last scan',
+            },
+            { label: 'Patch Manager scan', value: s.scannedAt ? day(s.scannedAt) : 'none' },
+            ...(first.length
+              ? [
+                  {
+                    label: 'Missing',
+                    value: `${first.join(', ')}${s.missing.length > SHOWN ? `, and ${s.missing.length - SHOWN} more` : ''}`,
+                  },
+                ]
+              : []),
+          ]}
+        />
+        <Actions>
+          <Button look="plain" onClick={() => void ask()}>
+            Patch this server
+          </Button>
+        </Actions>
+        {said && (
+          <Banner tone="warn" icon={AlertIcon}>
+            {said}
+          </Banner>
+        )}
+      </Panel>
+    </div>
   );
 }
 
@@ -86,13 +100,17 @@ function WatchedView({ kit }: { kit: ViewKit }) {
   if (!data) return <p>Reading the servers…</p>;
   return (
     <>
-      <p data-testid="watched-summary">
-        {watchedSummary(data)} Read {day(data.readAt)}. {data.note}
-      </p>
-      <p>Watch only: Defense Factory did not set these servers up, and it changes nothing on them.</p>
-      {data.servers.map((s) => (
-        <Server key={s.name} s={s} kit={kit} />
-      ))}
+      <Lead>Watch only: Defense Factory did not set these servers up, and it changes nothing on them.</Lead>
+      <div data-testid="watched-summary">
+        <LeadNote
+          lines={[`${watchedSummary(data)} Read ${day(data.readAt)}.`, ...(data.note ? [data.note] : [])]}
+        />
+      </div>
+      <Panels>
+        {data.servers.map((s) => (
+          <Server key={s.name} s={s} kit={kit} />
+        ))}
+      </Panels>
     </>
   );
 }
