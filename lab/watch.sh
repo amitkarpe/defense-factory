@@ -23,7 +23,7 @@ check_account() {
   [ "$(aws sts get-caller-identity --query Account --output text)" = "$EXPECTED" ] || die "This is not the personal lab account. Nothing was run."
 }
 fleet_id() { # fleet_id <name>
-  aws ec2 describe-instances --filters "Name=tag:project,Values=defense-factory-watched" "Name=tag:Name,Values=$1" "Name=instance-state-name,Values=running" \
+  aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=tag:Name,Values=$1" "Name=instance-state-name,Values=running" \
     --query 'Reservations[0].Instances[0].InstanceId' --output text
 }
 
@@ -87,7 +87,7 @@ cmd_down() {
   check_account
   aws cloudformation delete-stack --stack-name "$STACK"
   aws cloudformation wait stack-delete-complete --stack-name "$STACK"
-  echo "Servers left: $(aws ec2 describe-instances --filters "Name=tag:project,Values=defense-factory-watched" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query 'length(Reservations[])' --output text)"
+  echo "Servers left: $(aws ec2 describe-instances --filters "Name=tag:aws:cloudformation:stack-name,Values=$STACK" "Name=instance-state-name,Values=pending,running,stopping,stopped" --query 'length(Reservations[])' --output text)"
 }
 
 case "${1:-}" in
