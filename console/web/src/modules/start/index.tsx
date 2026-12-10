@@ -4,7 +4,7 @@
 import { useEffect, useState } from 'react';
 import type { Overview } from '../../../../contract/overview.ts';
 import type { PageModule, ViewKit } from '../../kernel/module.ts';
-import { Lead, NextIcon, Panels, StepCard } from '../../kernel/ui/index.ts';
+import { Button, Lead, NextIcon, Panel, Panels, StepCard } from '../../kernel/ui/index.ts';
 
 interface Counts {
   notices?: number;
@@ -54,6 +54,28 @@ function useCounts(kit: ViewKit): Counts {
   return counts;
 }
 
+/** Sample data only: what a first-time person needs to know to walk one fix. Two names, one click each. */
+function TrySample({ sample }: { sample: NonNullable<ViewKit['sample']> }) {
+  const { asks, approves } = sample;
+  return (
+    <Panel title="Try it now on sample data" hint="Sample servers only">
+      <p>
+        One person asks for a fix and a different person approves it. First be {asks} and open the guided way
+        below. Then be {approves} and approve it in Approvals. The proof is in Audit.
+      </p>
+      <p>{sample.person ? `You are ${sample.person}.` : 'You are nobody yet, so you can only read.'}</p>
+      <p>
+        <Button data-action="be-asker" onClick={() => sample.pick(asks)}>
+          Be {asks} (asks)
+        </Button>{' '}
+        <Button data-action="be-approver" onClick={() => sample.pick(approves)}>
+          Be {approves} (approves)
+        </Button>
+      </p>
+    </Panel>
+  );
+}
+
 function StartView({ kit }: { kit: ViewKit }) {
   const c = useCounts(kit);
   return (
@@ -62,6 +84,11 @@ function StartView({ kit }: { kit: ViewKit }) {
         Four steps from a finding to a proof. Pick the step you are on, or take the guided way. The whole card
         is a link.
       </Lead>
+      {kit.sample && (
+        <Panels>
+          <TrySample sample={kit.sample} />
+        </Panels>
+      )}
       <Panels>
         <StepCard
           to="/notice"

@@ -43,9 +43,9 @@ const KIND: Record<string, EntryKind> = {
 /** "done" is the journal's word for the job being handed over: the work is followed on its own page, so the line does not claim more. */
 const END: Record<string, string> = {
   asked: 'Waits for a second person.',
-  approved: 'Started on the bridge.',
-  started: 'Started on the bridge.',
-  done: 'Started on the bridge.',
+  approved: 'Started on the sample data. No real server changes.',
+  started: 'Started on the sample data. No real server changes.',
+  done: 'Started on the sample data. No real server changes.',
   failed: 'Did not finish.',
   unknown: 'The result is not known.',
 };

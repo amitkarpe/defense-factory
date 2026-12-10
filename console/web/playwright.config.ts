@@ -27,7 +27,7 @@ const env = {
 export default defineConfig({
   testDir: 'e2e',
   // Pilot mode has its own server, on a person's inventory: playwright.pilot.config.ts.
-  testIgnore: ['pilot/**'],
+  testIgnore: ['pilot/**', 'walk/**'],
   workers: 1,
   timeout: 90_000,
   reporter: [['list']],

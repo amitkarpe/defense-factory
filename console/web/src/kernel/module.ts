@@ -121,6 +121,14 @@ export interface ViewKit {
   post<A>(path: string, body: unknown): Promise<A>;
   /** Whether this person's role may do the action, to show or hide its button. */
   may(action: string): boolean;
+  /** Sample data only: one person who may ask, a different one who may decide, who is picked now (null: nobody),
+   * and how to pick one. */
+  sample?: {
+    asks: string;
+    approves: string;
+    person: string | null;
+    pick(name: string): void;
+  };
 }
 
 /** A page that is not a list, such as the Overview. It draws with the parts of kernel/ui only. */

@@ -18,11 +18,13 @@ This is a proof of concept from a personal lab. It is not a product, and it is n
 
 ## Try it on sample data
 
-Needs Node 24 or newer. Nothing talks to AWS.
+Needs Node 24 or newer and Git. Nothing talks to AWS. One command installs what is missing and starts the page (the first time takes about a minute):
 
 ```bash
-cd console && npm ci && npm run dev
+./try.sh
 ```
+
+Then open the address it prints. The first screen, **Start here**, says what to press: one person asks for a fix, a different person approves it, and the proof is in **Audit**. If a port is busy, `DF_CONSOLE_PORT=4500 ./try.sh` picks another.
 
 More: [`app/README.md`](app/README.md).
 
