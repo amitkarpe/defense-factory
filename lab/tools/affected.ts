@@ -42,10 +42,10 @@ if (!files.length || (!all && !cves.length)) stop(`Name at least one CVE (or --a
 
 // This repository is public. A list, the report or the inventory names real servers, so none of them may be a file that
 // Git would take: inside this repository, only a place that Git ignores (my-servers/).
-const repo = realpathSync(join(import.meta.dirname, "..", ".."));
+const repo = realpathSync.native(join(import.meta.dirname, "..", ".."));
 for (const file of [...files, out, ...(inventory ? [inventory] : [])]) {
   let full = resolve(file);
-  try { full = join(realpathSync(dirname(full)), basename(full)); } catch { continue; }
+  try { full = join(realpathSync.native(dirname(full)), basename(full)); } catch { continue; }
   if (!full.startsWith(`${repo}/`)) continue;
   try { execFileSync("git", ["-C", repo, "check-ignore", "-q", full], { stdio: "ignore" }); } catch (error) {
     if ((error as { status?: number }).status === 1) stop(`${file} is inside this public repository and Git would take it. Put your lists in my-servers/ (Git ignores it) or outside the repository.`);
