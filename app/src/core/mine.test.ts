@@ -18,18 +18,24 @@ test("each server gets its own answer, and one that was not read is a person's",
     server("unmanaged", base, { info: undefined }),
     server("offline", base, { info: { ping: "ConnectionLost", platform: "Amazon Linux 2023" } }),
     server("no-inventory", []),
-    server("stale", base, { inventory: { takenAt: "2026-11-01T00:00:00Z", entries: base } }),
+    server("stale", base, { inventory: { takenAt: "2026-12-07T00:00:00Z", entries: base } }),
+    server("ubuntu", [entry("openssl", "3.0.13", "0ubuntu3")]),
+    server("half-readable", [...base, { Name: "openssl" }]),
   ].map((s) => myServer(s, NOW));
   const rows = answers(servers, "CVE-2026-1111", [["openssl", "3.0.8-5.amzn2023.0.1"]]);
   assert.deepEqual(rows.map((r) => `${r.server}: ${r.verdict}`), [
     "old: affected",
+    "half-readable: a person decides",
     "no-inventory: a person decides",
     "offline: a person decides",
     "stale: a person decides",
     "stopped: a person decides",
+    "ubuntu: a person decides",
     "unmanaged: a person decides",
     "new: not affected",
   ]);
+  // A CVE Amazon names no fix for clears no server.
+  assert.ok(answers(servers, "CVE-2026-2222", undefined).every((r) => r.verdict === "a person decides"));
 });
 
 test("a name from AWS or a word from the address bar cannot become markup", () => {

@@ -213,7 +213,7 @@ In the lab (Goal AE, #626), watch only. The page "Watched servers" lists the ser
 
 - Configuration (profile, Region, expected account) is a file outside Git. The profile is used for two calls: who am I, and take the role. A different account stops the start.
 - Every other call is made as the role of `lab/watch-role.yaml`, which can only read. The server listens on this computer only and has no change route; any method but a read is refused, and so is another host name.
-- For a CVE number each server is "affected", "not affected" or "a person decides", from its Systems Manager inventory and the Amazon Linux 2023 advisories. A server that was not read (stopped, not managed, agent off, no inventory, inventory older than 14 days, a half-read list) is never "not affected".
+- For a CVE number each server is "affected", "not affected" or "a person decides", from its Systems Manager inventory and the Amazon Linux 2023 advisories. A server that was not read (stopped, not managed, agent off, no inventory, inventory older than 2 days, a half-read list) is never "not affected".
 - Nothing is sent to a server and no AI is called.
 
 Proven only in the personal lab. Using it on any other account is the owner's word (`POLICY.md`).

@@ -4,8 +4,8 @@
 import { answerFor, parsePackageList, type PackageList, type Verdict } from "./affected.ts";
 import type { AlasFeed } from "./alas.ts";
 
-/** An inventory older than this says what was installed then, not now. */
-export const INVENTORY_OLD_DAYS = 14;
+/** An inventory older than this says what was installed then, not now: something may have been installed since. */
+export const INVENTORY_OLD_DAYS = 2;
 export const ONLY_READS = "This page only reads. Defense Factory changes nothing on these servers. Nothing was sent.";
 
 /** What AWS said about one server. `inventory`: every page of its AWS:Application list; undefined when it was not read. */
@@ -42,7 +42,7 @@ export function answers(servers: MyServer[], cve: string, fixes: [string, string
     .map((s): Row => {
       if (!s.list) return { server: s.name, verdict: "a person decides", why: s.why };
       const a = answerFor(s.list, cve, fixes, advisory);
-      return { server: s.name, verdict: a.verdict, why: a.why };
+      return { server: s.name, verdict: a.verdict, why: s.list.takenAt ? `${a.why} (Packages as of ${sgt(s.list.takenAt)}.)` : a.why };
     })
     .sort((a, b) => FIRST[a.verdict] - FIRST[b.verdict] || a.server.localeCompare(b.server));
 }

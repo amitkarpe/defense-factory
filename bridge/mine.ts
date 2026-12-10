@@ -6,6 +6,7 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir } from "node:os";
+import { dirname } from "node:path";
 import { fixesByCve } from "../app/src/core/affected.ts";
 import { feedStaleDays } from "../app/src/core/alas.ts";
 import { answers, html, myServer, turnedAway, type MyServer, type Page, type Read } from "../app/src/core/mine.ts";
@@ -23,7 +24,7 @@ interface Config { profile: string; region: string; account: string }
 function config(): Config {
   const example = "profile=your-aws-profile\\nregion=ap-southeast-1\\naccount=your 12-digit account number";
   let text = "";
-  try { text = readFileSync(CONFIG, "utf8"); } catch { stop(`There is no configuration file ${CONFIG}. Make it (it stays outside Git):\n  printf '${example}\\n' > ${CONFIG}`); }
+  try { text = readFileSync(CONFIG, "utf8"); } catch { stop(`There is no configuration file ${CONFIG}. Make it (it stays outside Git):\n  mkdir -p ${dirname(CONFIG)}; printf '${example}\\n' > ${CONFIG}`); }
   const at = new Map(text.split("\n").map((l) => l.split("=").map((s) => s.trim()) as [string, string]));
   const want = (key: string, shape: RegExp): string => {
     const value = at.get(key) ?? "";
@@ -47,8 +48,9 @@ function aws(args: string[], env: NodeJS.ProcessEnv): Promise<any> {
 /** The environment that works as the read-only role. The keys stay in memory. */
 async function roleEnv(): Promise<NodeJS.ProcessEnv> {
   const who = await aws(["sts", "get-caller-identity", "--query", "Account", "--profile", cfg.profile], process.env)
-    .catch((e: Error) => stop(`The profile ${cfg.profile} could not sign in to AWS (${e.message}).`));
-  if (who !== cfg.account) stop(`The profile ${cfg.profile} signs in to a different account than the one in ${CONFIG}. Nothing was read.`);
+    .catch((e: Error) => { throw new Error(`The profile ${cfg.profile} could not sign in to AWS (${e.message}).`); });
+  // Thrown, not stopped: a sign-in that ran out while the page is open must not end the page.
+  if (who !== cfg.account) throw new Error(`The profile ${cfg.profile} signs in to a different account than the one in ${CONFIG}. Nothing was read.`);
   const keys = await aws(["sts", "assume-role", "--role-arn", `arn:aws:iam::${cfg.account}:role/${ROLE}`, "--role-session-name", ROLE, "--duration-seconds", "900",
     "--query", "Credentials.[AccessKeyId,SecretAccessKey,SessionToken]", "--profile", cfg.profile], process.env)
     .catch((e: Error) => { throw new Error(`The read-only role ${ROLE} could not be taken (${e.message}). Create it once:\n  aws cloudformation deploy --stack-name defense-factory-watch-role --template-file lab/watch-role.yaml --capabilities CAPABILITY_NAMED_IAM --profile ${cfg.profile} --region ${cfg.region}`); }) as string[];
@@ -145,7 +147,12 @@ createServer((req, res) => {
         return send(502, "text/plain", "AWS did not answer. Nothing new was read.\n");
       }
     }
-    send(200, "text/html", html(answered(held, url.searchParams.get("cve"))));
+    try {
+      send(200, "text/html", html(answered(held, url.searchParams.get("cve"))));
+    } catch (e) {
+      console.error(`the page could not be made: ${(e as Error).message}`);
+      send(500, "text/plain", "No answer could be made. Nothing is shown as clean.\n");
+    }
   })();
 }).on("error", (e: NodeJS.ErrnoException) => stop(e.code === "EADDRINUSE" ? `Port ${PORT} is in use. Pick another: DF_WATCH_PORT=4500 ./watch-my-servers.sh` : e.message))
   .listen(PORT, "127.0.0.1", () => console.log(`\nOpen  http://127.0.0.1:${PORT}/\nStop it with Ctrl-C.`));
