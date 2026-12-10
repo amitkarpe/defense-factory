@@ -637,12 +637,12 @@ Resources:
             allowedValues: ["stop", "restore"]
           WasActive:
             type: String
-            description: For restore: did the service run before the shield?
+            description: "For restore: did the service run before the shield?"
             default: "no"
             allowedValues: ["yes", "no"]
           WasEnabled:
             type: String
-            description: For restore: did the service start at boot before the shield?
+            description: "For restore: did the service start at boot before the shield?"
             default: "none"
             allowedValues: ["enabled", "disabled", "none"]
         mainSteps:
