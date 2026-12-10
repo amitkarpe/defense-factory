@@ -23,7 +23,7 @@ for part in app console console/web; do
   # Installs only when the packages are missing or older than the lock file.
   if [ ! "$part/node_modules/.package-lock.json" -nt "$part/package-lock.json" ]; then
     echo "Installing the packages of $part (once) ..."
-    (cd "$part" && npm ci --no-fund --no-audit >/dev/null) || stop "the packages of $part did not install. Run 'npm ci' in $part to see why."
+    (cd "$part" && npm ci --no-fund --no-audit --loglevel=error >/dev/null) || stop "the packages of $part did not install. Run 'npm ci' in $part to see why."
   fi
 done
 

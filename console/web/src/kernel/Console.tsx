@@ -89,17 +89,26 @@ export function Console({ modules, door }: { modules: readonly PageModule[]; doo
 
 /** A view page gets reads and commands through the door, the mode, and what the person may do. */
 function ViewRoute({ page, door }: { page: ViewPage; door: Door }) {
-  const { meta } = useSession();
+  const { meta, setPerson } = useSession();
   const { search } = useLocation();
-  const kit = useMemo(
-    () => ({
+  const kit = useMemo(() => {
+    // Sample data: who may ask and who may decide come from the policy table, so no page names a role.
+    const may = (who: string, action: string) => (meta.policy[action] ?? []).includes(who);
+    const asks = meta.people.find(
+      (p) => may(p.role, 'operations.patch-install') && !may(p.role, 'operations.decide'),
+    );
+    const approves = meta.people.find((p) => may(p.role, 'operations.decide'));
+    return {
       get: door.get,
       mode: meta.mode,
       query: new URLSearchParams(search),
       post: <A,>(path: string, body: unknown) => door.post<A>(path, body, newKey()),
       may: (action: string) => (meta.policy[action] ?? []).includes(meta.actor.role),
-    }),
-    [door, meta, search],
-  );
+      sample:
+        asks && approves
+          ? { asks: asks.name, approves: approves.name, person: door.person(), pick: setPerson }
+          : undefined,
+    };
+  }, [door, meta, search, setPerson]);
   return <page.View kit={kit} />;
 }
