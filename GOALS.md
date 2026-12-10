@@ -5,7 +5,7 @@ what the agent needs from Amit. The agent updates it at each milestone.
 It records the goal; it grants no authority (`POLICY.md` does). It follows the shared
 [Goal Execution and Delegation](https://github.com/amitkarpe/agents/blob/main/GOALS.md) guide.
 
-## What Defense Factory does today (v0.13.0)
+## What Defense Factory does today (v0.14.0)
 
 One calm page for cloud security work, on a personal lab (never a company, office or PROD account):
 
@@ -20,7 +20,7 @@ One calm page for cloud security work, on a personal lab (never a company, offic
 
 *How it is built and why: [`ARCHITECTURE.md`](ARCHITECTURE.md) and the [decisions](docs/adr/README.md). Releases: [`docs/releases/INDEX.md`](docs/releases/INDEX.md). Older goals (1 to 42 and the first roadmap) are in Git history and in [`docs/RELEASES.md`](docs/RELEASES.md).*
 
-Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. O, P and Q are done (proposed 8 Dec 2026 by the manager). R is done. S ([#606](https://github.com/amitkarpe/defense-factory/issues/606)) and T ([#607](https://github.com/amitkarpe/defense-factory/issues/607)) were accepted on 9 Dec 2026 by the chief of staff in manager mode, and are done. **Open question to Amit:** publish a release for the work since v0.13.0? A release is public; none is made without Amit's word.
+Amit, 20 Nov 2026: "lets finish all goals first then start video". Goals F to M are done and the code of Goal N is merged. O, P and Q are done (proposed 8 Dec 2026 by the manager). R is done. S ([#606](https://github.com/amitkarpe/defense-factory/issues/606)) and T ([#607](https://github.com/amitkarpe/defense-factory/issues/607)) were accepted on 9 Dec 2026 by the chief of staff in manager mode, and are done. v0.14.0 (Goals N to AF) was published on 10 Dec 2026 on Amit's word ([#635](https://github.com/amitkarpe/defense-factory/issues/635)).
 
 | Order | Goal | Issue | State |
 |---|---|---|---|
