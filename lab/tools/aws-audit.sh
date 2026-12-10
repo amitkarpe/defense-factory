@@ -16,7 +16,7 @@ if [ -n "${DF_AWS_AUDIT:-}" ]; then
     done
     case "$doc" in *"
 "*) doc="" ;; esac   # a name with a line break is never a document name
-    printf '%s\n' "$doc" | grep -Eq '^defense-factory-lab-[a-z][a-z0-9]{1,11}-(check-packages|scan-oss|health|scan-now|listeners|libraries|update-packages|undo-update)$' || doc=""
+    printf '%s\n' "$doc" | grep -Eq '^defense-factory-lab-[a-z][a-z0-9]{1,11}-(check-packages|scan-oss|health|scan-now|listeners|libraries|shield-read|shield-service|update-packages|undo-update)$' || doc=""
   fi
   printf '%s %s%s\n' "${1:-}" "${2:-}" "${doc:+ $doc}" >> "$DF_AWS_AUDIT"
 fi

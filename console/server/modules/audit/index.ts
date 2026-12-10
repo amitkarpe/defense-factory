@@ -235,7 +235,8 @@ function readerProof(p: Proof): Proof {
  * (3.1), a rule fix (3.2), an image proof and a made image (3.3), a tidy-up (3.4), a container rebuild (3.5) and a
  * function fix (3.6). A new kind stays in this list until its slice draws it.
  */
-const READER_HIDDEN_PROOFS = [] as const;
+// Goal Y (#619): a shield's proof holds server names, a rule's address range and its group name: a signed-out reader gets the line's words only.
+const READER_HIDDEN_PROOFS = ['shield'] as const;
 
 /** A count in a patch proof: a whole number that is not negative, or 0. Anything else is not shown. */
 const patchCount = (n: unknown): number =>

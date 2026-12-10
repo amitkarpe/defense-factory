@@ -17,6 +17,7 @@ import { imageFields, madeFields } from './proof-image.ts';
 import { patchFields } from './proof-patch.ts';
 import { rulesFields } from './proof-rules.ts';
 import { tidyFields } from './proof-tidy.ts';
+import { shieldFields, shieldUndoOffered } from './proof-shield.ts';
 import { containersFields } from './proof-containers.ts';
 import { functionsFields } from './proof-functions.ts';
 import { rollbackOffered, stillOffered } from './rollback-offer.ts';
@@ -33,6 +34,9 @@ const TONES: Partial<Record<EntryKind, Tone>> = {
   'container-proposal': 'ok',
   'function-fix': 'ok',
   tidied: 'ok',
+  // A shield is not a fix: it is never green. Amber, like a roll-back.
+  shielded: 'warn',
+  unshielded: 'warn',
   declined: 'warn',
   rollback: 'warn',
   'image-rollback': 'warn',
@@ -107,6 +111,8 @@ const audit: ListPage<LedgerEntry> = {
       // A tidy-up's proof: one row per leftover, the read-back and the saved money (Goal 42, M3 slice 3.4: FUTURE row
       // 59).
       ...(e.tidy ? tidyFields(e.tidy) : []),
+      // A shield's proof (Goal Y, #619): what was stopped or removed, the read-back, the undo. Never called a fix.
+      ...(e.shield ? shieldFields(e.shield) : []),
       // A container rebuild's proof: one row per image, then one per library, before and after in both sources (Goal 42,
       // M3 slice 3.5: FUTURE row 61).
       ...(e.containers ? containersFields(e.containers) : []),
@@ -178,6 +184,21 @@ const audit: ListPage<LedgerEntry> = {
         const answer = await kit.post<Answered>('/v1/operations/commands/fix-rollback', {
           input: ask.input,
         });
+        return confirmed(answer, ask.said, ask.ends);
+      },
+    },
+    {
+      // The undo of a shield (Goal Y, #619). The line offers it, a person asks, and a manager who did not ask decides in Approvals.
+      id: 'shield-undo',
+      title: 'Undo the shield',
+      icon: RefreshIcon,
+      action: 'operations.shield-undo',
+      one: true,
+      shown: shieldUndoOffered,
+      run: async (selection, kit) => {
+        if (!('ids' in selection)) throw new Error('Pick one line.');
+        const ask = asked('shield-undo', 'Undo the shield', { entryId: selection.ids[0] });
+        const answer = await kit.post<Answered>('/v1/operations/commands/shield-undo', { input: ask.input });
         return confirmed(answer, ask.said, ask.ends);
       },
     },

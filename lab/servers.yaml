@@ -575,6 +575,102 @@ Resources:
                   print("END", len(out), more)
                   PY
 
+  # Goal Y (#619): the shield. Two fixed commands. `shield-read` only reads one service (READ ONLY). `shield-service` is a WRITE: it stops and disables
+  # one service from a short list, or puts it back as a person's undo asks. The list is the same one the bridge checks (app/src/core/shield.ts).
+  ShieldRead:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-shield-read"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Reads whether one service runs, whether it starts at boot, and which ports it listens on. Changes nothing.
+        parameters:
+          Service:
+            type: String
+            description: One service of the shield list.
+            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "smb", "cups", "rpcbind", "df-shield-demo"]
+        mainSteps:
+          - action: aws:runShellScript
+            name: read
+            inputs:
+              timeoutSeconds: "60"
+              runCommand:
+                - set -eu
+                - s={{ Service }}
+                - a=$(systemctl is-active "$s" 2>/dev/null || true)
+                - 'case "$a" in active|inactive|failed) ;; *) a=unknown ;; esac'
+                - e=$(systemctl is-enabled "$s" 2>/dev/null || true)
+                - 'case "$e" in enabled|disabled|static) ;; "") e=unknown ;; *) e=other ;; esac'
+                - pid=$(systemctl show -p MainPID --value "$s" 2>/dev/null || echo 0)
+                - p=-
+                - |
+                  if [ "${pid:-0}" != 0 ]; then
+                    p=$(ss -H -ltnup 2>/dev/null | awk -v m="pid=$pid," 'index($0, m) { n = split($5, x, ":"); print $1 ":" x[n] }' | sort -u | paste -sd, -) || true
+                    [ -n "$p" ] || p=-
+                  fi
+                - echo "SHIELD $s $a $e $p"
+                - |
+                  all=$(ss -H -ltnu 2>/dev/null | awk '{ n = split($5, x, ":"); print $1 ":" x[n] }' | sort -u | paste -sd, -) || true
+                  [ -n "$all" ] || all=-
+                  echo "ALL $all"
+                - echo END
+
+  ShieldService:
+    Type: AWS::SSM::Document
+    Properties:
+      Name: !Sub "${AWS::StackName}-shield-service"
+      DocumentType: Command
+      DocumentFormat: YAML
+      TargetType: /AWS::EC2::Instance
+      UpdateMethod: NewVersion
+      Content:
+        schemaVersion: "2.2"
+        description: Stops and disables one service of the shield list, or puts it back (starts it, enables it) as the undo asks. Changes nothing else.
+        parameters:
+          Service:
+            type: String
+            description: One service of the shield list.
+            allowedValues: ["httpd", "nginx", "tomcat", "vsftpd", "smb", "cups", "rpcbind", "df-shield-demo"]
+          Action:
+            type: String
+            description: stop (the shield) or restore (the undo).
+            allowedValues: ["stop", "restore"]
+          WasActive:
+            type: String
+            description: "For restore: did the service run before the shield?"
+            default: "no"
+            allowedValues: ["yes", "no"]
+          WasEnabled:
+            type: String
+            description: "For restore: did the service start at boot before the shield?"
+            default: "none"
+            allowedValues: ["enabled", "disabled", "none"]
+        mainSteps:
+          - action: aws:runShellScript
+            name: shield
+            inputs:
+              timeoutSeconds: "120"
+              runCommand:
+                - set -eu
+                - touch /var/lib/defense-factory/last-used || true
+                - s={{ Service }}
+                - |
+                  state() { a=$(systemctl is-active "$s" 2>/dev/null || true); e=$(systemctl is-enabled "$s" 2>/dev/null || true); echo "$1 active=${a:-unknown} enabled=${e:-unknown}"; }
+                  state before
+                  if [ "{{ Action }}" = stop ]; then
+                    systemctl stop "$s"
+                    if [ "$(systemctl is-enabled "$s" 2>/dev/null || true)" = enabled ]; then systemctl disable "$s"; fi
+                  else
+                    if [ "{{ WasEnabled }}" = enabled ]; then systemctl enable "$s"; fi
+                    if [ "{{ WasActive }}" = yes ]; then systemctl start "$s"; fi
+                  fi
+                  state after
+                  echo done
+
   # Goal 6: the weekly patch scan. Scan only: it reports which approved patches are missing and changes
   # nothing. It covers the servers of this stack (two to eight) and nothing else, and it is deleted with the stack.
   # An install never runs from a schedule: it waits for Approve on the page.

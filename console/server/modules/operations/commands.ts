@@ -81,6 +81,31 @@ export const ruleFix = change(
   },
   (input) => `rules:fix ${input.fixes.join(', ')}`,
 );
+// Goal Y (#619): a shield is a stop-gap, never a fix. The asker names the plan the page showed and its exact words; the bridge refuses when the words
+// are not the plan's own, so the approver reads the real change. The undo names the line of the shield.
+const WHAT = /^[\w .,:/()+@=-]{1,400}$/;
+export const shieldApply = change(
+  'shield-apply',
+  (raw) => {
+    const f = fields(raw);
+    if (typeof f.planId !== 'string' || !/^[0-9a-f-]{36}$/.test(f.planId))
+      throw new Refusal(400, 'Name the look that you saw.');
+    if (typeof f.what !== 'string' || !WHAT.test(f.what))
+      throw new Refusal(400, 'Write the change that you saw.');
+    return { planId: f.planId, what: f.what };
+  },
+  (input) => `shield (not a fix): ${input.what}`,
+);
+export const shieldUndo = change(
+  'shield-undo',
+  (raw) => {
+    const id = fields(raw).entryId;
+    if (typeof id !== 'string' || !/^[A-Za-z0-9:.-]{1,64}$/.test(id))
+      throw new Refusal(400, 'Name the shield.');
+    return { entryId: id };
+  },
+  () => 'Undo a shield',
+);
 export const costCheck = check('cost-check', 'costs:check');
 export const costTidy = change(
   'cost-tidy',
@@ -129,6 +154,8 @@ export const COMMANDS = [
   imageDelete,
   ruleCheck,
   ruleFix,
+  shieldApply,
+  shieldUndo,
   costCheck,
   costTidy,
   containerCheck,
@@ -179,6 +206,15 @@ export const OPERATIONS_MOCK: Provider = {
   'function-fix': {
     apply: (input) => Promise.resolve(sampleOps.functionFix((input as { set: string }).set)),
   },
+  // Goal Y (#619): sample data never touches a server or a rule.
+  'shield-apply': {
+    apply: () =>
+      Promise.reject(new Error('Sample data: a shield changes a lab server only. Nothing changed.')),
+  },
+  'shield-undo': {
+    apply: () =>
+      Promise.reject(new Error('Sample data: an undo changes a lab server only. Nothing changed.')),
+  },
   ...FIX_SAMPLE.provider,
   'memory-import': {
     apply: () =>
@@ -195,6 +231,9 @@ export const NAMES: Record<string, string> = {
   'operations.image-delete': 'Delete old images',
   'operations.rule-check': 'Check the rules',
   'operations.rule-fix': 'Fix rule findings',
+  'operations.shield': 'Look for a shield',
+  'operations.shield-apply': 'Shield (not a fix)',
+  'operations.shield-undo': 'Undo a shield',
   'operations.cost-check': 'Check the costs',
   'operations.cost-tidy': 'Delete leftovers',
   'operations.container-check': 'Check the container images',

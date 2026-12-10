@@ -8,6 +8,10 @@ export const OPERATIONS_ACTIONS: Policy = {
   // Goal J (#561): reads each server's own socket table (a read-only command). Nothing changes.
   'operations.listeners': ['ops', 'manager'],
   'operations.libraries': ['ops', 'manager'],
+  // Goal Y (#619): the dry run reads only. The shield and its undo are changes: ops or a manager asks, a manager who did not ask decides.
+  'operations.shield': ['ops', 'manager'],
+  'operations.shield-apply': ['ops', 'manager'],
+  'operations.shield-undo': ['ops', 'manager'],
   'operations.patch-install': ['ops', 'manager'],
   'operations.image-make': ['ops', 'manager'],
   'operations.image-replace': ['ops', 'manager'],

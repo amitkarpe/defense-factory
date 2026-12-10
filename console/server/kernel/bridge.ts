@@ -16,6 +16,8 @@ export interface Bridge {
   listeners(servers: string[]): Promise<unknown>;
   /** Goal Z (#616): the asked CVE numbers found in the libraries of a few app folders on each server (read only). */
   libraries(servers: string[], cves: string[]): Promise<unknown>;
+  /** Goal Y (#619): the dry run of a shield on one server for one service. It reads; it changes nothing. */
+  shield(server: string, service: string): Promise<unknown>;
   /** One fixed change (M5): the bridge route of the closed list, with this person's session. */
   post(operation: BridgeOperation, body: object): Promise<unknown>;
   /** A job that a change started, by the card's job read route (/api/<card>/jobs/<id>). It changes nothing. */
@@ -85,6 +87,7 @@ export function bridgePort(options: {
         | '/api/servers'
         | `/api/listeners?${string}`
         | `/api/libraries?${string}`
+        | `/api/shield/plan?${string}`
         | '/api/signin/me'
         | (typeof BRIDGE_OPERATIONS)[BridgeOperation]['path'],
       body: unknown,
@@ -158,6 +161,15 @@ export function bridgePort(options: {
           throw new Refusal(400, 'Name at most 60 CVE numbers.');
         return call(
           `/api/libraries?${[...servers.map((n) => `server=${encodeURIComponent(n)}`), ...cves.map((c) => `cve=${encodeURIComponent(c)}`)].join('&')}`,
+          undefined,
+          token,
+        );
+      },
+      shield: (server, service) => {
+        if (!/^[\w.:-]{1,80}$/.test(server) || !/^[\w.@-]{1,60}$/.test(service))
+          throw new Refusal(400, 'Name one server and one service.');
+        return call(
+          `/api/shield/plan?server=${encodeURIComponent(server)}&service=${encodeURIComponent(service)}`,
           undefined,
           token,
         );

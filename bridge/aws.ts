@@ -9,6 +9,7 @@ import type { ClosedFinding } from "../app/src/core/inspector.ts";
 import { cveChunks, parseCisaList, parseOss } from "../app/src/core/oss.ts";
 import { exposureFromRun, type ServerExposure } from "../app/src/core/exposure.ts";
 import { librariesFromRun, type ServerLibraries } from "../app/src/core/libraries.ts";
+import { isShieldService, parseShieldRead, restoreParams, type RuleRecord, type ServiceState, type ShieldService } from "../app/src/core/shield.ts";
 import { netFactsFrom, type NetFacts, type RawNet } from "../app/src/core/reach.ts";
 import { parseHealth, type HealthFacts } from "../app/src/core/batches.ts";
 import { execFile } from "node:child_process";
@@ -34,6 +35,9 @@ export const OSS_DOCUMENT = documentName(LAB, "scan-oss");
 export const LISTENERS_DOCUMENT = documentName(LAB, "listeners");
 /** Goal Z (#616): the read-only command that prints the asked CVE numbers found in the libraries of a few app folders. */
 export const LIBRARIES_DOCUMENT = documentName(LAB, "libraries");
+/** Goal Y (#619): the read-only command that reads one service of the shield list, and the write that stops (or restores) it. */
+export const SHIELD_READ_DOCUMENT = documentName(LAB, "shield-read");
+export const SHIELD_DOCUMENT = documentName(LAB, "shield-service");
 /** "this project's and this lab's", for a `--query` on a resource with Tags. */
 const OWN = ownTagQuery(LAB);
 /** The tags that a resource made by the bridge carries, so that only this lab (and its janitor) reads or deletes it. */
@@ -624,6 +628,88 @@ export async function baseImageName(imageId: string): Promise<string> {
     if (name) baseNames.set(imageId, name);
   }
   return baseNames.get(imageId) ?? "";
+}
+
+// ---------- the shield (Goal Y, #619): stop one service of a short list; remove one inbound rule of this project's own group; each can be put back ----------
+
+/** Reads one service of the shield list on one server: the fixed read-only command. Cut or odd answers are refused, never read as "stopped". */
+export async function shieldRead(instanceId: string, service: string): Promise<{ ok: true; state: ServiceState; anyPorts: string[] } | { ok: false; message: string }> {
+  if (!isShieldService(service)) return { ok: false, message: "This service is not on the shield list." };
+  const r = await send(SHIELD_READ_DOCUMENT, instanceId, { Service: [service] }, 60_000, `defense-factory shield read ${service}`);
+  if (r.status !== "Success") return { ok: false, message: `The service could not be read (${r.status === "NotSent" ? "the command was refused" : r.status === "Unknown" ? "no clear answer" : "the command failed"}).` };
+  return parseShieldRead(r.output);
+}
+
+/** The write: stop and disable one service of the list, or put it back as it was. Sent once; "Unknown" is never sent again by the caller. */
+export async function shieldService(instanceId: string, service: ShieldService, action: "stop" | "restore", was?: ServiceState): Promise<SendResult> {
+  if (!isShieldService(service)) return { status: "NotSent", output: "", error: "This service is not on the shield list.", commandId: "" };
+  const parameters: Record<string, string[]> = { Service: [service], Action: [action] };
+  if (action === "restore" && was) { const p = restoreParams(was); parameters.WasActive = [p.wasActive]; parameters.WasEnabled = [p.wasEnabled]; }
+  return send(SHIELD_DOCUMENT, instanceId, parameters, 90_000, `defense-factory shield ${action} ${service}`);
+}
+
+export interface OwnRule { ruleId: string; groupId: string; record: RuleRecord }
+
+/** How many running servers use one security group (a read). A rule of a shared group changes the network of all of them. */
+export async function groupUsers(groupId: string): Promise<number> {
+  if (!/^sg-[0-9a-f]{8,17}$/.test(groupId)) return 0;
+  return (await aws<number>(["ec2", "describe-instances", "--filters", `Name=instance.group-id,Values=${groupId}`, "Name=instance-state-name,Values=pending,running", "--query", "length(Reservations[].Instances[])"])) ?? 0;
+}
+const CIDR4 = /^(?:\d{1,3}\.){3}\d{1,3}\/\d{1,2}$/;
+
+/** The inbound IPv4 rules, of this project's own security groups on one server, that let `port` in. IPv6 and "all protocols" rules are not read. */
+export async function ownRulesFor(instanceId: string, proto: "tcp" | "udp", port: number): Promise<OwnRule[]> {
+  await checkAccount();
+  if (!/^i-[0-9a-f]{8,17}$/.test(instanceId)) return [];
+  const groups = (await aws<string[] | null>(["ec2", "describe-instances", "--instance-ids", instanceId, "--query", "Reservations[].Instances[].SecurityGroups[].GroupId"])) ?? [];
+  const ids = [...new Set(groups)].filter((g) => /^sg-[0-9a-f]{8,17}$/.test(g));
+  if (!ids.length) return [];
+  const own = (await aws<[string, string][] | null>(["ec2", "describe-security-groups", "--group-ids", ...ids, "--query", `SecurityGroups[?${OWN}].[GroupId,GroupName]`])) ?? [];
+  const out: OwnRule[] = [];
+  for (const [groupId, groupName] of own) {
+    const rules = (await aws<[string, string, number, number, string, string | null][] | null>(["ec2", "describe-security-group-rules", "--filters", `Name=group-id,Values=${groupId}`,
+      "--query", "SecurityGroupRules[?!IsEgress && CidrIpv4!=null].[SecurityGroupRuleId,IpProtocol,FromPort,ToPort,CidrIpv4,Description]"])) ?? [];
+    for (const [ruleId, p, from, to, cidr, description] of rules) {
+      if (p !== proto || typeof from !== "number" || typeof to !== "number" || from !== port || to !== port || !CIDR4.test(cidr)) continue;
+      out.push({ ruleId, groupId, record: { groupName, proto, from, to, cidr, description: description ?? "" } });
+    }
+  }
+  return out;
+}
+
+/** The same rule, found again by what was written (group name, protocol, ports, address). Null when it is not there. */
+async function findRule(instanceId: string, rec: RuleRecord): Promise<OwnRule | null> {
+  const same = (await ownRulesFor(instanceId, rec.proto, rec.from)).filter((r) => r.record.groupName === rec.groupName && r.record.from === rec.from && r.record.to === rec.to && r.record.cidr === rec.cidr);
+  return same[0] ?? null;
+}
+export const ruleThere = async (instanceId: string, rec: RuleRecord): Promise<boolean> => !!(await findRule(instanceId, rec));
+
+/** Removes ONE inbound rule (named by what was written) from a security group that carries this project's tag. Nothing else in the group changes. */
+export async function removeOwnRule(instanceId: string, rec: RuleRecord): Promise<{ status: SendStatus; error?: string }> {
+  let found: OwnRule | null;
+  try { await checkAccount(true); found = await findRule(instanceId, rec); } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  if (!found) return { status: "NotSent", error: "The rule is not there any more." };
+  sent += 1;
+  try { await aws(["ec2", "revoke-security-group-ingress", "--group-id", found.groupId, "--security-group-rule-ids", found.ruleId]); return { status: "Success" }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /InvalidPermission|InvalidGroup|InvalidSecurityGroupRuleId/.test(text) ? "NotSent" : "Unknown", error: text }; }
+}
+
+/** The undo of the rule: the same rule, written again as it was (protocol, ports, address, description), in the same project-tagged group. */
+export async function restoreOwnRule(instanceId: string, rec: RuleRecord): Promise<{ status: SendStatus; error?: string }> {
+  if (!CIDR4.test(rec.cidr) || !["tcp", "udp"].includes(rec.proto) || !Number.isInteger(rec.from) || !Number.isInteger(rec.to)) return { status: "NotSent", error: "The recorded rule is not valid." };
+  let groupId: string | undefined;
+  try {
+    await checkAccount(true);
+    const ids = ((await aws<string[] | null>(["ec2", "describe-instances", "--instance-ids", instanceId, "--query", "Reservations[].Instances[].SecurityGroups[].GroupId"])) ?? []).filter((g) => /^sg-[0-9a-f]{8,17}$/.test(g));
+    if (!ids.length) return { status: "NotSent", error: "This server has no security group." };
+    const own = (await aws<[string, string][] | null>(["ec2", "describe-security-groups", "--group-ids", ...ids, "--query", `SecurityGroups[?${OWN}].[GroupId,GroupName]`])) ?? [];
+    groupId = own.find(([, name]) => name === rec.groupName)?.[0];
+  } catch (e) { return { status: "NotSent", error: (e as Error).message }; }
+  if (!groupId) return { status: "NotSent", error: "The group is not a group of this project on this server any more." };
+  sent += 1;
+  const permission = [{ IpProtocol: rec.proto, FromPort: rec.from, ToPort: rec.to, IpRanges: [{ CidrIp: rec.cidr, ...(rec.description ? { Description: rec.description } : {}) }] }];
+  try { await aws(["ec2", "authorize-security-group-ingress", "--group-id", groupId, "--ip-permissions", JSON.stringify(permission)]); return { status: "Success" }; }
+  catch (e) { const text = (e as Error).message; return { status: refusedByAws(text) || /InvalidPermission|InvalidGroup/.test(text) ? "NotSent" : "Unknown", error: text }; }
 }
 
 // ---------- rule checks (Goal 9): three fixed fixes, each on a resource that this project made ----------

@@ -3,6 +3,7 @@
 // It uses the same pure rules as the lab (core/*.ts), so the cards behave the same way. State lives in memory; the sample log lines go to the sample ledger.
 
 import { LIBRARY_FOLDERS, LIBRARY_LIMITS, librariesFromRun, type ServerLibraries } from "./core/libraries.ts";
+import { SHIELD_LIMITS, isShieldService, type ShieldPlan } from "./core/shield.ts";
 import type { Containers, ContainerJob, FleetChange, FunctionJob, Functions, Costs, CostJob, Earned, Fleet, ImageJob, Images, PatchJob, Patching, RuleJob, Rules } from "./backend.ts";
 import { BASE, cannotMake, deletable, imageName, imageOutcome, imageSummary, newestImage, replaceTargets, rollbackTargets, type ImageProof, type LabImage, type ReplaceResult, type ServerImage } from "./core/images.ts";
 import { exposureFromRun, type ServerExposure } from "./core/exposure.ts";
@@ -582,8 +583,16 @@ function libraries(only?: string[]): { servers: ServerLibraries[]; limits: strin
       : "FOLDER /opt" });
   return { limits: LIBRARY_LIMITS, folders: LIBRARY_FOLDERS, servers: S.boxes.filter((b) => !only || only.includes(b.name)).map(read) };
 }
+/** Goal Y (#619), MOCK: the dry run of a shield for a sample server. One invented service state and one invented rule (a documentation address range). Nothing is ever changed in MOCK. */
+function shield(server: string, service: string): { plan: ShieldPlan; limits: string } {
+  const at = new Date().toISOString();
+  const base = { planId: "00000000-0000-4000-8000-000000000001", server, notes: [] as string[], at };
+  if (!isShieldService(service)) return { limits: SHIELD_LIMITS, plan: { ...base, notes: [`${service.slice(0, 60)} is not on the list of services a shield may stop.`] } };
+  return { limits: SHIELD_LIMITS, plan: { ...base, service: { name: service, active: "active", enabled: "enabled", ports: ["tcp:8080"] },
+    rule: { groupName: "sample-group", proto: "tcp", from: 8080, to: 8080, cidr: "192.0.2.0/24", description: "sample rule" }, sharedBy: 1 } };
+}
 export const sampleOps = {
-  listeners, libraries,
+  listeners, libraries, shield,
   patching: (): Patching => patching(), patchScan, patchInstall, patchJob: (id: string) => follow<PatchJob>(id),
   images: (): Images => images(), imageMake, imageReplace, imageRollback, imageDelete, imageJob: (id: string) => follow<ImageJob>(id),
   rules: (): Rules => rules(), ruleCheck, ruleFix, ruleJob: (id: string) => follow<RuleJob>(id),
